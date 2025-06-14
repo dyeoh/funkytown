@@ -1,0 +1,46 @@
+*, x=0.277, y=0.138, frequency=1, skip=False, adjust=False
+    ThunderBreak, direction=right
+    ChainLightning, direction=None
+*, x=0.366, y=0.138, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.460, y=0.138, frequency=1, skip=False, adjust=False
+    ThunderSpearTurret
+    ChainLightning, direction=None
+*, x=0.549, y=0.138, frequency=1, skip=False, adjust=False
+    IceAge, direction=None
+    ChainLightning, direction=None
+*, x=0.638, y=0.138, frequency=1, skip=False, adjust=False
+    Blizzard, direction=None
+    ChainLightning, direction=None
+*, x=0.73, y=0.138, frequency=1, skip=False, adjust=True
+    ColdEmbrace, direction=None
+    UpJump
+    Teleport, direction=up, jump=False
+*, x=0.683, y=0.036, frequency=1, skip=False, adjust=True
+    ChainLightning, direction=right
+*, x=0.589, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=left
+*, x=0.500, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.451, y=0.036, frequency=1, skip=False, adjust=True
+*, x=0.371, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.286, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.371, y=0.036, frequency=1, skip=False, adjust=False
+*, x=0.464, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.59, y=0.036, frequency=1, skip=False, adjust=True
+    ChainLightning, direction=left
+    Teleport, direction=right, jump=False
+*, x=0.683, y=0.036, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+    Fall, distance=0.035
+*, x=0.701, y=0.138, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=left
+*, x=0.598, y=0.138, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.500, y=0.138, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.393, y=0.138, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None

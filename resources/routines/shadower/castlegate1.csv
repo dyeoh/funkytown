@@ -1,0 +1,42 @@
+*, x=0.301, y=0.399, frequency=1, skip=False, adjust=False
+    ErdaShower, direction=down, jump=False
+    CruelStab, direction=right, attacks=2, repetitions=1
+*, x=0.425, y=0.399, frequency=1, skip=False, adjust=False
+    CruelStab, direction=right, attacks=2, repetitions=1
+*, x=0.570, y=0.399, frequency=1, skip=False, adjust=False
+    CruelStab, direction=left, attacks=2, repetitions=1
+*, x=0.689, y=0.399, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=left
+    CruelStab, direction=left, attacks=2, repetitions=1
+    LongRope
+*, x=0.694, y=0.171, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+    Walk, direction=right, duration=0.5
+    CruelStab, direction=left, attacks=2, repetitions=1
+*, x=0.699, y=0.171, frequency=1, skip=False, adjust=True
+    Fall, distance=0.035
+    Wait, duration=0.2
+*, x=0.699, y=0.223, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+    Walk, direction=right, duration=1
+    DarkFlare, direction=right
+*, x=0.720, y=0.223, frequency=1, skip=False, adjust=True
+    Fall, distance=0.035
+    Wait, duration=0.3
+*, x=0.699, y=0.295, frequency=1, skip=False, adjust=False
+    CruelStab, direction=right, attacks=2, repetitions=1
+    Walk, direction=left, duration=1.5
+    Walk, direction=right, duration=0.8
+    Fall, distance=0.035
+*, x=0.705, y=0.399, frequency=1, skip=False, adjust=True
+    ShadowAssault, direction=left, jump=False
+    CruelStab, direction=left, attacks=2, repetitions=1
+*, x=0.466, y=0.399, frequency=1, skip=False, adjust=False
+    TrickBlade, direction=left
+    CruelStab, direction=left, attacks=2, repetitions=1
+*, x=0.342, y=0.399, frequency=1, skip=False, adjust=False
+    CruelStab, direction=left, attacks=2, repetitions=1
+*, x=0.306, y=0.301, frequency=1, skip=False, adjust=True
+    CruelStab, direction=right, attacks=2, repetitions=1
+    Walk, direction=left, duration=0.6
+    Walk, direction=right, duration=1.8

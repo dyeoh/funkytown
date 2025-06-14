@@ -1,0 +1,19 @@
+*, x=0.561, y=0.096, frequency=1, skip=False, adjust=False
+    CannonBazooka, direction=left, attacks=2, repetitions=1
+    Fall, distance=0.035
+*, x=0.561, y=0.185, frequency=1, skip=False, adjust=False
+    CannonBazooka, direction=left, attacks=2, repetitions=1
+    Walk, direction=right, duration=0.2
+    CannonBazooka, direction=right, attacks=2, repetitions=1
+    Fall, distance=0.035
+*, x=0.561, y=0.287, frequency=1, skip=False, adjust=False
+    CannonBazooka, direction=left, attacks=2, repetitions=1
+    Walk, direction=right, duration=0.2
+    CannonBazooka, direction=right, attacks=2, repetitions=1
+*, x=0.561, y=0.389, frequency=1, skip=False, adjust=False
+    CannonBazooka, direction=left, attacks=2, repetitions=1
+    Walk, direction=right, duration=0.2
+    CannonBazooka, direction=right, attacks=2, repetitions=1
+    Walk, direction=left, duration=0.7
+*, x=0.497, y=0.389, frequency=1, skip=False, adjust=True
+    PressUp

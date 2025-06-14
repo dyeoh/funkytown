@@ -1,0 +1,27 @@
+*, x=0.246, y=0.170, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=3
+*, x=0.375, y=0.170, frequency=1, skip=False, adjust=False
+    TachyonSlash, direction=right
+*, x=0.487, y=0.170, frequency=1, skip=False, adjust=False
+    Susanoo
+    JumpRaiSanrenzan, direction=right, attacks=2
+*, x=0.625, y=0.170, frequency=1, skip=False, adjust=False
+    HyoruGetsuken, direction=right
+    JumpRaiSanrenzan, direction=right, attacks=2
+*, x=0.754, y=0.170, frequency=1, skip=False, adjust=True
+    ErdaShower
+*, x=0.8, y=0.071, frequency=1, skip=False, adjust=True
+    JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.68, y=0.071, frequency=1, skip=False, adjust=True
+    JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.58, y=0.071, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.3
+    HyoruGetsuken, direction=left
+    JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.455, y=0.071, frequency=1, skip=False, adjust=True
+    JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.353, y=0.071, frequency=1, skip=False, adjust=False
+    HyoruGetsuken, direction=left
+    JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.254, y=0.071, frequency=1, skip=False, adjust=False
+    Fall, distance=0.035

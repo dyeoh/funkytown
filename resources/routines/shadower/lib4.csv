@@ -1,0 +1,31 @@
+*, x=0.038, y=0.327, frequency=1, skip=False, adjust=False
+    FlashJump, direction=right
+    CruelStab, direction=right, attacks=1, repetitions=1
+*, x=0.365, y=0.327, frequency=1, skip=False, adjust=False
+    FlashJump, direction=right
+    CruelStab, direction=right, attacks=1, repetitions=1
+*, x=0.65, y=0.327, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.3
+    ShadowVeil, direction=left
+    FlashJump, direction=right
+    CruelStab, direction=right, attacks=1, repetitions=1
+    Wait, duration=0.2
+*, x=0.88, y=0.327, frequency=1, skip=False, adjust=True
+    ShadowAssault, direction=up, jump=True
+*, x=0.893, y=0.101, frequency=1, skip=False, adjust=False
+    Fall, distance=0.035
+*, x=0.881, y=0.226, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+*, x=0.830, y=0.226, frequency=1, skip=False, adjust=True
+    ErdaShower, direction=down, jump=False
+    FlashJump, direction=left
+    CruelStab, direction=left, attacks=1, repetitions=1
+*, x=0.56, y=0.226, frequency=1, skip=False, adjust=False
+    FlashJump, direction=left
+    CruelStab, direction=left, attacks=2, repetitions=1
+    Wait, duration=0.4
+*, x=0.23, y=0.226, frequency=1, skip=False, adjust=False
+*, x=0.220, y=0.226, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=right
+    FlashJump, direction=left
+    CruelStab, direction=right, attacks=1, repetitions=1

@@ -1,0 +1,112 @@
+*, x=0.294, y=0.233, frequency=1, skip=False, adjust=False
+    Kishin, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.371, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.453, y=0.233, frequency=1, skip=False, adjust=False
+    Domain, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.543, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.645, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Wait, duration=0.1
+    Teleport, direction=up, jump=False
+*, x=0.649, y=0.176, frequency=1, skip=False, adjust=True
+    Exorcist, jump=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.64, y=0.176, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.494, y=0.176, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.45, y=0.176, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.306, y=0.176, frequency=1, skip=False, adjust=True
+    SolJanus
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.26, y=0.122, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Yaksha, direction=right
+*, x=0.388, y=0.122, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Walk, direction=left, duration=1
+*, x=0.48, y=0.122, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.559, y=0.122, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Walk, direction=left, duration=0.6
+*, x=0.641, y=0.122, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.739, y=0.122, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.5
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.739, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.649, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.563, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.465, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.380, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.282, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+
+@, label=loop2
+*, x=0.294, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.371, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.453, y=0.233, frequency=1, skip=False, adjust=False
+    Arachnid, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.543, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.645, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Wait, duration=0.1
+    Teleport, direction=up, jump=False
+*, x=0.649, y=0.176, frequency=1, skip=False, adjust=False
+    Exorcist, jump=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.64, y=0.176, frequency=1, skip=False, adjust=True
+    ErdaShower
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.510, y=0.176, frequency=1, skip=False, adjust=False
+    SolJanus
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.43, y=0.176, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.31, y=0.176, frequency=1, skip=False, adjust=False
+    Exorcist, jump=False
+*, x=0.27, y=0.122, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+    Yaksha, direction=right
+*, x=0.275, y=0.065, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.388, y=0.065, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.494, y=0.065, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+    Walk, direction=left, duration=0.7
+*, x=0.563, y=0.065, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.563, y=0.122, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.653, y=0.122, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.747, y=0.122, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.747, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.657, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.576, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.482, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.388, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.388, y=0.233, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True

@@ -1,0 +1,24 @@
+*, x=0.269, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.424, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.584, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.665, y=0.233, frequency=1, skip=False, adjust=True
+    PressUp
+*, x=0.298, y=0.122, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.457, y=0.122, frequency=1, skip=False, adjust=False
+    ErdaShower
+    JumpHookBomber, direction=right
+*, x=0.604, y=0.122, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.747, y=0.122, frequency=1, skip=False, adjust=False
+    JumpDown
+    Wait, duration=0.3
+*, x=0.747, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=left
+*, x=0.571, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=left
+*, x=0.412, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=left

@@ -1,0 +1,57 @@
+*, x=0.148, y=0.337, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.302, y=0.337, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.473, y=0.337, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.639, y=0.337, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.73, y=0.337, frequency=1, skip=False, adjust=True
+    JaguarRush, direction=right
+*, x=0.781, y=0.254, frequency=1, skip=False, adjust=False
+    WAB
+    Walk, direction=left, duration=1
+*, x=0.6, y=0.254, frequency=1, skip=False, adjust=True
+    AHU, direction=right
+    Walk, direction=left, duration=1
+*, x=0.55, y=0.254, frequency=1, skip=False, adjust=True
+    KeyUpWAB
+    ErdaShower
+    Walk, direction=left, duration=0.6
+    KeyDownWAB
+*, x=0.349, y=0.260, frequency=1, skip=False, adjust=False
+    WAB
+    Walk, direction=left, duration=0.7
+*, x=0.225, y=0.260, frequency=1, skip=False, adjust=False
+    Infantry
+    Rope
+*, x=0.169, y=0.2, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+    DrillContainer, direction=right
+    JaguarRush, direction=right
+*, x=0.314, y=0.095, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=right, duration=2
+*, x=0.444, y=0.095, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.639, y=0.095, frequency=1, skip=False, adjust=False
+    KeyUpWAB
+    CALL_HUNTER
+    Walk, direction=right, duration=1.5
+    KeyDownWAB
+*, x=0.840, y=0.183, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=left, duration=1
+*, x=0.722, y=0.183, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.3
+    KeyDownWAB
+*, x=0.533, y=0.178, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.361, y=0.178, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.195, y=0.178, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.225, y=0.260, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.249, y=0.337, frequency=1, skip=False, adjust=False
+    KeyDownWAB

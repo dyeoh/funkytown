@@ -1,0 +1,35 @@
+*, x=0.305, y=0.270, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.408, y=0.270, frequency=1, skip=False, adjust=False
+    Infantry
+*, x=0.525, y=0.270, frequency=1, skip=False, adjust=False
+    AHU, direction=right
+*, x=0.609, y=0.270, frequency=1, skip=False, adjust=False
+    JaguarRush, direction=right
+*, x=0.682, y=0.206, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=1
+    KeyDownWAB
+*, x=0.601, y=0.206, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.476, y=0.206, frequency=1, skip=False, adjust=False
+    KeyUpWAB
+    ErdaShower
+    KeyDownWAB
+*, x=0.5, y=0.206, frequency=1, skip=False, adjust=True
+    Wait, duration=0.2
+    Rope
+*, x=0.485, y=0.112, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.1
+    DrillContainer, direction=right
+    JaguarRush, direction=left
+*, x=0.386, y=0.082, frequency=1, skip=False, adjust=False
+    CALL_HUNTER
+    CALL_HUNTER
+    Fall, distance=0.05
+    KeyDownWAB
+*, x=0.369, y=0.142, frequency=1, skip=False, adjust=False
+    Fall, distance=0.05
+    KeyDownWAB
+*, x=0.352, y=0.206, frequency=1, skip=False, adjust=False
+    Fall, distance=0.05
+    KeyDownWAB

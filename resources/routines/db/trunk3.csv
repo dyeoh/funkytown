@@ -1,0 +1,31 @@
+*, x=0.222, y=0.371, frequency=1, skip=False, adjust=True
+    JumpBladeFury, direction=right
+*, x=0.367, y=0.362, frequency=1, skip=False, adjust=False
+    BladeTornado, direction=right
+    JumpBladeFury, direction=right
+*, x=0.525, y=0.367, frequency=1, skip=False, adjust=True
+    JumpBladeFury, direction=right
+*, x=0.710, y=0.376, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.7
+*, x=0.78, y=0.371, frequency=1, skip=False, adjust=True
+    Rope
+*, x=0.78, y=0.235, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.78, y=0.317, frequency=1, skip=False, adjust=False
+    ErdaShower
+    Walk, direction=left, duration=0.6
+    Wait, duration=0.2
+    JumpBladeFury, direction=left
+*, x=0.661, y=0.281, frequency=1, skip=False, adjust=True
+    JumpBladeFury, direction=left
+*, x=0.538, y=0.262, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+*, x=0.484, y=0.262, frequency=1, skip=False, adjust=False
+    JumpBladeFury, direction=left
+    Walk, direction=left, duration=1
+*, x=0.28, y=0.253, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.258, y=0.303, frequency=1, skip=False, adjust=False
+    KarmicFury, direction=left
+    JumpDown
+    Walk, direction=left, duration=0.4

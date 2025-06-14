@@ -1,0 +1,27 @@
+*, x=0.258, y=0.273, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=3, repetitions=1, jump=True
+*, x=0.394, y=0.273, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=3, repetitions=1, jump=True
+*, x=0.520, y=0.273, frequency=1, skip=False, adjust=False
+    Kishin, direction=None
+    Shikigami, direction=right, attacks=3, repetitions=1, jump=True
+*, x=0.652, y=0.273, frequency=1, skip=False, adjust=False
+    Domain, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=True
+*, x=0.763, y=0.273, frequency=1, skip=False, adjust=True
+    Exorcist, jump=False
+    Teleport, direction=up, jump=False
+*, x=0.8, y=0.146, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=3, repetitions=1, jump=True
+*, x=0.69, y=0.146, frequency=1, skip=False, adjust=True
+    ErdaShower
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=True
+*, x=0.551, y=0.146, frequency=1, skip=False, adjust=False
+    Arachnid, direction=None
+    Shikigami, direction=left, attacks=3, repetitions=1, jump=True
+*, x=0.434, y=0.146, frequency=1, skip=False, adjust=False
+    Yaksha, direction=left
+    Shikigami, direction=left, attacks=3, repetitions=1, jump=False
+*, x=0.293, y=0.146, frequency=1, skip=False, adjust=False
+*, x=0.293, y=0.212, frequency=1, skip=False, adjust=False
+    Exorcist, jump=False

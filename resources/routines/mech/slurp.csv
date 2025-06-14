@@ -1,0 +1,29 @@
+*, x=0.567, y=0.096, frequency=1, skip=False, adjust=False
+    SplashF, direction=left
+    Fall, distance=0.035
+*, x=0.573, y=0.185, frequency=1, skip=False, adjust=False
+    ErdaShower
+    SplashF, direction=right
+    JumpSplashF, direction=left
+*, x=0.363, y=0.217, frequency=1, skip=False, adjust=False
+    SplashF, direction=left
+    JumpSplashF, direction=right
+*, x=0.573, y=0.287, frequency=1, skip=False, adjust=False
+    SplashF, direction=right
+    JumpSplashF, direction=left
+*, x=0.401, y=0.312, frequency=1, skip=False, adjust=False
+    Infantry
+    SplashF, direction=left
+*, x=0.401, y=0.389, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=left
+*, x=0.261, y=0.389, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.427, y=0.389, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.592, y=0.389, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.758, y=0.389, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=left
+*, x=0.567, y=0.389, frequency=1, skip=False, adjust=False
+*, x=0.497, y=0.389, frequency=1, skip=False, adjust=True
+    PressUp

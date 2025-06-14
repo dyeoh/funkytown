@@ -1,0 +1,21 @@
+*, x=0.833, y=0.273, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=right
+*, x=0.657, y=0.273, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.490, y=0.273, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=right
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.275, y=0.273, frequency=1, skip=False, adjust=True
+    Wait, duration=0.2
+    DiagShadowAssault, direction=right, jump=True
+*, x=0.414, y=0.081, frequency=1, skip=False, adjust=False
+*, x=0.41, y=0.146, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=left
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.566, y=0.146, frequency=1, skip=False, adjust=False
+    ErdaShower, direction=down, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+    Wait, duration=0.1
+*, x=0.732, y=0.146, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+    Wait, duration=0.5

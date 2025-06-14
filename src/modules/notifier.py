@@ -1,0 +1,241 @@
+"""A module for detecting and notifying the user of dangerous in-game events."""
+
+from src.common import config, utils
+import time
+import os
+import cv2
+import pygame
+import threading
+import numpy as np
+import keyboard as kb
+from src.routine.components import Point
+from src.common.vkeys import press, click
+from twilio.rest import Client
+from src.common.interfaces import Configurable
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# print(os.getenv("Test"))
+
+#Twilio Messaging settings
+
+fromNumber = os.getenv("TWILIO_FROM_NUMBER", "")
+toNumber = os.getenv("TWILIO_TO_NUMBER", "")
+charName = os.getenv("CHAR_NAME", "")
+
+account_sid = os.getenv("TWILIO_ACCOUNT_SID", "123")
+auth_token = os.getenv("TWILIO_AUTH_TOKEN", "123")
+sms_enabled = os.getenv("SMS_ENABLED", "false").lower() == "true"
+
+# Only create client if SMS is enabled
+client = Client(account_sid, auth_token) if sms_enabled else None
+
+# A rune's symbol on the minimap
+RUNE_RANGES = (
+    ((141, 148, 245), (146, 158, 255)),
+)
+rune_filtered = utils.filter_color(cv2.imread('assets/rune_template.png'), RUNE_RANGES)
+RUNE_TEMPLATE = cv2.cvtColor(rune_filtered, cv2.COLOR_BGR2GRAY)
+
+# Other players' symbols on the minimap
+OTHER_RANGES = (
+    ((0, 245, 215), (10, 255, 255)),
+)
+other_filtered = utils.filter_color(cv2.imread('assets/other_template.png'), OTHER_RANGES)
+OTHER_TEMPLATE = cv2.cvtColor(other_filtered, cv2.COLOR_BGR2GRAY)
+
+# The Elite Boss's warning sign
+# ELITE_TEMPLATE = cv2.imread('assets/graveyard_template.png', 0)
+REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
+UNABLE_MUSH_TEMPLATE = cv2.imread('assets/unablemush.png', 0)
+UNABLE_CC_TEMPLATE = cv2.imread('assets/unable_cc.png', 0)
+END_CHAT_TEMPLATE = cv2.imread('assets/end_chat.png', 0)
+
+def get_alert_path(name):
+    return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
+
+
+class Notifier(Configurable):
+    DEFAULT_CONFIG = {
+        'test': ''
+    }
+    ALERTS_DIR = os.path.join('assets', 'alerts')
+
+    def __init__(self):
+        """Initializes this Notifier object's main thread."""
+        super().__init__('controls')
+        config.notifier = self
+        pygame.mixer.init()
+        self.mixer = pygame.mixer.music
+
+        self.ready = False
+        self.thread = threading.Thread(target=self._main)
+        self.thread.daemon = True
+
+        self.room_change_threshold = 0.9
+        self.rune_alert_delay = 270         # 4.5 minutes
+
+    def start(self):
+        """Starts this Notifier's thread."""
+
+        print('\n[~] Started notifier')
+        self.thread.start()
+
+    def _main(self):
+        self.ready = True
+        prev_others = 0
+        rune_start_time = time.time()
+        while True:
+            if config.enabled:
+                frame = config.capture.frame
+                height, width, _ = frame.shape
+                minimap = config.capture.minimap['minimap']
+
+                # Check for unexpected black screen
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
+                    if not config.black_screen_disabled:
+                        self._alert('siren')
+                    elif config.changing_channel:
+                        time.sleep(5)
+                        config.black_screen_disabled = False
+                        config.bot_paused = False
+                        config.changing_channel = False
+
+                # Check for elite warning
+                # elite_frame = frame[height // 4:3 * height // 4, width // 4:3 * width // 4]
+                elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
+                if(len(elite)> 0):
+                    self._alert('siren', message="Unable to connect to server")
+
+                unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
+                if(len(unable_cc)> 0):
+                    press('esc', 1, down_time=0.4)
+                
+                revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                if len(revive) > 0:
+                    revive_btn_pos = min(revive, key=lambda p: p[0])
+                    target = (
+                        round(revive_btn_pos[0] + config.capture.window['left']),
+                        round(revive_btn_pos[1] + config.capture.window['top'])
+                    )
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click((target[0] + 350, target[1]), button='left')
+                    time.sleep(5)
+                    # press('f12', 1, down_time=0.1)
+                    # self._alert('siren')
+                
+                end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
+                if len(end_chat) > 0:
+                    end_chat_pos = min(end_chat, key=lambda p: p[0])
+                    target = (
+                        round(end_chat_pos[0] + config.capture.window['left']),
+                        round(end_chat_pos[1] + config.capture.window['top'])
+                    )
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click((target[0] + 350, target[1]), button='left')
+                    time.sleep(5)
+                    # press('f12', 1, down_time=0.1)
+                    # self._alert('siren')
+
+                # Check for other players entering the map
+                filtered = utils.filter_color(minimap, OTHER_RANGES)
+                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=0.5))
+                config.stage_fright = others > 0
+
+                auto_settings = config.gui.settings.auto
+                auto_cc = auto_settings.auto_cc.get()
+
+                # if auto cc enabled
+                if auto_cc:
+                    if others:
+                        config.bot_paused = True
+                        config.black_screen_disabled = True
+                        config.changing_channel = True
+                        print('attempting auto cc')
+                        time.sleep(1)
+                        press(config.bot.config["Change Channel"], 1, down_time = 0.4)
+                        press('right', 1, down_time=0.2)
+                        press('enter', 1, down_time= 0.4)
+                        # config.bot_paused = False
+                else:
+                    if others != prev_others:
+                        if others > prev_others:
+                            self._ping('ding')
+                        prev_others = others
+                
+
+                # Check for rune
+                now = time.time()
+                if not config.bot.rune_active:
+                    filtered = utils.filter_color(minimap, RUNE_RANGES)
+                    matches = utils.multi_match(filtered, RUNE_TEMPLATE, threshold=0.9)
+                    rune_start_time = now
+                    if matches and config.routine.sequence:
+                        abs_rune_pos = (matches[0][0], matches[0][1])
+                        config.bot.rune_pos = utils.convert_to_relative(abs_rune_pos, minimap)
+                        distances = list(map(distance_to_rune, config.routine.sequence))
+                        index = np.argmin(distances)
+                        config.bot.rune_closest_pos = config.routine[index].location
+                        config.bot.rune_active = True
+                        self._ping('rune_appeared', volume=0.75)
+                elif now - rune_start_time > self.rune_alert_delay:     # Alert if rune hasn't been solved
+                    config.bot.rune_active = False
+                    self._alert('siren', message="Couldn't solve a rune")
+            time.sleep(0.05)
+
+    def _alert(self, name, volume=0.75, message="I'm stuck"):
+        """
+        Plays an alert to notify user of a dangerous event. Stops the alert
+        once the key bound to 'Start/stop' is pressed.
+        """
+
+        config.enabled = False
+        config.listener.enabled = False
+        self.mixer.load(get_alert_path(name))
+        self.mixer.set_volume(volume)
+        self.mixer.play(-1)
+        notify_number(message)
+        while not kb.is_pressed(config.listener.config['Start/stop']):
+            time.sleep(0.1)
+        self.mixer.stop()
+        time.sleep(2)
+        config.listener.enabled = True
+
+    def _ping(self, name, volume=0.5):
+        """A quick notification for non-dangerous events."""
+
+        self.mixer.load(get_alert_path(name))
+        self.mixer.set_volume(volume)
+        self.mixer.play()
+
+
+#################################
+#       Helper Functions        #
+#################################
+def distance_to_rune(point):
+    """
+    Calculates the distance from POINT to the rune.
+    :param point:   The position to check.
+    :return:        The distance from POINT to the rune, infinity if it is not a Point object.
+    """
+
+    if isinstance(point, Point):
+        return utils.distance(config.bot.rune_pos, point.location)
+    return float('inf')
+
+def notify_number(message):
+    if(client):
+        message = client.messages.create(
+                from_=fromNumber,
+                body="{}: {}".format(charName, message),
+                to=toNumber
+            )
+        print(message.sid)

@@ -1,0 +1,45 @@
+*, x=0.170, y=0.218, frequency=1, skip=False, adjust=True
+    ErdaShower
+    KeyDownWAB
+    Walk, direction=right, duration=0.7
+*, x=0.255, y=0.218, frequency=1, skip=False, adjust=True
+    KeyDownWAB
+    FlashJump, direction=right
+*, x=0.436, y=0.218, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.63, y=0.218, frequency=1, skip=False, adjust=True
+    FlashJump, direction=right
+*, x=0.81, y=0.218, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.9
+*, x=0.715, y=0.218, frequency=1, skip=False, adjust=True
+    AHU, direction=right
+*, x=0.835, y=0.218, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=left, duration=0.2
+    Fall, distance=0.06
+*, x=0.840, y=0.293, frequency=1, skip=False, adjust=False
+    Wait, duration=0.3
+    Fall, distance=0.035
+*, x=0.138, y=0.149, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.197, y=0.149, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.324, y=0.154, frequency=1, skip=False, adjust=False
+    JaguarRush, direction=right
+*, x=0.44, y=0.085, frequency=1, skip=False, adjust=True
+    Infantry
+    KeyDownWAB
+*, x=0.59, y=0.154, frequency=1, skip=False, adjust=False
+    KeyUpWAB
+    Wait, duration=0.15
+    DrillContainer, direction=right
+*, x=0.707, y=0.154, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.835, y=0.154, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=left, duration=0.2
+*, x=0.835, y=0.218, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.835, y=0.293, frequency=1, skip=False, adjust=False
+    Wait, duration=0.3
+    Fall, distance=0.035

@@ -1,0 +1,32 @@
+*, x=0.222, y=0.371, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.330, y=0.367, frequency=1, skip=False, adjust=False
+    KeyUpWAB
+    AHU, direction=right
+    KeyDownWAB
+*, x=0.443, y=0.371, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.548, y=0.367, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.774, y=0.371, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.873, y=0.367, frequency=1, skip=False, adjust=True
+    JaguarRush, direction=left
+    Wait, duration=0.7
+*, x=0.760, y=0.317, frequency=1, skip=False, adjust=False
+*, x=0.65, y=0.281, frequency=1, skip=False, adjust=True
+    ErdaShower
+*, x=0.56, y=0.262, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=left, duration=1
+*, x=0.484, y=0.262, frequency=1, skip=False, adjust=False
+    KeyUpWAB
+    DrillContainer, direction=left
+*, x=0.380, y=0.253, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=left, duration=1
+*, x=0.271, y=0.253, frequency=1, skip=False, adjust=True
+    KeyUpWAB
+    Infantry
+    KeyDownWAB
+*, x=0.271, y=0.303, frequency=1, skip=False, adjust=False

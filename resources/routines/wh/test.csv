@@ -1,0 +1,41 @@
+
+@, label=L1
+*, x=0.182, y=0.327, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, orientation=right, jump=False
+*, x=0.333, y=0.327, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.491, y=0.327, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.642, y=0.327, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.824, y=0.327, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, orientation=left, jump=False
+
+@, label=L2
+*, x=0.836, y=0.226, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, orientation=left, jump=False
+*, x=0.704, y=0.226, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.553, y=0.226, frequency=1, skip=False, adjust=False
+    Teleport, direction=up, orientation=left, jump=False
+    Buff
+*, x=0.440, y=0.226, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.314, y=0.226, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.145, y=0.226, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, orientation=right, jump=False
+
+@, label=L3
+*, x=0.101, y=0.119, frequency=1, skip=False, adjust=False
+    FlashJump, direction=right
+*, x=0.245, y=0.119, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.384, y=0.101, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.509, y=0.101, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.667, y=0.119, frequency=1, skip=False, adjust=False
+    WAB
+*, x=0.811, y=0.126, frequency=1, skip=False, adjust=False
+    FlashJump, direction=left

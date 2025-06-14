@@ -1,0 +1,25 @@
+*, x=0.281, y=0.170, frequency=1, skip=False, adjust=False
+    ErdaShower
+    JumpSplashF, direction=right
+*, x=0.402, y=0.170, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.518, y=0.170, frequency=1, skip=False, adjust=False
+    RockAndShopTopAdjust, x=0.527, y=0.071
+    JumpSplashF, direction=right
+*, x=0.65, y=0.170, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.750, y=0.170, frequency=1, skip=False, adjust=True
+    Infantry
+*, x=0.750, y=0.071, frequency=1, skip=False, adjust=True
+    BotsNTots
+*, x=0.7, y=0.071, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=left
+*, x=0.576, y=0.071, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=left
+*, x=0.455, y=0.071, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=left
+*, x=0.326, y=0.071, frequency=1, skip=False, adjust=False
+    RM7
+    SplashF, direction=left
+*, x=0.286, y=0.071, frequency=1, skip=False, adjust=True
+    Fall, distance=0.035

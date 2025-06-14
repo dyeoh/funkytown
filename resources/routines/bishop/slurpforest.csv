@@ -1,0 +1,38 @@
+*, x=0.401, y=0.096, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.561, y=0.096, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+    Teleport, direction=down, jump=False
+*, x=0.561, y=0.185, frequency=1, skip=False, adjust=False
+    Fountain
+    BigBang, jump=False
+*, x=0.726, y=0.185, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.61, y=0.185, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+    Teleport, direction=left, jump=False
+*, x=0.433, y=0.217, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.274, y=0.217, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.274, y=0.312, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.408, y=0.312, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.439, y=0.312, frequency=1, skip=False, adjust=True
+    Teleport, direction=right, jump=False
+*, x=0.554, y=0.287, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.701, y=0.287, frequency=1, skip=False, adjust=False
+    ErdaShower
+    BigBang, jump=False
+*, x=0.726, y=0.389, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.599, y=0.389, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.478, y=0.389, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.376, y=0.389, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.280, y=0.389, frequency=1, skip=False, adjust=True
+    BigBang, jump=False

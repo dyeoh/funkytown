@@ -1,0 +1,30 @@
+*, x=0.282, y=0.233, frequency=1, skip=False, adjust=True
+    SuddenRaid, direction=right
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.385, y=0.233, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=right, jump=True
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.56, y=0.233, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.71, y=0.233, frequency=1, skip=False, adjust=True
+    Wait, duration=0.3
+*, x=0.67, y=0.233, frequency=1, skip=False, adjust=True
+    PressUp
+*, x=0.27, y=0.122, frequency=1, skip=False, adjust=False
+    Wait, duration=0.2
+    ShadowAssault, direction=right, jump=True
+*, x=0.43, y=0.122, frequency=1, skip=False, adjust=True
+    ErdaShower, direction=down, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.585, y=0.122, frequency=1, skip=False, adjust=True
+    CruelStab, direction=right, attacks=2, repetitions=1
+    DarkFlare, direction=left
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.735, y=0.122, frequency=1, skip=False, adjust=False
+    Fall, distance=0.035
+*, x=0.739, y=0.233, frequency=1, skip=False, adjust=True
+    ShadowAssault, direction=left, jump=True
+*, x=0.588, y=0.233, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.424, y=0.233, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None

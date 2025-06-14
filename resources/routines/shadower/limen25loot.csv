@@ -1,0 +1,36 @@
+*, x=0.301, y=0.399, frequency=1, skip=False, adjust=True
+    ErdaShower, direction=right, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.487, y=0.399, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=left, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.658, y=0.399, frequency=1, skip=False, adjust=False
+*, x=0.731, y=0.399, frequency=1, skip=False, adjust=True
+    LongRope
+*, x=0.731, y=0.171, frequency=1, skip=False, adjust=False
+    CruelStab, direction=left, attacks=1, repetitions=1
+*, x=0.71, y=0.171, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.694, y=0.223, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=right
+    Walk, direction=right, duration=0.3
+*, x=0.751, y=0.223, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.3
+*, x=0.71, y=0.223, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.705, y=0.295, frequency=1, skip=False, adjust=False
+    CruelStab, direction=right, attacks=1, repetitions=1
+    Walk, direction=right, duration=0.5
+    Walk, direction=left, duration=1
+    JumpDown
+*, x=0.705, y=0.399, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=right
+*, x=0.513, y=0.399, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=right
+    Walk, direction=right, duration=0.6
+*, x=0.371, y=0.399, frequency=1, skip=False, adjust=True
+    Rope
+*, x=0.321, y=0.301, frequency=1, skip=False, adjust=False
+    CruelStab, direction=left, attacks=1, repetitions=1
+    Walk, direction=left, duration=1
+    JumpDown
