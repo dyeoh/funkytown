@@ -1,0 +1,71 @@
+*, x=0.270, y=0.249, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+*, x=0.346, y=0.249, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.430, y=0.249, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.523, y=0.249, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.612, y=0.249, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.696, y=0.249, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+    Walk, direction=right, duration=1
+    Wait, duration=1
+*, x=0.685, y=0.249, frequency=1, skip=False, adjust=True
+    PressUp
+*, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus
+    BigBang, jump=False
+*, x=0.367, y=0.135, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.456, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus
+    BigBang, jump=False
+*, x=0.544, y=0.135, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+*, x=0.667, y=0.139, frequency=1, skip=False, adjust=False
+    SolJanus
+    BigBang, jump=False
+*, x=0.675, y=0.135, frequency=1, skip=False, adjust=True
+    Teleport, direction=right, jump=False
+*, x=0.755, y=0.139, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=1.5
+    Wait, duration=1
+*, x=0.68, y=0.194, frequency=1, skip=False, adjust=False
+    Fountain
+    Walk, direction=left, duration=1.3
+*, x=0.561, y=0.194, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.489, y=0.194, frequency=1, skip=False, adjust=False
+    ErdaShower
+    BigBang, jump=False
+*, x=0.418, y=0.194, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+    Walk, direction=left, duration=1
+    Teleport, direction=left, jump=False
+*, x=0.27, y=0.194, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+    Teleport, direction=up, jump=False
+*, x=0.27, y=0.139, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+    Teleport, direction=up, jump=False
+*, x=0.27, y=0.080, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.371, y=0.080, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.4, y=0.080, frequency=1, skip=False, adjust=True
+    BigBang, jump=False
+*, x=0.557, y=0.080, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+    Wait, duration=1
+*, x=0.557, y=0.139, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.557, y=0.194, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.557, y=0.253, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.489, y=0.253, frequency=1, skip=False, adjust=False
+    BigBang, jump=False
+*, x=0.414, y=0.253, frequency=1, skip=False, adjust=False
+    BigBang, jump=False

@@ -65,7 +65,7 @@ def step(direction, target):
             press(Key.JUMP, 3)
         elif direction == 'up':
             press(Key.JUMP, 1)
-    press(Key.TELEPORT, 1, down_time=utils.rand_float(0.15, 0.2))
+    press(Key.TELEPORT, num_presses)
 
 
 class Adjust(Command):
@@ -141,12 +141,12 @@ class Buff(Command):
         #  Key.HOLY_SYMBOL  ]
         now = time.time()
         if self.wealth == 0 or now - self.wealth \
-            > 7210:
+            > 30.5 * 60:
             time.sleep(0.5)
-            press(Key.WEALTH, 2, down_time=0.2)
+            press(Key.WEALTH, 2, down_time=0.1)
             self.wealth = now
         if self.union_meso == 0 or now - self.union_meso \
-            > 30.5 * 60:
+            > 30.7 * 60:
             press(Key.UNION_MESO, 2, down_time=0.1)
             # press(Key.EXP_BUFF, 1, down_time=0.5)
             # press(Key.MUSH_BUFF, 1, down_time=0.5)
@@ -183,6 +183,10 @@ class Buff(Command):
         if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 30:
             press(Key.GENESIS, 2, down_time=0.3)
             self.cd45_buff_time = now
+        
+        if self.cd10min == 0 or now - self.cd10min > 10 * 60:
+            press('d', 2, down_time=0.1)
+            self.cd10min = now
 
         if self.door == 0 or now - self.door > 600:
             press(Key.HEAVENS_DOOR, 2, down_time=0.1)
@@ -219,7 +223,7 @@ class Teleport(Command):
         if self.direction == 'up':
             key_down(self.direction)
             time.sleep(0.05)
-        press(Key.TELEPORT, 1, down_time=utils.rand_float(0.15, 0.2))
+        press(Key.TELEPORT, num_presses)
         key_up(self.direction)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
