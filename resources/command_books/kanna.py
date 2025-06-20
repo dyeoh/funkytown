@@ -313,7 +313,7 @@ class Yaksha(Command):
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd > 31:
+        if self.cd == 0 or now - self.cd > 40:
             press(Key.BALANCE, 2)
             if self.direction:
                 press(self.direction, 1, down_time=0.1, up_time=0.05)
