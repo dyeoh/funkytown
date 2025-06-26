@@ -1,0 +1,53 @@
+*, x=0.269, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.424, y=0.233, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpHookBomber, direction=right
+*, x=0.584, y=0.233, frequency=1, skip=False, adjust=True
+    JumpHookBomber, direction=right
+    Walk, direction=left, duration=0.6
+*, x=0.675, y=0.233, frequency=1, skip=False, adjust=True
+    PressUp
+*, x=0.298, y=0.122, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpHookBomber, direction=right
+*, x=0.457, y=0.122, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=1.2
+    Walk, direction=right, duration=0.7
+    ErdaShower
+    JumpHookBomber, direction=right
+*, x=0.60, y=0.122, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.61, y=0.122, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.3
+    JumpHookBomber, direction=right
+*, x=0.747, y=0.122, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=1.5
+*, x=0.661, y=0.176, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.7
+    Walk, direction=left, duration=0.7
+    JumpHookBomber, direction=left
+*, x=0.473, y=0.176, frequency=1, skip=False, adjust=True
+    JumpHookBomber, direction=left
+*, x=0.31, y=0.176, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.7
+    Walk, direction=right, duration=0.7
+    Rope
+*, x=0.27, y=0.065, frequency=1, skip=False, adjust=True
+    JumpHookBomber, direction=right
+*, x=0.433, y=0.065, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=right
+*, x=0.543, y=0.065, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.543, y=0.122, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.7
+    Walk, direction=right, duration=0.55
+    Wait, duration=0.2
+    JumpDown
+*, x=0.543, y=0.176, frequency=1, skip=False, adjust=False
+    Wait, duration=0.2
+    JumpDown
+*, x=0.543, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=left
+*, x=0.380, y=0.233, frequency=1, skip=False, adjust=False
+    JumpHookBomber, direction=left

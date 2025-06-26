@@ -276,7 +276,8 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, down_time=utils.rand_float(0.12, 0.15))
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.15, 0.2))
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.15, 0.2))
         key_up(self.direction)
         time.sleep(0.05)
 
@@ -286,8 +287,8 @@ class FlashJumpCruelStab(Command):
             time.sleep(0.05)
         
         
-        press(Key.CRUEL_STAB, 1, down_time=utils.rand_float(0.12, 0.25))
-        press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.12, 0.25))
+        press(Key.CRUEL_STAB, 1, down_time=utils.rand_float(0.25, 0.3))
+        press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.25, 0.3))
         # key_down(Key.CRUEL_STAB)
         # key_down(Key.MESO_EXPLOSION)
         # time.sleep(0.2)

@@ -215,11 +215,11 @@ class FlashJump(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.2)
-        press(Key.FLASH_JUMP, 1)
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
         if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
         else:
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
         key_up(self.direction)
 
 
@@ -259,11 +259,10 @@ class JumpHookBomber(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.1)
-        press(Key.FLASH_JUMP, 1)
-        press(Key.FLASH_JUMP, 1)
+        press(Key.FLASH_JUMP, 2)
         press(Key.HOOK_BOMBER, 1, down_time=0.35)
         key_up(self.direction)
-        time.sleep(0.3)
+        time.sleep(0.4)
 
 class HookBomber(Command):
 
