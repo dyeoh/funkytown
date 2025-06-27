@@ -121,14 +121,14 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.45)
+                        press(Key.ROPE, 2, down_time=0.7)
                         time.sleep(1)
                     else:
                         key_down('down')
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.7)
+                        time.sleep(0.05)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -168,33 +168,31 @@ class Buff(Command):
         if self.falcon == 0 or now - self.falcon \
             > 8:
             press(Key.FALCONS_HONOR, 2, down_time=0.2)
-            time.sleep(0.5)
+            time.sleep(0.3)
             self.falcon = now
 
         if self.tachyon == 0 or now - self.tachyon \
             > 10:
             if(auto_tachyon_enabled == True):
                 press(Key.TACHYON_SLASH, 2, down_time=0.2)
-                time.sleep(0.4)
+                time.sleep(0.3)
             self.tachyon = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
             press(Key.SENGOKU_ALLY, 2, down_time=0.3)
             press(Key.SUMMERS_RAIN, 1, down_time=0.3)
-            time.sleep(0.7)
+            time.sleep(0.2)
             self.cd120_buff_time = now
         
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
             press(Key.AURA_WEAPON, 1, down_time=0.3)
-            time.sleep(0.3)
             self.cdaura_weapon = now
         
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
             press(Key.GOD_OF_BLADES, 1, down_time=0.3)
-            time.sleep(0.7)
             self.cd90_buff_time = now
 
         if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time \
@@ -230,7 +228,7 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=0.4)
+        press(Key.ROPE, 4, down_time=0.25)
         time.sleep(1)
 
 class JumpRaiSanrenzan(Command):
@@ -244,13 +242,11 @@ class JumpRaiSanrenzan(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.2)
-        # press(Key.FLASH_JUMP, 2)
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
-        press(Key.RAI_SANRENZAN, 2)
+        time.sleep(0.1)
+        press(Key.FLASH_JUMP, 2)
+        press(Key.RAI_SANRENZAN, self.attacks)
         key_up(self.direction)
-        time.sleep(0.35)
+        time.sleep(0.3)
 
 class RaiSanrenzan(Command):
 

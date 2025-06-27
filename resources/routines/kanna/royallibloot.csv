@@ -26,7 +26,7 @@
 *, x=0.253, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus
     Shikigami, direction=left, attacks=2, repetitions=1, jump=False
-    Walk, direction=left, duration=0.8
+    Walk, direction=left, duration=0.5
 *, x=0.163, y=0.229, frequency=1, skip=False, adjust=True
     Teleport, direction=up, jump=False
 *, x=0.163, y=0.139, frequency=1, skip=False, adjust=False
