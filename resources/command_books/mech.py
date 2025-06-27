@@ -27,6 +27,7 @@ class Key:
     HEX = 'a'
     MECHA_CARRIER = 't'
     MFL = 'e'
+    ROLL_DICE = '0'
 
     # Skills
 
@@ -37,6 +38,9 @@ class Key:
     ROCK_N_SHOCK = 'f'
     RM7 = 's'
     BOTS_N_TOTS = 'q'
+    SOL_JANUS = '9'
+    MICRO_MISSILES = 'r'
+    GROUND_ZERO = 'v'
 
     #Potions
     UNION_MESO = '7'
@@ -119,7 +123,7 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.5)
+                        press(Key.ROPE, 2, down_time=0.6)
                         time.sleep(0.5)
                     else:
                         key_down('down')
@@ -141,6 +145,7 @@ class Buff(Command):
         self.cd80_buff_time = 0
         self.cd250_buff_time = 0
         self.cd180_buff_time = 0
+        self.cd360_buff_time = 0
         # self.cd240_buff_time = 0
         # self.cd900_buff_time = 0
         # self.decent_buff_time = 0
@@ -171,6 +176,7 @@ class Buff(Command):
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
+            press(Key.ROLL_DICE, 2, down_time=0.4)
             # press(Key.SPIDER_EYE, 2, down_time=0.4)
             # press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
             self.cd250_buff_time = now
@@ -180,6 +186,12 @@ class Buff(Command):
             press(Key.MECHA_CARRIER, 2, down_time=0.4)
             press(Key.MFL, 2, down_time=0.4)
             self.cd180_buff_time = now
+
+        if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
+            > 360:
+            press(Key.GROUND_ZERO, 2, down_time=0.4)
+            time.sleep(5)
+            self.cd360_buff_time = now
         
       
             
@@ -379,6 +391,40 @@ class ErdaShower(Command):
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=0.2)
             self.cd60_buff_time = now
+
+class SolJanus(Command):
+
+    """x 
+    Impale in a given direction, jumping if specified. Adds the player's position
+    to the current Layout if necessary.
+    """
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd \
+            > 25:
+            press(Key.SOL_JANUS, 2, down_time=0.2)
+            self.cd = now
+
+class MicroMissiles(Command):
+
+    """x 
+    Impale in a given direction, jumping if specified. Adds the player's position
+    to the current Layout if necessary.
+    """
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd \
+            > 25:
+            press(Key.MICRO_MISSILES, 2, down_time=0.2)
+            self.cd = now
 
 class Infantry(Command):
 

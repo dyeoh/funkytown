@@ -124,7 +124,7 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.45)
+                        press(Key.ROPE, 2, down_time=0.8)
                         time.sleep(1)
                     else:
                         key_down('down')
@@ -173,13 +173,13 @@ class Buff(Command):
         if self.shield == 0 or now - self.shield \
             > 6:
             press(Key.SHIELD_CHASING, 2, down_time=0.2)
-            time.sleep(0.6)
+            time.sleep(0.5)
             self.shield = now
 
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
             press(Key.THOUSAND_SWORD, 2, down_time=0.2)
-            time.sleep(0.6)
+            time.sleep(0.5)
             self.thousand_sword_cd = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
@@ -255,7 +255,8 @@ class JumpMoonlightSlash(Command):
         key_down(self.direction)
         time.sleep(0.15)
         # press(Key.FLASH_JUMP, 2)
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08), up_time=0.2)
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
         press(Key.MOONLIGHT_SLASH, 2)
         key_up(self.direction)
@@ -330,7 +331,7 @@ class SolJanus(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd \
-            > 60:
+            > 0:
             press(Key.SOL_JANUS, 2, down_time=0.2)
             self.cd = now
 

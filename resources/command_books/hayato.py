@@ -168,31 +168,33 @@ class Buff(Command):
         if self.falcon == 0 or now - self.falcon \
             > 8:
             press(Key.FALCONS_HONOR, 2, down_time=0.2)
-            time.sleep(0.3)
+            time.sleep(1)
             self.falcon = now
 
         if self.tachyon == 0 or now - self.tachyon \
             > 10:
             if(auto_tachyon_enabled == True):
                 press(Key.TACHYON_SLASH, 2, down_time=0.2)
-                time.sleep(0.3)
+                time.sleep(0.7)
             self.tachyon = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
             press(Key.SENGOKU_ALLY, 2, down_time=0.3)
             press(Key.SUMMERS_RAIN, 1, down_time=0.3)
-            time.sleep(0.2)
+            time.sleep(1)
             self.cd120_buff_time = now
         
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
             press(Key.AURA_WEAPON, 1, down_time=0.3)
+            time.sleep(0.7)
             self.cdaura_weapon = now
         
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
             press(Key.GOD_OF_BLADES, 1, down_time=0.3)
+            time.sleep(0.7)
             self.cd90_buff_time = now
 
         if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time \
@@ -243,10 +245,10 @@ class JumpRaiSanrenzan(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2)
-        press(Key.RAI_SANRENZAN, self.attacks)
+        press(Key.FLASH_JUMP, 2, down_time=0.1)
+        press(Key.RAI_SANRENZAN, self.attacks, down_time=0.1)
         key_up(self.direction)
-        time.sleep(0.3)
+        time.sleep(0.5)
 
 class RaiSanrenzan(Command):
 
