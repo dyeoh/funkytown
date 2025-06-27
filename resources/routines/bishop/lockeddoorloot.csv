@@ -42,7 +42,8 @@
     BigBang, jump=False
 *, x=0.418, y=0.194, frequency=1, skip=False, adjust=False
     BigBang, jump=False
-    Walk, direction=left, duration=1
+    Walk, direction=left, duration=0.6
+*, x=0.414, y=0.190, frequency=1, skip=False, adjust=True
     Teleport, direction=left, jump=False
 *, x=0.27, y=0.194, frequency=1, skip=False, adjust=True
     BigBang, jump=False
