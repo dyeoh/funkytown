@@ -124,8 +124,8 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.8)
-                        time.sleep(1)
+                        press(Key.ROPE, 2, down_time=1)
+                        time.sleep(1.2)
                     else:
                         key_down('down')
                         time.sleep(0.05)
@@ -255,9 +255,7 @@ class JumpMoonlightSlash(Command):
         key_down(self.direction)
         time.sleep(0.15)
         # press(Key.FLASH_JUMP, 2)
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.01, 0.08))
+        press(Key.FLASH_JUMP, 2)
         press(Key.MOONLIGHT_SLASH, 2)
         key_up(self.direction)
         time.sleep(0.4)

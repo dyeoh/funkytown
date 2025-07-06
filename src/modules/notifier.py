@@ -126,6 +126,7 @@ class Notifier(Configurable):
                     time.sleep(0.2)
                     click((target[0] + 350, target[1]), button='left')
                     time.sleep(5)
+                    self.rune_active = False
                     # press('f12', 1, down_time=0.1)
                     # self._alert('siren')
                 
