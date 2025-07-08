@@ -5,6 +5,7 @@
 *, x=0.596, y=0.343, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.807, y=0.343, frequency=1, skip=False, adjust=True
+    ErdaShower, direction=down, jump=False
     Rope
 *, x=0.807, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus, jump=False
@@ -13,27 +14,29 @@
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.488, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus, jump=False
-    Walk, direction=left, duration=1
+    Walk, direction=left, duration=0.6
 *, x=0.404, y=0.229, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.205, y=0.229, frequency=1, skip=False, adjust=False
-    DarkFlare, direction=left
-    Walk, direction=left, duration=0.5
+    DarkFlare, direction=right
 *, x=0.18, y=0.229, frequency=1, skip=False, adjust=True
     Rope
 *, x=0.151, y=0.139, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=0.5
+    Walk, direction=left, duration=0.6
 *, x=0.096, y=0.139, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.241, y=0.127, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.41, y=0.114, frequency=1, skip=False, adjust=True
+*, x=0.4, y=0.114, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.608, y=0.108, frequency=1, skip=False, adjust=False
+*, x=0.59, y=0.108, frequency=1, skip=False, adjust=True
+    Wait, duration=0.8
+    Walk, direction=left, duration=0.2
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.819, y=0.120, frequency=1, skip=False, adjust=False
+    Wait, duration=1
     JumpDown
-*, x=0.819, y=0.229, frequency=1, skip=False, adjust=False
+*, x=0.819, y=0.229, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.819, y=0.343, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=left, cs_direction=None
