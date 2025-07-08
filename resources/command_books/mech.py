@@ -123,14 +123,18 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.6)
-                        time.sleep(0.5)
+                        press(Key.ROPE, 2, down_time=1)
+                        if d_y < -0.12:
+                            time.sleep(1.2)
+                        else:
+                            time.sleep(0.9)
+                        
                     else:
                         key_down('down')
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.05)
+                        time.sleep(0.7)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -172,6 +176,7 @@ class Buff(Command):
         if self.cd80_buff_time == 0 or now - self.cd80_buff_time \
             > 80:
             press(Key.HEX, 2, down_time=0.4)
+            time.sleep(0.8)
             self.cd80_buff_time = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
@@ -179,18 +184,20 @@ class Buff(Command):
             press(Key.ROLL_DICE, 2, down_time=0.4)
             # press(Key.SPIDER_EYE, 2, down_time=0.4)
             # press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
+            time.sleep(1)
             self.cd250_buff_time = now
 
         if self.cd180_buff_time == 0 or now - self.cd180_buff_time \
             > 180:
             press(Key.MECHA_CARRIER, 2, down_time=0.4)
             press(Key.MFL, 2, down_time=0.4)
+            time.sleep(0.8)
             self.cd180_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
             > 360:
             press(Key.GROUND_ZERO, 2, down_time=0.4)
-            time.sleep(5)
+            time.sleep(6)
             self.cd360_buff_time = now
         
       
@@ -221,8 +228,8 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 2, down_time=0.8)
-        # time.sleep(0.5)
+        press(Key.ROPE, 1, down_time=0.4)
+        time.sleep(1)
 
 class Dash(Command):
 
@@ -288,11 +295,11 @@ class RockAndShopDoubleTopAdjust(Command):
             time.sleep(0.2)
             press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
             key_down('down')
-            time.sleep(0.1)
-            press(Key.JUMP, 1, down_time=0.3)
-            time.sleep(0.4)
-            press(Key.JUMP, 1, down_time=0.3)
-            time.sleep(0.1)
+            time.sleep(0.2)
+            press(Key.JUMP, 1, down_time=0.5)
+            time.sleep(0.8)
+            press(Key.JUMP, 1, down_time=0.5)
+            time.sleep(0.8)
             key_up('down')
             time.sleep(0.4)
             press('left', 1)
@@ -354,11 +361,11 @@ class JumpSplashF(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.1)
-        press(Key.FLASH_JUMP, 1)
-        press(Key.FLASH_JUMP, 1)
+        press(Key.FLASH_JUMP, 2)
         press(Key.SPLASH_F, 1, down_time=0.35)
         press(Key.HOMING_MISSILE, 1, down_time=0.25)
         key_up(self.direction)
+        time.sleep(0.4)
 
 class SplashF(Command):
 
@@ -435,6 +442,7 @@ class Infantry(Command):
 
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=0.1)
+        time.sleep(0.7)
 
 class PressUp(Command):
     """Uses 'Up' once."""
@@ -448,6 +456,7 @@ class JumpDown(Command):
 
     def main(self):
         key_down('down')
-        time.sleep(0.1)
-        press(Key.JUMP, 1, down_time=0.3)
+        time.sleep(0.2)
+        press(Key.JUMP, 1, down_time=0.4)
         key_up('down')
+        time.sleep(0.4)

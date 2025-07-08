@@ -1,0 +1,44 @@
+*, x=0.18, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+    Wait, duration=0.6
+    Walk, direction=left, duration=0.2
+    JumpSplashF, direction=right
+*, x=0.299, y=0.239, frequency=1, skip=False, adjust=False
+    RM7
+    JumpSplashF, direction=right
+*, x=0.411, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.457, y=0.239, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=right
+*, x=0.599, y=0.239, frequency=1, skip=False, adjust=True
+    Infantry
+    RockAndShopDoubleTopAdjust, x=0.599, y=0.188
+*, x=0.655, y=0.244, frequency=1, skip=False, adjust=True
+*, x=0.695, y=0.244, frequency=1, skip=False, adjust=True
+    Rope
+    Wait, duration=0.3
+*, x=0.706, y=0.091, frequency=1, skip=False, adjust=True
+*, x=0.766, y=0.091, frequency=1, skip=False, adjust=True
+    BotsNTots
+    JumpDown
+*, x=0.766, y=0.142, frequency=1, skip=False, adjust=False
+    Wait, duration=0.3
+    SolJanus
+*, x=0.766, y=0.142, frequency=1, skip=False, adjust=False
+    Wait, duration=1
+    Walk, direction=left, duration=0.2
+    Wait, duration=0.2
+*, x=0.71, y=0.142, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.69, y=0.188, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.695, y=0.244, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=left
+*, x=0.558, y=0.244, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=left
+*, x=0.416, y=0.239, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.3
+*, x=0.376, y=0.239, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=left
+*, x=0.254, y=0.239, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
