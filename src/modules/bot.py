@@ -313,140 +313,84 @@ class Bot(Configurable):
 
     def update_program(self, force=False):
         """
-        Sets up SSH agent and adds SSH key like autogit.bat before git operations.
-        Checks for git changes and only restarts if there are changes.
+        Checks for git changes using GitPython and only restarts if there are incoming changes from remote.
         """
 
         utils.print_separator()
-        print('[~] Checking for git changes and setting up SSH:')
+        print('[~] Checking for git changes using GitPython:')
         
-        # Get current directory and set up SSH key path like autogit.bat
+        # Get current directory and project root
         current_dir = os.path.dirname(os.path.abspath(__file__))
         project_root = os.path.dirname(os.path.dirname(current_dir))  # Go up two levels to project root
         key_file = os.path.join(project_root, 'id_ed25519')
         
-        # Set up SSH agent and add key first (similar to autogit.bat)
-        ssh_env = os.environ.copy()
-        try:
-            # On Windows, use Git Bash to start SSH agent like autogit.bat
-            git_bash_path = r"C:\Program Files\Git\bin\bash.exe"
-            
-            if os.path.exists(git_bash_path):
-                print(f" -  Using Git Bash: {git_bash_path}")
-                
-                # Create a script similar to autogit.bat but for SSH setup only
-                bash_script = f'eval $(ssh-agent); ssh-add "{key_file.replace(os.sep, "/")}"'
-                print(f" -  Running bash script: {bash_script}")
-                
-                result = subprocess.run([git_bash_path, '-c', bash_script], 
-                                      capture_output=True, text=True, cwd=project_root)
-                
-                print(f" -  Git Bash stdout: {result.stdout}")
-                if result.stderr:
-                    print(f" -  Git Bash stderr: {result.stderr}")
-                print(f" -  Git Bash return code: {result.returncode}")
-                
-                if result.returncode == 0:
-                    print(f" -  Successfully set up SSH agent via Git Bash")
-                else:
-                    print(f" !  Failed to set up SSH agent via Git Bash")
-                    
-            else:
-                print(f" !  Git Bash not found at: {git_bash_path}")
-                print(" !  Falling back to direct SSH setup...")
-                
-                # Fallback: try direct ssh-agent without shell=True
-                result = subprocess.run(['ssh-agent'], capture_output=True, text=True)
-                print(f" -  Direct SSH agent stdout: {result.stdout}")
-                if result.stderr:
-                    print(f" -  Direct SSH agent stderr: {result.stderr}")
-                print(f" -  Direct SSH agent return code: {result.returncode}")
-                
-                if result.returncode == 0:
-                    # Parse environment variables from output
-                    for line in result.stdout.split('\n'):
-                        if '=' in line and ('SSH_AUTH_SOCK' in line or 'SSH_AGENT_PID' in line):
-                            key, value = line.split('=', 1)
-                            value = value.rstrip(';').strip('"\'')
-                            ssh_env[key] = value
-                            print(f" -  Set environment variable: {key}={value}")
-                    
-                    # Add SSH key to agent
-                    if os.path.exists(key_file):
-                        print(f" -  Adding SSH key to agent: {key_file}")
-                        add_result = subprocess.run(['ssh-add', key_file], env=ssh_env, capture_output=True, text=True)
-                        print(f" -  ssh-add stdout: {add_result.stdout}")
-                        if add_result.stderr:
-                            print(f" -  ssh-add stderr: {add_result.stderr}")
-                        print(f" -  ssh-add return code: {add_result.returncode}")
-                        
-                        if add_result.returncode == 0:
-                            print(f" -  Successfully added SSH key: {key_file}")
-                        else:
-                            print(f" !  Failed to add SSH key: {key_file}")
-                    else:
-                        print(f" !  SSH key not found: {key_file}")
-                else:
-                    print(" !  Failed to start SSH agent")
-                    
-        except Exception as e:
-            print(f" !  Error setting up SSH: {e}")
-            import traceback
-            print(f" !  Stack trace: {traceback.format_exc()}")
-
-        # Now check for incoming changes from remote only
+        # Use GitPython for git operations
         try:
             import git
+            
+            # Set up SSH environment for git operations
+            ssh_env = os.environ.copy()
+            ssh_env['GIT_SSH_COMMAND'] = f'ssh -i "{key_file}" -o StrictHostKeyChecking=no'
+            
+            # Initialize repository
             repo = git.Repo(project_root)
+            
+            # Get current branch
+            current_branch = repo.active_branch.name
+            print(f" -  Current branch: {current_branch}")
+            print(f" -  Using SSH key: {key_file}")
             
             # Check for incoming changes from remote
             has_incoming_changes = False
             try:
-                # Get current branch
-                current_branch = repo.active_branch.name
-                
-                # Fetch latest from remote (this doesn't change local files)
-                origin = repo.remotes.origin
-                fetch_info = origin.fetch()
-                
-                # Check if there are commits behind origin
-                commits_behind = list(repo.iter_commits(f'{current_branch}..origin/{current_branch}'))
-                has_incoming_changes = len(commits_behind) > 0
-                
-                print(f" -  Commits behind origin: {len(commits_behind)}")
-                if has_incoming_changes:
-                    print(" -  There are incoming changes from remote")
+                # Set environment for git operations with SSH key
+                with repo.git.custom_environment(**ssh_env):
+                    # Fetch latest from remote
+                    origin = repo.remotes.origin
+                    print(f" -  Fetching from remote...")
+                    fetch_info = origin.fetch()
+                    print(f" -  Fetch completed")
                     
-                    # Check if changes are only in control folder
-                    control_only_changes = True
-                    for commit in commits_behind:
-                        for item in commit.stats.files:
-                            # Check if the file is NOT in the control folder
-                            if not item.startswith('control/') and not item.startswith('control\\'):
-                                control_only_changes = False
-                                print(f" -  Found non-control change: {item}")
+                    # Check if there are commits behind origin
+                    commits_behind = list(repo.iter_commits(f'{current_branch}..origin/{current_branch}'))
+                    has_incoming_changes = len(commits_behind) > 0
+                    
+                    print(f" -  Commits behind origin: {len(commits_behind)}")
+                    
+                    if has_incoming_changes:
+                        print(" -  There are incoming changes from remote")
+                        
+                        # Check if changes are only in control folder
+                        control_only_changes = True
+                        for commit in commits_behind:
+                            for item in commit.stats.files:
+                                # Check if the file is NOT in the control folder
+                                if not item.startswith('control/') and not item.startswith('control\\'):
+                                    control_only_changes = False
+                                    print(f" -  Found non-control change: {item}")
+                                    break
+                            if not control_only_changes:
                                 break
-                        if not control_only_changes:
-                            break
-                    
-                    if control_only_changes:
-                        print(" -  All changes are in control folder - skipping restart")
-                        has_incoming_changes = False
+                        
+                        if control_only_changes:
+                            print(" -  All changes are in control folder - skipping restart")
+                            has_incoming_changes = False
+                        else:
+                            print(" -  Changes include files outside control folder - restart needed")
                     else:
-                        print(" -  Changes include files outside control folder - restart needed")
-                else:
-                    print(" -  No incoming changes from remote")
+                        print(" -  No incoming changes from remote")
                     
             except Exception as e:
                 print(f" !  Error checking for incoming changes: {e}")
                 # Check if it's a git authentication or remote access issue
                 if "exit code(128)" in str(e) or "Could not read from remote repository" in str(e):
-                    print(" !  Git authentication or remote access still failed after SSH setup")
+                    print(" !  Git authentication or remote access failed")
                     print(" !  This may indicate:")
                     print(" !    - SSH key is not properly configured for this repository")
                     print(" !    - SSH key passphrase required but not provided")
                     print(" !    - Remote repository URL is incorrect")
                     print(" !    - Network connectivity issues")
+                    print(" !  Try running 'git fetch' manually to test your git setup")
                 else:
                     print(" !  Failed to check for updates - unable to determine if restart is needed")
                 return
@@ -467,7 +411,7 @@ class Bot(Configurable):
             
             # Check for specific git/SSH errors
             if "exit code(128)" in error_msg or "Could not read from remote repository" in error_msg:
-                print(" !  Git authentication or remote access failed even after SSH setup")
+                print(" !  Git authentication or remote access failed")
                 print(" !  This indicates a more fundamental issue with:")
                 print(" !    - SSH key configuration")
                 print(" !    - Repository access permissions")
@@ -495,7 +439,7 @@ class Bot(Configurable):
             print('[~] New instance started, shutting down current instance...')
             time.sleep(1)
             
-            # Exit the current instance
+            # Shutdown current instance
             os._exit(0)
         except Exception as e:
             print(f" !  Error restarting program: {e}")
