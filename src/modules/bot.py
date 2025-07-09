@@ -314,6 +314,7 @@ class Bot(Configurable):
     def update_program(self, force=False):
         """
         Checks for git changes using GitPython and only restarts if there are incoming changes from remote.
+        Returns status string for UI feedback.
         """
 
         utils.print_separator()
@@ -379,7 +380,7 @@ class Bot(Configurable):
                             print(" -  Changes include files outside control folder - restart needed")
                     else:
                         print(" -  No incoming changes from remote")
-                    
+                        
             except Exception as e:
                 print(f" !  Error checking for incoming changes: {e}")
                 # Check if it's a git authentication or remote access issue
@@ -393,7 +394,7 @@ class Bot(Configurable):
                     print(" !  Try running 'git fetch' manually to test your git setup")
                 else:
                     print(" !  Failed to check for updates - unable to determine if restart is needed")
-                return
+                return "ERROR"
             
             print(f" -  Incoming changes: {has_incoming_changes}")
             
@@ -401,7 +402,7 @@ class Bot(Configurable):
             if not has_incoming_changes and not force:
                 print('\n[~] No incoming changes detected - skipping restart')
                 print(' -  Repository is up to date')
-                return
+                return "UP_TO_DATE"
             else:
                 print('\n[~] Incoming changes detected - proceeding with restart')
                 
@@ -420,7 +421,7 @@ class Bot(Configurable):
             else:
                 print(" !  Unable to check for updates - git repository may not be initialized")
             print(" !  Skipping update check")
-            return
+            return "ERROR"
         
         # Restart the program
         print('\n[~] Restarting program...')
