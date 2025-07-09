@@ -404,7 +404,67 @@ class Bot(Configurable):
                 print(' -  Repository is up to date')
                 return "UP_TO_DATE"
             else:
-                print('\n[~] Incoming changes detected - proceeding with restart')
+                print('\n[~] Incoming changes detected - proceeding with update')
+                
+                # Fetch and apply the latest changes from remote
+                try:
+                    print(' -  Fetching latest changes from remote...')
+                    with repo.git.custom_environment(**ssh_env):
+                        # Fetch changes from the remote branch
+                        origin = repo.remotes.origin
+                        fetch_info = origin.fetch()
+                        
+                        # Log the fetch results
+                        for info in fetch_info:
+                            print(f" -  Fetch result: {info.note}")
+                        
+                        print(' -  Successfully fetched latest changes')
+                        
+                        # Check if there are local changes
+                        if repo.is_dirty():
+                            print(' -  Local changes detected, preserving control folder changes...')
+                            
+                            # Stash local changes
+                            repo.git.stash('push', '-m', 'Auto-update: preserving local changes')
+                            print(' -  Stashed local changes')
+                        
+                        # Merge the remote changes
+                        print(f' -  Merging origin/{current_branch}...')
+                        try:
+                            repo.git.merge(f'origin/{current_branch}', '--no-ff')
+                            print(' -  Successfully merged remote changes')
+                        except Exception as merge_error:
+                            print(f" !  Merge failed: {merge_error}")
+                            # Try to restore stashed changes if merge fails
+                            if repo.is_dirty():
+                                try:
+                                    repo.git.stash('pop')
+                                    print(' -  Restored stashed changes after merge failure')
+                                except:
+                                    print(' !  Could not restore stashed changes')
+                            raise merge_error
+                        
+                        # If we stashed changes, restore them
+                        if repo.git.stash('list'):
+                            print(' -  Restoring stashed local changes...')
+                            try:
+                                repo.git.stash('pop')
+                                print(' -  Successfully restored local changes')
+                            except Exception as stash_error:
+                                print(f" !  Warning: Could not restore stashed changes: {stash_error}")
+                                print(' -  You may need to manually restore your local control changes')
+                        
+                        # Verify that we're now up to date
+                        commits_behind_after = list(repo.iter_commits(f'{current_branch}..origin/{current_branch}'))
+                        if len(commits_behind_after) == 0:
+                            print(' -  Repository is now up to date')
+                        else:
+                            print(f" !  Warning: Still {len(commits_behind_after)} commits behind after merge")
+                        
+                except Exception as e:
+                    print(f" !  Error fetching/merging changes: {e}")
+                    print(" !  Update failed - program will not restart")
+                    return "ERROR"
                 
         except Exception as e:
             error_msg = str(e)
@@ -423,8 +483,8 @@ class Bot(Configurable):
             print(" !  Skipping update check")
             return "ERROR"
         
-        # Restart the program
-        print('\n[~] Restarting program...')
+        # Apply updates and restart the program
+        print('\n[~] Applying updates and restarting program...')
         time.sleep(2)  # Give user time to see the message
         
         # Get the path to the main script
