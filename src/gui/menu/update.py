@@ -109,7 +109,7 @@ class Update:
             # Show appropriate message based on result
             if update_result == "UP_TO_DATE":
                 messagebox.showinfo(
-                    "Program Up to Date",
+                    "Program Up to Date!",
                     "The program is already up to date.\n\n"
                     "No incoming changes were found from the remote repository.",
                     icon="info"
