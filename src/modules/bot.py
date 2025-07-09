@@ -369,7 +369,18 @@ class Bot(Configurable):
                     print(" -  No incoming changes from remote")
                     
             except Exception as e:
-                print(f" -  Could not check for incoming changes: {e}")
+                print(f" !  Error checking for incoming changes: {e}")
+                # Check if it's a git authentication or remote access issue
+                if "exit code(128)" in str(e):
+                    print(" !  Git authentication or remote access failed")
+                    print(" !  This may be due to:")
+                    print(" !    - SSH key not properly configured")
+                    print(" !    - Remote repository not accessible")
+                    print(" !    - Network connectivity issues")
+                    print(" !  Try running the update with SSH agent setup first")
+                else:
+                    print(" !  Failed to check for updates - unable to determine if restart is needed")
+                return
             
             print(f" -  Incoming changes: {has_incoming_changes}")
             
