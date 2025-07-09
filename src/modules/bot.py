@@ -428,21 +428,23 @@ class Bot(Configurable):
                             repo.git.stash('push', '-m', 'Auto-update: preserving local changes')
                             print(' -  Stashed local changes')
                         
-                        # Merge the remote changes
-                        print(f' -  Merging origin/{current_branch}...')
+                        # Rebase onto the remote changes (creates clean linear history)
+                        print(f' -  Rebasing onto origin/{current_branch}...')
                         try:
-                            repo.git.merge(f'origin/{current_branch}', '--no-ff')
-                            print(' -  Successfully merged remote changes')
-                        except Exception as merge_error:
-                            print(f" !  Merge failed: {merge_error}")
-                            # Try to restore stashed changes if merge fails
-                            if repo.is_dirty():
-                                try:
+                            repo.git.rebase(f'origin/{current_branch}')
+                            print(' -  Successfully rebased onto remote changes')
+                        except Exception as rebase_error:
+                            print(f" !  Rebase failed: {rebase_error}")
+                            # Abort the rebase and try to restore stashed changes
+                            try:
+                                repo.git.rebase('--abort')
+                                print(' -  Aborted rebase')
+                                if repo.git.stash('list'):
                                     repo.git.stash('pop')
-                                    print(' -  Restored stashed changes after merge failure')
-                                except:
-                                    print(' !  Could not restore stashed changes')
-                            raise merge_error
+                                    print(' -  Restored stashed changes after rebase failure')
+                            except:
+                                print(' !  Could not abort rebase or restore stashed changes')
+                            raise rebase_error
                         
                         # If we stashed changes, restore them
                         if repo.git.stash('list'):
@@ -459,10 +461,10 @@ class Bot(Configurable):
                         if len(commits_behind_after) == 0:
                             print(' -  Repository is now up to date')
                         else:
-                            print(f" !  Warning: Still {len(commits_behind_after)} commits behind after merge")
+                            print(f" !  Warning: Still {len(commits_behind_after)} commits behind after rebase")
                         
                 except Exception as e:
-                    print(f" !  Error fetching/merging changes: {e}")
+                    print(f" !  Error fetching/rebasing changes: {e}")
                     print(" !  Update failed - program will not restart")
                     return "ERROR"
                 
