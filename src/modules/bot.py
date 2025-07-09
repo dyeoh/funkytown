@@ -347,6 +347,24 @@ class Bot(Configurable):
                 print(f" -  Commits behind origin: {len(commits_behind)}")
                 if has_incoming_changes:
                     print(" -  There are incoming changes from remote")
+                    
+                    # Check if changes are only in control folder
+                    control_only_changes = True
+                    for commit in commits_behind:
+                        for item in commit.stats.files:
+                            # Check if the file is NOT in the control folder
+                            if not item.startswith('control/') and not item.startswith('control\\'):
+                                control_only_changes = False
+                                print(f" -  Found non-control change: {item}")
+                                break
+                        if not control_only_changes:
+                            break
+                    
+                    if control_only_changes:
+                        print(" -  All changes are in control folder - skipping restart")
+                        has_incoming_changes = False
+                    else:
+                        print(" -  Changes include files outside control folder - restart needed")
                 else:
                     print(" -  No incoming changes from remote")
                     
