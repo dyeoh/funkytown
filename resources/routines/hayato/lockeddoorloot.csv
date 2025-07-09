@@ -20,7 +20,7 @@
 *, x=0.557, y=0.135, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=0.3
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.662, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.65, y=0.135, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=right, attacks=3
 *, x=0.764, y=0.135, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=1.5
