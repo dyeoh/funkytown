@@ -111,7 +111,7 @@ class Adjust(Command):
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.7)
+                        time.sleep(1.5)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -216,9 +216,7 @@ class JumpDivineCharge(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.15)
-        # press(Key.FLASH_JUMP, 2)
-        press(Key.FLASH_JUMP, 1)
-        press(Key.FLASH_JUMP, 1)
+        press(Key.FLASH_JUMP, 2, down_time=0.08)
         press(Key.DIVINE_CHARGE, 2)
         key_up(self.direction)
         time.sleep(0.6)
