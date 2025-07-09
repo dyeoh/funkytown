@@ -9,7 +9,7 @@
 *.userosscache
 *.sln.docstates
 test
-.env*
+.env
 id_ed25519*
 
 # User-specific files (MonoDevelop/Xamarin Studio)

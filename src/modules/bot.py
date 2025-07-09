@@ -30,6 +30,8 @@ RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
 ARDENT = cv2.imread('assets/ardent.png', 0)
 
+RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
+
 
 class Bot(Configurable):
     """A class that interprets and executes user-defined routines."""
@@ -533,8 +535,7 @@ async def runesolver3():
     sendjson = {
         'image': img.tolist()
     }
-    link = 'http://172.16.11.230:8001/'
-    link = link + 'predict'
+    link = RUNE_SOLVER_BASE_URL + '/predict'
     r = requests.post(url=link, json=sendjson)
     json_data = json.loads(r.text)
     print(json_data['prediction'])
