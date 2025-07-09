@@ -27,14 +27,16 @@
 *, x=0.667, y=0.139, frequency=1, skip=False, adjust=False
     SolJanus
     BigBang, jump=False
-*, x=0.675, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.66, y=0.135, frequency=1, skip=False, adjust=True
     Teleport, direction=right, jump=False
 *, x=0.755, y=0.139, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=1.5
     Wait, duration=1
 *, x=0.68, y=0.194, frequency=1, skip=False, adjust=False
     Fountain
-    Walk, direction=left, duration=1.3
+    Walk, direction=left, duration=0.8
+*, x=0.624, y=0.190, frequency=1, skip=False, adjust=True
+    Teleport, direction=left, jump=False
 *, x=0.561, y=0.194, frequency=1, skip=False, adjust=False
     BigBang, jump=False
 *, x=0.489, y=0.194, frequency=1, skip=False, adjust=False
