@@ -2,16 +2,12 @@
 
 import threading
 import time
-import git
 import cv2
 import os
+import subprocess
+import sys
 import numpy as np
-import inspect
-import importlib
-import traceback
-from os.path import splitext, basename
 from src.common import config, utils
-from src.routine import components
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
@@ -21,7 +17,6 @@ import win32gui
 from PIL import ImageGrab
 import requests
 import json
-import pygetwindow
 import asyncio
 import ctypes
 from ctypes import wintypes
@@ -55,7 +50,6 @@ class Bot(Configurable):
         self.rune_active = False
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
-        self.submodules = []
         self.command_book = None            # CommandBook instance
         self.ardent = 0
         # self.module_name = None
@@ -78,7 +72,6 @@ class Bot(Configurable):
         :return:    None
         """
 
-        # self.update_submodules()
         print('\n[~] Started main bot loop')
         self.thread.start()
 
@@ -318,45 +311,155 @@ class Bot(Configurable):
         # else:
         #     print(f" !  Command book '{module_name}' was not loaded")
 
-    def update_submodules(self, force=False):
+    def update_program(self, force=False):
         """
-        Pulls updates from the submodule repositories. If FORCE is True,
-        rebuilds submodules by overwriting all local changes.
+        Sets up SSH agent and adds SSH key like autogit.bat before git operations.
+        Checks for git changes and only restarts if there are changes.
         """
 
         utils.print_separator()
-        print('[~] Retrieving latest submodules:')
-        self.submodules = []
-        repo = git.Repo.init()
-        with open('.gitmodules', 'r') as file:
-            lines = file.readlines()
-            i = 0
-            while i < len(lines):
-                if lines[i].startswith('[') and i < len(lines) - 2:
-                    path = lines[i + 1].split('=')[1].strip()
-                    url = lines[i + 2].split('=')[1].strip()
-                    self.submodules.append(path)
-                    try:
-                        repo.git.clone(url, path)       # First time loading submodule
-                        print(f" -  Initialized submodule '{path}'")
-                    except git.exc.GitCommandError:
-                        sub_repo = git.Repo(path)
-                        if not force:
-                            sub_repo.git.stash()        # Save modified content
-                        sub_repo.git.fetch('origin', 'main')
-                        sub_repo.git.reset('--hard', 'FETCH_HEAD')
-                        if not force:
-                            try:                # Restore modified content
-                                sub_repo.git.checkout('stash', '--', '.')
-                                print(f" -  Updated submodule '{path}', restored local changes")
-                            except git.exc.GitCommandError:
-                                print(f" -  Updated submodule '{path}'")
-                        else:
-                            print(f" -  Rebuilt submodule '{path}'")
-                        sub_repo.git.stash('clear')
-                    i += 3
+        print('[~] Checking for git changes and setting up SSH:')
+        
+        # Get current directory and set up SSH key path like autogit.bat
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.dirname(os.path.dirname(current_dir))  # Go up two levels to project root
+        key_file = os.path.join(project_root, 'id_ed25519')
+        
+        # Check for incoming changes from remote only
+        try:
+            import git
+            repo = git.Repo(project_root)
+            
+            # Check for incoming changes from remote
+            has_incoming_changes = False
+            try:
+                # Get current branch
+                current_branch = repo.active_branch.name
+                
+                # Fetch latest from remote (this doesn't change local files)
+                origin = repo.remotes.origin
+                fetch_info = origin.fetch()
+                
+                # Check if there are commits behind origin
+                commits_behind = list(repo.iter_commits(f'{current_branch}..origin/{current_branch}'))
+                has_incoming_changes = len(commits_behind) > 0
+                
+                print(f" -  Commits behind origin: {len(commits_behind)}")
+                if has_incoming_changes:
+                    print(" -  There are incoming changes from remote")
                 else:
-                    i += 1
+                    print(" -  No incoming changes from remote")
+                    
+            except Exception as e:
+                print(f" -  Could not check for incoming changes: {e}")
+            
+            print(f" -  Incoming changes: {has_incoming_changes}")
+            
+            # Only proceed if there are incoming changes or force is True
+            if not has_incoming_changes and not force:
+                print('\n[~] No incoming changes detected - skipping restart')
+                print(' -  Repository is up to date')
+                return
+            else:
+                print('\n[~] Incoming changes detected - proceeding with restart')
+                
+        except Exception as e:
+            print(f" !  Error checking git status: {e}")
+            print(" -  Proceeding with restart anyway")
+        
+        # Set up SSH agent and add key (similar to autogit.bat)
+        ssh_env = os.environ.copy()
+        try:
+            # On Windows, use Git Bash to start SSH agent like autogit.bat
+            git_bash_path = r"C:\Program Files\Git\bin\bash.exe"
+            
+            if os.path.exists(git_bash_path):
+                print(f" -  Using Git Bash: {git_bash_path}")
+                
+                # Create a script similar to autogit.bat but for SSH setup only
+                bash_script = f'eval $(ssh-agent); ssh-add "{key_file.replace(os.sep, "/")}"'
+                print(f" -  Running bash script: {bash_script}")
+                
+                result = subprocess.run([git_bash_path, '-c', bash_script], 
+                                      capture_output=True, text=True, cwd=project_root)
+                
+                print(f" -  Git Bash stdout: {result.stdout}")
+                if result.stderr:
+                    print(f" -  Git Bash stderr: {result.stderr}")
+                print(f" -  Git Bash return code: {result.returncode}")
+                
+                if result.returncode == 0:
+                    print(f" -  Successfully set up SSH agent via Git Bash")
+                else:
+                    print(f" !  Failed to set up SSH agent via Git Bash")
+                    
+            else:
+                print(f" !  Git Bash not found at: {git_bash_path}")
+                print(" !  Falling back to direct SSH setup...")
+                
+                # Fallback: try direct ssh-agent without shell=True
+                result = subprocess.run(['ssh-agent'], capture_output=True, text=True)
+                print(f" -  Direct SSH agent stdout: {result.stdout}")
+                if result.stderr:
+                    print(f" -  Direct SSH agent stderr: {result.stderr}")
+                print(f" -  Direct SSH agent return code: {result.returncode}")
+                
+                if result.returncode == 0:
+                    # Parse environment variables from output
+                    for line in result.stdout.split('\n'):
+                        if '=' in line and ('SSH_AUTH_SOCK' in line or 'SSH_AGENT_PID' in line):
+                            key, value = line.split('=', 1)
+                            value = value.rstrip(';').strip('"\'')
+                            ssh_env[key] = value
+                            print(f" -  Set environment variable: {key}={value}")
+                    
+                    # Add SSH key to agent
+                    if os.path.exists(key_file):
+                        print(f" -  Adding SSH key to agent: {key_file}")
+                        add_result = subprocess.run(['ssh-add', key_file], env=ssh_env, capture_output=True, text=True)
+                        print(f" -  ssh-add stdout: {add_result.stdout}")
+                        if add_result.stderr:
+                            print(f" -  ssh-add stderr: {add_result.stderr}")
+                        print(f" -  ssh-add return code: {add_result.returncode}")
+                        
+                        if add_result.returncode == 0:
+                            print(f" -  Successfully added SSH key: {key_file}")
+                        else:
+                            print(f" !  Failed to add SSH key: {key_file}")
+                    else:
+                        print(f" !  SSH key not found: {key_file}")
+                else:
+                    print(" !  Failed to start SSH agent")
+                    
+        except Exception as e:
+            print(f" !  Error setting up SSH: {e}")
+            import traceback
+            print(f" !  Stack trace: {traceback.format_exc()}")
+        
+        # After SSH setup, restart the program
+        print('\n[~] SSH setup complete, restarting program...')
+        time.sleep(2)  # Give user time to see the message
+        
+        # Get the path to the main script
+        main_script = os.path.join(project_root, 'main.py')
+        print(f" -  Main script path: {main_script}")
+        print(f" -  Working directory: {project_root}")
+        
+        # Restart the program
+        try:
+            # Use subprocess to start a new instance
+            print(f" -  Starting new instance with: {sys.executable} {main_script}")
+            subprocess.Popen([sys.executable, main_script], cwd=project_root)
+            print('[~] New instance started, shutting down current instance...')
+            time.sleep(1)
+            
+            # Exit the current instance
+            os._exit(0)
+        except Exception as e:
+            print(f" !  Error restarting program: {e}")
+            import traceback
+            print(f" !  Stack trace: {traceback.format_exc()}")
+            print(" !  Please restart the program manually")
 
 async def runesolver3():
     # now=perf_counter()
