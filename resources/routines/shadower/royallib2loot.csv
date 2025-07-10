@@ -1,8 +1,11 @@
 *, x=0.181, y=0.343, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=right, jump=False
+    Wait, duration=0.2
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.386, y=0.343, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.596, y=0.343, frequency=1, skip=False, adjust=False
+    SolJanus, jump=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.807, y=0.343, frequency=1, skip=False, adjust=True
     ErdaShower, direction=down, jump=False
