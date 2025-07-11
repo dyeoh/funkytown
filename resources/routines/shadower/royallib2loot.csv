@@ -1,6 +1,5 @@
-*, x=0.181, y=0.343, frequency=1, skip=False, adjust=False
-    ShadowVeil, direction=right, jump=False
-    Wait, duration=0.2
+*, x=0.175, y=0.343, frequency=1, skip=False, adjust=True
+    ShadowVeil, direction=None, jump=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.386, y=0.343, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
@@ -49,4 +48,5 @@
 *, x=0.608, y=0.343, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.386, y=0.343, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.2
     FlashJumpCruelStab, direction=left, cs_direction=None
