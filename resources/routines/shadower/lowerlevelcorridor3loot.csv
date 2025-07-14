@@ -37,7 +37,7 @@
     Walk, direction=right, duration=0.7
 *, x=0.55, y=0.333, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.769, y=0.333, frequency=1, skip=False, adjust=False
+*, x=0.769, y=0.333, frequency=1, skip=False, adjust=True
     Wait, duration=1
     DarkFlare, direction=right
     ShadowAssault, direction=up, jump=False
