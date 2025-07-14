@@ -1,0 +1,52 @@
+*, x=0.283, y=0.249, frequency=1, skip=False, adjust=True
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.435, y=0.249, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=None, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.591, y=0.249, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.730, y=0.249, frequency=1, skip=False, adjust=False
+    Wait, duration=1
+    Walk, direction=left, duration=0.8
+*, x=0.675, y=0.249, frequency=1, skip=False, adjust=True
+    PressUp
+*, x=0.291, y=0.135, frequency=1, skip=False, adjust=True
+    SolJanus, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.439, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.578, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus, jump=False
+*, x=0.6, y=0.135, frequency=1, skip=False, adjust=True
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.751, y=0.135, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=1
+*, x=0.684, y=0.190, frequency=1, skip=False, adjust=False
+    Wait, duration=1
+    DarkFlare, direction=left
+    Walk, direction=left, duration=0.5
+*, x=0.633, y=0.190, frequency=1, skip=False, adjust=True
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.494, y=0.190, frequency=1, skip=False, adjust=False
+    Wait, duration=0.5
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.274, y=0.190, frequency=1, skip=False, adjust=False
+    Wait, duration=1
+    ShadowAssault, direction=up, jump=False
+*, x=0.274, y=0.076, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.2
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.409, y=0.076, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.540, y=0.076, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.540, y=0.135, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.540, y=0.190, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.540, y=0.249, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.384, y=0.249, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
