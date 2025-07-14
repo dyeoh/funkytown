@@ -34,7 +34,8 @@
 *, x=0.274, y=0.328, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.462, y=0.333, frequency=1, skip=False, adjust=False
-    Walk, direction=right, duration=1
+    Walk, direction=right, duration=0.7
+*, x=0.55, y=0.333, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.769, y=0.333, frequency=1, skip=False, adjust=False
     Wait, duration=1
