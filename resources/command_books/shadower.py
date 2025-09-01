@@ -162,7 +162,7 @@ class Buff(Command):
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
             press(Key.SLASH_SHADOW_FORMATION, 2, down_time=0.5)
-            time.sleep(0.4)
+            time.sleep(0.8)
             self.cd90_buff_time = now
 
         # if self.cd30_buff_time == 0 or now - self.cd30_buff_time \
@@ -276,7 +276,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, down_time=utils.rand_float(0.15, 0.2))
+        press(Key.FLASH_JUMP, 2, down_time=0.2)
         key_up(self.direction)
         time.sleep(0.05)
 
@@ -299,7 +299,7 @@ class FlashJumpCruelStab(Command):
             key_up(self.cs_direction)
             time.sleep(0.15)
         
-        time.sleep(0.25)
+        time.sleep(0.35)
         
 
 
@@ -384,8 +384,8 @@ class ShadowVeil(Command):
 
     def __init__(self, direction=None, jump=False):
         super().__init__(locals())
-        if direction is None:
-            self.direction = direction
+        if direction == 'None':
+            self.direction = None
         else:
             self.direction = settings.validate_horizontal_arrows(direction)
         self.shadow_veil_cd = 0
@@ -405,7 +405,7 @@ class ShadowVeil(Command):
             if self.jump:
                 press(Key.JUMP, 1)
             press(Key.SHADOW_VEIL, 3)
-            time.sleep(0.5)
+            time.sleep(1)
             self.shadow_veil_cd = now    		
 
 class ErdaShower(Command):
@@ -464,6 +464,7 @@ class SolJanus(Command):
             > 60:
             press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.2, 0.3))
             self.sol_janus_cd = now
+            time.sleep(0.8)
 
 
 class SuddenRaid(Command):

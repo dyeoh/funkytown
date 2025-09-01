@@ -368,3 +368,9 @@ class IceAuraTurret(Command):
             press(Key.ICE_AURA, 2, down_time=0.2)
             key_up('down')  
             self.cd = now  
+
+class PressUp(Command):
+
+    def main(self):
+        time.sleep(0.15)
+        press('up', 2, down_time=0.2)

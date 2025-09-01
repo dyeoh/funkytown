@@ -19,8 +19,9 @@
 *, x=0.484, y=0.253, frequency=1, skip=False, adjust=False
     SolJanus, jump=False
     FlashJumpCruelStab, direction=left, cs_direction=None
-*, x=0.306, y=0.253, frequency=1, skip=False, adjust=False
+*, x=0.27, y=0.253, frequency=1, skip=False, adjust=True
     SolJanus, jump=False
+    Wait, duration=0.8
     Walk, direction=right, duration=0.2
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.075, y=0.253, frequency=1, skip=False, adjust=False
@@ -33,9 +34,10 @@
 *, x=0.274, y=0.328, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.462, y=0.333, frequency=1, skip=False, adjust=False
-    Walk, direction=right, duration=1
+    Walk, direction=right, duration=0.7
+*, x=0.55, y=0.333, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.769, y=0.333, frequency=1, skip=False, adjust=False
+*, x=0.769, y=0.333, frequency=1, skip=False, adjust=True
     Wait, duration=1
     DarkFlare, direction=right
     ShadowAssault, direction=up, jump=False
