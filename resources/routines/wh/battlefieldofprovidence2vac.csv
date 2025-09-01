@@ -1,35 +1,43 @@
-*, x=0.249, y=0.245, frequency=1, skip=False, adjust=True
+*, x=0.241, y=0.316, frequency=1, skip=False, adjust=True
     KeyDownWAB
-*, x=0.360, y=0.245, frequency=1, skip=False, adjust=False
+*, x=0.336, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
-*, x=0.474, y=0.245, frequency=1, skip=False, adjust=False
+*, x=0.431, y=0.316, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.542, y=0.316, frequency=1, skip=False, adjust=False
     KeyUpWAB
     DrillContainer, direction=right
     KeyDownWAB
-*, x=0.585, y=0.245, frequency=1, skip=False, adjust=False
+*, x=0.652, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
-*, x=0.704, y=0.245, frequency=1, skip=False, adjust=False
+*, x=0.759, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
-*, x=0.818, y=0.245, frequency=1, skip=False, adjust=True
-*, x=0.85, y=0.245, frequency=1, skip=False, adjust=True
+*, x=0.854, y=0.316, frequency=1, skip=False, adjust=True
     JaguarRush, direction=left
-    Wait, duration=1
-*, x=0.767, y=0.174, frequency=1, skip=False, adjust=False
+*, x=0.779, y=0.245, frequency=1, skip=False, adjust=True
     KeyDownWAB
-*, x=0.680, y=0.146, frequency=1, skip=False, adjust=False
+    FlashJump, direction=left
+*, x=0.704, y=0.221, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+    Walk, direction=right, duration=0.3
+*, x=0.605, y=0.221, frequency=1, skip=False, adjust=True
     KeyUpWAB
-    ErdaShower
-    KeyDownWAB
-    Walk, direction=left, duration=0.7
-*, x=0.585, y=0.146, frequency=1, skip=False, adjust=False
-    KeyDownWAB
-*, x=0.494, y=0.146, frequency=1, skip=False, adjust=False
-    KeyUpWAB
+    Wait, duration=0.2
     Infantry
     KeyDownWAB
-*, x=0.352, y=0.107, frequency=1, skip=False, adjust=False
+*, x=0.462, y=0.221, frequency=1, skip=False, adjust=False
     KeyDownWAB
-*, x=0.225, y=0.126, frequency=1, skip=False, adjust=False
+    FlashJump, direction=left
+*, x=0.348, y=0.229, frequency=1, skip=False, adjust=True
+    KeyUpWAB
+    Wait, duration=0.2
+    ErdaShower
+    FlashJump, direction=left
+*, x=0.277, y=0.202, frequency=1, skip=False, adjust=False
     KeyDownWAB
-*, x=0.225, y=0.198, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.3
+*, x=0.233, y=0.202, frequency=1, skip=False, adjust=True
+*, x=0.22, y=0.269, frequency=1, skip=False, adjust=True
+    KeyUpWAB
     AHU, direction=right
+    KeyDownWAB
