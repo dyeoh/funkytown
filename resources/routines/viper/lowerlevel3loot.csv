@@ -20,7 +20,8 @@
 *, x=0.280, y=0.253, frequency=1, skip=False, adjust=True
     SolJanus
     Wait, duration=0.8
-    Walk, direction=right, duration=0.3
+    Walk, direction=right, duration=0.5
+    Wait, duration=0.7
     JumpHookBomber, direction=left
 *, x=0.086, y=0.253, frequency=1, skip=False, adjust=False
     Wait, duration=0.8
