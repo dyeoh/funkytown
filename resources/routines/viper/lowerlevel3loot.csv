@@ -20,8 +20,8 @@
 *, x=0.280, y=0.253, frequency=1, skip=False, adjust=True
     SolJanus
     Wait, duration=0.8
-    Walk, direction=right, duration=0.5
-    Wait, duration=0.7
+    Walk, direction=right, duration=0.2
+    Wait, duration=1
     JumpHookBomber, direction=left
 *, x=0.086, y=0.253, frequency=1, skip=False, adjust=False
     Wait, duration=0.8
@@ -46,8 +46,9 @@
 *, x=0.586, y=0.183, frequency=1, skip=False, adjust=False
     JumpHookBomber, direction=left
 *, x=0.398, y=0.183, frequency=1, skip=False, adjust=False
-    JumpHookBomber, direction=left
+    Wait, duration=0.2
     Walk, direction=left, duration=0.5
+    JumpHookBomber, direction=left
 *, x=0.14, y=0.183, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.14, y=0.253, frequency=1, skip=False, adjust=False

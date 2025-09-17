@@ -232,11 +232,11 @@ class JumpPiercing(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.1)
-        press(Key.FLASH_JUMP, 1)
-        press(Key.FLASH_JUMP, 1)
+        press(Key.FLASH_JUMP, 1, down_time=0.08)
+        press(Key.FLASH_JUMP, 1, down_time=0.08)
         press(Key.PIERCING, 1, down_time=0.35)
         key_up(self.direction)
-        time.sleep(0.5)
+        time.sleep(0.6)
 
 class Piercing(Command):
 

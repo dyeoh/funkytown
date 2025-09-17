@@ -11,6 +11,7 @@
 *, x=0.813, y=0.120, frequency=1, skip=False, adjust=False
     JumpDown
 *, x=0.813, y=0.229, frequency=1, skip=False, adjust=True
+    SolJanus
     JumpPiercing, direction=left
 *, x=0.651, y=0.229, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=left
@@ -20,9 +21,10 @@
 *, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
     ErdaShower
     Rope
+    Walk, direction=left, duration=0.2
 *, x=0.108, y=0.139, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=right
-*, x=0.241, y=0.127, frequency=1, skip=False, adjust=True
+*, x=0.25, y=0.127, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=right
 *, x=0.404, y=0.114, frequency=1, skip=False, adjust=False
     JumpPiercing, direction=right
