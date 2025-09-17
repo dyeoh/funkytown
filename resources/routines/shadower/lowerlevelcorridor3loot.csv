@@ -23,10 +23,11 @@
     SolJanus, jump=False
     Wait, duration=0.8
     Walk, direction=right, duration=0.2
+    Wait, duration=0.2
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.075, y=0.253, frequency=1, skip=False, adjust=False
-    Walk, direction=right, duration=0.6
-*, x=0.140, y=0.253, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.5
+*, x=0.13, y=0.253, frequency=1, skip=False, adjust=True
     ErdaShower, direction=down, jump=False
     JumpDown
 *, x=0.140, y=0.328, frequency=1, skip=False, adjust=False
