@@ -148,10 +148,10 @@ class Bot(Configurable):
                 click(target, button='left')
                 time.sleep(0.2)
                 click(target, button='left')
-                time.sleep(5)
+                time.sleep(7)
                 press(self.config['Ardentmill'], 1, down_time=0.4)
                 press('up', 2, down_time=0.3)
-                time.sleep(6)
+                time.sleep(7)
                 config.black_screen_disabled = False
                 config.bot_paused = False
                 config.bot.rune_active = False
