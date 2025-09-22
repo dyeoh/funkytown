@@ -317,7 +317,7 @@ class Listener(Configurable):
                 for i in range(3):
                     interception.move_to(target[0] - 550 + (i * 50), target[1] + 125)
                     interception.left_click(2)
-                    time.sleep(1)
+                    time.sleep(2)
                 time.sleep(1)
                 # time.sleep(0.7)
                 # interception.left_click(2)
@@ -337,4 +337,4 @@ class Listener(Configurable):
         operational_press('esc', 1, down_time=0.5)
         time.sleep(2)
         operational_press('enter', 2, down_time=0.5)
-        time.sleep(4)
+        time.sleep(5)
