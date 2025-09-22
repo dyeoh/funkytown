@@ -177,7 +177,6 @@ directions = {'left', 'down', 'up', 'right'}
 #################################
 #           Functions           #
 #################################
-@utils.run_if_enabled
 def key_down(key):
     """
     Simulates a key-down action. Can be cancelled by Bot.toggle_enabled.
@@ -247,6 +246,40 @@ def click(position, button='left'):
     :return:            None
     """
 
+    if button not in ['left', 'right']:
+        print(f"'{button}' is not a valid mouse button.")
+    else:
+        interception.move_to(position[0], position[1])
+        if button == 'left':
+            interception.left_click(1)
+        else:
+            interception.right_click(1)
+       
+
+def operational_press(key, n=1, down_time=0.05, up_time=0.1):
+    """
+    Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
+    Only works when Auto Maple is disabled.
+    :param key:         The keyboard input to press.
+    :param n:           Number of times to press KEY.
+    :param down_time:   Duration of down-press (in seconds).
+    :param up_time:     Duration of release (in seconds).
+    :return:            None
+    """
+    for _ in range(n):
+        key_down(key)
+        time.sleep(down_time * (0.8 + 0.4 * random()))
+        key_up(key)
+        time.sleep(up_time * (0.8 + 0.4 * random()))
+
+def operational_click(position, button='left'):
+    """
+    Simulate a mouse click with BUTTON at POSITION.
+    Only works when Auto Maple is disabled.
+    :param position:    The (x, y) position at which to click.
+    :param button:      Either the left or right mouse button.
+    :return:            None
+    """ 
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
     else:

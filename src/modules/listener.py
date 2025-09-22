@@ -4,16 +4,30 @@ import time
 import threading
 import winsound
 import keyboard as kb
+import cv2
+import interception
 from src.common.interfaces import Configurable
 from src.common import config, utils
 from datetime import datetime
+from src.common.vkeys import operational_press, operational_click
 
+MENU_EQUIP_TEMPLATE = cv2.imread('assets/menu_equip.png', 0)
+PET_UNSELECTED_TEMPLATE = cv2.imread('assets/pet_unselected.png', 0)
+MENU_CS_TEMPLATE = cv2.imread('assets/menu_cs.png', 0)
+MENU_CASH_STORAGE = cv2.imread('assets/menu_cash_storage.png', 0)
+CASH_STORAGE_HEADER = cv2.imread('assets/cash_storage_header.png', 0)
+CASH_INVENTORY_HEADER = cv2.imread('assets/inventory_header.png', 0)
+
+MENU_INVENTORY_TEMPLATE = cv2.imread('assets/menu_inventory.png', 0)
+INVENTORY_WINDOW_CASH = cv2.imread('assets/inventory_window_cash.png', 0)
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
-        'Start/stop': 'insert',
+        'Start/stop': 'f12',
         'Reload routine': 'f6',
-        'Record position': 'f7'
+        'Record position': 'f7',
+        'Store pets': 'f8',
+        'Retrieve pets': 'f9'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -53,6 +67,10 @@ class Listener(Configurable):
                     Listener.reload_routine()
                 elif self.restricted_pressed('Record position'):
                     Listener.record_position()
+                elif self.restricted_pressed('Store pets'):
+                    Listener.store_pets()
+                elif self.restricted_pressed('Retrieve pets'):
+                    Listener.retrieve_pets()
             time.sleep(0.01)
 
     def restricted_pressed(self, action):
@@ -109,3 +127,214 @@ class Listener(Configurable):
         config.gui.edit.record.add_entry(now, pos)
         print(f'\n[~] Recorded position ({pos[0]}, {pos[1]}) at {now}')
         time.sleep(0.6)
+
+    @staticmethod
+    def store_pets():
+        if config.enabled:
+            print('\n[!] Cannot use "Store pets" while Auto Maple is enabled')
+            return
+        print('\n[~] Storing pets, please wait...')
+        Listener.unequip_pets()
+        Listener.go_to_cash_storage()
+        Listener.store_cash_storage()
+        Listener.return_from_cash_storage()
+        print('\n[~] Finished storing pets!')
+
+    @staticmethod
+    def retrieve_pets():
+        if config.enabled:
+            print('\n[!] Cannot use "Retrieve pets" while Auto Maple is enabled')
+            return
+        print('\n[~] Retrieving pets, please wait...')
+        Listener.go_to_cash_storage()
+        Listener.retrieve_cash_storage()
+        Listener.return_from_cash_storage()
+        Listener.equip_pets()
+        print('\n[~] Finished retrieving pets!')
+
+    @staticmethod
+    def unequip_pets():
+        print('\n[~] Unequipping pets...')
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(1)
+        menu_equip = utils.multi_match(config.capture.frame,
+                                        MENU_EQUIP_TEMPLATE,
+                                        threshold=0.9)
+        
+        if menu_equip:
+            print('\n[~] Found equip menu...')
+            menu_equip_pos = min(menu_equip, key=lambda p: p[0])
+            target = (
+                round(menu_equip_pos[0] + config.capture.window['left']),
+                round(menu_equip_pos[1] + config.capture.window['top'])
+            )
+            operational_click(target, button='left')
+            time.sleep(3)
+
+            PET_UNSELECTED = utils.multi_match(config.capture.frame,
+                                                   PET_UNSELECTED_TEMPLATE,
+                                                   threshold=0.9)
+            if PET_UNSELECTED:
+                print('\n[~] Found pet unselected...')
+                PET_UNSELECTED_pos = min(PET_UNSELECTED, key=lambda p: p[0])
+                target = (
+                    round(PET_UNSELECTED_pos[0] + config.capture.window['left']),
+                    round(PET_UNSELECTED_pos[1] + config.capture.window['top'])
+                )
+                operational_click(target, button='left')
+                time.sleep(0.7)
+                interception.move_to(target[0] - 205, target[1] + 95)
+                time.sleep(0.7)
+                interception.left_click(2)
+                interception.move_to(target[0] - 105, target[1] + 95)
+                time.sleep(0.7)
+                interception.left_click(2)
+                interception.move_to(target[0], target[1] + 95)
+                time.sleep(0.7)
+                interception.left_click(2)
+                print('\n[~] Closing equip menu...')
+                operational_press('esc', 1, down_time=0.5)
+                time.sleep(2)
+                
+
+    @staticmethod
+    def go_to_cash_storage():
+        print('\n[~] Going to cash storage...')
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(3)
+        menu_cs = utils.multi_match(config.capture.frame,
+                            MENU_CS_TEMPLATE,
+                            threshold=0.9)
+        if menu_cs:
+            print('\n[~] Found cash shop menu...')
+            menu_cs_pos = min(menu_cs, key=lambda p: p[0])
+            target = (
+                round(menu_cs_pos[0] + config.capture.window['left']),
+                round(menu_cs_pos[1] + config.capture.window['top'])
+            )
+            operational_click(target, button='left')
+
+            menu_cash_storage = None
+            while not menu_cash_storage:
+                menu_cash_storage = utils.multi_match(config.capture.frame,
+                                        MENU_CASH_STORAGE,
+                                        threshold=0.9)
+                time.sleep(0.5)
+            
+            menu_cash_storage_pos = min(menu_cash_storage, key=lambda p: p[0])
+            target = (
+                round(menu_cash_storage_pos[0] + config.capture.window['left']),
+                round(menu_cash_storage_pos[1] + config.capture.window['top'])
+            )
+            operational_click(target, button='left')
+            time.sleep(3)
+
+    @staticmethod
+    def store_cash_storage():
+        print('\n[~] Storing pets in cash storage...')
+        menu_inventory_header = utils.multi_match(config.capture.frame,
+                            CASH_INVENTORY_HEADER,
+                            threshold=0.9)
+        if menu_inventory_header:
+            print('\n[~] Found cash inventory header...')
+            menu_cash_inventory_header_pos = min(menu_inventory_header, key=lambda p: p[0])
+            target = (
+                round(menu_cash_inventory_header_pos[0] + config.capture.window['left']),
+                round(menu_cash_inventory_header_pos[1] + config.capture.window['top'])
+            )
+            time.sleep(0.6)
+            interception.move_to(target[0] + 275, target[1] + 25)
+            interception.left_click(1)
+            interception.move_to(target[0], target[1] + 75)
+            interception.left_click(1)
+            for i in range(7):
+                interception.move_to(target[0] + (i * 50), target[1] + 125)
+                interception.left_click(1)
+                time.sleep(0.3)
+            interception.move_to(target[0] + 125, target[1] + 65)
+            interception.left_click(1)
+            time.sleep(5)
+
+    @staticmethod
+    def retrieve_cash_storage():
+        print('\n[~] Retrieving pets from cash storage...')
+        menu_storage_header = utils.multi_match(config.capture.frame,
+                            CASH_STORAGE_HEADER,
+                            threshold=0.9)
+        if menu_storage_header:
+            print('\n[~] Found cash storage header...')
+            menu_cash_storage_header_pos = min(menu_storage_header, key=lambda p: p[0])
+            target = (
+                round(menu_cash_storage_header_pos[0] + config.capture.window['left']),
+                round(menu_cash_storage_header_pos[1] + config.capture.window['top'])
+            )
+            time.sleep(0.6)
+            interception.move_to(target[0] + 675, target[1] + 30)
+            interception.left_click(1)
+            time.sleep(0.6)
+            interception.move_to(target[0], target[1] + 75)
+            interception.left_click(1)
+            time.sleep(0.6)
+            for i in range(7):
+                interception.move_to(target[0] - 15 + (i * 50), target[1] + 125)
+                interception.left_click(1)
+                time.sleep(0.3)
+            interception.move_to(target[0] + 100, target[1] + 65)
+            interception.left_click(1)
+            time.sleep(5)
+
+    @staticmethod
+    def equip_pets():
+        print('\n[~] Equipping pets...')
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(1)
+        menu_inventory = utils.multi_match(config.capture.frame,
+                                        MENU_INVENTORY_TEMPLATE,
+                                        threshold=0.9)
+        
+        if menu_inventory:
+            print('\n[~] Found inventory menu...')
+            menu_inventory_pos = min(menu_inventory, key=lambda p: p[0])
+            target = (
+                round(menu_inventory_pos[0] + config.capture.window['left']),
+                round(menu_inventory_pos[1] + config.capture.window['top'])
+            )
+            operational_click(target, button='left')
+            time.sleep(3)
+
+            inventory_window_cash = utils.multi_match(config.capture.frame,
+                                                   INVENTORY_WINDOW_CASH,
+                                                   threshold=0.9)
+            if inventory_window_cash:
+                print('\n[~] Found inventory window cash...')
+                inventory_window_cash_pos = min(inventory_window_cash, key=lambda p: p[0])
+                target = (
+                    round(inventory_window_cash_pos[0] + config.capture.window['left']),
+                    round(inventory_window_cash_pos[1] + config.capture.window['top'])
+                )
+                operational_click(target, button='left')
+                time.sleep(1)
+                for i in range(3):
+                    interception.move_to(target[0] - 550 + (i * 50), target[1] + 125)
+                    interception.left_click(2)
+                    time.sleep(1)
+                time.sleep(1)
+                # time.sleep(0.7)
+                # interception.left_click(2)
+                # interception.move_to(target[0] - 105, target[1] + 95)
+                # time.sleep(0.7)
+                # interception.left_click(2)
+                # interception.move_to(target[0], target[1] + 95)
+                # time.sleep(0.7)
+                # interception.left_click(2)
+                print('\n[~] Closing equip menu...')
+                operational_press('esc', 1, down_time=0.5)
+                time.sleep(2)
+
+    @staticmethod
+    def return_from_cash_storage():
+        print('\n[~] Returning from cash storage...')
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(2)
+        operational_press('enter', 2, down_time=0.5)
+        time.sleep(4)
