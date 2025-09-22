@@ -159,42 +159,52 @@ class Listener(Configurable):
         time.sleep(1)
         menu_equip = utils.multi_match(config.capture.frame,
                                         MENU_EQUIP_TEMPLATE,
+                                        threshold=0.8)
+        while not menu_equip:
+                menu_equip = utils.multi_match(config.capture.frame,
+                                        MENU_EQUIP_TEMPLATE,
                                         threshold=0.9)
+                time.sleep(0.5)
         
-        if menu_equip:
-            print('\n[~] Found equip menu...')
-            menu_equip_pos = min(menu_equip, key=lambda p: p[0])
-            target = (
-                round(menu_equip_pos[0] + config.capture.window['left']),
-                round(menu_equip_pos[1] + config.capture.window['top'])
-            )
-            operational_click(target, button='left')
-            time.sleep(3)
+        print('\n[~] Found equip menu...')
+        menu_equip_pos = min(menu_equip, key=lambda p: p[0])
+        target = (
+            round(menu_equip_pos[0] + config.capture.window['left']),
+            round(menu_equip_pos[1] + config.capture.window['top'])
+        )
+        operational_click(target, button='left')
+        time.sleep(3)
 
-            PET_UNSELECTED = utils.multi_match(config.capture.frame,
-                                                   PET_UNSELECTED_TEMPLATE,
-                                                   threshold=0.9)
-            if PET_UNSELECTED:
-                print('\n[~] Found pet unselected...')
-                PET_UNSELECTED_pos = min(PET_UNSELECTED, key=lambda p: p[0])
-                target = (
-                    round(PET_UNSELECTED_pos[0] + config.capture.window['left']),
-                    round(PET_UNSELECTED_pos[1] + config.capture.window['top'])
-                )
-                operational_click(target, button='left')
-                time.sleep(0.7)
-                interception.move_to(target[0] - 205, target[1] + 95)
-                time.sleep(0.7)
-                interception.left_click(2)
-                interception.move_to(target[0] - 105, target[1] + 95)
-                time.sleep(0.7)
-                interception.left_click(2)
-                interception.move_to(target[0], target[1] + 95)
-                time.sleep(0.7)
-                interception.left_click(2)
-                print('\n[~] Closing equip menu...')
-                operational_press('esc', 1, down_time=0.5)
-                time.sleep(2)
+        pet_unselected = utils.multi_match(config.capture.frame,
+                                                PET_UNSELECTED_TEMPLATE,
+                                                threshold=0.9)
+        
+        while not pet_unselected:
+                pet_unselected = utils.multi_match(config.capture.frame,
+                                                PET_UNSELECTED_TEMPLATE,
+                                                threshold=0.9)
+                time.sleep(0.5)
+                
+        print('\n[~] Found pet unselected...')
+        pet_unselected_pos = min(pet_unselected, key=lambda p: p[0])
+        target = (
+            round(pet_unselected_pos[0] + config.capture.window['left']),
+            round(pet_unselected_pos[1] + config.capture.window['top'])
+        )
+        operational_click(target, button='left')
+        time.sleep(0.7)
+        interception.move_to(target[0] - 205, target[1] + 95)
+        time.sleep(0.7)
+        interception.left_click(2)
+        interception.move_to(target[0] - 105, target[1] + 95)
+        time.sleep(0.7)
+        interception.left_click(2)
+        interception.move_to(target[0], target[1] + 95)
+        time.sleep(0.7)
+        interception.left_click(2)
+        print('\n[~] Closing equip menu...')
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(2)
                 
 
     @staticmethod
