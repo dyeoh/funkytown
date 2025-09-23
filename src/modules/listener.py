@@ -164,7 +164,7 @@ class Listener(Configurable):
                 time.sleep(1)
                 menu_equip = utils.multi_match(config.capture.frame,
                                         MENU_EQUIP_TEMPLATE,
-                                        threshold=0.9)
+                                        threshold=0.8)
                 time.sleep(0.5)
         
         print('\n[~] Found equip menu...')
@@ -178,12 +178,12 @@ class Listener(Configurable):
 
         pet_unselected = utils.multi_match(config.capture.frame,
                                                 PET_UNSELECTED_TEMPLATE,
-                                                threshold=0.9)
+                                                threshold=0.8)
         
         while not pet_unselected:
                 pet_unselected = utils.multi_match(config.capture.frame,
                                                 PET_UNSELECTED_TEMPLATE,
-                                                threshold=0.9)
+                                                threshold=0.8)
                 time.sleep(0.5)
                 
         print('\n[~] Found pet unselected...')
@@ -218,7 +218,7 @@ class Listener(Configurable):
                 time.sleep(1)
                 menu_cs = utils.multi_match(config.capture.frame,
                                         MENU_CS_TEMPLATE,
-                                        threshold=0.9)
+                                        threshold=0.8)
                 time.sleep(0.5)
         print('\n[~] Found cash shop menu...')
         menu_cs_pos = min(menu_cs, key=lambda p: p[0])
@@ -273,30 +273,34 @@ class Listener(Configurable):
     @staticmethod
     def retrieve_cash_storage():
         print('\n[~] Retrieving pets from cash storage...')
-        menu_storage_header = utils.multi_match(config.capture.frame,
-                            CASH_STORAGE_HEADER,
-                            threshold=0.9)
-        if menu_storage_header:
-            print('\n[~] Found cash storage header...')
-            menu_cash_storage_header_pos = min(menu_storage_header, key=lambda p: p[0])
-            target = (
-                round(menu_cash_storage_header_pos[0] + config.capture.window['left']),
-                round(menu_cash_storage_header_pos[1] + config.capture.window['top'])
-            )
-            time.sleep(0.6)
-            interception.move_to(target[0] + 675, target[1] + 30)
+        menu_storage_header = None
+        while not menu_storage_header:
+                time.sleep(1)
+                menu_storage_header = utils.multi_match(config.capture.frame,
+                                        CASH_STORAGE_HEADER,
+                                        threshold=0.8)
+                time.sleep(0.5)
+        
+        print('\n[~] Found cash storage header...')
+        menu_cash_storage_header_pos = min(menu_storage_header, key=lambda p: p[0])
+        target = (
+            round(menu_cash_storage_header_pos[0] + config.capture.window['left']),
+            round(menu_cash_storage_header_pos[1] + config.capture.window['top'])
+        )
+        time.sleep(0.6)
+        interception.move_to(target[0] + 675, target[1] + 30)
+        interception.left_click(1)
+        time.sleep(0.6)
+        interception.move_to(target[0], target[1] + 75)
+        interception.left_click(1)
+        time.sleep(0.6)
+        for i in range(7):
+            interception.move_to(target[0] - 15 + (i * 50), target[1] + 125)
             interception.left_click(1)
-            time.sleep(0.6)
-            interception.move_to(target[0], target[1] + 75)
-            interception.left_click(1)
-            time.sleep(0.6)
-            for i in range(7):
-                interception.move_to(target[0] - 15 + (i * 50), target[1] + 125)
-                interception.left_click(1)
-                time.sleep(0.3)
-            interception.move_to(target[0] + 100, target[1] + 65)
-            interception.left_click(1)
-            time.sleep(5)
+            time.sleep(0.3)
+        interception.move_to(target[0] + 100, target[1] + 65)
+        interception.left_click(1)
+        time.sleep(5)
 
     @staticmethod
     def equip_pets():
@@ -308,7 +312,7 @@ class Listener(Configurable):
                 time.sleep(1)
                 menu_inventory = utils.multi_match(config.capture.frame,
                                         MENU_INVENTORY_TEMPLATE,
-                                        threshold=0.9)
+                                        threshold=0.8)
                 time.sleep(0.5)
         
        
@@ -341,7 +345,7 @@ class Listener(Configurable):
 
         inventory_window_cash = utils.multi_match(config.capture.frame,
                                                 INVENTORY_WINDOW_CASH,
-                                                threshold=0.9)
+                                                threshold=0.8)
         if inventory_window_cash:
             print('\n[~] Found inventory window cash...')
             inventory_window_cash_pos = min(inventory_window_cash, key=lambda p: p[0])
