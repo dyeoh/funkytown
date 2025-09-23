@@ -155,6 +155,7 @@ class Listener(Configurable):
     @staticmethod
     def unequip_pets():
         print('\n[~] Unequipping pets...')
+        time.sleep(1)
         operational_press('esc', 1, down_time=0.5)
         time.sleep(1)
         menu_equip = utils.multi_match(config.capture.frame,
