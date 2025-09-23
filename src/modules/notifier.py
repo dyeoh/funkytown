@@ -1,5 +1,7 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
+from src.modules.listener import Listener
+from src.modules.travel import travel_henesys
 from src.common import config, utils
 import time
 import os
@@ -51,6 +53,7 @@ REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
 UNABLE_MUSH_TEMPLATE = cv2.imread('assets/unablemush.png', 0)
 UNABLE_CC_TEMPLATE = cv2.imread('assets/unable_cc.png', 0)
 END_CHAT_TEMPLATE = cv2.imread('assets/end_chat.png', 0)
+MAX_MESO = cv2.imread('assets/max_meso.png', 0)
 
 def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
@@ -108,6 +111,16 @@ class Notifier(Configurable):
                 elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
                 if(len(elite)> 0):
                     self._alert('siren', message="Unable to connect to server")
+
+                # Check for max meso
+                max_meso = utils.multi_match(config.capture.frame, MAX_MESO, threshold=0.7)
+                if(len(max_meso)> 0):
+                    config.enabled = False
+                    print("Max meso reached")
+                    # self._alert('siren', message="Max meso reached")
+                    travel_henesys()
+                    time.sleep(5)
+                    Listener.store_pets()
 
                 unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
                 if(len(unable_cc)> 0):
