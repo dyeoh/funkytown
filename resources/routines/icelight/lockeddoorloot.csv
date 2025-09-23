@@ -12,7 +12,7 @@
     Walk, direction=right, duration=0.7
 *, x=0.72, y=0.249, frequency=1, skip=False, adjust=True
     Wait, duration=1
-*, x=0.68, y=0.249, frequency=1, skip=False, adjust=True
+*, x=0.682, y=0.249, frequency=1, skip=False, adjust=True
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
     SolJanus
@@ -26,7 +26,7 @@
 *, x=0.637, y=0.135, frequency=1, skip=False, adjust=False
     SolJanus
     ChainLightning, direction=None
-*, x=0.675, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.66, y=0.135, frequency=1, skip=False, adjust=True
     Teleport, direction=right, jump=False
 *, x=0.747, y=0.135, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=1.1
@@ -37,9 +37,10 @@
     Teleport, direction=left, jump=False
 *, x=0.536, y=0.190, frequency=1, skip=False, adjust=False
     ErdaShower
-*, x=0.460, y=0.190, frequency=1, skip=False, adjust=True
-    Teleport, direction=left, jump=False
-*, x=0.392, y=0.190, frequency=1, skip=False, adjust=True
+    ChainLightning, direction=None
+*, x=0.460, y=0.190, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.2
+*, x=0.4, y=0.190, frequency=1, skip=False, adjust=True
     Teleport, direction=left, jump=False
 *, x=0.300, y=0.190, frequency=1, skip=False, adjust=False
 *, x=0.270, y=0.190, frequency=1, skip=False, adjust=True

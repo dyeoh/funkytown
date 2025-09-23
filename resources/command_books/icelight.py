@@ -136,11 +136,11 @@ class Buff(Command):
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.5)
-            press(Key.WEALTH, 2, down_time=0.2)
+            press(Key.WEALTH, 2, down_time=0.1)
             self.wealth = now
         if self.union_meso == 0 or now - self.union_meso \
             > 31 * 60:
-            press(Key.UNION_MESO, 1, down_time=0.5)
+            press(Key.UNION_MESO, 2, down_time=0.1)
             # press(Key.EXP_BUFF, 1, down_time=0.5)
             # press(Key.MUSH_BUFF, 1, down_time=0.5)
             # press(Key.DOUBLE_EXP, 1, down_time=0.5)

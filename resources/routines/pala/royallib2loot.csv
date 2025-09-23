@@ -5,6 +5,7 @@
 *, x=0.572, y=0.343, frequency=1, skip=False, adjust=False
     JumpDivineCharge, direction=right
 *, x=0.813, y=0.343, frequency=1, skip=False, adjust=True
+    SolJanus
     LongRope
 *, x=0.813, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus
@@ -27,10 +28,13 @@
     Wait, duration=0.6
     JumpDivineCharge, direction=right
 *, x=0.255, y=0.127, frequency=1, skip=False, adjust=True
+    Wait, duration=0.2
     JumpDivineCharge, direction=right
-*, x=0.434, y=0.114, frequency=1, skip=False, adjust=False
+*, x=0.41, y=0.114, frequency=1, skip=False, adjust=True
+    Wait, duration=0.2
     JumpDivineCharge, direction=right
 *, x=0.602, y=0.108, frequency=1, skip=False, adjust=False
+    Wait, duration=0.2
     JumpDivineCharge, direction=right
 *, x=0.801, y=0.120, frequency=1, skip=False, adjust=False
     JumpDown
