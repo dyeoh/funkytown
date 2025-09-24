@@ -1,14 +1,20 @@
 
 import time
 import cv2
+import interception
+import numpy as np
 
 from src.common.vkeys import operational_click
 from src.common import config, utils
+from src.common.vkeys import operational_press
 
 
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_GUIDE_TEMPLATE = cv2.imread('assets/menu_guide.png', 0)
 GUIDE_HENESYS = cv2.imread('assets/guide_henesys.png', 0)
+WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
+BOOKMARK_ICON = cv2.imread('assets/icon_bookmark.png', 0)
+BOOKMARK_HEADER = cv2.imread('assets/header_bookmark.png', 0)
 
 def travel_henesys():
     print("Traveling to Henesys...")
@@ -60,4 +66,71 @@ def travel_henesys():
     )
     operational_click(target, button='left')
 
+def travel_to_bookmark():
+    print("Traveling to bookmark...")
+    world_map_icon = None
+    while not world_map_icon:
+        cropped_frame = config.capture.frame[:config.capture.frame.shape[0]//4, :]
+        world_map_icon = utils.multi_match(cropped_frame,
+                                WORLD_MAP_ICON,
+                                threshold=0.8)
+        time.sleep(0.5)
 
+    world_map_icon_pos = min(world_map_icon, key=lambda p: p[0])
+    target = (
+        round(world_map_icon_pos[0] + config.capture.window['left']),
+        round(world_map_icon_pos[1] + config.capture.window['top'])
+    )
+    operational_click(target, button='left')
+
+    time.sleep(2)
+    
+    bookmark_header = utils.multi_match(config.capture.frame,
+                        BOOKMARK_HEADER,
+                        threshold=0.9)
+    while not bookmark_header:
+        click_bookmark()
+        time.sleep(2)
+        bookmark_header = utils.multi_match(config.capture.frame,
+                                BOOKMARK_HEADER,
+                                threshold=0.9)
+
+    print("Header found clicking bookmark...")
+    
+    bookmark_header_pos = min(bookmark_header, key=lambda p: p[0])
+    target = (
+        round(bookmark_header_pos[0] + config.capture.window['left']),
+        round(bookmark_header_pos[1] + config.capture.window['top'] + 32.5)
+    )
+    interception.move_to(target)
+    interception.left_click(2)
+    operational_press('enter', 1, down_time=0.5)
+
+    time.sleep(0.5)
+
+    map_loaded = False
+    
+    while not map_loaded:
+        frame = config.capture.frame
+        height, width = frame.shape[:2]
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if np.count_nonzero(gray < 15) / height / width < 0.05:
+            map_loaded = True
+
+
+def click_bookmark():
+    print("No header found clicking bookmark...")
+    
+    bookmark_icon = None
+    while not bookmark_icon:
+        bookmark_icon = utils.multi_match(config.capture.frame,
+                                BOOKMARK_ICON,
+                                threshold=0.8)
+        time.sleep(2)
+
+    bookmark_icon_pos = min(bookmark_icon, key=lambda p: p[0])
+    target = (
+        round(bookmark_icon_pos[0] + config.capture.window['left']),
+        round(bookmark_icon_pos[1] + config.capture.window['top'])
+    )
+    operational_click(target, button='left')

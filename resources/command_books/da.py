@@ -53,7 +53,7 @@ class Key:
 
 #########################
 #       Commands        #
-######################## # d
+#########################
 
 def step(direction, target):
     """
@@ -153,9 +153,16 @@ class Buff(Command):
         self.cd10_buff_time = 0
         self.cd250_buff_time = 0
         self.thousand_sword_cd = 0
+        self.pre_buff_enabled = True
 
     def main(self):
         now = time.time()
+
+        if self.pre_buff_enabled:
+            press(Key.THOUSAND_SWORD, 2, down_time=0.2)
+            self.thousand_sword_cd = now
+            time.sleep(4)
+            self.pre_buff_enabled = False
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:

@@ -92,8 +92,12 @@ class Capture:
                 self.frame = self.screenshot()
             if self.frame is None:
                 continue
-            tl, _ = utils.single_match(self.frame, MM_TL_TEMPLATE)
-            _, br = utils.single_match(self.frame, MM_BR_TEMPLATE)
+            # Crop frame to top-left 25% before searching for minimap corners
+            frame_height, frame_width = self.frame.shape[:2]
+            search_area = self.frame[:frame_height//4, :frame_width//4]
+
+            tl, _ = utils.single_match(search_area, MM_TL_TEMPLATE)
+            _, br = utils.single_match(search_area, MM_BR_TEMPLATE)
             mm_tl = (
                 tl[0] + MINIMAP_BOTTOM_BORDER,
                 tl[1] + MINIMAP_TOP_BORDER

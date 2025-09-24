@@ -6,6 +6,7 @@ import winsound
 import keyboard as kb
 import cv2
 import interception
+from src.modules.travel import travel_to_bookmark
 from src.common.interfaces import Configurable
 from src.common import config, utils
 from datetime import datetime
@@ -29,7 +30,8 @@ class Listener(Configurable):
         'Reload routine': 'f6',
         'Record position': 'f7',
         'Store pets': 'f8',
-        'Retrieve pets': 'f9'
+        'Retrieve pets': 'f9',
+        'Travel and start': 'f5'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -73,6 +75,10 @@ class Listener(Configurable):
                     Listener.store_pets()
                 elif self.restricted_pressed('Retrieve pets'):
                     Listener.retrieve_pets()
+                elif self.restricted_pressed('Travel and start'):
+                    travel_to_bookmark()
+                    time.sleep(4)
+                    Listener.toggle_enabled()
             time.sleep(0.01)
 
     def restricted_pressed(self, action):

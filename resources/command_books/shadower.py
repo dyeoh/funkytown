@@ -26,6 +26,9 @@ class Key:
     # ADVANCED_BLESSING = '7'
     ROPE = 'alt'
     READY_TO_DIE = 'u'
+    BLOODY_POCKET = '9'
+    STEAL = '0'
+    COIN_FLIP = '-'
 
     # Skills
     CRUEL_STAB = 'x' 
@@ -146,9 +149,20 @@ class Buff(Command):
         self.ready_to_die = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
         now = time.time()
+
+        if self.pre_buff_enabled:
+            press(Key.SUDDEN_RAID, 2, down_time=0.2)
+            time.sleep(0.5)
+            press(Key.BLOODY_POCKET, 1, down_time=0.5)
+            press(Key.STEAL, 1, down_time=0.5)
+            press(Key.COIN_FLIP, 1, down_time=0.5)
+            time.sleep(4)
+            self.pre_buff_enabled = False
+
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             press(Key.WEALTH_POTION, 2, down_time=0.1)
