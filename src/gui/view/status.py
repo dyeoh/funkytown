@@ -64,9 +64,11 @@ class Status(LabelFrame):
         
         cmd_book_var = f'CMD_BOOK_{preset_num}'
         routine_var = f'ROUTINE_{preset_num}'
+        auto_ardent_var = f'AUTO_ARDENT_ENABLED_{preset_num}'
         
         cmd_book = os.getenv(cmd_book_var)
         routine = os.getenv(routine_var)
+        auto_ardent_enabled = os.getenv(auto_ardent_var, '').lower() in ('true', '1', 'yes', 'on')
         
         if not cmd_book or not routine:
             return
@@ -92,5 +94,24 @@ class Status(LabelFrame):
                 config.routine.load(routine_path)
             else:
                 print(f"[!] Routine file not found: {routine_path}")
+                
+            # Set Auto-Ardent setting based on environment variable
+            auto_change = config.gui.settings.auto
+            
+            # Update the backend settings
+            auto_change.auto_change_settings.set('Auto-Ardent', auto_ardent_enabled)
+            
+            # Update the UI checkbox
+            auto_change.auto_ardent.set(auto_ardent_enabled)
+            
+            # If auto-ardent is enabled, deselect auto-cc
+            if auto_ardent_enabled:
+                auto_change.cc_checkbox.deselect()
+                
+            # Save the configuration
+            auto_change.auto_change_settings.save_config()
+            
+            print(f"[~] Set Auto-Ardent to {auto_ardent_enabled} for preset {preset_num}")
+            
         else:
             print(f"[!] Command book file not found: {cmd_book_path}")
