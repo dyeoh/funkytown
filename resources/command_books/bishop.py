@@ -140,14 +140,15 @@ class Buff(Command):
     def main(self):
         buffs = [ Key.BAHAMUT, Key.SPEED_INFUSION ]
         if self.pre_buff_enabled:
+            press(Key.GENESIS, 1, down_time=0.3)
+            self.cd45_buff_time = time.time()
+            time.sleep(0.4)
             press('8', 1, down_time=0.3)
             time.sleep(0.4)
             press('9', 1, down_time=0.3)
             time.sleep(0.4)
             press('0', 1, down_time=0.3)
             time.sleep(0.4)
-            press(Key.HOLY_ADVENT, 3, down_time=0.2)
-            self.cd360_buff_time = time.time()
             time.sleep(4)
             self.pre_buff_enabled = False
 
