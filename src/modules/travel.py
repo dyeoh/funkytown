@@ -99,7 +99,7 @@ def travel_to_bookmark():
     interception.left_click(2)
     operational_press('enter', 1, down_time=0.5)
 
-    time.sleep(0.5)
+    time.sleep(0.4)
 
     map_loaded = False
     
