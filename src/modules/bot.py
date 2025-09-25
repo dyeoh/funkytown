@@ -128,9 +128,9 @@ class Bot(Configurable):
                 config.black_screen_disabled = True
                 ardent = None
                 while not ardent:
-                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
                     press(self.config['Ardentmill'], 1, down_time=0.3)
-                    time.sleep(0.3)
+                    time.sleep(0.7)
+                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
                 
                 ardent_btn_pos = min(ardent, key=lambda p: p[0])
 
