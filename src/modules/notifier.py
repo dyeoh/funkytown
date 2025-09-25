@@ -115,7 +115,7 @@ class Notifier(Configurable):
                             Listener.retrieve_pets()
                             travel_to_bookmark()
                             time.sleep(2.5)
-                            self.ardent = time.now()
+                            self.ardent = time.time()
                             Listener.toggle_enabled()
 
                 unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
