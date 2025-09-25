@@ -1,0 +1,65 @@
+*, x=0.205, y=0.343, frequency=1, skip=False, adjust=False
+    Kishin, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.367, y=0.343, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.530, y=0.343, frequency=1, skip=False, adjust=False
+    Domain, direction=None
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.669, y=0.343, frequency=1, skip=False, adjust=True
+    Yaksha, direction=right
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.819, y=0.343, frequency=1, skip=False, adjust=True
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+    Teleport, direction=up, jump=False
+*, x=0.819, y=0.229, frequency=1, skip=False, adjust=False
+    SolJanus
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+*, x=0.663, y=0.229, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Wait, duration=0.5
+    Teleport, direction=left, jump=False
+*, x=0.518, y=0.229, frequency=1, skip=False, adjust=True
+    SolJanus
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Walk, direction=right, duration=0.4
+*, x=0.385, y=0.229, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Wait, duration=1
+    Teleport, direction=left, jump=False
+*, x=0.253, y=0.229, frequency=1, skip=False, adjust=False
+    SolJanus
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Wait, duration=0.8
+*, x=0.163, y=0.229, frequency=1, skip=False, adjust=True
+    Wait, duration=0.2
+    Teleport, direction=up, jump=False
+*, x=0.163, y=0.139, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Wait, duration=0.2
+    Teleport, direction=right, jump=False
+*, x=0.277, y=0.127, frequency=1, skip=False, adjust=False
+    Teleport, direction=right, jump=False
+*, x=0.4, y=0.114, frequency=1, skip=False, adjust=True
+    Wait, duration=0.8
+    Teleport, direction=right, jump=False
+*, x=0.518, y=0.108, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+*, x=0.602, y=0.108, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+    Teleport, direction=right, jump=False
+*, x=0.741, y=0.120, frequency=1, skip=False, adjust=False
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+    Walk, direction=right, duration=1
+*, x=0.831, y=0.120, frequency=1, skip=False, adjust=True
+    Teleport, direction=down, jump=False
+*, x=0.831, y=0.229, frequency=1, skip=False, adjust=False
+    Teleport, direction=down, jump=False
+*, x=0.831, y=0.343, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+*, x=0.681, y=0.343, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+*, x=0.530, y=0.343, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+*, x=0.386, y=0.343, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
