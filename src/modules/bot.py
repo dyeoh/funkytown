@@ -126,27 +126,31 @@ class Bot(Configurable):
                 > 30.5 * 60:
                 config.bot_paused = True
                 config.black_screen_disabled = True
-                time.sleep(0.5)
-                print(self.config['Ardentmill'])
-                press(self.config['Ardentmill'], 1, down_time=0.3)
-                time.sleep(2)
-                ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+                ardent = None
+                while not ardent:
+                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+                    press(self.config['Ardentmill'], 1, down_time=0.3)
+                    time.sleep(0.3)
+                
                 ardent_btn_pos = min(ardent, key=lambda p: p[0])
+
                 target = (
                     round(ardent_btn_pos[0] + config.capture.window['left']),
                     round(ardent_btn_pos[1] + config.capture.window['top'])
                 )
-                click(target, button='left')
-                time.sleep(0.2)
-                click(target, button='left')
-                time.sleep(2)
-                ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
+                
+                ardent_okay = None
+
+                while not ardent_okay:
+                    click(target, button='left')
+                    time.sleep(0.5)
+                    ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
+                
                 ardent_okay_btn_pos = min(ardent_okay, key=lambda p: p[0])
                 target = (
                     round(ardent_okay_btn_pos[0] + config.capture.window['left']),
                     round(ardent_okay_btn_pos[1] + config.capture.window['top'])
                 )
-                click(target, button='left')
                 time.sleep(0.2)
                 click(target, button='left')
                 time.sleep(7)
