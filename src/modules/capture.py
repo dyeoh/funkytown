@@ -98,6 +98,11 @@ class Capture:
 
             tl, _ = utils.single_match(search_area, MM_TL_TEMPLATE)
             _, br = utils.single_match(search_area, MM_BR_TEMPLATE)
+
+            # Check if both corners were found - if not, skip this iteration
+            if tl is None or br is None:
+                continue
+
             mm_tl = (
                 tl[0] + MINIMAP_BOTTOM_BORDER,
                 tl[1] + MINIMAP_TOP_BORDER
@@ -106,8 +111,19 @@ class Capture:
                 max(mm_tl[0] + PT_WIDTH, br[0] - MINIMAP_BOTTOM_BORDER),
                 max(mm_tl[1] + PT_HEIGHT, br[1] - MINIMAP_BOTTOM_BORDER)
             )
+
+            # Validate coordinates create a valid rectangle
+            if (mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]):
+                continue
+
+            # Extract and validate minimap sample
+            minimap_sample = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
+            if minimap_sample.size == 0:
+                continue
+
+            # Only set values if we have a valid sample
             self.minimap_ratio = (mm_br[0] - mm_tl[0]) / (mm_br[1] - mm_tl[1])
-            self.minimap_sample = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
+            self.minimap_sample = minimap_sample
             self.calibrated = True
 
             with mss.mss() as self.sct:
