@@ -132,7 +132,7 @@ class Notifier(Configurable):
                     click(target, button='left')
                     time.sleep(0.2)
                     click((target[0] + 350, target[1]), button='left')
-                    time.sleep(5)
+                    time.sleep(7)
                     self.rune_active = False
                 
                 end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
