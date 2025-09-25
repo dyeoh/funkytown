@@ -161,7 +161,13 @@ class Buff(Command):
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             press(Key.WEALTH_POTION, 2, down_time=0.1)
+            time.sleep(0.5)
             self.wealth = now
+        if self.union_meso == 0 or now - self.union_meso \
+            > 31 * 60:
+            press(Key.UNION_MESO, 2, down_time=0.1)
+            time.sleep(0.5)
+            self.union_meso = now
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)
@@ -174,10 +180,7 @@ class Buff(Command):
             time.sleep(0.8)
             self.cd90_buff_time = now
 
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            self.union_meso = now
+        
 
         if self.ready_to_die == 0 or now - self.ready_to_die > 75:
             press(Key.READY_TO_DIE, 1, down_time=0.5)
