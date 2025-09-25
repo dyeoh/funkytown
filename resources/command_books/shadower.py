@@ -140,7 +140,6 @@ class Buff(Command):
         self.cd90_buff_time = 0
         self.cd30_buff_time = 0
         self.ready_to_die = 0
-        self.union_meso = 0
         self.wealth = 0
         self.pre_buff_enabled = True
 
@@ -160,14 +159,12 @@ class Buff(Command):
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.WEALTH_POTION, 2, down_time=0.1)
-            time.sleep(0.5)
+            buffs = [Key.WEALTH_POTION, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 2, down_time=0.1)
+                time.sleep(0.5)
             self.wealth = now
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            time.sleep(0.5)
-            self.union_meso = now
+        
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)

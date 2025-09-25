@@ -140,18 +140,12 @@ class Adjust(Command):
 
 class Buff(Command):
 
-    """Uses each of Adele's buffs once."""
-
     def __init__(self):
         super().__init__(locals())
         self.cd120_buff_time = 0
         self.cd250_buff_time = 0
         self.cd150_buff_time = 0
-        # self.cd240_buff_time = 0
-        # self.cd900_buff_time = 0
-        # self.decent_buff_time = 0
         self.cd10_buff_time = 0
-        self.union_meso = 0
         self.wealth = 0
         self.pre_buff_enabled = True
 
@@ -192,22 +186,16 @@ class Buff(Command):
             key_up(Key.WAB)
             press('q', 2, down_time=0.4)
             self.cd150_buff_time = now
-        
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            key_up(Key.WAB)
-            press(Key.UNION_MESO, 1, down_time=0.5)
-            press(Key.EXP_BUFF, 1, down_time=0.5)
-            # press(Key.MUSH_BUFF, 1, down_time=0.5)
-            press(Key.DOUBLE_EXP, 1, down_time=0.5)
-            self.union_meso = now
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            # > 7215:
             key_up(Key.WAB)
-            press(Key.WEALTH, 2, down_time=0.1)
-            self.wealth = now
+            time.sleep(0.2)
+            buffs = [Key.WEALTH, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 2, down_time=0.1)
+                time.sleep(0.5)
+            self.wealth = time.time()
 
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
             > 12:
