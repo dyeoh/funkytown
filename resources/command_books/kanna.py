@@ -1,15 +1,10 @@
 """A collection of all commands that a Kanna can use to interact with the game."""
 
 from src.common import config, settings, utils
-import cv2
 import time
 import math
 from src.routine.components import Command
-from src.common.vkeys import press, key_down, key_up, click
-
-ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
-ARDENT = cv2.imread('assets/ardent.png', 0)
-
+from src.common.vkeys import press, key_down, key_up
 
 # List of key mappings
 class Key:
@@ -136,13 +131,20 @@ class Buff(Command):
         self.wealth = 0
         self.sengoku_ally_time = 0
         self.ardent = 0
+        self.pre_buff_enabled = True
 
     def main(self):
-        buffs = [Key.NINE_TAILS ]
-        # Key.SPEED_INFUSION, Key.HOLY_SYMBOL  ]
+        buffs = [Key.NINE_TAILS]
+
+        if self.pre_buff_enabled:
+            press('4', 1, down_time=0.4)
+            time.sleep(0.5)
+            press(Key.YIN_YANG, 1, down_time=0.4)
+            time.sleep(4)
+            self.pre_buff_enabled = False
         
         now = time.time()
-        
+
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.5)

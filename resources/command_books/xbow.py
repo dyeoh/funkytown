@@ -145,8 +145,18 @@ class Buff(Command):
         self.cd250_buff_time = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
+        if self.pre_buff_enabled:
+            press('8', 1, down_time=0.4)
+            time.sleep(0.5)
+            press(Key.SPIDER_EYE, 2, down_time=0.4)
+            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
+            time.sleep(3)
+            self.cd250_buff_time = time.time()
+            self.pre_buff_enabled = False
+        
         now = time.time()
 
         if self.wealth == 0 or now - self.wealth \

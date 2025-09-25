@@ -3,7 +3,6 @@
 
 """A collection of all commands that Adele can use to interact with the game. ...."""
 
-import random
 from src.common import config, settings, utils
 import time
 import cv2
@@ -14,7 +13,6 @@ from src.common.vkeys import press, key_down, key_up
 SEA_SERPENT_ICON = cv2.imread('assets/skills/serpent_screw.png', 0)
 
 # List of key mappings
-
 class Key:
 
     # Movement
@@ -151,6 +149,14 @@ class Buff(Command):
         self.wealth = 0
 
     def main(self):
+        if self.pre_buff_enabled:
+            press('8', 1, down_time=0.4)
+            time.sleep(0.5)
+            press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
+            time.sleep(4)
+            self.cd360_buff_time = time.time()
+            self.pre_buff_enabled = False
+
         now = time.time()
 
         if self.wealth == 0 or now - self.wealth \
@@ -169,7 +175,8 @@ class Buff(Command):
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
             > 10:
             try:
-                sea_serpent_icon = utils.multi_match(config.capture.frame, SEA_SERPENT_ICON, threshold=0.75)
+                frame = config.capture.frame
+                sea_serpent_icon = utils.multi_match(frame[:frame.shape[0] // 8, :], SEA_SERPENT_ICON, threshold=0.75)
                 min(sea_serpent_icon, key=lambda p: p[0])
             except:
                 press(Key.SERPENT_SCREW, 1, down_time=0.4)

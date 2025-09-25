@@ -3,7 +3,6 @@
 
 """A collection of all commands that Adele can use to interact with the game. ...."""
 
-import random
 from src.common import config, settings, utils
 import time
 import math
@@ -156,13 +155,13 @@ class Buff(Command):
         self.pre_buff_enabled = True
 
     def main(self):
-        now = time.time()
-
         if self.pre_buff_enabled:
             press(Key.THOUSAND_SWORD, 2, down_time=0.2)
-            self.thousand_sword_cd = now
+            self.thousand_sword_cd = time.time()
             time.sleep(4)
             self.pre_buff_enabled = False
+
+        now = time.time()
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
@@ -216,7 +215,8 @@ class Buff(Command):
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
             > 10:
             try:
-                demon_frenzy_icon = utils.multi_match(config.capture.frame, DEMON_FRENZY_ICON, threshold=1)
+                frame = config.capture.frame
+                demon_frenzy_icon = utils.multi_match(frame[:frame.shape[0] // 8, :], DEMON_FRENZY_ICON, threshold=1)
                 min(demon_frenzy_icon, key=lambda p: p[0])
             except:
                 press(Key.DEMON_FRENZY, 1, down_time=0.4)

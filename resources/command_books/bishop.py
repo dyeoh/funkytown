@@ -135,11 +135,24 @@ class Buff(Command):
         self.cd360_buff_time = 0
         self.door = 0
         self.cd10min = 0
+        self.pre_buff_enabled = True
 
     def main(self):
         buffs = [ Key.BAHAMUT, Key.SPEED_INFUSION ]
-        #  Key.HOLY_SYMBOL  ]
+        if self.pre_buff_enabled:
+            press('8', 1, down_time=0.3)
+            time.sleep(0.4)
+            press('9', 1, down_time=0.3)
+            time.sleep(0.4)
+            press('0', 1, down_time=0.3)
+            time.sleep(0.4)
+            press(Key.HOLY_ADVENT, 3, down_time=0.2)
+            self.cd360_buff_time = time.time()
+            time.sleep(4)
+            self.pre_buff_enabled = False
+
         now = time.time()
+        
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.5)

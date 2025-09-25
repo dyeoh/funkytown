@@ -3,7 +3,6 @@
 from src.common import config, settings, utils
 import time
 import math
-import random
 from src.routine.components import Command
 from src.common.vkeys import press, key_down, key_up
 
@@ -130,8 +129,17 @@ class Buff(Command):
         self.cd90_buff_time = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
+        if self.pre_buff_enabled:
+            press(Key.SANCTUARY, 2, down_time=0.4)
+            press(Key.MIGHTY_MJOLNIR, 2, down_time=0.4)
+            press('8', 1, down_time=0.3)
+            time.sleep(4)
+            self.cd12_buff_time = time.time()
+            self.pre_buff_enabled = False
+
         now = time.time()
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
@@ -239,18 +247,6 @@ class Sanctuary(Command):
 
     def main(self):
         press(Key.SANCTUARY, 3)
-
-
-class RAND_EXPRESSION(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
-
-    def main(self):
-        exp = random.randrange(1, 5)	
-        press('f%d' % exp, 2)
 
 class ErdaShower(Command):
     def __init__(self):

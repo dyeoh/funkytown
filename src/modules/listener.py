@@ -11,6 +11,7 @@ from src.common.interfaces import Configurable
 from src.common import config, utils
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
+from src.modules.character_swap import swap_character
 
 MENU_EQUIP_TEMPLATE = cv2.imread('assets/menu_equip.png', 0)
 PET_UNSELECTED_TEMPLATE = cv2.imread('assets/pet_unselected.png', 0)
@@ -31,7 +32,8 @@ class Listener(Configurable):
         'Record position': 'f7',
         'Store pets': 'f8',
         'Retrieve pets': 'f9',
-        'Travel and start': 'f5'
+        'Travel and start': 'f5',
+        'Swap next character': 'f4'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -79,6 +81,8 @@ class Listener(Configurable):
                     travel_to_bookmark()
                     time.sleep(4)
                     Listener.toggle_enabled()
+                elif self.restricted_pressed('Swap next character'):
+                    swap_character()
             time.sleep(0.01)
 
     def restricted_pressed(self, action):
@@ -367,14 +371,6 @@ class Listener(Configurable):
                 interception.left_click(2)
                 time.sleep(2)
             time.sleep(1)
-            # time.sleep(0.7)
-            # interception.left_click(2)
-            # interception.move_to(target[0] - 105, target[1] + 95)
-            # time.sleep(0.7)
-            # interception.left_click(2)
-            # interception.move_to(target[0], target[1] + 95)
-            # time.sleep(0.7)
-            # interception.left_click(2)
             print('\n[~] Closing equip menu...')
             operational_press('esc', 1, down_time=0.5)
             time.sleep(2)

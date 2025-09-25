@@ -65,6 +65,7 @@ class Status(LabelFrame):
         cmd_book_var = f'CMD_BOOK_{preset_num}'
         routine_var = f'ROUTINE_{preset_num}'
         auto_ardent_var = f'AUTO_ARDENT_ENABLED_{preset_num}'
+        config.current_preset = preset_num
         
         cmd_book = os.getenv(cmd_book_var)
         routine = os.getenv(routine_var)

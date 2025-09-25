@@ -156,8 +156,15 @@ class Buff(Command):
         self.cd10_buff_time = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
+        if self.pre_buff_enabled:
+            press(Key.GROUND_ZERO, 2, down_time=0.2)
+            self.cd360_buff_time = time.time()
+            time.sleep(6)
+            self.pre_buff_enabled = False
+
         now = time.time()
 
         if self.wealth == 0 or now - self.wealth \

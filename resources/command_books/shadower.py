@@ -15,20 +15,13 @@ class Key:
     FLASH_JUMP = 'space' 
     SHADOW_ASSAULT = 'a' 
 
-    # Buffs
-    SHADOW_PARTNER = '0' 
-    MAPLE_WARRIOR = '8' 
+    # Buffs 
     EPIC_ADVENTURE = 't'
-    SPEED_INFUSION = 'h'
-    HOLY_SYMBOL = 'j'
-    SHARP_EYE = '7'
-    # COMBAT_ORDERS = '6'
-    # ADVANCED_BLESSING = '7'
     ROPE = 'alt'
     READY_TO_DIE = 'u'
-    BLOODY_POCKET = '9'
-    STEAL = '0'
-    COIN_FLIP = '-'
+    BLOODY_POCKET = '8'
+    STEAL = '9'
+    COIN_FLIP = '0'
 
     # Skills
     CRUEL_STAB = 'x' 
@@ -152,8 +145,6 @@ class Buff(Command):
         self.pre_buff_enabled = True
 
     def main(self):
-        now = time.time()
-
         if self.pre_buff_enabled:
             press(Key.SUDDEN_RAID, 2, down_time=0.2)
             time.sleep(0.5)
@@ -164,6 +155,8 @@ class Buff(Command):
             press(Key.COIN_FLIP, 1, down_time=0.5)
             time.sleep(4)
             self.pre_buff_enabled = False
+
+        now = time.time()
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
@@ -180,12 +173,6 @@ class Buff(Command):
             press(Key.SLASH_SHADOW_FORMATION, 2, down_time=0.5)
             time.sleep(0.8)
             self.cd90_buff_time = now
-
-        # if self.cd30_buff_time == 0 or now - self.cd30_buff_time \
-        #     > 30:
-        #     press(Key.SUDDEN_RAID, 2, down_time=0.5)
-        #     time.sleep(0.2)
-        #     self.cd30_buff_time = now
 
         if self.union_meso == 0 or now - self.union_meso \
             > 31 * 60:

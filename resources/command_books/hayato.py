@@ -148,8 +148,15 @@ class Buff(Command):
         self.cd90_buff_time = 0
         self.cd10min_buff_time = 0
         self.tachyon = 0
+        self.pre_buff_enabled = True
 
     def main(self):
+        if self.pre_buff_enabled:
+            press(Key.TACHYON_SLASH, 1, down_time=0.4)
+            time.sleep(4)
+            self.tachyon = time.time()
+            self.pre_buff_enabled = False
+
         now = time.time()
         
         if self.wealth == 0 or now - self.wealth \

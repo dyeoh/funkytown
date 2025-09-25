@@ -31,6 +31,9 @@ black_screen_disabled = False
 #Changing channel
 changing_channel = False
 
+#Current Preset
+current_preset = None
+
 
 #############################
 #       Shared Modules      #

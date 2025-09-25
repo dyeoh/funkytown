@@ -1,5 +1,6 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
+from src.modules.character_swap import swap_character
 from src.modules.twilio import notify_number
 from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
@@ -110,7 +111,7 @@ class Notifier(Configurable):
                         swap_char = auto_settings.swap_char.get()
                         if swap_char:
                             Listener.store_pets()
-                            #TODO: add character swapping function
+                            swap_character()
                             Listener.retrieve_pets()
                             travel_to_bookmark()
                             time.sleep(4)

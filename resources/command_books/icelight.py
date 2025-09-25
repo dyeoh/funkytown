@@ -128,11 +128,25 @@ class Buff(Command):
         self.cd180_buff_time = 0
         self.infinity_2 = 0
         self.infinity_1 = 0
+        self.pre_buff_enabled = True
 
     def main(self):
         buffs = [ Key.ELQUINES ]
-        #  Key.HOLY_SYMBOL  ]
+        
+        if self.pre_buff_enabled:
+            press('8', 1, down_time=0.3)
+            time.sleep(0.4)
+            press('9', 1, down_time=0.3)
+            time.sleep(0.4)
+            press('0', 1, down_time=0.3)
+            time.sleep(0.4)
+            press('t', 3, down_time=0.2)
+            self.cd360_buff_time = time.time()
+            time.sleep(4)
+            self.pre_buff_enabled = False
+        
         now = time.time()
+        
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.5)
@@ -146,9 +160,6 @@ class Buff(Command):
             # press(Key.DOUBLE_EXP, 1, down_time=0.5)
             self.union_meso = now
         if self.buff_time == 0 or now - self.buff_time > 243:
-            # press(Key.MAPLE_WARRIOR, 2, down_time=0.1)
-            # press(Key.MEDITATION, 2, down_time=0.2)
-            # press(Key.ELQUINES, 2, down_time=0.2)
             for key in buffs:
                 press(key, 2, down_time=0.3)
             self.buff_time = now

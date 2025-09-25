@@ -12,7 +12,6 @@ from src.common.vkeys import press, key_down, key_up
 
 
 # List of key mappings
-
 class Key:
 
     # Movement
@@ -154,8 +153,21 @@ class Buff(Command):
         self.cd10_buff_time = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
+        if self.pre_buff_enabled:
+            key_up(Key.WAB)
+            press('j', 1, down_time=0.4)
+            time.sleep(2)
+            press('a', 1, down_time=0.2)
+            time.sleep(0.5)
+            press('8', 1, down_time=0.4)
+            time.sleep(0.5)
+            self.cd10_buff_time = time.time()
+            time.sleep(4)
+            self.pre_buff_enabled = False
+
         now = time.time()
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
