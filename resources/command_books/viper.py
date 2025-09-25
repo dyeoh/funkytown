@@ -147,6 +147,7 @@ class Buff(Command):
         self.cd180_buff_time = 0
         self.union_meso = 0
         self.wealth = 0
+        self.pre_buff_enabled = True
 
     def main(self):
         if self.pre_buff_enabled:
