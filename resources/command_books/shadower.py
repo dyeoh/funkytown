@@ -158,7 +158,9 @@ class Buff(Command):
             press(Key.SUDDEN_RAID, 2, down_time=0.2)
             time.sleep(0.5)
             press(Key.BLOODY_POCKET, 1, down_time=0.5)
+            time.sleep(0.5)
             press(Key.STEAL, 1, down_time=0.5)
+            time.sleep(0.5)
             press(Key.COIN_FLIP, 1, down_time=0.5)
             time.sleep(4)
             self.pre_buff_enabled = False

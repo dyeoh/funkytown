@@ -17,6 +17,7 @@
     JumpPiercing, direction=left
     Walk, direction=left, duration=0.4
 *, x=0.404, y=0.229, frequency=1, skip=False, adjust=True
+    SolJanus
     JumpPiercing, direction=left
 *, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
     ErdaShower
