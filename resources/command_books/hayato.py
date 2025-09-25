@@ -369,7 +369,7 @@ class PressUp(Command):
     """Uses 'Up' once."""
 
     def main(self):
-        press('up', 2, down_time = 0.3) 
+        press('up', 1, down_time = 0.5)
 
 class JumpDown(Command):
     """Uses 'Up' once."""
