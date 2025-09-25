@@ -35,13 +35,12 @@ def travel_henesys():
 
     menu_guide = None
     while not menu_guide:
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(0.6)
         menu_guide = utils.multi_match(config.capture.frame,
                                 MENU_GUIDE_TEMPLATE,
                                 threshold=0.9)
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.5)
-
-    time.sleep(0.2)
+        time.sleep(0.6)
     menu_guide_pos = min(menu_guide, key=lambda p: p[0])
     target = (
         round(menu_guide_pos[0] + config.capture.window['left']),
