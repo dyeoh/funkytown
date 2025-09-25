@@ -1,7 +1,8 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
+from src.modules.twilio import notify_number
 from src.modules.listener import Listener
-from src.modules.travel import travel_henesys
+from src.modules.travel import travel_henesys, travel_to_bookmark
 from src.common import config, utils
 import time
 import os
@@ -12,26 +13,7 @@ import numpy as np
 import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import press, click
-from twilio.rest import Client
 from src.common.interfaces import Configurable
-from dotenv import load_dotenv
-
-load_dotenv()
-
-# print(os.getenv("Test"))
-
-#Twilio Messaging settings
-
-fromNumber = os.getenv("TWILIO_FROM_NUMBER", "")
-toNumber = os.getenv("TWILIO_TO_NUMBER", "")
-charName = os.getenv("CHAR_NAME", "")
-
-account_sid = os.getenv("TWILIO_ACCOUNT_SID", "123")
-auth_token = os.getenv("TWILIO_AUTH_TOKEN", "123")
-sms_enabled = os.getenv("SMS_ENABLED", "false").lower() == "true"
-
-# Only create client if SMS is enabled
-client = Client(account_sid, auth_token) if sms_enabled else None
 
 # A rune's symbol on the minimap
 RUNE_RANGES = (
@@ -77,7 +59,7 @@ class Notifier(Configurable):
         self.thread.daemon = True
 
         self.room_change_threshold = 0.9
-        self.rune_alert_delay = 270         # 4.5 minutes
+        self.rune_alert_delay = 360         # 4.5 minutes
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -108,19 +90,31 @@ class Notifier(Configurable):
 
                 # Check for elite warning
                 # elite_frame = frame[height // 4:3 * height // 4, width // 4:3 * width // 4]
-                elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
-                if(len(elite)> 0):
-                    self._alert('siren', message="Unable to connect to server")
+                # elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
+                # if(len(elite)> 0):
+                #     self._alert('siren', message="Unable to connect to server")
 
-                # Check for max meso
-                max_meso = utils.multi_match(config.capture.frame, MAX_MESO, threshold=0.7)
-                if(len(max_meso)> 0):
-                    config.enabled = False
-                    print("Max meso reached")
-                    # self._alert('siren', message="Max meso reached")
-                    travel_henesys()
-                    time.sleep(5)
-                    Listener.store_pets()
+                auto_settings = config.gui.settings.auto
+                stop_on_max = auto_settings.stop_on_max.get()
+                if stop_on_max:
+                    # Check for max meso
+                    # Check bottom right quadrant for max meso popup
+                    bottom_right = config.capture.frame[height//2:, width//2:]
+                    max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7)
+                    if(len(max_meso)> 0):
+                        config.enabled = False
+                        print("Max meso reached")
+                        auto_settings = config.gui.settings.auto
+                        travel_henesys()
+                        time.sleep(5)
+                        swap_char = auto_settings.swap_char.get()
+                        if swap_char:
+                            Listener.store_pets()
+                            #TODO: add character swapping function
+                            Listener.retrieve_pets()
+                            travel_to_bookmark()
+                            time.sleep(4)
+                            Listener.toggle_enabled()
 
                 unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
                 if(len(unable_cc)> 0):
@@ -140,8 +134,6 @@ class Notifier(Configurable):
                     click((target[0] + 350, target[1]), button='left')
                     time.sleep(5)
                     self.rune_active = False
-                    # press('f12', 1, down_time=0.1)
-                    # self._alert('siren')
                 
                 end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
                 if len(end_chat) > 0:
@@ -156,8 +148,6 @@ class Notifier(Configurable):
                     time.sleep(0.2)
                     click((target[0] + 350, target[1]), button='left')
                     time.sleep(5)
-                    # press('f12', 1, down_time=0.1)
-                    # self._alert('siren')
 
                 # Check for other players entering the map
                 filtered = utils.filter_color(minimap, OTHER_RANGES)
@@ -245,11 +235,12 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def notify_number(message):
-    if(client):
-        message = client.messages.create(
-                from_=fromNumber,
-                body="{}: {}".format(charName, message),
-                to=toNumber
-            )
-        print(message.sid)
+def wait_black_screen():
+    map_loaded = False
+    
+    while not map_loaded:
+        frame = config.capture.frame
+        height, width = frame.shape[:2]
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if np.count_nonzero(gray < 15) / height / width < 0.05:
+            map_loaded = True

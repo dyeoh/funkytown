@@ -252,29 +252,30 @@ class Listener(Configurable):
     @staticmethod
     def store_cash_storage():
         print('\n[~] Storing pets in cash storage...')
-        menu_inventory_header = utils.multi_match(config.capture.frame,
-                            CASH_INVENTORY_HEADER,
-                            threshold=0.9)
-        if menu_inventory_header:
-            print('\n[~] Found cash inventory header...')
-            menu_cash_inventory_header_pos = min(menu_inventory_header, key=lambda p: p[0])
-            target = (
-                round(menu_cash_inventory_header_pos[0] + config.capture.window['left']),
-                round(menu_cash_inventory_header_pos[1] + config.capture.window['top'])
-            )
-            time.sleep(2)
-            interception.move_to(target[0] + 275, target[1] + 25)
+        menu_inventory_header = None
+        while not menu_inventory_header:
+            menu_inventory_header = utils.multi_match(config.capture.frame,
+                                    CASH_INVENTORY_HEADER,
+                                    threshold=0.8)
+            time.sleep(0.5)
+        menu_cash_inventory_header_pos = min(menu_inventory_header, key=lambda p: p[0])
+        target = (
+            round(menu_cash_inventory_header_pos[0] + config.capture.window['left']),
+            round(menu_cash_inventory_header_pos[1] + config.capture.window['top'])
+        )
+        time.sleep(2)
+        interception.move_to(target[0] + 275, target[1] + 25)
+        interception.left_click(1)
+        time.sleep(0.6)
+        interception.move_to(target[0], target[1] + 75)
+        interception.left_click(1)
+        for i in range(7):
+            interception.move_to(target[0] + (i * 50), target[1] + 125)
             interception.left_click(1)
-            time.sleep(0.6)
-            interception.move_to(target[0], target[1] + 75)
-            interception.left_click(1)
-            for i in range(7):
-                interception.move_to(target[0] + (i * 50), target[1] + 125)
-                interception.left_click(1)
-                time.sleep(0.3)
-            interception.move_to(target[0] + 125, target[1] + 65)
-            interception.left_click(1)
-            time.sleep(5)
+            time.sleep(0.3)
+        interception.move_to(target[0] + 125, target[1] + 65)
+        interception.left_click(1)
+        time.sleep(5)
 
     @staticmethod
     def retrieve_cash_storage():

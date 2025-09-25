@@ -1,8 +1,7 @@
 """Displays Auto Maple's current settings and allows the user to edit them."""
 
 import tkinter as tk
-from src.gui.settings.auto_change import AutoChange
-from src.common.interfaces import Configurable
+from src.gui.settings.automation import Automation
 from src.gui.interfaces import KeyBindings
 from src.gui.settings.pets import Pets
 from src.gui.interfaces import Tab, Frame
@@ -23,7 +22,7 @@ class Settings(Tab):
         self.common_bindings.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
         self.pets = Pets(self.column1)
         self.pets.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
-        self.auto = AutoChange(self.column1)
+        self.auto = Automation(self.column1)
         self.auto.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
 
         self.column2 = Frame(self)

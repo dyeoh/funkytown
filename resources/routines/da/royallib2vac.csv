@@ -18,6 +18,7 @@
     SolJanus
     Walk, direction=left, duration=0.5
 *, x=0.386, y=0.229, frequency=1, skip=False, adjust=False
+    Wait, duration=0.6
     JumpMoonlightSlash, direction=left
 *, x=0.205, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus

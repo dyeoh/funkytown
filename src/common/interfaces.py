@@ -19,9 +19,14 @@ class Configurable:
     def load_config(self):
         path = os.path.join(self.DIRECTORY, self.TARGET)
         if os.path.isfile(path):
-            with open(path, 'rb') as file:
-                loaded = pickle.load(file)
-                self.config = {key: loaded.get(key, '') for key in self.DEFAULT_CONFIG}
+            try:
+                with open(path, 'rb') as file:
+                    loaded = pickle.load(file)
+                    self.config = {key: loaded.get(key, '') for key in self.DEFAULT_CONFIG}
+            except (EOFError, pickle.UnpicklingError, FileNotFoundError):
+                # Handle empty files or corrupted pickle files
+                print(f"Warning: Config file {path} is empty or corrupted, using defaults")
+                self.save_config()
         else:
             self.save_config()
 

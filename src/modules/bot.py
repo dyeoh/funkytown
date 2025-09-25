@@ -87,13 +87,14 @@ class Bot(Configurable):
         config.listener.enabled = True
         last_fed = time.time()
         while True:
-            # print(config.bot_paused)
             if config.enabled and len(config.routine) > 0 and config.bot_paused == False:
-                # Buff and feed pets
+                # Check if we need to go to ardentmill
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
                 if auto_ardent:
                     self._check_ardent()
+                
+                # Buff and feed pets
                 self.command_book.buff.main()
                 pet_settings = config.gui.settings.pets
                 auto_feed = pet_settings.auto_feed.get()
