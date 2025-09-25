@@ -17,29 +17,14 @@ BOOKMARK_HEADER = cv2.imread('assets/header_bookmark.png', 0)
 
 def travel_henesys():
     print("Traveling to Henesys...")
-    menu_icon = utils.multi_match(config.capture.frame,
-                                        MENU_ICON,
-                                        threshold=0.8)
-    while not menu_icon:
-        menu_icon = utils.multi_match(config.capture.frame,
-                                MENU_ICON,
-                                threshold=0.9)
-    menu_icon_pos = min(menu_icon, key=lambda p: p[0])
-    target = (
-        round(menu_icon_pos[0] + config.capture.window['left']),
-        round(menu_icon_pos[1] + config.capture.window['top'])
-    )
-    interception.move_to(target)
-    time.sleep(0.2)
-    interception.left_click(2)
-
-    menu_guide = utils.multi_match(config.capture.frame,
-                                        MENU_GUIDE_TEMPLATE,
-                                        threshold=0.9)
+    menu_guide = None
     while not menu_guide:
         menu_guide = utils.multi_match(config.capture.frame,
                                 MENU_GUIDE_TEMPLATE,
                                 threshold=0.9)
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(0.5)
+
     time.sleep(0.2)
     menu_guide_pos = min(menu_guide, key=lambda p: p[0])
     target = (
