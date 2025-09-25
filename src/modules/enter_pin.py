@@ -27,6 +27,8 @@ def enter_pin():
     )
     interception.move_to(password_target[0], password_target[1])
 
+    time.sleep(0.3)
+
     for char in SECOND_PASSWORD:
         if char.isdigit():
             if(char == "1"):
@@ -48,8 +50,8 @@ def enter_pin():
                 round(key_pos[1] + config.capture.window['top'])
             )
             operational_click(target, button='left')
-            time.sleep(0.3)
             interception.move_to(password_target)
+            time.sleep(0.3)
     
     operational_press('enter', 1, down_time=0.5)
 
