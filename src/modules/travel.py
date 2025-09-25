@@ -29,7 +29,9 @@ def travel_henesys():
         round(menu_icon_pos[0] + config.capture.window['left']),
         round(menu_icon_pos[1] + config.capture.window['top'])
     )
-    operational_click(target, button='left')
+    interception.move_to(target)
+    time.sleep(0.2)
+    interception.left_click(2)
 
     menu_guide = utils.multi_match(config.capture.frame,
                                         MENU_GUIDE_TEMPLATE,
