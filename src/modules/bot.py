@@ -11,7 +11,7 @@ from src.common import config, utils
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import press, click
+from src.common.vkeys import press, click, key_up
 from src.common.interfaces import Configurable
 import win32gui
 from PIL import ImageGrab
@@ -31,6 +31,20 @@ ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
 ARDENT = cv2.imread('assets/ardent.png', 0)
 
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
+
+def release_all_keys():
+    """Release all keys that might be held down using interception."""
+    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right', 
+                  'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
+                  'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
+                  'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
+                  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
+                  '-', '=', '`', '[', ']', ';', "'", ',', '.', '/']
+    for key in common_keys:
+        try:
+            key_up(key)
+        except:
+            pass  # Ignore errors for keys that aren't pressed
 
 
 class Bot(Configurable):
@@ -183,6 +197,7 @@ class Bot(Configurable):
         time.sleep(0.4)
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
+        release_all_keys()
         time.sleep(0.2)
         press(self.config['Interact'], 1, down_time=0.2)        # Inherited from Configurable
 
