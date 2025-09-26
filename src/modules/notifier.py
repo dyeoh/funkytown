@@ -117,7 +117,7 @@ class Notifier(Configurable):
                             Listener.retrieve_pets()
                             start_dailies()
                             travel_to_bookmark()
-                            time.sleep(2.5)
+                            time.sleep(1.5)
                             self.ardent = time.time()
                             Listener.toggle_enabled()
 
