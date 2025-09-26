@@ -79,7 +79,7 @@ class Listener(Configurable):
                     Listener.retrieve_pets()
                 elif self.restricted_pressed('Travel and start'):
                     travel_to_bookmark()
-                    time.sleep(4)
+                    time.sleep(1.5)
                     Listener.toggle_enabled()
                 elif self.restricted_pressed('Swap next character'):
                     swap_character()
