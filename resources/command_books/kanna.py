@@ -140,7 +140,7 @@ class Buff(Command):
             press('4', 1, down_time=0.4)
             time.sleep(0.5)
             press(Key.YIN_YANG, 1, down_time=0.4)
-            time.sleep(5)
+            time.sleep(3.5)
             self.pre_buff_enabled = False
         
         now = time.time()

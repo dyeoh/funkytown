@@ -152,7 +152,7 @@ class Buff(Command):
     def main(self):
         if self.pre_buff_enabled:
             press(Key.TACHYON_SLASH, 1, down_time=0.4)
-            time.sleep(5)
+            time.sleep(3.5)
             self.tachyon = time.time()
             self.pre_buff_enabled = False
 

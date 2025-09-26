@@ -144,7 +144,7 @@ class Buff(Command):
             for buff in toggle_buffs:
                 press(buff, 1, down_time=0.3)
                 time.sleep(0.4)
-            time.sleep(4)
+            time.sleep(3.5)
             self.pre_buff_enabled = False
         
         now = time.time()

@@ -157,7 +157,7 @@ class Buff(Command):
         if self.pre_buff_enabled:
             press(Key.THOUSAND_SWORD, 2, down_time=0.2)
             self.thousand_sword_cd = time.time()
-            time.sleep(5)
+            time.sleep(3.5)
             self.pre_buff_enabled = False
 
         now = time.time()

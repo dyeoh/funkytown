@@ -163,7 +163,7 @@ class Buff(Command):
             press('8', 1, down_time=0.4)
             time.sleep(0.5)
             self.cd10_buff_time = time.time()
-            time.sleep(4)
+            time.sleep(3.5)
             self.pre_buff_enabled = False
 
         now = time.time()
