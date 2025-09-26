@@ -205,13 +205,14 @@ class Bot(Configurable):
         time.sleep(0.4)
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
+        adjust(*self.rune_pos).execute()
         release_all_keys()
         time.sleep(0.7)
         press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
 
         print('\nSolving rune:')
         inferences = []
-        for _ in range(15):
+        for _ in range(5):
             # frame = config.capture.frame
             # directions = find_arrow_directions(frame)
             directions = asyncio.run(runesolver3())
