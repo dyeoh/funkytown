@@ -170,7 +170,15 @@ class Bot(Configurable):
                 time.sleep(7)
                 press(self.config['Ardentmill'], 1, down_time=0.4)
                 press('up', 2, down_time=0.3)
-                time.sleep(7)
+                time.sleep(1)
+                map_loaded = False
+                while not map_loaded:
+                    frame = config.capture.frame
+                    height, width = frame.shape[:2]
+                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    if np.count_nonzero(gray < 15) / height / width < 0.05:
+                        map_loaded = True
+                time.sleep(1)
                 config.black_screen_disabled = False
                 config.bot_paused = False
                 config.bot.rune_active = False

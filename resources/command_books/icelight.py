@@ -135,8 +135,11 @@ class Buff(Command):
         buffs = [ Key.ELQUINES ]
         
         if self.pre_buff_enabled:
+            now = time.time()
             press(Key.BLIZZARD, 1, down_time=0.3)
-            self.cd45_buff_time = time.time()
+            self.cd45_buff_time = now
+            press(Key.ELQUINES, 2, down_time=0.3)
+            self.buff_time = now
             toggle_buffs = ['3', '4', '8', '9', '0']
             for buff in toggle_buffs:
                 press(buff, 1, down_time=0.3)
