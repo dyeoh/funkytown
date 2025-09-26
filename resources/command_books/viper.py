@@ -145,16 +145,15 @@ class Buff(Command):
         self.cd250_buff_time = 0
         self.cd360_buff_time = 0
         self.cd180_buff_time = 0
-        self.union_meso = 0
         self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
         if self.pre_buff_enabled:
-            press('8', 1, down_time=0.4)
-            time.sleep(0.5)
             press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
             time.sleep(4)
+            press('8', 1, down_time=0.4)
+            time.sleep(0.5)
             self.cd360_buff_time = time.time()
             self.pre_buff_enabled = False
 
@@ -162,18 +161,11 @@ class Buff(Command):
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.WEALTH, 2, down_time=0.1)
-            time.sleep(0.5)
+            buffs = [Key.WEALTH, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 2, down_time=0.1)
+                time.sleep(0.5)
             self.wealth = now
-
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            time.sleep(0.5)
-            # press(Key.EXP_BUFF, 1, down_time=0.5)
-            # press(Key.MUSH_BUFF, 1, down_time=0.5)
-            # press(Key.DOUBLE_EXP, 1, down_time=0.5)
-            self.union_meso = now
         
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
             > 10:

@@ -140,7 +140,7 @@ class Buff(Command):
             self.cd45_buff_time = now
             press(Key.ELQUINES, 2, down_time=0.3)
             self.buff_time = now
-            toggle_buffs = ['3', '4', '8', '9', '0']
+            toggle_buffs = ['3', '8', '9', '0']
             for buff in toggle_buffs:
                 press(buff, 1, down_time=0.3)
                 time.sleep(0.4)

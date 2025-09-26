@@ -156,9 +156,9 @@ class Buff(Command):
     def main(self):
         if self.pre_buff_enabled:
             key_up(Key.WAB)
-            press('j', 1, down_time=0.4)
-            time.sleep(2)
             press('a', 1, down_time=0.2)
+            time.sleep(0.5)
+            press('j', 1, down_time=0.4)
             time.sleep(0.5)
             press('8', 1, down_time=0.4)
             time.sleep(0.5)

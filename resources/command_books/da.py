@@ -142,7 +142,6 @@ class Buff(Command):
 
     def __init__(self):
         super().__init__(locals())
-        self.union_meso = 0
         self.wealth = 0
         self.shield = 0
         self.cd120_buff_time = 0
@@ -158,23 +157,19 @@ class Buff(Command):
         if self.pre_buff_enabled:
             press(Key.THOUSAND_SWORD, 2, down_time=0.2)
             self.thousand_sword_cd = time.time()
-            time.sleep(4)
+            time.sleep(5)
             self.pre_buff_enabled = False
 
         now = time.time()
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.WEALTH, 2, down_time=0.1)
-            self.wealth = now
-
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            # press(Key.EXP_BUFF, 1, down_time=0.5)
-            # press(Key.MUSH_BUFF, 1, down_time=0.5)
-            # press(Key.DOUBLE_EXP, 1, down_time=0.5)
-            self.union_meso = now
+            time.sleep(0.2)
+            buffs = [Key.WEALTH, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 2, down_time=0.1)
+                time.sleep(0.5)
+            self.wealth = time.time()
 
         if self.shield == 0 or now - self.shield \
             > 6:
