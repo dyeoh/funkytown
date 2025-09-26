@@ -130,7 +130,7 @@ class Adjust(Command):
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.7)
+                        time.sleep(1)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -174,13 +174,13 @@ class Buff(Command):
         if self.shield == 0 or now - self.shield \
             > 6:
             press(Key.SHIELD_CHASING, 2, down_time=0.2)
-            time.sleep(0.5)
+            time.sleep(0.4)
             self.shield = now
 
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
             press(Key.THOUSAND_SWORD, 2, down_time=0.2)
-            time.sleep(0.5)
+            time.sleep(0.4)
             self.thousand_sword_cd = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
@@ -204,7 +204,7 @@ class Buff(Command):
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)
-            time.sleep(0.2)
+            time.sleep(0.3)
             self.cd250_buff_time = now
         
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
@@ -215,6 +215,7 @@ class Buff(Command):
                 min(demon_frenzy_icon, key=lambda p: p[0])
             except:
                 press(Key.DEMON_FRENZY, 1, down_time=0.4)
+                time.sleep(0.3)
                 self.cd10_buff_time = now
 
 

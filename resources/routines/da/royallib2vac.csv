@@ -8,6 +8,8 @@
     ErdaShower
     Wait, duration=0.3
     Rope
+    Wait, duration=0.3
+    Walk, direction=left, duration=0.1
 *, x=0.753, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus
     Walk, direction=left, duration=0.7
@@ -18,7 +20,7 @@
     SolJanus
     Walk, direction=left, duration=0.5
 *, x=0.386, y=0.229, frequency=1, skip=False, adjust=False
-    Wait, duration=0.6
+    Wait, duration=0.4
     JumpMoonlightSlash, direction=left
 *, x=0.205, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus

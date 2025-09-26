@@ -7,19 +7,24 @@ import os
 import subprocess
 import sys
 import numpy as np
+import interception
+import win32gui
+import requests
+import json
+import asyncio
+import ctypes
+from ctypes import wintypes
+
 from src.common import config, utils
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
 from src.common.vkeys import press, click, key_up
 from src.common.interfaces import Configurable
-import win32gui
+
 from PIL import ImageGrab
-import requests
-import json
-import asyncio
-import ctypes
-from ctypes import wintypes
+
+
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
 
@@ -231,9 +236,9 @@ class Bot(Configurable):
                         rune_buff_pos = min(rune_buff, key=lambda p: p[0])
                         target = (
                             round(rune_buff_pos[0] + config.capture.window['left']),
-                            round(rune_buff_pos[1] + config.capture.window['top'])
+                            round(rune_buff_pos[1] + config.capture.window['top'] + 75)
                         )
-                        click(target, button='right')
+                        interception.move_to(target)
                 self.rune_active = False
                 break
                 # solution = [directions[0][0], directions[1][0], directions[2][0], directions[3][0]]
