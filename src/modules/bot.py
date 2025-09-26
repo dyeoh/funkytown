@@ -198,8 +198,8 @@ class Bot(Configurable):
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
         release_all_keys()
-        time.sleep(0.2)
-        press(self.config['Interact'], 1, down_time=0.2)        # Inherited from Configurable
+        time.sleep(0.7)
+        press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
 
         print('\nSolving rune:')
         inferences = []
