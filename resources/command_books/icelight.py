@@ -137,12 +137,10 @@ class Buff(Command):
         if self.pre_buff_enabled:
             press(Key.BLIZZARD, 1, down_time=0.3)
             self.cd45_buff_time = time.time()
-            press('8', 1, down_time=0.3)
-            time.sleep(0.4)
-            press('9', 1, down_time=0.3)
-            time.sleep(0.4)
-            press('0', 1, down_time=0.3)
-            time.sleep(0.4)
+            toggle_buffs = ['3', '4', '8', '9', '0']
+            for buff in toggle_buffs:
+                press(buff, 1, down_time=0.3)
+                time.sleep(0.4)
             time.sleep(4)
             self.pre_buff_enabled = False
         
