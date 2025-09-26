@@ -115,9 +115,8 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        time.sleep(0.3)
-                        press(Key.ROPE, 2, down_time=0.6)
-                        time.sleep(1)
+                        press(Key.ROPE, 2, down_time=1)
+                        time.sleep(1.2)
                     else:
                         key_down('down')
                         time.sleep(0.05)
