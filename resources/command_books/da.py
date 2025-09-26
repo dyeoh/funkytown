@@ -70,6 +70,7 @@ def step(direction, target):
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
             press(Key.JUMP, 3)
+            time.sleep(0.7)
         elif direction == 'up':
             press(Key.JUMP, 1)
     press(Key.FLASH_JUMP, num_presses)
@@ -130,7 +131,7 @@ class Adjust(Command):
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(1)
+                        time.sleep(0.7)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle

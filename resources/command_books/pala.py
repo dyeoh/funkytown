@@ -103,14 +103,14 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 1, down_time=0.45)
-                        time.sleep(1)
+                        press(Key.ROPE, 2, down_time=1)
+                        time.sleep(1.2)
                     else:
                         key_down('down')
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(1.5)
+                        time.sleep(0.7)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -279,6 +279,7 @@ class LongRope(Command):
 
     def main(self):
         press(Key.ROPE, 2, down_time=1)
+        time.sleep(1.2)
 
 class JumpDown(Command):
     """Uses 'Up' once."""
