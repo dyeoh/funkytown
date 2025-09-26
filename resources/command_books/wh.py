@@ -125,14 +125,18 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=0.6)
-                        time.sleep(0.3)
+                        press(Key.ROPE, 2, down_time=1)
+                        if d_y < -0.12:
+                            time.sleep(1.2)
+                        else:
+                            time.sleep(0.9)
+                        
                     else:
                         key_down('down')
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.05)
+                        time.sleep(0.7)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
