@@ -137,10 +137,12 @@ class Buff(Command):
         buffs = [Key.NINE_TAILS]
 
         if self.pre_buff_enabled:
-            press('4', 1, down_time=0.4)
-            time.sleep(0.5)
             press(Key.YIN_YANG, 1, down_time=0.4)
-            time.sleep(3.5)
+            time.sleep(0.5)
+            press('4', 1, down_time=0.4)
+            time.sleep(2)
+            press('d', 1, down_time=0.4)
+            time.sleep(2)
             self.pre_buff_enabled = False
         
         now = time.time()

@@ -135,7 +135,9 @@ class Buff(Command):
             press(Key.SANCTUARY, 2, down_time=0.4)
             press(Key.MIGHTY_MJOLNIR, 2, down_time=0.4)
             press('8', 1, down_time=0.3)
-            time.sleep(3.5)
+            time.sleep(2)
+            press(Key.HEAL, 1, down_time=0.4)
+            time.sleep(2)
             self.cd12_buff_time = time.time()
             self.pre_buff_enabled = False
 
