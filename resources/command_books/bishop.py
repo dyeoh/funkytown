@@ -125,7 +125,6 @@ class Buff(Command):
         super().__init__(locals())
         self.buff_time = 0
         self.wealth = 0
-        self.union_meso = 0
         self.cd60_buff_time = 0
         self.cd45_buff_time = 0
         self.cd120_buff_time = 0
@@ -134,7 +133,7 @@ class Buff(Command):
         self.infinity_2 = 0
         self.cd360_buff_time = 0
         self.door = 0
-        self.cd10min = 0
+        # self.cd10min = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -156,29 +155,17 @@ class Buff(Command):
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            time.sleep(0.5)
-            press(Key.WEALTH, 2, down_time=0.1)
-            self.wealth = now
-        if self.union_meso == 0 or now - self.union_meso \
-            > 30.7 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            # press(Key.EXP_BUFF, 1, down_time=0.5)
-            # press(Key.MUSH_BUFF, 1, down_time=0.5)
-            # press(Key.DOUBLE_EXP, 1, down_time=0.5)
-            self.union_meso = now
+            time.sleep(0.2)
+            buffs = [Key.WEALTH, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 2, down_time=0.1)
+                time.sleep(0.5)
+            self.wealth = time.time()
+        
         if self.buff_time == 0 or now - self.buff_time > 243:
-            # press(Key.MAPLE_WARRIOR, 2, down_time=0.1)
-            # press(Key.MEDITATION, 2, down_time=0.2)
-            # press(Key.ELQUINES, 2, down_time=0.2)
             for key in buffs:
                 press(key, 2, down_time=0.3)
             self.buff_time = now
-        # if self.cd120_buff_time == 0 or now - self.cd120_buff_time > 122:
-        #     press(Key.ANGEL_LIBRA, 3, down_time=0.2)
-        #     self.cd120_buff_time = now
-        # if self.cd180_buff_time == 0 or now - self.cd180_buff_time > 182:
-        #     press(Key.PRAYER, 2, down_time=0.3)
-        #     self.cd180_buff_time = now
         if self.infinity_2 == 0 or now - self.infinity_2 > 250:
             press(Key.INFINITY_TWO, 3, down_time=0.2)
             self.infinity_2 = now
@@ -190,23 +177,19 @@ class Buff(Command):
             if self.cd180_buff_time == 0 or now - self.cd180_buff_time > 182:
                 press(Key.PRAYER, 2, down_time=0.15)
                 self.cd180_buff_time = now
-        if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
-            press(Key.HOLY_ADVENT, 3, down_time=0.2)
-            self.cd360_buff_time = now
 
         if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 30:
             press(Key.GENESIS, 2, down_time=0.3)
             self.cd45_buff_time = now
         
-        if self.cd10min == 0 or now - self.cd10min > 10 * 60:
-            press('d', 2, down_time=0.1)
-            self.cd10min = now
-
-        if self.door == 0 or now - self.door > 600:
-            press(Key.HEAVENS_DOOR, 2, down_time=0.1)
-            self.door = now
+        # if self.cd10min == 0 or now - self.cd10min > 10 * 60:
+        #     press('d', 2, down_time=0.1)
+        #     self.cd10min = now
         
-
+        if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
+            press(Key.HOLY_ADVENT, 3, down_time=0.2)
+            time.sleep(3)
+            self.cd360_buff_time = now
         
 
 
