@@ -369,7 +369,7 @@ class Listener(Configurable):
             for i in range(3):
                 interception.move_to(target[0] - 550 + (i * 50), target[1] + 125)
                 interception.left_click(2)
-                time.sleep(2)
+                time.sleep(2.3)
             time.sleep(1)
             print('\n[~] Closing equip menu...')
             operational_press('esc', 1, down_time=0.5)
@@ -379,6 +379,6 @@ class Listener(Configurable):
     def return_from_cash_storage():
         print('\n[~] Returning from cash storage...')
         operational_press('esc', 1, down_time=0.5)
-        time.sleep(2)
+        time.sleep(1.5)
         operational_press('enter', 2, down_time=0.5)
         time.sleep(5)
