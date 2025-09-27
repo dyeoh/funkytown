@@ -70,7 +70,7 @@ def step(direction, target):
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
             press(Key.JUMP, 3)
-            time.sleep(0.4)
+            time.sleep(0.3)
         elif direction == 'up':
             press(Key.JUMP, 1)
     press(Key.FLASH_JUMP, num_presses)
@@ -124,14 +124,14 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 1, down_time=0.45)
+                        press(Key.ROPE, 1)
                         time.sleep(1.2)
                     else:
                         key_down('down')
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.1)
                         key_up('down')
-                        time.sleep(0.7)
+                        time.sleep(0.5)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -174,14 +174,14 @@ class Buff(Command):
 
         if self.shield == 0 or now - self.shield \
             > 6:
-            press(Key.SHIELD_CHASING, 1, down_time=0.3)
-            time.sleep(0.4)
+            press(Key.SHIELD_CHASING, 2, down_time=0.2)
+            time.sleep(0.3)
             self.shield = now
 
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
-            press(Key.THOUSAND_SWORD, 1, down_time=0.3)
-            time.sleep(0.4)
+            press(Key.THOUSAND_SWORD, 2, down_time=0.2)
+            time.sleep(0.3)
             self.thousand_sword_cd = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
@@ -363,5 +363,5 @@ class JumpDown(Command):
         key_down('down')
         time.sleep(0.2)
         press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.3)
+        time.sleep(0.2)
         key_up('down')	

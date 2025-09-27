@@ -8,8 +8,6 @@
     ErdaShower
     Wait, duration=0.3
     Rope
-    Wait, duration=0.6
-    Walk, direction=left, duration=0.1
 *, x=0.73, y=0.120, frequency=1, skip=False, adjust=False
     JumpDown
 *, x=0.753, y=0.229, frequency=1, skip=False, adjust=True

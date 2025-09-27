@@ -288,8 +288,8 @@ class FlashJumpCruelStab(Command):
             time.sleep(0.05)
         
         
-        press(Key.CRUEL_STAB, 1, down_time=utils.rand_float(0.25, 0.3))
-        press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.25, 0.3))
+        press(Key.CRUEL_STAB, 2)
+        press(Key.MESO_EXPLOSION, 2)
         # key_down(Key.CRUEL_STAB)
         # key_down(Key.MESO_EXPLOSION)
         # time.sleep(0.2)

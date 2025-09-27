@@ -1,7 +1,8 @@
+import time
 import tkinter as tk
 from src.gui.interfaces import LabelFrame, Frame
 from src.common.interfaces import Configurable
-
+from src.common import config
 
 class Automation(LabelFrame):
     def __init__(self, parent, **kwargs):
@@ -12,6 +13,7 @@ class Automation(LabelFrame):
         self.auto_cc = tk.BooleanVar(value=self.auto_change_settings.get('Auto-CC'))
         self.stop_on_max = tk.BooleanVar(value=self.auto_change_settings.get('Stop on Max Meso'))
         self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
+        self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
         # self.num_pets = tk.IntVar(value=self.auto_change_settings.get('Num pets'))
 
         auto_row = Frame(self)
@@ -45,6 +47,14 @@ class Automation(LabelFrame):
         )
         self.swap_char_checkbox.pack()
 
+        self.ignore_automation_checkbox = tk.Checkbutton(
+            auto_row,
+            variable=self.ignore_automation,
+            text='Ignore Automation past 8pm for Preset 1',
+            command=self._on_change
+        )
+        self.ignore_automation_checkbox.pack()
+
     def _on_ardent(self):
         auto_ardent = self.auto_ardent.get()
         self.auto_change_settings.set('Auto-Ardent', auto_ardent)
@@ -74,6 +84,12 @@ class Automation(LabelFrame):
         if(swap_char):
             self.stop_on_max_checkbox.select()
         self.auto_change_settings.save_config()
+    
+    def ignore_automation(self):
+        current_sg_hour = (time.gmtime(time.time() + 8 * 3600).tm_hour)
+        if self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20:
+            return True
+        return False
 
 class AutoChangeSettings(Configurable):
     DEFAULT_CONFIG = {
@@ -81,6 +97,7 @@ class AutoChangeSettings(Configurable):
         'Auto-CC': False,
         'Stop on Max Meso': False,
         'Swap Character on Max Meso': False,
+        'Ignore Automation': True,
     }
 
     def get(self, key):

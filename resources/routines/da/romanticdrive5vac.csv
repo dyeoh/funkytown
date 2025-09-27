@@ -1,0 +1,34 @@
+*, x=0.188, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+    Walk, direction=left, duration=0.25
+    JumpMoonlightSlash, direction=right
+*, x=0.299, y=0.239, frequency=1, skip=False, adjust=True
+    JumpMoonlightSlash, direction=right
+*, x=0.421, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+    JumpMoonlightSlash, direction=right
+*, x=0.569, y=0.244, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.4
+*, x=0.619, y=0.244, frequency=1, skip=False, adjust=True
+    ErdaShower
+    Walk, direction=right, duration=0.3
+*, x=0.685, y=0.244, frequency=1, skip=False, adjust=True
+    Rope
+*, x=0.701, y=0.091, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.3
+*, x=0.756, y=0.091, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.756, y=0.142, frequency=1, skip=False, adjust=False
+    SolJanus
+*, x=0.71, y=0.142, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.71, y=0.188, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.71, y=0.244, frequency=1, skip=False, adjust=False
+    JumpMoonlightSlash, direction=left
+*, x=0.548, y=0.244, frequency=1, skip=False, adjust=True
+    JumpMoonlightSlash, direction=left
+*, x=0.411, y=0.239, frequency=1, skip=False, adjust=False
+    JumpMoonlightSlash, direction=left
+*, x=0.254, y=0.239, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.4
