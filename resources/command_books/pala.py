@@ -144,7 +144,7 @@ class Buff(Command):
         now = time.time()
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            potions = [Key.WEALTH, Key.UNION_MESO]
+            potions = [Key.WEALTH_POTION, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1)
                 time.sleep(0.5)
