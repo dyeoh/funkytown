@@ -145,7 +145,7 @@ class Buff(Command):
     def main(self):
         if self.pre_buff_enabled:
             press(Key.SUDDEN_RAID, 2, down_time=0.2)
-            time.sleep(0.5)
+            time.sleep(0.7)
             press(Key.BLOODY_POCKET, 1, down_time=0.5)
             time.sleep(0.5)
             press(Key.STEAL, 1, down_time=0.5)
