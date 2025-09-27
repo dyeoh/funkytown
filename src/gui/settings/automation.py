@@ -14,7 +14,6 @@ class Automation(LabelFrame):
         self.stop_on_max = tk.BooleanVar(value=self.auto_change_settings.get('Stop on Max Meso'))
         self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
-        # self.num_pets = tk.IntVar(value=self.auto_change_settings.get('Num pets'))
 
         auto_row = Frame(self)
         auto_row.pack(side=tk.TOP, fill='x', expand=True, pady=5, padx=5)
@@ -90,7 +89,7 @@ class Automation(LabelFrame):
         self.auto_change_settings.set('Ignore Automation', ignore_automation)
         self.auto_change_settings.save_config()
     
-    def ignore_automation(self):
+    def check_ignore_automation(self):
         current_sg_hour = (time.gmtime(time.time() + 8 * 3600).tm_hour)
         if self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20:
             return True

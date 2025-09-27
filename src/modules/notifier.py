@@ -98,7 +98,7 @@ class Notifier(Configurable):
 
                 auto_settings = config.gui.settings.auto
                 stop_on_max = auto_settings.stop_on_max.get()
-                if stop_on_max and not auto_settings.ignore_automation():
+                if stop_on_max and not auto_settings.check_ignore_automation():
                     # Check for max meso
                     # Check bottom right quadrant for max meso popup
                     bottom_right = config.capture.frame[height//2:, width//2:]
