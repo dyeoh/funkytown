@@ -210,7 +210,6 @@ class Bot(Configurable):
         time.sleep(0.4)
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
-        key_up('x')
         time.sleep(0.7)
         press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
 
