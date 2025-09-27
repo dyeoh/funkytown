@@ -162,7 +162,7 @@ class Buff(Command):
             > 30.5 * 60:
             buffs = [Key.WEALTH, Key.UNION_MESO]
             for buff in buffs:
-                press(buff, 2, down_time=0.1)
+                press(buff, 1, down_time=0.3)
                 time.sleep(0.5)
             self.wealth = now
 

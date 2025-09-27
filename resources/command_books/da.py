@@ -70,7 +70,7 @@ def step(direction, target):
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
             press(Key.JUMP, 3)
-            time.sleep(0.7)
+            time.sleep(0.4)
         elif direction == 'up':
             press(Key.JUMP, 1)
     press(Key.FLASH_JUMP, num_presses)
@@ -124,7 +124,7 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 2, down_time=1)
+                        press(Key.ROPE, 1, down_time=0.45)
                         time.sleep(1.2)
                     else:
                         key_down('down')
@@ -168,19 +168,19 @@ class Buff(Command):
             time.sleep(0.2)
             buffs = [Key.WEALTH, Key.UNION_MESO]
             for buff in buffs:
-                press(buff, 2, down_time=0.1)
+                press(buff, 1, down_time=0.3)
                 time.sleep(0.5)
             self.wealth = time.time()
 
         if self.shield == 0 or now - self.shield \
             > 6:
-            press(Key.SHIELD_CHASING, 2, down_time=0.2)
+            press(Key.SHIELD_CHASING, 1, down_time=0.3)
             time.sleep(0.4)
             self.shield = now
 
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
-            press(Key.THOUSAND_SWORD, 2, down_time=0.2)
+            press(Key.THOUSAND_SWORD, 1, down_time=0.3)
             time.sleep(0.4)
             self.thousand_sword_cd = now
 

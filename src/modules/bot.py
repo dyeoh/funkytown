@@ -40,7 +40,7 @@ RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001"
 def release_all_keys():
     """Release all keys that might be held down using interception."""
     common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right', 
-                  'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
+                #   'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
                   'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
                   'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
                   '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
@@ -210,7 +210,7 @@ class Bot(Configurable):
         time.sleep(0.4)
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
-        # release_all_keys()
+        release_all_keys()
         time.sleep(0.7)
         press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
 

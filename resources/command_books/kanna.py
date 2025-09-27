@@ -127,7 +127,6 @@ class Buff(Command):
         self.buff_time = 0
         self.yuki_time = 0
         self.nine_time = 0
-        self.union_meso = 0
         self.wealth = 0
         self.sengoku_ally_time = 0
         self.ardent = 0
@@ -149,16 +148,12 @@ class Buff(Command):
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.WEALTH, 2, down_time=0.1)
-            time.sleep(0.3)
-            self.wealth = now
-        if self.union_meso == 0 or now - self.union_meso \
-            > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=0.1)
-            # press(Key.EXP_BUFF, 1, down_time=0.5)
-            # press(Key.MUSH_BUFF, 1, down_time=0.5)
-            # press(Key.DOUBLE_EXP, 1, down_time=0.5)
-            self.union_meso = now
+            time.sleep(0.2)
+            buffs = [Key.WEALTH, Key.UNION_MESO]
+            for buff in buffs:
+                press(buff, 1, down_time=0.3)
+                time.sleep(0.5)
+            self.wealth = time.time()
         if self.yuki_time == 0 or now - self.yuki_time > 77:
             press(Key.YUKIONA, 2)
             self.yuki_time = now

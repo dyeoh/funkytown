@@ -142,6 +142,9 @@ class Buff(Command):
             press(Key.GENESIS, 1, down_time=0.3)
             self.cd45_buff_time = time.time()
             time.sleep(0.4)
+            press(Key.HEAVENS_DOOR, 1, down_time=0.3)
+            time.sleep(0.4)
+            self.door = time.time()
             toggle_buffs = ['1', '8', '9', '0']
             for buff in toggle_buffs:
                 press(buff, 1, down_time=0.3)
@@ -156,7 +159,7 @@ class Buff(Command):
             time.sleep(0.2)
             buffs = [Key.WEALTH, Key.UNION_MESO]
             for buff in buffs:
-                press(buff, 2, down_time=0.1)
+                press(buff, 1, down_time=0.3)
                 time.sleep(0.5)
             self.wealth = time.time()
         
@@ -183,6 +186,10 @@ class Buff(Command):
         # if self.cd10min == 0 or now - self.cd10min > 10 * 60:
         #     press('d', 2, down_time=0.1)
         #     self.cd10min = now
+        if self.door == 0 or now - self.door > 60:
+            press(Key.HEAVENS_DOOR, 2, down_time=0.3)
+            time.sleep(0.4)
+            self.door = now
         
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
             press(Key.HOLY_ADVENT, 3, down_time=0.2)
