@@ -5,22 +5,27 @@
 *, x=0.572, y=0.343, frequency=1, skip=False, adjust=False
     JumpPiercing, direction=right
 *, x=0.79, y=0.343, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.1
     ArrowIllusion
 *, x=0.813, y=0.343, frequency=1, skip=False, adjust=True
     Rope
 *, x=0.813, y=0.120, frequency=1, skip=False, adjust=False
     JumpDown
 *, x=0.813, y=0.229, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.7
+*, x=0.735, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus
-    JumpPiercing, direction=left
+    Walk, direction=left, duration=0.6
 *, x=0.651, y=0.229, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=left
-    Walk, direction=left, duration=0.4
-*, x=0.404, y=0.229, frequency=1, skip=False, adjust=True
+*, x=0.476, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus
+    Walk, direction=left, duration=0.5
+*, x=0.404, y=0.229, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=left
-*, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
+*, x=0.21, y=0.229, frequency=1, skip=False, adjust=True
     ErdaShower
+*, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
     Rope
     Walk, direction=left, duration=0.2
 *, x=0.108, y=0.139, frequency=1, skip=False, adjust=True
