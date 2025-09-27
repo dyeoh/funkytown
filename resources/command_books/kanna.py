@@ -149,9 +149,9 @@ class Buff(Command):
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.2)
-            buffs = [Key.WEALTH, Key.UNION_MESO]
-            for buff in buffs:
-                press(buff, 1, down_time=0.3)
+            potions = [Key.WEALTH, Key.UNION_MESO]
+            for potion in potions:
+                press(potion, 1)
                 time.sleep(0.5)
             self.wealth = time.time()
         if self.yuki_time == 0 or now - self.yuki_time > 77:
