@@ -16,18 +16,20 @@
 *, x=0.5, y=0.229, frequency=1, skip=False, adjust=False
     SolJanus
     Walk, direction=left, duration=0.7
-*, x=0.41, y=0.229, frequency=1, skip=False, adjust=True
+*, x=0.4, y=0.229, frequency=1, skip=False, adjust=True
     Wait, duration=1
     JumpDivineCharge, direction=left
 *, x=0.223, y=0.229, frequency=1, skip=False, adjust=False
     ErdaShower
-*, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
+*, x=0.17, y=0.229, frequency=1, skip=False, adjust=True
     LongRope
+    Wait, duration=0.6
 *, x=0.163, y=0.139, frequency=1, skip=False, adjust=False
-*, x=0.12, y=0.139, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.3
+*, x=0.115, y=0.139, frequency=1, skip=False, adjust=True
     Wait, duration=0.6
     JumpDivineCharge, direction=right
-*, x=0.255, y=0.127, frequency=1, skip=False, adjust=True
+*, x=0.26, y=0.127, frequency=1, skip=False, adjust=True
     Wait, duration=0.2
     JumpDivineCharge, direction=right
 *, x=0.41, y=0.114, frequency=1, skip=False, adjust=True
