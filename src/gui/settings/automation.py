@@ -51,7 +51,7 @@ class Automation(LabelFrame):
             auto_row,
             variable=self.ignore_automation,
             text='Ignore Automation past 8pm for Preset 1',
-            command=self._on_change
+            command=self._on_ignore_automation
         )
         self.ignore_automation_checkbox.pack()
 
@@ -83,6 +83,11 @@ class Automation(LabelFrame):
         #swap character requires stop on max meso to be enabled
         if(swap_char):
             self.stop_on_max_checkbox.select()
+        self.auto_change_settings.save_config()
+
+    def _on_ignore_automation(self):
+        ignore_automation = self.ignore_automation.get()
+        self.auto_change_settings.set('Ignore Automation', ignore_automation)
         self.auto_change_settings.save_config()
     
     def ignore_automation(self):
