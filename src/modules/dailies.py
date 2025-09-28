@@ -11,6 +11,9 @@ SCHEDULER_TEXT = cv2.imread('assets/scheduler_text.png', 0)
 MENU_DAILY_GIFT = cv2.imread('assets/menu_daily_gift.png', 0)
 DAILY_GIFT_CLAIM = cv2.imread('assets/daily_gift_claim.png', 0)
 OK_BUTTON = cv2.imread('assets/ok_button.png', 0)
+MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
+UNION_RECEIVE_COINS = cv2.imread('assets/union_receive_coins.png', 0)
+END_CHAT = cv2.imread('assets/end_chat.png', 0)
 
 def start_dailies():
     print("\n[~] Starting dailies...")
@@ -186,4 +189,53 @@ def toggle_scheduler():
     time.sleep(0.3)
     interception.left_click(1)
     interception.move_to(target[0], target[1] + 200)
-    
+
+def collect_union_coins():
+    print("\n[~] Collecting union coins...")
+    menu_character_header = None
+    while not menu_character_header:
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(0.6)
+        menu_character_header = utils.multi_match(config.capture.frame,
+                                MENU_CHARACTER_HEADER,
+                                threshold=0.8)
+        time.sleep(0.6)
+    menu_character_position = min(menu_character_header, key=lambda p: p[0])
+    target = (
+        round(menu_character_position[0] + config.capture.window['left']),
+        round(menu_character_position[1] + config.capture.window['top'] + 125)
+    )
+    operational_click(target, button='left')
+    time.sleep(0.3)
+
+    union_receive_coins = None
+    retries = 3
+    while not union_receive_coins and retries > 0:
+        union_receive_coins = utils.multi_match(config.capture.frame,
+                                UNION_RECEIVE_COINS,
+                                threshold=0.8)
+        retries -= 1
+        time.sleep(0.6)
+    if not union_receive_coins:
+        print("\n[!] Could not find union receive coins button. Skipping union coin collection.")
+        time.sleep(1)
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(1)
+        return
+
+    union_receive_coins_pos = min(union_receive_coins, key=lambda p: p[0])
+    target = (
+        round(union_receive_coins_pos[0] + config.capture.window['left']),
+        round(union_receive_coins_pos[1] + config.capture.window['top'])
+    )
+    operational_click(target, button='left')
+    time.sleep(1)
+
+    operational_press('enter', 1, down_time=0.5)
+    time.sleep(0.5)
+    operational_press('enter', 1, down_time=0.5)
+    time.sleep(0.5)
+    operational_press('esc', 1, down_time=0.5)
+
+    print("\n[~] Union coins collected.")
+    time.sleep(1)

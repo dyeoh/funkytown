@@ -1,6 +1,7 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
-from src.modules.dailies import complete_dailies, start_dailies
+from src.modules.storage import store_meso
+from src.modules.dailies import collect_union_coins, complete_dailies, start_dailies
 from src.modules.character_swap import swap_character
 from src.modules.twilio import notify_number
 from src.modules.listener import Listener
@@ -113,6 +114,8 @@ class Notifier(Configurable):
                         if swap_char:
                             Listener.store_pets()
                             complete_dailies()
+                            collect_union_coins()
+                            store_meso()
                             swap_character()
                             Listener.retrieve_pets()
                             start_dailies()

@@ -6,6 +6,7 @@ import winsound
 import keyboard as kb
 import cv2
 import interception
+from src.modules.dailies import start_dailies
 from src.modules.travel import travel_to_bookmark
 from src.common.interfaces import Configurable
 from src.common import config, utils
@@ -78,6 +79,7 @@ class Listener(Configurable):
                 elif self.restricted_pressed('Retrieve pets'):
                     Listener.retrieve_pets()
                 elif self.restricted_pressed('Travel and start'):
+                    start_dailies()
                     travel_to_bookmark()
                     time.sleep(1.5)
                     Listener.toggle_enabled()

@@ -43,7 +43,7 @@ def enter_pin():
                 key_pos = utils.multi_match(config.capture.frame,
                                         key_template,
                                         threshold=0.9)
-                time.sleep(0.5)
+                time.sleep(0.6)
             key_pos = min(key_pos, key=lambda p: p[0])
             target = (
                 round(key_pos[0] + config.capture.window['left']),
