@@ -19,7 +19,7 @@ from src.common import config, utils
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import press, click, key_up
+from src.common.vkeys import operational_click, operational_press, press, click, key_up
 from src.common.interfaces import Configurable
 
 from PIL import ImageGrab
@@ -36,6 +36,8 @@ ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
 ARDENT = cv2.imread('assets/ardent.png', 0)
 
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
+MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
+MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
 def release_all_keys():
     """Release all keys that might be held down using interception."""
@@ -147,7 +149,38 @@ class Bot(Configurable):
                 config.black_screen_disabled = True
                 ardent = None
                 while not ardent:
-                    press(self.config['Ardentmill'], 1, down_time=0.3)
+                    # press(self.config['Ardentmill'], 1, down_time=0.3)
+                    menu_icon = utils.multi_match(config.capture.frame,
+                                        MENU_ICON,
+                                        threshold=0.8)
+                    while not menu_icon:
+                        menu_icon = utils.multi_match(config.capture.frame,
+                                                    MENU_ICON,
+                                                    threshold=0.8)
+                        time.sleep(0.5)
+                        menu_icon_pos = min(menu_icon, key=lambda p: p[0])
+                        target = (
+                            round(menu_icon_pos[0] + config.capture.window['left']),
+                            round(menu_icon_pos[1] + config.capture.window['top'])
+                        )
+                        operational_click(target, button='left')
+                        interception.move_to(target[0], target[1] - 75)
+                    time.sleep(0.7)
+
+                    menu_character_header = None
+                    while not menu_character_header:
+                        operational_press('esc', 1, down_time=0.5)
+                        time.sleep(0.6)
+                        menu_character_header = utils.multi_match(config.capture.frame,
+                                                MENU_CHARACTER_HEADER,
+                                                threshold=0.8)
+                        time.sleep(0.6)
+                    menu_character_position = min(menu_character_header, key=lambda p: p[0])
+                    target = (
+                        round(menu_character_position[0] + config.capture.window['left']),
+                        round(menu_character_position[1] + config.capture.window['top'] + 160)
+                    )
+                    operational_click(target, button='left')
                     time.sleep(0.7)
                     ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
                 
