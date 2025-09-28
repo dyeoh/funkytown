@@ -18,13 +18,13 @@
     Walk, direction=right, duration=0.3
 *, x=0.756, y=0.091, frequency=1, skip=False, adjust=True
     JumpDown
-*, x=0.756, y=0.142, frequency=1, skip=False, adjust=False
+*, x=0.756, y=0.142, frequency=1, skip=False, adjust=True
     SolJanus
 *, x=0.71, y=0.142, frequency=1, skip=False, adjust=True
     JumpDown
-*, x=0.71, y=0.188, frequency=1, skip=False, adjust=False
+*, x=0.71, y=0.188, frequency=1, skip=False, adjust=True
     JumpDown
-*, x=0.71, y=0.244, frequency=1, skip=False, adjust=False
+*, x=0.71, y=0.244, frequency=1, skip=False, adjust=True
     JumpMoonlightSlash, direction=left
 *, x=0.548, y=0.244, frequency=1, skip=False, adjust=True
     JumpMoonlightSlash, direction=left
