@@ -108,11 +108,13 @@ def travel_to_bookmark():
     map_loaded = False
     
     while not map_loaded:
+        print("Waiting for map to load...")
         frame = config.capture.frame
         height, width = frame.shape[:2]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if np.count_nonzero(gray < 15) / height / width < 0.05:
             map_loaded = True
+            print("Map loaded.")
 
 
 def click_bookmark():
