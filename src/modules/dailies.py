@@ -209,7 +209,7 @@ def collect_union_coins():
     time.sleep(0.3)
 
     union_receive_coins = None
-    retries = 3
+    retries = 5
     while not union_receive_coins and retries > 0:
         union_receive_coins = utils.multi_match(config.capture.frame,
                                 UNION_RECEIVE_COINS,
