@@ -124,7 +124,7 @@ class Adjust(Command):
                 d_y = self.target[1] - config.player_pos[1]
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
-                        press(Key.ROPE, 1)
+                        press(Key.ROPE, 1, down_time=1)
                         time.sleep(1.2)
                     else:
                         key_down('down')
@@ -334,7 +334,7 @@ class SolJanus(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd \
-            > 0:
+            > 6:
             press(Key.SOL_JANUS, 2, down_time=0.2)
             self.cd = now
 
@@ -363,5 +363,5 @@ class JumpDown(Command):
         key_down('down')
         time.sleep(0.2)
         press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.2)
+        time.sleep(0.3)
         key_up('down')	
