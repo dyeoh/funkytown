@@ -154,15 +154,15 @@ class Buff(Command):
             time.sleep(4)
             self.pre_buff_enabled = False
 
-        now = time.time()
-
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             potions = [Key.WEALTH_POTION, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1)
                 time.sleep(0.5)
-            self.wealth = now
+            self.wealth = time.time()
+
+        now = time.time()
         
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
