@@ -278,7 +278,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, down_time=0.22)
+        press(Key.FLASH_JUMP, 2, down_time=0.25)
         key_up(self.direction)
         time.sleep(0.05)
 
