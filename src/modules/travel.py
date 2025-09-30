@@ -14,6 +14,7 @@ GUIDE_HENESYS = cv2.imread('assets/guide_henesys.png', 0)
 WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
 BOOKMARK_ICON = cv2.imread('assets/icon_bookmark.png', 0)
 BOOKMARK_HEADER = cv2.imread('assets/header_bookmark.png', 0)
+MENU_ADVENTURE_HEADER = cv2.imread('assets/menu_adventure_header.png', 0)
 
 def travel_henesys():
     print("Traveling to Henesys...")
@@ -65,22 +66,21 @@ def travel_henesys():
 
 def travel_to_bookmark():
     print("Traveling to bookmark...")
-    world_map_icon = None
-    while not world_map_icon:
-        cropped_frame = config.capture.frame[:config.capture.frame.shape[0]//4, :]
-        world_map_icon = utils.multi_match(cropped_frame,
-                                WORLD_MAP_ICON,
+    menu_adventure_header = None
+    while not menu_adventure_header:
+        operational_press('esc', 1, down_time=0.5)
+        time.sleep(0.6)
+        menu_adventure_header = utils.multi_match(config.capture.frame,
+                                MENU_ADVENTURE_HEADER,
                                 threshold=0.8)
-        time.sleep(0.5)
-
-    world_map_icon_pos = min(world_map_icon, key=lambda p: p[0])
+        time.sleep(0.6)
+    menu_adventure_position = min(menu_adventure_header, key=lambda p: p[0])
     target = (
-        round(world_map_icon_pos[0] + config.capture.window['left']),
-        round(world_map_icon_pos[1] + config.capture.window['top'])
+        round(menu_adventure_position[0] + config.capture.window['left']),
+        round(menu_adventure_position[1] + config.capture.window['top'] + 150)
     )
     operational_click(target, button='left')
-
-    time.sleep(2)
+    time.sleep(0.5)
     
     bookmark_header = utils.multi_match(config.capture.frame,
                         BOOKMARK_HEADER,
