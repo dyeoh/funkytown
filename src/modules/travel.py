@@ -117,6 +117,7 @@ def travel_to_bookmark():
         if np.count_nonzero(gray < 15) / height / width < 0.05:
             map_loaded = True
             print("Map loaded.")
+        time.sleep(0.1)
 
 
 def click_bookmark():
