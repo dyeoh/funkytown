@@ -106,8 +106,10 @@ def travel_to_bookmark():
     time.sleep(0.6)
 
     map_loaded = False
+
+    now = time.time()
     
-    while not map_loaded:
+    while not map_loaded and time.time() - now < 7:
         print("Waiting for map to load...")
         frame = config.capture.frame
         height, width = frame.shape[:2]
