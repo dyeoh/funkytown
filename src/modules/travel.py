@@ -125,9 +125,7 @@ def travel_to_bookmark():
                                 MENU_ICON,
                                 threshold=0.8)
         time.sleep(0.5)
-        print("Map loaded")
-        time.sleep(0.5)
-        
+    print("Map loaded")
 
 
 def click_bookmark():
