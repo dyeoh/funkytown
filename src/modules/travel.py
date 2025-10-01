@@ -103,21 +103,31 @@ def travel_to_bookmark():
     interception.left_click(2)
     operational_press('enter', 1, down_time=0.5)
 
-    time.sleep(0.6)
+    time.sleep(1.5)
 
-    map_loaded = False
+    menu_icon = None
 
     now = time.time()
     
-    while not map_loaded and time.time() - now < 7:
-        print("Waiting for map to load...")
-        frame = config.capture.frame
-        height, width = frame.shape[:2]
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        if np.count_nonzero(gray < 15) / height / width < 0.05:
-            map_loaded = True
-            print("Map loaded.")
-        time.sleep(0.1)
+    # while not map_loaded and time.time() - now < 7:
+    #     print("Waiting for map to load...")
+    #     frame = config.capture.frame
+    #     height, width = frame.shape[:2]
+    #     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    #     if np.count_nonzero(gray < 15) / height / width < 0.05:
+    #         map_loaded = True
+    #         print("Map loaded.")
+    #     time.sleep(0.1)
+
+    while not menu_icon and time.time() - now < 7:
+        print("Looking for menu icon...")
+        menu_icon = utils.multi_match(config.capture.frame,
+                                MENU_ICON,
+                                threshold=0.8)
+        time.sleep(0.5)
+        print("Map loaded")
+        time.sleep(0.5)
+        
 
 
 def click_bookmark():
