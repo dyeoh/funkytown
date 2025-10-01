@@ -14,6 +14,7 @@ OK_BUTTON = cv2.imread('assets/ok_button.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 UNION_RECEIVE_COINS = cv2.imread('assets/union_receive_coins.png', 0)
 END_CHAT = cv2.imread('assets/end_chat.png', 0)
+MAPLE_ADMIN = cv2.imread('assets/maple_admin.png', 0)
 
 def start_dailies():
     print("\n[~] Starting dailies...")
@@ -87,6 +88,19 @@ def complete_dailies():
         time.sleep(1)
         interception.left_click(1)
         time.sleep(1)
+        
+        maple_admin = None
+        retries = 5
+        while not maple_admin and retries > 0:
+            maple_admin = utils.multi_match(config.capture.frame,
+                                    MAPLE_ADMIN,
+                                    threshold=0.8)
+            retries -= 1
+            time.sleep(0.6)
+        if maple_admin:
+            # press enter
+            operational_press('enter', 1, down_time=0.5)
+            time.sleep(1)
     else:
         print("\n[!] Could not find scheduler text. Skipping daily completion.")
 
