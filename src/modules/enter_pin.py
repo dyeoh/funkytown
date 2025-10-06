@@ -43,15 +43,16 @@ def enter_pin():
                 key_pos = utils.multi_match(config.capture.frame,
                                         key_template,
                                         threshold=0.9)
-                time.sleep(0.7)
+                time.sleep(0.6)
             key_pos = min(key_pos, key=lambda p: p[0])
             target = (
                 round(key_pos[0] + config.capture.window['left']),
                 round(key_pos[1] + config.capture.window['top'])
             )
             operational_click(target, button='left')
+            time.sleep(0.2)
             interception.move_to(password_target)
-            time.sleep(0.7)
+            time.sleep(0.6)
     
     operational_press('enter', 1, down_time=0.5)
 
