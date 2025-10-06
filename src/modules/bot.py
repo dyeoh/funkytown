@@ -40,6 +40,8 @@ RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001"
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
+REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
+
 def check_held_keys():
     """Check what keys are currently held down."""
     held_keys = []
@@ -102,6 +104,7 @@ class Bot(Configurable):
         self.ready = False
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
+        self.revive_active = False
 
     def start(self):
         """
@@ -123,6 +126,25 @@ class Bot(Configurable):
         last_fed = time.time()
         while True:
             if config.enabled and len(config.routine) > 0 and config.bot_paused == False:
+                if self.revive_active == True:
+                    config.bot_paused = True
+                    config.black_screen_disabled = True
+                    revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                    revive_btn_pos = min(revive, key=lambda p: p[0])
+                    target = (
+                        round(revive_btn_pos[0] + config.capture.window['left']),
+                        round(revive_btn_pos[1] + config.capture.window['top'])
+                    )
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click((target[0] + 350, target[1]), button='left')
+                    time.sleep(7)
+                    config.bot.rune_active = False
+                    config.bot_paused = False
+                    config.black_screen_disabled = False
+
                 # Check if we need to go to ardentmill
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
