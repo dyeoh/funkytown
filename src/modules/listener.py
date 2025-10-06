@@ -276,7 +276,7 @@ class Listener(Configurable):
         interception.move_to(target[0], target[1] + 75)
         interception.left_click(1)
         for i in range(7):
-            interception.move_to(target[0] + (i * 50), target[1] + 125)
+            interception.move_to(target[0] + (i * 45), target[1] + 120)
             interception.left_click(1)
             time.sleep(0.3)
         interception.move_to(target[0] + 125, target[1] + 65)

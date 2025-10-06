@@ -144,3 +144,5 @@ def click_bookmark():
         round(bookmark_icon_pos[1] + config.capture.window['top'])
     )
     operational_click(target, button='left')
+    time.sleep(0.5)
+    interception.move_to(target[0], target[1] - 100)

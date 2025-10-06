@@ -19,7 +19,8 @@
     FlashJump, direction=left
 *, x=0.704, y=0.221, frequency=1, skip=False, adjust=False
     KeyDownWAB
-    Walk, direction=right, duration=0.3
+    Wait, duration=0.3
+    Walk, direction=right, duration=0.4
 *, x=0.605, y=0.221, frequency=1, skip=False, adjust=True
     KeyUpWAB
     Wait, duration=0.2
@@ -27,6 +28,7 @@
     KeyDownWAB
 *, x=0.462, y=0.221, frequency=1, skip=False, adjust=False
     KeyDownWAB
+    Walk, direction=right, duration=0.25
     FlashJump, direction=left
 *, x=0.348, y=0.229, frequency=1, skip=False, adjust=True
     KeyUpWAB
