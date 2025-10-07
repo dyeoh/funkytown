@@ -161,7 +161,6 @@ class Bot(Configurable):
             ardent_now = time.time()
             if self.ardent == 0 or ardent_now - self.ardent \
                 > 30.5 * 60:
-                config.bot_paused = True
                 config.black_screen_disabled = True
                 print("Going to ardent")
                 release_all_keys()
@@ -206,7 +205,6 @@ class Bot(Configurable):
                         map_loaded = True
                 time.sleep(1)
                 config.black_screen_disabled = False
-                config.bot_paused = False
                 config.bot.rune_active = False
                 self.ardent = time.time()
         except:

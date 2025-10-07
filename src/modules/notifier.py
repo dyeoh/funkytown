@@ -129,7 +129,7 @@ class Notifier(Configurable):
                     press('esc', 1, down_time=0.4)
                 
                 revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                if len(revive) > 0 and not config.bot_paused:
+                if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
                     config.bot_paused = True
                     revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
