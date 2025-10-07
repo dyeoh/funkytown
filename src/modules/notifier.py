@@ -130,7 +130,24 @@ class Notifier(Configurable):
                 
                 revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
                 if len(revive) > 0 and not config.bot_paused:
-                    config.bot.revive_active = False
+                    print("You are dead. Attempting to revive.")
+                    config.bot_paused = True
+                    revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                    revive_btn_pos = min(revive, key=lambda p: p[0])
+                    target = (
+                        round(revive_btn_pos[0] + config.capture.window['left']),
+                        round(revive_btn_pos[1] + config.capture.window['top'])
+                    )
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click(target, button='left')
+                    time.sleep(0.2)
+                    click((target[0] + 350, target[1]), button='left')
+                    wait_black_screen()
+                    print("You have been revived.")
+                    time.sleep(1)
+                    config.bot.rune_active = False
+                    config.bot_paused = False
                 
                 end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
                 if len(end_chat) > 0:
