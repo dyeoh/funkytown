@@ -24,10 +24,8 @@ class Key:
     # Buffs
 
     STIMULATE = 'shift'
-    ROLL_DICE = 'page down'
     GODDESS_BLESSING = 'page up'
     EPIC_ADVENTURE = 'end'
-    ADVANCED_BLESSING = 'home'
     SERPENT_SCREW = '9'
 
     # Skills
@@ -38,6 +36,7 @@ class Key:
     NAUTILUS = 'r'
     LIBERATE_NEPTUNE = 'f3'
     ARACHNID = 'ctrl'
+    CREST_OF_SOLAR = 'f2'
 
     #Potions
     UNION_MESO = '7'
@@ -70,7 +69,6 @@ def step(direction, target):
         elif direction == 'up':
             press(Key.JUMP, 1)
     press(Key.FLASH_JUMP, num_presses)
-    
 
 
 class Adjust(Command):
@@ -142,18 +140,18 @@ class Buff(Command):
         self.cd10_buff_time = 0
         self.cd60_buff_time = 0
         self.cd120_buff_time = 0
-        self.cd250_buff_time = 0
         self.cd360_buff_time = 0
         self.cd180_buff_time = 0
+        self.cd250_buff_time = 0
         self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
         if self.pre_buff_enabled:
-            press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
-            time.sleep(4)
             press('8', 1, down_time=0.4)
             time.sleep(0.5)
+            press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
+            time.sleep(4)
             self.cd360_buff_time = time.time()
             self.pre_buff_enabled = False
 
@@ -195,8 +193,8 @@ class Buff(Command):
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.ROLL_DICE, 2, down_time=0.4)
-            press(Key.ADVANCED_BLESSING, 2, down_time=0.4)
+            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
+            time.sleep(0.5)
             self.cd250_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
@@ -230,15 +228,10 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 2, down_time=0.8)
-        # time.sleep(0.5)
+        press(Key.ROPE, 1, down_time=1)
+        time.sleep(0.6)
 
 class Arachnid(Command):
-
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -248,6 +241,20 @@ class Arachnid(Command):
         if self.cd == 0 or now - self.cd \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.2)
+            time.sleep(0.5)
+            self.cd = now
+
+class CrestOfSolar(Command):
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd \
+            > 250:
+            press(Key.CREST_OF_SOLAR, 2, down_time=0.2)
+            time.sleep(0.5)
             self.cd = now
 
 class JumpHookBomber(Command):
