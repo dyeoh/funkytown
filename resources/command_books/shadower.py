@@ -62,7 +62,7 @@ def step(direction, target):
             press(Key.JUMP, 3)
         elif direction == 'up':
             press(Key.JUMP, 1)
-    if d_x > 0.06:
+    if abs(d_x) > 0.05:
         press(Key.FLASH_JUMP, num_presses)
 
 class Rope(Command):
@@ -280,7 +280,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, down_time=0.25)
+        press(Key.FLASH_JUMP, 2, down_time=0.23)
         key_up(self.direction)
         time.sleep(0.05)
 

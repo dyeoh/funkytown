@@ -51,12 +51,14 @@ def step(direction, target):
     if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
         time.sleep(utils.rand_float(0.1, 0.3))
     d_y = target[1] - config.player_pos[1]
+    d_x = target[0] - config.player_pos[0]
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
             press(Key.JUMP, 3)
         elif direction == 'up':
             press(Key.JUMP, 1)
-    press(Key.FLASH_JUMP, num_presses)
+    if abs(d_x) > 0.05:
+        press(Key.FLASH_JUMP, num_presses)
 
 class UpperCharge(Command):
 
