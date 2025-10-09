@@ -55,8 +55,8 @@ def step(direction, target):
     num_presses = 2
     if direction == 'up' or direction == 'down':
         num_presses = 1
-    if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
-        time.sleep(utils.rand_float(0.1, 0.3))
+    # if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
+    #     time.sleep(utils.rand_float(0.1, 0.3))
     d_y = target[1] - config.player_pos[1]
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
@@ -136,8 +136,9 @@ class Buff(Command):
         
         if self.pre_buff_enabled:
             now = time.time()
-            press(Key.ELQUINES, 2, down_time=0.3)
-            self.buff_time = now
+            press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
+            time.sleep(4)
+            self.cd360_buff_time = now
             press(Key.BLIZZARD, 1, down_time=0.3)
             self.cd45_buff_time = now
             toggle_buffs = ['3', '8', '9', '0']

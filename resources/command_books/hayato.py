@@ -61,9 +61,9 @@ def step(direction, target):
     num_presses = 2
     if direction == 'up' or direction == 'down':
         num_presses = 1
-    if config.stage_fright and direction != 'up' \
-        and utils.bernoulli(0.75):
-        time.sleep(utils.rand_float(0.075, 0.1))
+    # if config.stage_fright and direction != 'up' \
+    #     and utils.bernoulli(0.75):
+    #     time.sleep(utils.rand_float(0.075, 0.1))
     d_y = target[1] - config.player_pos[1]
     d_x = target[0] - config.player_pos[0]
     if abs(d_y) > settings.move_tolerance * 1.5:
