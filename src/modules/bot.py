@@ -233,8 +233,8 @@ class Bot(Configurable):
         press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
 
         print('\nSolving rune:')
-        inferences = []
-        for _ in range(5):
+        # inferences = []
+        for _ in range(2):    # Try up to 2 times to solve the rune
             # frame = config.capture.frame
             # directions = find_arrow_directions(frame)
             directions = asyncio.run(runesolver3())
@@ -257,8 +257,8 @@ class Bot(Configurable):
                             round(rune_buff_pos[1] + config.capture.window['top'] + 75)
                         )
                         interception.move_to(target)
-                self.rune_active = False
                 break
+        self.rune_active = False
                 # solution = [directions[0][0], directions[1][0], directions[2][0], directions[3][0]]
             # if solution:
             #     print(len(solution))
@@ -564,10 +564,9 @@ class Bot(Configurable):
             print(" !  Please restart the program manually")
 
 async def runesolver3():
+    #add try catch
     # now=perf_counter()
-    print('solving rune2 ..')
     # hwnd = win32gui.FindWindow(None, "MapleStory")
-
     handle = user32.FindWindowW(None, 'MapleStory')
     rect = wintypes.RECT()
     user32.GetWindowRect(handle, ctypes.pointer(rect))
@@ -583,33 +582,74 @@ async def runesolver3():
     # screenshot.show()
     # time.sleep(5)
     img = np.array(screenshot)
-    sendjson = {
-        'image': img.tolist()
-    }
-    link = RUNE_SOLVER_BASE_URL + '/predict'
-    r = requests.post(url=link, json=sendjson)
-    json_data = json.loads(r.text)
-    print(json_data['prediction'])
-    sms = json_data['prediction']
-    # print(f"{sms}")
+
+    # Prepare JSON payload
+    try:
+        sendjson = {
+            'image': img.tolist()
+        }
+    except Exception as e:
+        print(f"Failed to prepare JSON payload: {e}")
+        return []
+    
+
+    # Send request to rune solver API
+    try:
+        link = RUNE_SOLVER_BASE_URL + '/predict'
+        r = requests.post(url=link, json=sendjson, timeout=10)
+        r.raise_for_status()  # Raise exception for HTTP errors
+    except requests.exceptions.Timeout:
+        print("Request to rune solver timed out")
+        return []
+    except requests.exceptions.ConnectionError:
+        print("Failed to connect to rune solver API")
+        return []
+    except requests.exceptions.HTTPError as e:
+        print(f"HTTP error from rune solver API: {e}")
+        return []
+    except Exception as e:
+        print(f"Request to rune solver failed: {e}")
+        return []
+    
+    # Parse JSON response
+    try:
+        json_data = json.loads(r.text)
+        if 'prediction' not in json_data:
+            print("Invalid response format from rune solver")
+            return []
+        
+        print(json_data['prediction'])
+        sms = json_data['prediction']
+        
+        if not sms or len(sms) == 0:
+            print("Empty prediction received")
+            return []
+            
+    except json.JSONDecodeError as e:
+        print(f"Failed to parse JSON response: {e}")
+        return []
+    except Exception as e:
+        print(f"Failed to process API response: {e}")
+        return []
+    
     directions = []
     for i in range(len(sms)):
-        print(sms[i:i+1])
+        # print(sms[i:i+1])
         # PressKey(captchadict[sms[i:i+1]])
         if sms[i:i+1] == 'u':
-            print('up')
+            # print('up')
             directions.append("up")
             # press('up', 1, down_time=0.1)
         if sms[i:i+1] == 'd':
-            print('down')
+            # print('down')
             directions.append("down")
             # press('down', 1, down_time=0.1)
         if sms[i:i+1] == 'l':
-            print('left')
+            # print('left')
             # press('left', 1, down_time=0.1)
             directions.append("left")
         if sms[i:i+1] == 'r':
-            print('right')
+            # print('right')
             # press('right', 1, down_time=0.1)
             directions.append("right")
         time.sleep(0.001)
