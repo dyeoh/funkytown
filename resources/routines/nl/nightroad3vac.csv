@@ -1,0 +1,32 @@
+*, x=0.199, y=0.323, frequency=1, skip=False, adjust=False
+    JumpShowdown, direction=right
+*, x=0.382, y=0.323, frequency=1, skip=False, adjust=False
+    DarkFlare, direction=left
+    DarkLordScroll
+    JumpShowdown, direction=right
+*, x=0.608, y=0.323, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.15
+    JumpShowdown, direction=right
+*, x=0.785, y=0.323, frequency=1, skip=False, adjust=True
+    ErdaShower
+    Rope
+*, x=0.785, y=0.156, frequency=1, skip=False, adjust=False
+*, x=0.785, y=0.210, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.4
+    SolJanus
+*, x=0.699, y=0.210, frequency=1, skip=False, adjust=True
+    JumpShowdown, direction=left
+*, x=0.51, y=0.188, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.435, y=0.188, frequency=1, skip=False, adjust=True
+    JumpShowdown, direction=left
+*, x=0.220, y=0.156, frequency=1, skip=False, adjust=False
+    Showdown, direction=left
+*, x=0.210, y=0.210, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.15
+    FumaShuriken
+    SolJanus
+    JumpDown
+*, x=0.210, y=0.263, frequency=1, skip=False, adjust=False
+    Showdown, direction=right
+    JumpDown

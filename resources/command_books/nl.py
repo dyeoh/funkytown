@@ -59,9 +59,9 @@ def step(direction, target):
     num_presses = 2
     if direction == 'up' or direction == 'down':
         num_presses = 1
-    if config.stage_fright and direction != 'up' \
-        and utils.bernoulli(0.75):
-        time.sleep(utils.rand_float(0.075, 0.1))
+    # if config.stage_fright and direction != 'up' \
+    #     and utils.bernoulli(0.75):
+    #     time.sleep(utils.rand_float(0.075, 0.1))
     d_y = target[1] - config.player_pos[1]
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
@@ -129,7 +129,7 @@ class Adjust(Command):
                         time.sleep(0.05)
                         press(Key.JUMP, 3, down_time=0.15)
                         key_up('down')
-                        time.sleep(0.8)
+                        time.sleep(0.9)
                     counter -= 1
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
@@ -199,7 +199,7 @@ class Rope(Command):
 
     def main(self):
         press(Key.ROPE, 1, down_time=0.7)
-        time.sleep(0.5)
+        time.sleep(1)
 
 class ShadowLeap(Command):
 
@@ -224,6 +224,7 @@ class DarkFlare(Command):
             time.sleep(0.1)
             press(Key.DARK_FLARE, 2, down_time=0.2)
             key_up(self.direction)
+            time.sleep(0.3)
             self.cd = now
 
 class FumaShuriken(Command):
@@ -236,7 +237,8 @@ class FumaShuriken(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 25:
-            press(Key.FUMA, 1, down_time=0.3)
+            press(Key.FUMA, 2, down_time=0.2)
+            time.sleep(0.3)
             self.cd = now
 
 class FourSeasons(Command):
@@ -267,6 +269,7 @@ class DarkLordScroll(Command):
         if self.cd == 0 or now - self.cd \
             > 90:
             press(Key.DARK_LORD_SCROLL, 2, down_time=0.2)
+            time.sleep(0.3)
             self.cd = now
 
 class JumpShowdown(Command):
@@ -335,6 +338,7 @@ class SolJanus(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 60:
             press(Key.SOL_JANUS, 2, down_time=0.2)
+            time.sleep(0.2)
             self.cd60_buff_time = now
 
 class PressUp(Command):
