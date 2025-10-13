@@ -163,10 +163,10 @@ class Bot(Configurable):
                 > 30.5 * 60:
                 config.black_screen_disabled = True
                 print("Going to ardent")
-                release_all_keys()
-                time.sleep(0.1)
                 ardent = None
                 while not ardent:
+                    release_all_keys()
+                    time.sleep(0.1)
                     press(self.config['Ardentmill'], 1, down_time=0.3)
                     time.sleep(0.7)
                     ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
