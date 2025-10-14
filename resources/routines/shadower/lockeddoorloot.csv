@@ -7,7 +7,7 @@
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.730, y=0.249, frequency=1, skip=False, adjust=True
     Wait, duration=1
-*, x=0.685, y=0.249, frequency=1, skip=False, adjust=True
+*, x=0.68, y=0.249, frequency=1, skip=False, adjust=True
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=True
     SolJanus, jump=False
@@ -17,15 +17,18 @@
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.57, y=0.135, frequency=1, skip=False, adjust=True
     SolJanus, jump=False
-    Wait, duration=0.4
-*, x=0.6, y=0.135, frequency=1, skip=False, adjust=True
+    Wait, duration=0.3
+    Walk, direction=left, duration=0.4
+*, x=0.57, y=0.135, frequency=1, skip=False, adjust=True
+    Wait, duration=1
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.751, y=0.135, frequency=1, skip=False, adjust=True
     Wait, duration=1
     Walk, direction=left, duration=0.3
-    Wait, duration=0.5
-    FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.751, y=0.135, frequency=1, skip=False, adjust=False
-    Wait, duration=1
-    Walk, direction=left, duration=1.3
+*, x=0.735, y=0.135, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.730, y=0.190, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.8
 *, x=0.684, y=0.190, frequency=1, skip=False, adjust=False
     Wait, duration=1
     DarkFlare, direction=left
@@ -34,7 +37,7 @@
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.494, y=0.190, frequency=1, skip=False, adjust=False
     ErdaShower, direction=down, jump=False
-    Wait, duration=0.7
+    Wait, duration=0.4
     Walk, direction=left, duration=0.3
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.274, y=0.190, frequency=1, skip=False, adjust=True
