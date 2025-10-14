@@ -1,0 +1,33 @@
+*, x=0.193, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.152, y=0.239, frequency=1, skip=False, adjust=True
+    JumpDivineCharge, direction=right
+*, x=0.310, y=0.239, frequency=1, skip=False, adjust=False
+*, x=0.274, y=0.239, frequency=1, skip=False, adjust=True
+    JumpDivineCharge, direction=right
+*, x=0.406, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+    JumpDivineCharge, direction=right
+*, x=0.558, y=0.244, frequency=1, skip=False, adjust=False
+*, x=0.619, y=0.244, frequency=1, skip=False, adjust=False
+    ErdaShower
+*, x=0.655, y=0.244, frequency=1, skip=False, adjust=True
+*, x=0.69, y=0.244, frequency=1, skip=False, adjust=True
+    LongRope
+*, x=0.692, y=0.091, frequency=1, skip=False, adjust=False
+*, x=0.751, y=0.091, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.751, y=0.142, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.71, y=0.142, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.71, y=0.188, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.71, y=0.244, frequency=1, skip=False, adjust=False
+    JumpDivineCharge, direction=left
+*, x=0.543, y=0.244, frequency=1, skip=False, adjust=False
+    JumpDivineCharge, direction=left
+*, x=0.401, y=0.239, frequency=1, skip=False, adjust=False
+    JumpDivineCharge, direction=left
+*, x=0.244, y=0.239, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.2

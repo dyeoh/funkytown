@@ -56,8 +56,8 @@ def step(direction, target):
         if direction == 'down':
             press(Key.JUMP, 3)
         elif direction == 'up':
-            press(Key.JUMP, 1)
-    if abs(d_x) > 0.05:
+            press(Key.UPPER_CHARGE, 1)
+    if abs(d_x) > 0.1:
         press(Key.FLASH_JUMP, num_presses)
 
 class UpperCharge(Command):
@@ -106,7 +106,10 @@ class Adjust(Command):
                 if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
                     if d_y < 0:
                         press(Key.ROPE, 2, down_time=1)
-                        time.sleep(1.2)
+                        if abs(d_y) < 0.12:
+                            time.sleep(1.2)
+                        else:
+                            time.sleep(0.7)
                     else:
                         key_down('down')
                         time.sleep(0.05)
@@ -154,22 +157,24 @@ class Buff(Command):
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
             press(Key.HOLY_UNITY, 3, down_time=0.3)
+            time.sleep(0.3)
             self.cd90_buff_time = now
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 60:
             press(Key.BLESSED_HAMMER, 3, down_time=0.3)
             press(Key.HEAL, 3, down_time=0.3)
+            time.sleep(0.3)
             self.cd60_buff_time = now
         if self.cd12_buff_time == 0 or now - self.cd12_buff_time \
             > 10:
             press(Key.MIGHTY_MJOLNIR, 2, down_time=0.4)
             press(Key.SANCTUARY, 2, down_time=0.4)
-            time.sleep(0.3)
+            time.sleep(0.4)
             self.cd12_buff_time = now
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)
-            time.sleep(0.2)
+            time.sleep(0.3)
             self.cd250_buff_time = now
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
@@ -260,6 +265,7 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            time.sleep(0.3)
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -280,8 +286,8 @@ class LongRope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 2, down_time=1)
-        time.sleep(1.2)
+        press(Key.ROPE, 1, down_time=1)
+        time.sleep(1.5)
 
 class JumpDown(Command):
     """Uses 'Up' once."""
