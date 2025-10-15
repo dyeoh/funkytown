@@ -15,7 +15,7 @@ import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import press, click
+from src.common.vkeys import press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -108,6 +108,7 @@ class Notifier(Configurable):
                         config.enabled = False
                         print("Max meso reached")
                         auto_settings = config.gui.settings.auto
+                        release_all_keys()
                         travel_henesys()
                         time.sleep(5)
                         swap_char = auto_settings.swap_char.get()

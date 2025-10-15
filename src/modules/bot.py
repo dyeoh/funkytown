@@ -19,9 +19,8 @@ from src.common import config, utils
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, key_up
+from src.common.vkeys import press, click, release_all_keys
 from src.common.interfaces import Configurable
-import keyboard
 
 from PIL import ImageGrab
 
@@ -41,33 +40,6 @@ MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
 REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
-
-def check_held_keys():
-    """Check what keys are currently held down."""
-    held_keys = []
-    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right', 
-                #   'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
-                  'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
-                  'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
-                  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
-    
-    for key in common_keys:
-        if keyboard.is_pressed(key):
-            held_keys.append(key)
-    
-    return held_keys
-
-def release_all_keys():
-    """Release all keys that are currently held down."""
-    held_keys = check_held_keys()
-    print(f"Keys currently held: {held_keys}")
-    
-    for key in held_keys:
-        try:
-            key_up(key)
-            print(f"Released key: {key}")
-        except:
-            pass
 
 
 class Bot(Configurable):

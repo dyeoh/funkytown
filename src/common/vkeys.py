@@ -6,6 +6,7 @@ import os
 from src.common import utils
 from random import random
 from dotenv import load_dotenv
+import keyboard
 
 load_dotenv()
 
@@ -229,3 +230,30 @@ def operational_click(position, button='left'):
             interception.left_click(1)
         else:
             interception.right_click(1)
+
+def check_held_keys():
+    """Check what keys are currently held down."""
+    held_keys = []
+    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right', 
+                #   'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
+                  'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
+                  'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
+                  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+    
+    for key in common_keys:
+        if keyboard.is_pressed(key):
+            held_keys.append(key)
+    
+    return held_keys
+
+def release_all_keys():
+    """Release all keys that are currently held down."""
+    held_keys = check_held_keys()
+    print(f"Keys currently held: {held_keys}")
+    
+    for key in held_keys:
+        try:
+            key_up(key)
+            print(f"Released key: {key}")
+        except:
+            pass
