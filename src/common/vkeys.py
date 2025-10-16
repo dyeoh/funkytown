@@ -226,6 +226,7 @@ def operational_click(position, button='left'):
         print(f"'{button}' is not a valid mouse button.")
     else:
         interception.move_to(position[0], position[1])
+        time.sleep(0.4)
         if button == 'left':
             interception.left_click(1)
         else:

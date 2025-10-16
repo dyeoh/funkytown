@@ -564,7 +564,7 @@ async def runesolver3():
         print(f"Failed to prepare JSON payload: {e}")
         return []
     
-
+    r = None
     # Send request to rune solver API
     try:
         link = RUNE_SOLVER_BASE_URL + '/predict'
@@ -603,6 +603,11 @@ async def runesolver3():
     except Exception as e:
         print(f"Failed to process API response: {e}")
         return []
+    finally:
+        # Clean up response object
+        if r is not None:
+            r.close()
+            del r
     
     directions = []
     for i in range(len(sms)):
