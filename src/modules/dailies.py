@@ -202,6 +202,7 @@ def toggle_scheduler():
     interception.move_to(target)
     time.sleep(0.3)
     interception.left_click(1)
+    time.sleep(0.3)
     interception.move_to(target[0], target[1] + 200)
 
 def collect_union_coins():
