@@ -19,13 +19,13 @@
     SolJanus, jump=False
     Wait, duration=0.3
     Walk, direction=left, duration=0.4
-*, x=0.57, y=0.135, frequency=1, skip=False, adjust=True
-    Wait, duration=1
+*, x=0.58, y=0.135, frequency=1, skip=False, adjust=True
+    Wait, duration=1.25
     FlashJumpCruelStab, direction=right, cs_direction=None
-*, x=0.751, y=0.135, frequency=1, skip=False, adjust=True
+    Wait, duration=0.3
+*, x=0.77, y=0.135, frequency=1, skip=False, adjust=True
     Wait, duration=1
-    Walk, direction=left, duration=0.3
-*, x=0.735, y=0.135, frequency=1, skip=False, adjust=False
+*, x=0.736, y=0.135, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.730, y=0.190, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=0.8
