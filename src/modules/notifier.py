@@ -108,6 +108,7 @@ class Notifier(Configurable):
                         config.enabled = False
                         print("Max meso reached")
                         auto_settings = config.gui.settings.auto
+                        time.sleep(0.3)
                         release_all_keys()
                         travel_henesys()
                         time.sleep(5)
