@@ -15,7 +15,7 @@ import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import press, click, release_all_keys
+from src.common.vkeys import operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -39,6 +39,8 @@ UNABLE_MUSH_TEMPLATE = cv2.imread('assets/unablemush.png', 0)
 UNABLE_CC_TEMPLATE = cv2.imread('assets/unable_cc.png', 0)
 END_CHAT_TEMPLATE = cv2.imread('assets/end_chat.png', 0)
 MAX_MESO = cv2.imread('assets/max_meso.png', 0)
+EXPOSED_TEMPLATE = cv2.imread('assets/exposed.png', 0)
+WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
 
 def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
@@ -85,6 +87,26 @@ class Notifier(Configurable):
                 if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
                     if not config.black_screen_disabled:
                         self._alert('siren')
+                        wait_black_screen()
+                        print("Black screen ended.")
+                        time.sleep(1.5)
+                        exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.7)
+                        if len(exposed) > 0:
+                            print("You have been exposed!")
+                            operational_press('enter', 1, down_time=0.5)
+                            print("Closing exposed dialog...")
+                            time.sleep(2)
+                        world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.7)
+                        if len(world_map_icon) > 0:
+                            print("World map detected, attempting to travel back to bookmark...")
+                            self.mixer.stop()
+                            time.sleep(2)
+                            config.listener.enabled = True
+                            travel_to_bookmark()
+                            time.sleep(1.5)
+                            Listener.toggle_enabled()
+                        
+
                     elif config.changing_channel:
                         time.sleep(5)
                         config.black_screen_disabled = False

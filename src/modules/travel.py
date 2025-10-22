@@ -11,7 +11,6 @@ from src.common import config, utils
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_GUIDE_TEMPLATE = cv2.imread('assets/menu_guide.png', 0)
 GUIDE_HENESYS = cv2.imread('assets/guide_henesys.png', 0)
-WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
 BOOKMARK_ICON = cv2.imread('assets/icon_bookmark.png', 0)
 BOOKMARK_HEADER = cv2.imread('assets/header_bookmark.png', 0)
 MENU_ADVENTURE_HEADER = cv2.imread('assets/menu_adventure_header.png', 0)
