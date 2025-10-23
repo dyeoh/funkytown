@@ -86,10 +86,11 @@ class Notifier(Configurable):
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
                     if not config.black_screen_disabled:
-                        self._alert('siren')
+                        config.enabled = False
+                        # self._alert('siren')
                         wait_black_screen()
                         print("Black screen ended.")
-                        time.sleep(1.5)
+                        time.sleep(2)
                         exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.7)
                         if len(exposed) > 0:
                             print("You have been exposed!")
@@ -105,6 +106,8 @@ class Notifier(Configurable):
                             travel_to_bookmark()
                             time.sleep(1.5)
                             Listener.toggle_enabled()
+                        else:
+                            self._alert('siren')
                         
 
                     elif config.changing_channel:
