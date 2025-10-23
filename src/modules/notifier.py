@@ -90,7 +90,7 @@ class Notifier(Configurable):
                         # self._alert('siren')
                         wait_black_screen()
                         print("Black screen ended.")
-                        time.sleep(2)
+                        time.sleep(5)
                         exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.7)
                         if len(exposed) > 0:
                             print("You have been exposed!")
