@@ -8,9 +8,7 @@ from src.common import config, utils
 
 STORAGE_ICON = cv2.imread('assets/storage_icon.png', 0)
 TOWN_MENU_EXPAND = cv2.imread('assets/town_menu_expand.png', 0)
-ADD_SLOTS_BUTTON = cv2.imread('assets/add_slots_button.png', 0)
-NO_MESO_AVAILABLE = cv2.imread('assets/no_meso_available.png', 0)
-EXIT_CASH_STORAGE_BUTTON = cv2.imread('assets/exit_cash_storage_button.png', 0)
+STORE_MESO = cv2.imread('assets/store_meso_icon.png', 0)
 
 def store_meso():
     print("\n[~] Storing mesos...")
@@ -63,16 +61,16 @@ def store_meso():
 
     enter_pin()
 
-    add_slots_button = utils.multi_match(config.capture.frame, ADD_SLOTS_BUTTON, threshold=0.8)
+    store_meso = utils.multi_match(config.capture.frame, STORE_MESO, threshold=0.8)
 
-    if not add_slots_button:
-        print("[!] Could not find add slots button. Aborting meso storage.")
+    if not store_meso:
+        print("[!] Could not find store meso button. Aborting meso storage.")
         return
 
-    add_slots_button_pos = min(add_slots_button, key=lambda p: p[0])
+    store_meso_pos = min(store_meso, key=lambda p: p[0])
     target = (
-        round(add_slots_button_pos[0] + config.capture.window['left'] + 300),
-        round(add_slots_button_pos[1] + config.capture.window['top'])
+        round(store_meso_pos[0] + config.capture.window['left']),
+        round(store_meso_pos[1] + config.capture.window['top'])
     )
     interception.move_to(target)
     time.sleep(0.3)
@@ -82,26 +80,7 @@ def store_meso():
     operational_press('enter', 1, down_time=0.5)
     time.sleep(1)
 
-    no_meso_available = utils.multi_match(config.capture.frame, NO_MESO_AVAILABLE, threshold=0.8)
-
-    if no_meso_available:
-        print("[!] No mesos available for storage.")
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.5)
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.5)
-
-    exit_cash_storage_button = utils.multi_match(config.capture.frame, EXIT_CASH_STORAGE_BUTTON, threshold=0.8)
-    if exit_cash_storage_button:
-        exit_cash_storage_button_pos = min(exit_cash_storage_button, key=lambda p: p[0])
-        target = (
-            round(exit_cash_storage_button_pos[0] + config.capture.window['left']),
-            round(exit_cash_storage_button_pos[1] + config.capture.window['top'])
-        )
-        interception.move_to(target)
-        time.sleep(0.5)
-        interception.left_click(1)
-        time.sleep(1)
+    operational_press('esc', 1, down_time=0.5)
 
     print("\n[~] Mesos stored.")
     time.sleep(1)
