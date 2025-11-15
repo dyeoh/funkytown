@@ -1,56 +1,58 @@
-*, x=0.283, y=0.249, frequency=1, skip=False, adjust=True
-    JumpRaiSanrenzan, direction=right, attacks=2
-*, x=0.392, y=0.249, frequency=1, skip=False, adjust=False
-    JumpRaiSanrenzan, direction=right, attacks=2
-*, x=0.515, y=0.249, frequency=1, skip=False, adjust=False
-    JumpRaiSanrenzan, direction=right, attacks=2
-*, x=0.637, y=0.249, frequency=1, skip=False, adjust=False
-    JumpRaiSanrenzan, direction=right, attacks=2
-    Wait, duration=0.5
-*, x=0.671, y=0.249, frequency=1, skip=False, adjust=True
+*, x=0.274, y=0.249, frequency=1, skip=False, adjust=True
+    JumpRaiSanrenzan, direction=right, attacks=3
+*, x=0.384, y=0.249, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=3
+*, x=0.494, y=0.249, frequency=1, skip=False, adjust=False
+    Susanoo
+    JumpRaiSanrenzan, direction=right, attacks=3
+*, x=0.612, y=0.249, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=3
+*, x=0.738, y=0.249, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.4
+*, x=0.68, y=0.249, frequency=1, skip=False, adjust=True
+    Rope
+*, x=0.679, y=0.190, frequency=1, skip=False, adjust=False
     PressUp
-*, x=0.291, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
     SolJanus
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.36, y=0.135, frequency=1, skip=False, adjust=True
-    JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.460, y=0.135, frequency=1, skip=False, adjust=False
+*, x=0.401, y=0.135, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.3
+*, x=0.447, y=0.135, frequency=1, skip=False, adjust=True
     SolJanus
+    Walk, direction=right, duration=0.2
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.557, y=0.135, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=0.3
+*, x=0.565, y=0.135, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.65, y=0.135, frequency=1, skip=False, adjust=True
-    JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.764, y=0.135, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=1.5
-*, x=0.696, y=0.190, frequency=1, skip=False, adjust=False
-    ErdaShower
+*, x=0.688, y=0.135, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.688, y=0.190, frequency=1, skip=False, adjust=False
+    SolJanus
+    Walk, direction=right, duration=0.4
+    Walk, direction=left, duration=0.7
 *, x=0.629, y=0.190, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=left, attacks=3
-*, x=0.532, y=0.190, frequency=1, skip=False, adjust=False
+*, x=0.527, y=0.190, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=left, attacks=3
-*, x=0.430, y=0.190, frequency=1, skip=False, adjust=False
-    SolJanus
-*, x=0.401, y=0.190, frequency=1, skip=False, adjust=True
-    Wait, duration=1
+*, x=0.418, y=0.190, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=left, attacks=3
-*, x=0.283, y=0.190, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.278, y=0.135, frequency=1, skip=False, adjust=False
-*, x=0.283, y=0.076, frequency=1, skip=False, adjust=True
+*, x=0.304, y=0.190, frequency=1, skip=False, adjust=False
+    ErdaShower
+*, x=0.278, y=0.190, frequency=1, skip=False, adjust=True
+    LongRope
+*, x=0.278, y=0.080, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.384, y=0.076, frequency=1, skip=False, adjust=False
-*, x=0.409, y=0.076, frequency=1, skip=False, adjust=True
+*, x=0.401, y=0.080, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=right, attacks=3
-*, x=0.506, y=0.076, frequency=1, skip=False, adjust=False
-*, x=0.544, y=0.076, frequency=1, skip=False, adjust=True
+*, x=0.519, y=0.080, frequency=1, skip=False, adjust=False
+*, x=0.546, y=0.080, frequency=1, skip=False, adjust=True
     JumpDown
-*, x=0.544, y=0.135, frequency=1, skip=False, adjust=False
+*, x=0.557, y=0.135, frequency=1, skip=False, adjust=False
     JumpDown
-*, x=0.544, y=0.190, frequency=1, skip=False, adjust=False
+*, x=0.557, y=0.190, frequency=1, skip=False, adjust=False
     JumpDown
-*, x=0.544, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.557, y=0.249, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=left, attacks=3
-*, x=0.430, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.439, y=0.249, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=left, attacks=3
+*, x=0.329, y=0.249, frequency=1, skip=False, adjust=False

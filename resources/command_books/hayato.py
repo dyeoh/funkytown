@@ -236,6 +236,14 @@ class Rope(Command):
         press(Key.ROPE, 4, down_time=0.25)
         time.sleep(1)
 
+class LongRope(Command):
+
+    """Uses 'Rope' once."""
+
+    def main(self):
+        press(Key.ROPE, 1, down_time=1)
+        time.sleep(1)
+
 class JumpRaiSanrenzan(Command):
 
     """Uses 'SplashF' once."""
@@ -347,6 +355,7 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            time.sleep(0.3)
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -359,6 +368,7 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd \
             > 0:
             press(Key.SOL_JANUS, 2, down_time=0.2)
+            time.sleep(0.3)
             self.cd = now
 
 class PressUp(Command):
