@@ -138,7 +138,7 @@ class Buff(Command):
             > 30.5 * 60:
             time.sleep(0.2)
             press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-            time.sleep(4)
+            time.sleep(5.5)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
