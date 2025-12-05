@@ -133,31 +133,29 @@ class Buff(Command):
 
     def main(self):
         buffs = [ Key.ELQUINES ]
-        
-        if self.pre_buff_enabled:
-            now = time.time()
-            press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-            time.sleep(4)
-            self.cd360_buff_time = now
-            press(Key.BLIZZARD, 1, down_time=0.3)
-            self.cd45_buff_time = now
-            toggle_buffs = ['3', '8', '9', '0']
-            for buff in toggle_buffs:
-                press(buff, 1, down_time=0.3)
-                time.sleep(0.4)
-            time.sleep(3.5)
-            self.pre_buff_enabled = False
-        
-        now = time.time()
-        
+
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
             time.sleep(0.2)
+            press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
+            time.sleep(4)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
                 time.sleep(0.5)
             self.wealth = time.time()
+        
+        if self.pre_buff_enabled:
+            now = time.time()
+            toggle_buffs = ['3', '8', '9', '0']
+            for buff in toggle_buffs:
+                press(buff, 1, down_time=0.3)
+                time.sleep(0.4)
+            self.pre_buff_enabled = False
+        
+        now = time.time()
+        
+
         if self.buff_time == 0 or now - self.buff_time > 243:
             for key in buffs:
                 press(key, 2, down_time=0.3)
@@ -172,10 +170,10 @@ class Buff(Command):
         if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 48:
             press(Key.BLIZZARD, 2, down_time=0.3)
             self.cd45_buff_time = now
-        if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
-            press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-            time.sleep(3)
-            self.cd360_buff_time = now
+        # if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
+        #     press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
+        #     time.sleep(3)
+        #     self.cd360_buff_time = now
 
         
 
