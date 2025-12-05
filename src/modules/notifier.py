@@ -91,13 +91,13 @@ class Notifier(Configurable):
                         wait_black_screen()
                         print("Black screen ended.")
                         time.sleep(5)
-                        exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.7)
+                        exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
                         if len(exposed) > 0:
                             print("You have been exposed!")
                             operational_press('enter', 1, down_time=0.5)
                             print("Closing exposed dialog...")
                             time.sleep(2)
-                        world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.7)
+                        world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
                         if len(world_map_icon) > 0:
                             print("World map detected, attempting to travel back to bookmark...")
                             self.mixer.stop()

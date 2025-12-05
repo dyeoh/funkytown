@@ -108,7 +108,7 @@ class Adjust(Command):
                         key_down('left')
                         while config.enabled and d_x < -1 * threshold \
                             and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('left')
@@ -116,7 +116,7 @@ class Adjust(Command):
                         key_down('right')
                         while config.enabled and d_x > threshold \
                             and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('right')
@@ -199,7 +199,7 @@ class Buff(Command):
             time.sleep(0.2)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1)
+                press(potion, 1, down_time=0.2)
                 time.sleep(0.5)
             self.wealth = time.time()
 

@@ -106,7 +106,7 @@ class Adjust(Command):
                         key_down('left')
                         while config.enabled and d_x < -1 * threshold \
                             and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('left')
@@ -114,7 +114,7 @@ class Adjust(Command):
                         key_down('right')
                         while config.enabled and d_x > threshold \
                             and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('right')
@@ -164,7 +164,7 @@ class Buff(Command):
             > 30.5 * 60:
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1)
+                press(potion, 1, down_time=0.2)
                 time.sleep(0.5)
             self.wealth = now
 
@@ -256,8 +256,9 @@ class JumpRaiSanrenzan(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2, down_time=0.1)
-        press(Key.RAI_SANRENZAN, self.attacks, down_time=0.1)
+        press(Key.FLASH_JUMP, 2)
+        time.sleep(0.1)
+        press(Key.RAI_SANRENZAN, self.attacks)
         key_up(self.direction)
         time.sleep(0.5)
 
