@@ -62,7 +62,7 @@ def step(direction, target):
             press(Key.JUMP, 3)
         elif direction == 'up':
             press(Key.JUMP, 1)
-    if abs(d_x) > 0.05:
+    if abs(d_x) > 0.1:
         press(Key.FLASH_JUMP, num_presses)
 
 class Rope(Command):
@@ -101,14 +101,14 @@ class Adjust(Command):
                     if d_x < 0:
                         key_down('left')
                         while config.enabled and d_x < -1 * threshold and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('left')
                     else:
                         key_down('right')
                         while config.enabled and d_x > threshold and walk_counter < 60:
-                            time.sleep(0.05)
+                            time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('right')
@@ -162,7 +162,7 @@ class Buff(Command):
             > 30.5 * 60:
             potions = [Key.WEALTH_POTION, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1)
+                press(potion, 1, down_time=0.25)
                 time.sleep(0.5)
             self.wealth = time.time()
         
@@ -280,7 +280,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, down_time=0.23)
+        press(Key.FLASH_JUMP, 2)
         key_up(self.direction)
         time.sleep(0.05)
 
@@ -290,20 +290,16 @@ class FlashJumpCruelStab(Command):
             time.sleep(0.05)
         
         
-        press(Key.CRUEL_STAB, 1, down_time=utils.rand_float(0.25, 0.3))
-        press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.25, 0.3))
-        # key_down(Key.CRUEL_STAB)
-        # key_down(Key.MESO_EXPLOSION)
-        # time.sleep(0.2)
-        # # key_up(Key.CRUEL_STAB)
-        # key_up(Key.MESO_EXPLOSION)
-        # time.sleep(0.2)
+        press(Key.CRUEL_STAB, 1, up_time=0.2)
+        time.sleep(0.15)
+        press(Key.MESO_EXPLOSION, 1)
+        time.sleep(0.15)
 
         if(self.cs_direction != None):
             key_up(self.cs_direction)
-            time.sleep(0.15)
+            time.sleep(0.2)
         
-        time.sleep(0.35)
+        time.sleep(0.2)
         
 
 
