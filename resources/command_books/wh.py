@@ -191,7 +191,7 @@ class Buff(Command):
             key_up(Key.WAB)
             time.sleep(0.2)
             press('a', 1, down_time=0.1)
-            time.sleep(3)
+            time.sleep(4.5)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)

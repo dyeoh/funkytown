@@ -155,7 +155,7 @@ class Buff(Command):
             press(Key.HEAVENS_DOOR, 1, down_time=0.3)
             time.sleep(0.4)
             self.door = time.time()
-            time.sleep(3.5)
+            time.sleep(4.5)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
