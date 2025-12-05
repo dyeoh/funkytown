@@ -162,6 +162,9 @@ class Buff(Command):
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
+            press(Key.TACHYON_SLASH, 1, down_time=0.4)
+            time.sleep(4.5)
+            self.tachyon = time.time()
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)

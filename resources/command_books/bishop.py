@@ -139,24 +139,23 @@ class Buff(Command):
     def main(self):
         buffs = [ Key.BAHAMUT, Key.SPEED_INFUSION ]
         if self.pre_buff_enabled:
-            press(Key.GENESIS, 1, down_time=0.3)
-            self.cd45_buff_time = time.time()
-            time.sleep(0.4)
-            press(Key.HEAVENS_DOOR, 1, down_time=0.3)
-            time.sleep(0.4)
-            self.door = time.time()
             toggle_buffs = ['1', '8', '9', '0']
             for buff in toggle_buffs:
                 press(buff, 1, down_time=0.3)
                 time.sleep(0.4)
-            time.sleep(3.5)
             self.pre_buff_enabled = False
 
         now = time.time()
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            time.sleep(0.2)
+            press(Key.GENESIS, 1, down_time=0.3)
+            self.cd45_buff_time = time.time()
+            time.sleep(0.4)
+            press(Key.HEAVENS_DOOR, 1, down_time=0.3)
+            time.sleep(0.4)
+            self.door = time.time()
+            time.sleep(3.5)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
@@ -179,17 +178,17 @@ class Buff(Command):
                 press(Key.PRAYER, 2, down_time=0.15)
                 self.cd180_buff_time = now
 
-        if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 30:
-            press(Key.GENESIS, 2, down_time=0.3)
-            self.cd45_buff_time = now
+        # if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 30:
+        #     press(Key.GENESIS, 2, down_time=0.3)
+        #     self.cd45_buff_time = now
         
-        # if self.cd10min == 0 or now - self.cd10min > 10 * 60:
-        #     press('d', 2, down_time=0.1)
-        #     self.cd10min = now
-        if self.door == 0 or now - self.door > 60:
-            press(Key.HEAVENS_DOOR, 2, down_time=0.3)
-            time.sleep(0.4)
-            self.door = now
+        # # if self.cd10min == 0 or now - self.cd10min > 10 * 60:
+        # #     press('d', 2, down_time=0.1)
+        # #     self.cd10min = now
+        # if self.door == 0 or now - self.door > 60:
+        #     press(Key.HEAVENS_DOOR, 2, down_time=0.3)
+        #     time.sleep(0.4)
+        #     self.door = now
         
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
             press(Key.HOLY_ADVENT, 3, down_time=0.2)
@@ -242,7 +241,7 @@ class BigBang(Command):
         if self.jump:
             time.sleep(0.05)
             press(Key.JUMP, 1, down_time=0.3)
-        press(Key.BIG_BANG, 1)
+        press(Key.BIG_BANG, 1, down_time=0.25)
         time.sleep(0.3)
 
 class PeaceMaker(Command):

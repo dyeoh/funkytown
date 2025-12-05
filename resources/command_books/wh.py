@@ -156,16 +156,9 @@ class Buff(Command):
     def main(self):
         if self.pre_buff_enabled:
             key_up(Key.WAB)
-            press('a', 1, down_time=0.2)
-            time.sleep(0.5)
             press('j', 1, down_time=0.4)
             time.sleep(0.5)
             press('8', 1, down_time=0.4)
-            time.sleep(0.5)
-            self.cd10_buff_time = time.time()
-            time.sleep(2)
-            press('d', 1, down_time=0.4)
-            time.sleep(2)
             self.pre_buff_enabled = False
 
         now = time.time()
@@ -197,17 +190,19 @@ class Buff(Command):
             > 30.5 * 60:
             key_up(Key.WAB)
             time.sleep(0.2)
+            press('a', 1, down_time=0.1)
+            time.sleep(3)
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
                 time.sleep(0.5)
             self.wealth = time.time()
 
-        if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
-            > 12:
-            key_up(Key.WAB)
-            press('a', 1, down_time=0.1)
-            self.cd10_buff_time = now
+        # if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
+        #     > 12:
+        #     key_up(Key.WAB)
+        #     press('a', 1, down_time=0.1)
+        #     self.cd10_buff_time = now
 
             
 
