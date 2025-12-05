@@ -1,0 +1,21 @@
+*, x=0.58, y=0.102, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.3
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.38, y=0.102, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.38, y=0.193, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=left
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.169, y=0.193, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.440, y=0.193, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.440, y=0.283, frequency=1, skip=False, adjust=False
+    ErdaShower, direction=down, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.651, y=0.283, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=None, jump=False
+    JumpDown
+*, x=0.705, y=0.102, frequency=1, skip=False, adjust=False
+*, x=0.72, y=0.102, frequency=1, skip=False, adjust=True
+    FlashJumpCruelStab, direction=left, cs_direction=None

@@ -1,0 +1,16 @@
+*, x=0.321, y=0.137, frequency=1, skip=False, adjust=False
+    ErdaShower, direction=down, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.466, y=0.137, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=None, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.611, y=0.137, frequency=1, skip=False, adjust=False
+*, x=0.662, y=0.137, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=left
+    Rope
+*, x=0.662, y=0.051, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.500, y=0.051, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.368, y=0.051, frequency=1, skip=False, adjust=True
+    JumpDown

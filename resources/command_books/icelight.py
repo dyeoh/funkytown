@@ -246,7 +246,7 @@ class FrozenOrb(Command):
             key_down(self.direction)
             time.sleep(0.05)
         press(Key.FROZEN_ORB, 2, down_time=0.3)
-        time.sleep(0.1)
+        time.sleep(0.35)
         if valid_direction:
             key_up(self.direction)
 
@@ -334,8 +334,8 @@ class ThunderSpearTurret(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 30:
-            time.sleep(0.2)
             press(Key.THUNDER_SPEAR, 2, down_time=0.2)
+            time.sleep(0.35)
             self.cd = now  
 
 class ErdaShower(Command):
@@ -350,6 +350,7 @@ class ErdaShower(Command):
         if self.cd == 0 or now - self.cd > 60:
             time.sleep(0.1)
             press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            time.sleep(0.25)
             self.cd = now  
 
 class SolJanus(Command):
@@ -364,6 +365,7 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd > 60:
             time.sleep(0.1)
             press(Key.SOL_JANUS, 2, down_time=0.2)
+            time.sleep(0.25)
             self.cd = now  
 
 
@@ -389,3 +391,4 @@ class PressUp(Command):
     def main(self):
         time.sleep(0.15)
         press('up', 2, down_time=0.2)
+        time.sleep(0.15)
