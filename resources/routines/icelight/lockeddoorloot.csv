@@ -1,73 +1,70 @@
-*, x=0.278, y=0.249, frequency=1, skip=False, adjust=True
+*, x=0.262, y=0.249, frequency=1, skip=False, adjust=False
+    FrozenOrb, direction=right
+    ChainLightning, direction=None
+*, x=0.359, y=0.249, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.460, y=0.249, frequency=1, skip=False, adjust=False
     ColdEmbrace, direction=None
+*, x=0.570, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.380, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.662, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.477, y=0.249, frequency=1, skip=False, adjust=False
-    IceAge, direction=None
-*, x=0.565, y=0.249, frequency=1, skip=False, adjust=False
-    ChainLightning, direction=None
-*, x=0.658, y=0.249, frequency=1, skip=False, adjust=False
-    ChainLightning, direction=None
-    Walk, direction=right, duration=0.7
-*, x=0.72, y=0.249, frequency=1, skip=False, adjust=True
-    Wait, duration=1
-*, x=0.682, y=0.249, frequency=1, skip=False, adjust=True
+*, x=0.734, y=0.249, frequency=1, skip=False, adjust=True
+    Walk, direction=left, duration=0.2
+*, x=0.69, y=0.249, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, jump=False
+*, x=0.69, y=0.190, frequency=1, skip=False, adjust=False
+    ThunderSpearTurret
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
+    FrozenOrb, direction=right
     SolJanus
+*, x=0.409, y=0.135, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.380, y=0.135, frequency=1, skip=False, adjust=False
-    ChainLightning, direction=None
-*, x=0.468, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.447, y=0.135, frequency=1, skip=False, adjust=True
     SolJanus
-*, x=0.549, y=0.135, frequency=1, skip=False, adjust=False
-    ChainLightning, direction=None
-*, x=0.637, y=0.135, frequency=1, skip=False, adjust=False
-    SolJanus
-    ChainLightning, direction=None
-*, x=0.66, y=0.135, frequency=1, skip=False, adjust=True
+    Walk, direction=right, duration=0.2
     Teleport, direction=right, jump=False
-*, x=0.747, y=0.135, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=1.1
-*, x=0.688, y=0.190, frequency=1, skip=False, adjust=False
-    ThunderSpearTurret
-    Walk, direction=left, duration=0.3
-*, x=0.620, y=0.190, frequency=1, skip=False, adjust=True
+*, x=0.586, y=0.135, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.688, y=0.135, frequency=1, skip=False, adjust=False
+    IceAge, direction=None
+    ChainLightning, direction=None
+*, x=0.705, y=0.135, frequency=1, skip=False, adjust=True
+    Teleport, direction=down, jump=False
+*, x=0.692, y=0.190, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
+*, x=0.635, y=0.190, frequency=1, skip=False, adjust=True
+    FrozenOrb, direction=None
     Teleport, direction=left, jump=False
-*, x=0.536, y=0.190, frequency=1, skip=False, adjust=False
+*, x=0.532, y=0.190, frequency=1, skip=False, adjust=False
+    SolJanus
+*, x=0.397, y=0.190, frequency=1, skip=False, adjust=True
+    Teleport, direction=left, jump=False
+*, x=0.274, y=0.190, frequency=1, skip=False, adjust=True
     ErdaShower
-    ChainLightning, direction=None
-*, x=0.460, y=0.190, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=0.2
-*, x=0.4, y=0.190, frequency=1, skip=False, adjust=True
-    Teleport, direction=left, jump=False
-*, x=0.300, y=0.190, frequency=1, skip=False, adjust=False
-*, x=0.270, y=0.190, frequency=1, skip=False, adjust=True
-    Wait, duration=1
     Teleport, direction=up, jump=False
-*, x=0.270, y=0.135, frequency=1, skip=False, adjust=False
-    Wait, duration=0.7
+    Wait, duration=0.3
+*, x=0.274, y=0.135, frequency=1, skip=False, adjust=False
+    Wait, duration=0.3
     Teleport, direction=up, jump=False
-*, x=0.270, y=0.076, frequency=1, skip=False, adjust=False
+*, x=0.274, y=0.080, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.359, y=0.076, frequency=1, skip=False, adjust=False
+*, x=0.376, y=0.080, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.405, y=0.076, frequency=1, skip=False, adjust=True
+*, x=0.414, y=0.080, frequency=1, skip=False, adjust=False
+    ChainLightning, direction=None
     Teleport, direction=right, jump=False
-*, x=0.506, y=0.076, frequency=1, skip=False, adjust=False
-    Wait, duration=1
-*, x=0.536, y=0.076, frequency=1, skip=False, adjust=True
+*, x=0.498, y=0.080, frequency=1, skip=False, adjust=False
+*, x=0.54, y=0.080, frequency=1, skip=False, adjust=True
     Teleport, direction=down, jump=False
-*, x=0.536, y=0.135, frequency=1, skip=False, adjust=False
-    Wait, duration=0.5
+*, x=0.553, y=0.135, frequency=1, skip=False, adjust=False
     Teleport, direction=down, jump=False
-*, x=0.536, y=0.190, frequency=1, skip=False, adjust=False
-    Wait, duration=0.5
+*, x=0.553, y=0.190, frequency=1, skip=False, adjust=False
     Teleport, direction=down, jump=False
-*, x=0.536, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.553, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.443, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.430, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
-*, x=0.363, y=0.249, frequency=1, skip=False, adjust=False
+*, x=0.359, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None

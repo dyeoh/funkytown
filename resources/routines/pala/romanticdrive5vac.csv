@@ -11,8 +11,9 @@
 *, x=0.558, y=0.244, frequency=1, skip=False, adjust=False
 *, x=0.619, y=0.244, frequency=1, skip=False, adjust=False
     ErdaShower
+    Walk, direction=right, duration=0.3
 *, x=0.655, y=0.244, frequency=1, skip=False, adjust=True
-*, x=0.69, y=0.244, frequency=1, skip=False, adjust=True
+*, x=0.685, y=0.244, frequency=1, skip=False, adjust=True
     LongRope
 *, x=0.692, y=0.091, frequency=1, skip=False, adjust=False
 *, x=0.751, y=0.091, frequency=1, skip=False, adjust=True
