@@ -280,7 +280,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2)
+        press(Key.FLASH_JUMP, 2, up_time=0.245)
         key_up(self.direction)
         time.sleep(0.05)
 
@@ -291,8 +291,10 @@ class FlashJumpCruelStab(Command):
         
         
         press(Key.CRUEL_STAB, 1, up_time=0.2)
-        time.sleep(0.15)
-        press(Key.MESO_EXPLOSION, 1)
+        #add 70% chance to meso explosion
+        if utils.bernoulli(0.7):
+            time.sleep(0.15)
+            press(Key.MESO_EXPLOSION, 1)
         time.sleep(0.15)
 
         if(self.cs_direction != None):
