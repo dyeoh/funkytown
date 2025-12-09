@@ -18,7 +18,7 @@
     JumpHookBomber, direction=left
 *, x=0.280, y=0.253, frequency=1, skip=False, adjust=True
     Walk, direction=right, duration=0.1
-    Wait, duration=0.4
+    Wait, duration=0.5
     JumpHookBomber, direction=left
 *, x=0.08, y=0.253, frequency=1, skip=False, adjust=False
     Walk, direction=right, duration=0.3

@@ -1,6 +1,7 @@
 *, x=0.193, y=0.343, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=right
 *, x=0.373, y=0.343, frequency=1, skip=False, adjust=False
+    SolJanus
     JumpPiercing, direction=right
 *, x=0.572, y=0.343, frequency=1, skip=False, adjust=False
     JumpPiercing, direction=right
