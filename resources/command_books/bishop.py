@@ -209,7 +209,7 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        num_presses = 3
+        num_presses = 2
         time.sleep(0.05)
         if self.direction in ['up', 'down']:
             num_presses = 2
