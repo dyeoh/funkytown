@@ -1,0 +1,62 @@
+*, x=0.181, y=0.343, frequency=1, skip=False, adjust=True
+    KeyDownPB
+*, x=0.386, y=0.343, frequency=1, skip=False, adjust=False
+    KeyUpPB
+    SolJanus
+    KeyDownPB
+*, x=0.578, y=0.343, frequency=1, skip=False, adjust=False
+    KeyDownPB
+*, x=0.795, y=0.343, frequency=1, skip=False, adjust=True
+    ShortRope
+*, x=0.795, y=0.229, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.1
+    ArtfulBlade
+    KeyDownPB
+*, x=0.699, y=0.229, frequency=1, skip=False, adjust=True
+    KeyDownPB
+    FlashJump, direction=left
+*, x=0.452, y=0.229, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    Walk, direction=left, duration=0.8
+*, x=0.380, y=0.229, frequency=1, skip=False, adjust=True
+    KeyDownPB
+    Walk, direction=right, duration=0.15
+    FlashJump, direction=left
+    Wait, duration=0.55
+*, x=0.181, y=0.229, frequency=1, skip=False, adjust=True
+    ErdaShower
+    ShortRope
+*, x=0.181, y=0.139, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    Walk, direction=left, duration=0.3
+*, x=0.127, y=0.139, frequency=1, skip=False, adjust=False
+*, x=0.12, y=0.139, frequency=1, skip=False, adjust=True
+    KeyDownPB
+    FlashJump, direction=right
+*, x=0.265, y=0.127, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    Walk, direction=left, duration=0.16
+    FlashJump, direction=right
+*, x=0.422, y=0.114, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    Walk, direction=left, duration=0.16
+    FlashJump, direction=right
+*, x=0.572, y=0.108, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    FlashJump, direction=right
+*, x=0.753, y=0.120, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    Walk, direction=right, duration=0.4
+*, x=0.819, y=0.120, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.819, y=0.229, frequency=1, skip=False, adjust=False
+    JumpDown
+*, x=0.819, y=0.343, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    FlashJump, direction=left
+*, x=0.608, y=0.343, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    FlashJump, direction=left
+*, x=0.392, y=0.343, frequency=1, skip=False, adjust=False
+    KeyDownPB
+    FlashJump, direction=left
