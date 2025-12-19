@@ -26,8 +26,8 @@ def swap_character():
     next_preset = None
     
     # Start checking from the next preset after current
-    for offset in range(1, 4):  # Check next 1, 2, 3 positions
-        i = ((current_preset - 1 + offset) % 3) + 1  # Cycle through 1, 2, 3
+    for offset in range(1, 5):  # Check next 1, 2, 3, 4 positions
+        i = ((current_preset - 1 + offset) % 4) + 1  # Cycle through 1, 2, 3, 4
         
         cmd_book_key = f'CMD_BOOK_{i}'
         routine_key = f'ROUTINE_{i}'
@@ -86,7 +86,7 @@ def swap_character():
         round(character_switch_header_pos[1] + config.capture.window['top'])
     )
 
-    offset = next_preset - 1  # 0 for preset 1, 1 for preset 2, 2 for preset 3
+    offset = next_preset - 1  # 0 for preset 1, 1 for preset 2, 2 for preset 3, 3 for preset 4
     interception.move_to(target[0] + (115 * offset), target[1] + 100)
     interception.left_click(2)
 

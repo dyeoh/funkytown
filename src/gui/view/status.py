@@ -36,6 +36,8 @@ class Status(LabelFrame):
         routine_2 = os.getenv('ROUTINE_2')
         cmd_book_3 = os.getenv('CMD_BOOK_3')
         routine_3 = os.getenv('ROUTINE_3')
+        cmd_book_4 = os.getenv('CMD_BOOK_4')
+        routine_4 = os.getenv('ROUTINE_4')
         
         self.button1 = tk.Button(self.button_frame, text='1', command=utils.async_callback(self, lambda: self._load_preset(1)))
         self.button1.pack(side=tk.LEFT, padx=5)
@@ -51,6 +53,11 @@ class Status(LabelFrame):
         self.button3.pack(side=tk.LEFT, padx=5)
         if not cmd_book_3 or not routine_3:
             self.button3.config(state=tk.DISABLED)
+            
+        self.button4 = tk.Button(self.button_frame, text='4', command=utils.async_callback(self, lambda: self._load_preset(4)))
+        self.button4.pack(side=tk.LEFT, padx=5)
+        if not cmd_book_4 or not routine_4:
+            self.button4.config(state=tk.DISABLED)
 
     def set_cb(self, string):
         self.curr_cb.set(string)
