@@ -121,6 +121,7 @@ class Notifier(Configurable):
                 # elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
                 # if(len(elite)> 0):
                 #     self._alert('siren', message="Unable to connect to server")
+                auto_settings = config.gui.settings.auto
 
                 if auto_settings.check_swap_to_first():
                     config.enabled = False
@@ -142,7 +143,7 @@ class Notifier(Configurable):
                     self.ardent = time.time()
                     Listener.toggle_enabled()
 
-                auto_settings = config.gui.settings.auto
+                
                 stop_on_max = auto_settings.stop_on_max.get()
                 if stop_on_max and not auto_settings.check_ignore_automation():
                     # Check for max meso
