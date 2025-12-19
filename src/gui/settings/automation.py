@@ -14,6 +14,7 @@ class Automation(LabelFrame):
         self.stop_on_max = tk.BooleanVar(value=self.auto_change_settings.get('Stop on Max Meso'))
         self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
+        self.swap_to_first = tk.BooleanVar(value=self.auto_change_settings.get('Swap to First Character at Midnight'))
 
         auto_row = Frame(self)
         auto_row.pack(side=tk.TOP, fill='x', expand=True, pady=5, padx=5)
@@ -54,6 +55,14 @@ class Automation(LabelFrame):
         )
         self.ignore_automation_checkbox.pack()
 
+        self.swap_to_first_checkbox = tk.Checkbutton(
+            auto_row,
+            variable=self.swap_to_first,
+            text='Swap to First Character at Midnight',
+            command=self._on_swap_to_first
+        )
+        self.swap_to_first_checkbox.pack()
+
     def _on_ardent(self):
         auto_ardent = self.auto_ardent.get()
         self.auto_change_settings.set('Auto-Ardent', auto_ardent)
@@ -89,9 +98,22 @@ class Automation(LabelFrame):
         self.auto_change_settings.set('Ignore Automation', ignore_automation)
         self.auto_change_settings.save_config()
     
+    def _on_swap_to_first(self):
+        swap_to_first = self.swap_to_first.get()
+        self.auto_change_settings.set('Swap to First Character at Midnight', swap_to_first)
+        self.auto_change_settings.save_config()
+    
     def check_ignore_automation(self):
         current_sg_hour = (time.gmtime(time.time() + 8 * 3600).tm_hour)
         if self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20:
+            return True
+        return False
+    
+    def check_swap_to_first(self):
+        current_sg_time = time.gmtime(time.time() + 8 * 3600)
+        current_sg_hour = current_sg_time.tm_hour
+        current_sg_minute = current_sg_time.tm_min
+        if self.swap_to_first.get() and config.current_preset == 1 and current_sg_hour == 0 and current_sg_minute > 1:
             return True
         return False
 
@@ -102,6 +124,7 @@ class AutoChangeSettings(Configurable):
         'Stop on Max Meso': False,
         'Swap Character on Max Meso': False,
         'Ignore Automation': True,
+        'Swap to First Character at Midnight': False
     }
 
     def get(self, key):

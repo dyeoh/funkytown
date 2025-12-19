@@ -2,7 +2,7 @@
 
 from src.modules.storage import store_meso
 from src.modules.dailies import collect_union_coins, complete_dailies, start_dailies
-from src.modules.character_swap import swap_character
+from src.modules.character_swap import swap_character, swap_to_first
 from src.modules.twilio import notify_number
 from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
@@ -121,6 +121,26 @@ class Notifier(Configurable):
                 # elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
                 # if(len(elite)> 0):
                 #     self._alert('siren', message="Unable to connect to server")
+
+                if auto_settings.check_swap_to_first():
+                    config.enabled = False
+                    print("Swapping to first character at midnight")
+                    time.sleep(0.3)
+                    #Travel to henesys
+                    release_all_keys()
+                    travel_henesys()
+                    time.sleep(5)
+                    #Store pets and meso
+                    store_meso()
+                    Listener.store_pets()
+                    #Swap to first character
+                    swap_to_first()
+                    Listener.retrieve_pets()
+                    start_dailies()
+                    travel_to_bookmark()
+                    time.sleep(1.5)
+                    self.ardent = time.time()
+                    Listener.toggle_enabled()
 
                 auto_settings = config.gui.settings.auto
                 stop_on_max = auto_settings.stop_on_max.get()
