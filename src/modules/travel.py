@@ -65,6 +65,23 @@ def travel_henesys():
 
 def travel_to_bookmark():
     print("Traveling to bookmark...")
+    retries = 5
+    menu_icon = utils.multi_match(config.capture.frame,
+                                        MENU_ICON,
+                                        threshold=0.8)
+    while not menu_icon and retries > 0:
+        menu_icon = utils.multi_match(config.capture.frame,
+                                MENU_ICON,
+                                threshold=0.9)
+        time.sleep(0.5)
+        retries -= 1
+    menu_icon_pos = min(menu_icon, key=lambda p: p[0])
+    target = (
+        round(menu_icon_pos[0] + config.capture.window['left']),
+        round(menu_icon_pos[1] + config.capture.window['top'])
+    )
+    interception.move_to(target)
+
     menu_adventure_header = None
     while not menu_adventure_header:
         operational_press('esc', 1, down_time=0.5)
