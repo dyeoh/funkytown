@@ -54,7 +54,7 @@ def step(direction, target):
     Should not press any arrow keys, as those are handled by Auto Maple.
     """
 
-    num_presses = 2
+    num_presses = 1
     if direction == 'up' or direction == 'down':
         num_presses = 1
     # if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
@@ -209,7 +209,7 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        num_presses = 2
+        num_presses = 1
         time.sleep(0.05)
         if self.direction in ['up', 'down']:
             num_presses = 2
