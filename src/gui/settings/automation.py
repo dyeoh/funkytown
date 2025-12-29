@@ -113,7 +113,7 @@ class Automation(LabelFrame):
         current_sg_time = time.gmtime(time.time() + 8 * 3600)
         current_sg_hour = current_sg_time.tm_hour
         current_sg_minute = current_sg_time.tm_min
-        if self.swap_to_first.get() and config.current_preset == 1 and current_sg_hour == 0 and current_sg_minute > 1:
+        if self.swap_to_first.get() and config.current_preset != 1 and current_sg_hour == 0 and current_sg_minute > 1:
             return True
         return False
 
