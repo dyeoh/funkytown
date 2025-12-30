@@ -149,8 +149,8 @@ class Buff(Command):
             > 120:
             press(Key.SEQUENCE, 1)
             time.sleep(0.3)
-            press(Key.GATE_OF_TRUTH)
-            time.sleep(0.3, 1)
+            press(Key.GATE_OF_TRUTH, 1)
+            time.sleep(0.3)
         
 
 
