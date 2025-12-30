@@ -147,10 +147,10 @@ class Buff(Command):
 
         if self.sequence == 0 or now - self.sequence \
             > 120:
-            press(Key.SEQUENCE)
+            press(Key.SEQUENCE, 1)
             time.sleep(0.3)
             press(Key.GATE_OF_TRUTH)
-            time.sleep(0.3)
+            time.sleep(0.3, 1)
         
 
 
