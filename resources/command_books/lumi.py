@@ -192,7 +192,7 @@ class Reflection(Command):
         super().__init__(locals())
 
     def main(self):
-        press(Key.REFLECTION, 1, down_time=0.25)
+        press(Key.REFLECTION, 1)
 
 class UpJump(Command):
     def main(self):
