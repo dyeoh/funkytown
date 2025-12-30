@@ -133,6 +133,7 @@ class Buff(Command):
 
     def main(self):
         buffs = [ Key.ELQUINES ]
+        now = time.time()
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
@@ -153,9 +154,6 @@ class Buff(Command):
                 time.sleep(0.4)
             self.pre_buff_enabled = False
         
-        now = time.time()
-        
-
         if self.buff_time == 0 or now - self.buff_time > 243:
             for key in buffs:
                 press(key, 2, down_time=0.3)
