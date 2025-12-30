@@ -193,7 +193,6 @@ class Reflection(Command):
 
     def main(self):
         press(Key.REFLECTION, 1, down_time=0.25)
-        time.sleep(0.3)
 
 class UpJump(Command):
     def main(self):
