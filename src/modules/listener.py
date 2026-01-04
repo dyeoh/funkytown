@@ -107,9 +107,9 @@ class Listener(Configurable):
 
         if config.bot_state != config.BotState.ENABLED:
             Listener.recalibrate_minimap()      # Recalibrate only when being enabled.
-            config.bot_state = config.BotState.ENABLED
+            config.set_bot_state(config.BotState.ENABLED)
         else:
-            config.bot_state = config.BotState.IDLE
+            config.set_bot_state(config.BotState.IDLE)
 
         utils.print_state()
 

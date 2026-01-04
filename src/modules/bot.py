@@ -19,7 +19,7 @@ from src.common import config, utils
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import press, click, release_all_keys
+from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 from PIL import ImageGrab
@@ -133,15 +133,17 @@ class Bot(Configurable):
             ardent_now = time.time()
             if self.ardent == 0 or ardent_now - self.ardent \
                 > 30.5 * 60:
-                config.set_bot_state(config.BotState.ARDENT)
                 print("Going to ardent")
-                release_all_keys()
-                time.sleep(0.1)
+                ardent = None
+                while not ardent:
+                    release_all_keys()
+                    time.sleep(0.1)
+                    operational_press(self.config['Ardentmill'], 1, down_time=0.3)
+                    time.sleep(0.7)
+                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+                config.set_bot_state(config.BotState.ARDENT)
+               
 
-                #Press Ardentmill button
-                press(self.config['Ardentmill'], 1, down_time=0.3)
-                time.sleep(0.7)
-                ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
                 ardent_btn_pos = min(ardent, key=lambda p: p[0])
                 target = (
                     round(ardent_btn_pos[0] + config.capture.window['left']),
@@ -151,7 +153,7 @@ class Bot(Configurable):
                 ardent_okay = None
 
                 while not ardent_okay:
-                    click(target, button='left')
+                    operational_click(target, button='left')
                     time.sleep(0.5)
                     ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
                 
@@ -161,10 +163,10 @@ class Bot(Configurable):
                     round(ardent_okay_btn_pos[1] + config.capture.window['top'])
                 )
                 time.sleep(0.2)
-                click(target, button='left')
+                operational_click(target, button='left')
                 time.sleep(7)
-                press(self.config['Ardentmill'], 1, down_time=0.4)
-                press('up', 2, down_time=0.3)
+                operational_press(self.config['Ardentmill'], 1, down_time=0.4)
+                operational_press('up', 2, down_time=0.3)
                 time.sleep(1)
                 map_loaded = False
                 while not map_loaded:

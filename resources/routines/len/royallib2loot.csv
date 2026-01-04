@@ -7,6 +7,7 @@
 *, x=0.578, y=0.343, frequency=1, skip=False, adjust=False
     KeyDownPB
 *, x=0.795, y=0.343, frequency=1, skip=False, adjust=True
+    SolJanus
     ShortRope
 *, x=0.795, y=0.229, frequency=1, skip=False, adjust=False
     Walk, direction=left, duration=0.1
@@ -16,6 +17,8 @@
     KeyDownPB
     FlashJump, direction=left
 *, x=0.452, y=0.229, frequency=1, skip=False, adjust=False
+    KeyUpPB
+    SolJanus
     KeyDownPB
     Walk, direction=left, duration=0.8
 *, x=0.380, y=0.229, frequency=1, skip=False, adjust=True

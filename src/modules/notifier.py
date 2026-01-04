@@ -15,7 +15,7 @@ import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import operational_press, press, click, release_all_keys
+from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -230,11 +230,11 @@ class Notifier(Configurable):
                         round(revive_btn_pos[0] + config.capture.window['left']),
                         round(revive_btn_pos[1] + config.capture.window['top'])
                     )
-                    click(target, button='left')
+                    operational_click(target, button='left')
                     time.sleep(0.2)
-                    click(target, button='left')
+                    operational_click(target, button='left')
                     time.sleep(0.2)
-                    click((target[0] + 350, target[1]), button='left')
+                    operational_click((target[0] + 350, target[1]), button='left')
                     wait_black_screen()
                     print("You have been revived.")
                     time.sleep(1)
