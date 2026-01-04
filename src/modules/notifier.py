@@ -239,7 +239,8 @@ class Notifier(Configurable):
                     print("You have been revived.")
                     time.sleep(1)
                     config.bot.rune_active = False
-                    config.set_bot_state(config.BotState.ENABLED)
+                    if config.bot_state != config.BotState.ARDENT:
+                        config.set_bot_state(config.BotState.ENABLED)
                 
                 #Check for end chat template
                 end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
