@@ -129,63 +129,55 @@ class Bot(Configurable):
 
     @utils.run_if_enabled
     def _check_ardent(self):
-        try:
-            ardent_now = time.time()
-            if self.ardent == 0 or ardent_now - self.ardent \
-                > 30.5 * 60:
-                print("Going to ardent")
-                ardent = None
-                while not ardent:
-                    release_all_keys()
-                    time.sleep(0.1)
-                    operational_press(self.config['Ardentmill'], 1, down_time=0.3)
-                    time.sleep(0.7)
-                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
-                config.set_bot_state(config.BotState.ARDENT)
-               
+      ardent_now = time.time()
+      if self.ardent == 0 or ardent_now - self.ardent \
+          > 30.5 * 60:
+          print("Going to ardent")
+          ardent = None
+          while not ardent:
+              release_all_keys()
+              time.sleep(0.1)
+              operational_press(self.config['Ardentmill'], 1, down_time=0.3)
+              time.sleep(0.7)
+              ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+          config.set_bot_state(config.BotState.ARDENT)
+          
 
-                ardent_btn_pos = min(ardent, key=lambda p: p[0])
-                target = (
-                    round(ardent_btn_pos[0] + config.capture.window['left']),
-                    round(ardent_btn_pos[1] + config.capture.window['top'])
-                )
-                
-                ardent_okay = None
+          ardent_btn_pos = min(ardent, key=lambda p: p[0])
+          target = (
+              round(ardent_btn_pos[0] + config.capture.window['left']),
+              round(ardent_btn_pos[1] + config.capture.window['top'])
+          )
+          
+          ardent_okay = None
 
-                while not ardent_okay:
-                    operational_click(target, button='left')
-                    time.sleep(0.5)
-                    ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
-                
-                ardent_okay_btn_pos = min(ardent_okay, key=lambda p: p[0])
-                target = (
-                    round(ardent_okay_btn_pos[0] + config.capture.window['left']),
-                    round(ardent_okay_btn_pos[1] + config.capture.window['top'])
-                )
-                time.sleep(0.2)
-                operational_click(target, button='left')
-                time.sleep(7)
-                operational_press(self.config['Ardentmill'], 1, down_time=0.4)
-                operational_press('up', 2, down_time=0.3)
-                time.sleep(1)
-                map_loaded = False
-                while not map_loaded:
-                    frame = config.capture.frame
-                    height, width = frame.shape[:2]
-                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                    if np.count_nonzero(gray < 15) / height / width < 0.05:
-                        map_loaded = True
-                time.sleep(1)
-                config.bot.rune_active = False
-                self.ardent = time.time()
-                config.set_bot_state(config.BotState.ENABLED)
-        except:
-            print("Failed to go to ardent")
-            config.black_screen_disabled = False
-            config.bot_paused = False
-            config.bot.rune_active = False
-        # remaining_time = ardent_now - self.ardent
-        # print("Time since last ardent check" + str(remaining_time))
+          while not ardent_okay:
+              operational_click(target, button='left')
+              time.sleep(0.5)
+              ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
+          
+          ardent_okay_btn_pos = min(ardent_okay, key=lambda p: p[0])
+          target = (
+              round(ardent_okay_btn_pos[0] + config.capture.window['left']),
+              round(ardent_okay_btn_pos[1] + config.capture.window['top'])
+          )
+          time.sleep(0.2)
+          operational_click(target, button='left')
+          time.sleep(7)
+          operational_press(self.config['Ardentmill'], 1, down_time=0.4)
+          operational_press('up', 2, down_time=0.3)
+          time.sleep(1)
+          map_loaded = False
+          while not map_loaded:
+              frame = config.capture.frame
+              height, width = frame.shape[:2]
+              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+              if np.count_nonzero(gray < 15) / height / width < 0.05:
+                  map_loaded = True
+          time.sleep(1)
+          config.bot.rune_active = False
+          self.ardent = time.time()
+          config.set_bot_state(config.BotState.ENABLED)
 
     @utils.run_if_enabled
     def _solve_rune(self):

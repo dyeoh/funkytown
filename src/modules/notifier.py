@@ -124,44 +124,6 @@ class Notifier(Configurable):
                     else:
                         self._alert('siren')
 
-
-                    # if not config.black_screen_disabled:
-                    #     config.enabled = False
-                    #     # self._alert('siren')
-                    #     wait_black_screen()
-                    #     print("Black screen ended.")
-                    #     time.sleep(5)
-                    #     exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
-                    #     if len(exposed) > 0:
-                    #         print("You have been exposed!")
-                    #         operational_press('enter', 1, down_time=0.5)
-                    #         print("Closing exposed dialog...")
-                    #         time.sleep(2)
-                    #     world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
-                    #     if len(world_map_icon) > 0:
-                    #         print("World map detected, attempting to travel back to bookmark...")
-                    #         self.mixer.stop()
-                    #         time.sleep(2)
-                    #         config.listener.enabled = True
-                    #         travel_to_bookmark()
-                    #         time.sleep(1.5)
-                    #         Listener.toggle_enabled()
-                    #     else:
-                    #         self._alert('siren')
-                        
-
-                    # elif config.changing_channel:
-                    #     time.sleep(5)
-                    #     config.black_screen_disabled = False
-                    #     config.bot_paused = False
-                    #     config.changing_channel = False
-
-                # Check for elite warning
-                # elite_frame = frame[height // 4:3 * height // 4, width // 4:3 * width // 4]
-                # elite = utils.multi_match(config.capture.frame, UNABLE_MUSH_TEMPLATE, threshold=0.75)
-                # if(len(elite)> 0):
-                #     self._alert('siren', message="Unable to connect to server")
-
                 #Check whether need to swap to first
                 auto_settings = config.gui.settings.auto
 
@@ -274,7 +236,6 @@ class Notifier(Configurable):
                         press(config.bot.config["Change Channel"], 1, down_time = 0.4)
                         press('right', 1, down_time=0.2)
                         press('enter', 1, down_time= 0.4)
-                        # config.bot_paused = False
                 else:
                     if others != prev_others:
                         if others > prev_others:

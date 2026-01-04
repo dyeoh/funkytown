@@ -23,15 +23,6 @@ stage_fright = False
 # Represents the current shortest path that the bot is taking
 path = []
 
-#Pause routine
-bot_paused = False
-
-# Disable black screen alert
-black_screen_disabled = False
-
-#Changing channel
-changing_channel = False
-
 #Current Preset
 current_preset = None
 
