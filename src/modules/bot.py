@@ -96,7 +96,7 @@ class Bot(Configurable):
         config.listener.enabled = True
         last_fed = time.time()
         while True:
-            if config.enabled and len(config.routine) > 0 and config.bot_paused == False:
+            if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
                 # Check if we need to go to ardentmill
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
@@ -133,18 +133,16 @@ class Bot(Configurable):
             ardent_now = time.time()
             if self.ardent == 0 or ardent_now - self.ardent \
                 > 30.5 * 60:
-                config.black_screen_disabled = True
+                config.set_bot_state(config.BotState.ARDENT)
                 print("Going to ardent")
-                ardent = None
-                while not ardent:
-                    release_all_keys()
-                    time.sleep(0.1)
-                    press(self.config['Ardentmill'], 1, down_time=0.3)
-                    time.sleep(0.7)
-                    ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
-                
-                ardent_btn_pos = min(ardent, key=lambda p: p[0])
+                release_all_keys()
+                time.sleep(0.1)
 
+                #Press Ardentmill button
+                press(self.config['Ardentmill'], 1, down_time=0.3)
+                time.sleep(0.7)
+                ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+                ardent_btn_pos = min(ardent, key=lambda p: p[0])
                 target = (
                     round(ardent_btn_pos[0] + config.capture.window['left']),
                     round(ardent_btn_pos[1] + config.capture.window['top'])
@@ -176,9 +174,9 @@ class Bot(Configurable):
                     if np.count_nonzero(gray < 15) / height / width < 0.05:
                         map_loaded = True
                 time.sleep(1)
-                config.black_screen_disabled = False
                 config.bot.rune_active = False
                 self.ardent = time.time()
+                config.set_bot_state(config.BotState.ENABLED)
         except:
             print("Failed to go to ardent")
             config.black_screen_disabled = False

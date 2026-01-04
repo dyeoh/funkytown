@@ -17,7 +17,7 @@ def run_if_enabled(function):
     """
 
     def helper(*args, **kwargs):
-        if config.enabled:
+        if config.bot_state == config.BotState.ENABLED:
             return function(*args, **kwargs)
     return helper
 
@@ -31,7 +31,7 @@ def run_if_disabled(message=''):
 
     def decorator(function):
         def helper(*args, **kwargs):
-            if not config.enabled:
+            if not config.bot_state == config.BotState.ENABLED:
                 return function(*args, **kwargs)
             elif message:
                 print(message)
@@ -191,7 +191,7 @@ def print_state():
 
     print_separator()
     print('#' * 18)
-    print(f"#    {'ENABLED ' if config.enabled else 'DISABLED'}    #")
+    print(f"#    {'ENABLED ' if config.bot_state == config.BotState.ENABLED else 'DISABLED'}    #")
     print('#' * 18)
 
 

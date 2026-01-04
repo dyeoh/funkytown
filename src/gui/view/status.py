@@ -14,6 +14,7 @@ class Status(LabelFrame):
 
         self.curr_cb = tk.StringVar()
         self.curr_routine = tk.StringVar()
+        self.curr_bot_state = tk.StringVar(value=config.bot_state.value)
 
         self.cb_label = tk.Label(self, text='Command Book:')
         self.cb_label.grid(row=0, column=1, padx=5, pady=(5, 0), sticky=tk.E)
@@ -25,9 +26,14 @@ class Status(LabelFrame):
         self.r_entry = tk.Entry(self, textvariable=self.curr_routine, state=tk.DISABLED)
         self.r_entry.grid(row=1, column=2, padx=(0, 5), pady=(0, 5), sticky=tk.EW)
 
+        self.state_label = tk.Label(self, text='Bot State:')
+        self.state_label.grid(row=2, column=1, padx=5, pady=(0, 5), sticky=tk.E)
+        self.state_entry = tk.Entry(self, textvariable=self.curr_bot_state, state=tk.DISABLED)
+        self.state_entry.grid(row=2, column=2, padx=(0, 5), pady=(0, 5), sticky=tk.EW)
+
         # Add three new buttons labeled 1, 2, 3 under Routine
         self.button_frame = tk.Frame(self)
-        self.button_frame.grid(row=2, column=1, columnspan=2, pady=(5, 10))
+        self.button_frame.grid(row=3, column=1, columnspan=2, pady=(5, 10))
         
         # Check environment variables and disable buttons if missing
         cmd_book_1 = os.getenv('CMD_BOOK_1')
@@ -64,6 +70,9 @@ class Status(LabelFrame):
 
     def set_routine(self, string):
         self.curr_routine.set(string)
+
+    def set_bot_state(self, state):
+        self.curr_bot_state.set(state.value if hasattr(state, 'value') else str(state))
 
     @utils.run_if_disabled('\n[!] Cannot load presets while Auto Maple is enabled')
     def _load_preset(self, preset_num):

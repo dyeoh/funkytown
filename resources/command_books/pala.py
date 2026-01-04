@@ -80,7 +80,7 @@ class Adjust(Command):
         counter = self.max_steps
         toggle = True
         error = utils.distance(config.player_pos, self.target)
-        while config.enabled and counter > 0 and error > settings.adjust_tolerance:
+        while config.bot_state == config.BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
             if toggle:
                 d_x = self.target[0] - config.player_pos[0]
                 threshold = settings.adjust_tolerance / math.sqrt(2)
@@ -88,14 +88,14 @@ class Adjust(Command):
                     walk_counter = 0
                     if d_x < 0:
                         key_down('left')
-                        while config.enabled and d_x < -1 * threshold and walk_counter < 60:
+                        while config.bot_state == config.BotState.ENABLED and d_x < -1 * threshold and walk_counter < 60:
                             time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('left')
                     else:
                         key_down('right')
-                        while config.enabled and d_x > threshold and walk_counter < 60:
+                        while config.bot_state == config.BotState.ENABLED and d_x > threshold and walk_counter < 60:
                             time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]

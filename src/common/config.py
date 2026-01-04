@@ -1,5 +1,6 @@
 """A collection of variables shared across multiple modules."""
 
+from enum import Enum
 
 #########################
 #       Constants       #
@@ -59,3 +60,28 @@ listener = None
 # Shares the gui to all modules
 gui = None
 
+#############################
+#       Shared Modules      #
+#############################
+#Bot state enums
+class BotState(Enum):
+    IDLE = "Idle"
+    ENABLED = "Enabled"
+    ARDENT = "Ardent"
+    BLACK_SCREEN = "Black Screen"
+    REVIVING = "Reviving"
+    CHANGING_CHANNELS = "Changing Channels"
+
+#Bot state
+bot_state = BotState.IDLE
+
+def set_bot_state(new_state: BotState):
+    global bot_state
+    if bot_state != new_state:
+        old_state = bot_state
+        bot_state = new_state
+        # Update GUI if it exists
+        if gui is not None and hasattr(gui, 'view') and hasattr(gui.view, 'status'):
+            gui.view.status.set_bot_state(new_state)
+        # Add logging
+        print(f"Bot state changed: {old_state.value} -> {new_state.value}")

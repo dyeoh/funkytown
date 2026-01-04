@@ -179,7 +179,7 @@ def merge_detection(model, image):
 if __name__ == '__main__':
     from src.common import config, utils
     import mss
-    config.enabled = True
+    config.bot_state = config.BotState.ENABLED
     monitor = {'top': 0, 'left': 0, 'width': 1366, 'height': 768}
     model = load_model()
     while True:
