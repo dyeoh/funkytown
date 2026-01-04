@@ -1,0 +1,34 @@
+*, x=0.124, y=0.339, frequency=1, skip=False, adjust=True
+    Susanoo
+    JumpRaiSanrenzan, direction=right, attacks=2
+    HyoruGetsuken, direction=right
+*, x=0.280, y=0.339, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=2
+*, x=0.446, y=0.339, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=2
+    HyoruGetsuken, direction=right
+*, x=0.624, y=0.339, frequency=1, skip=False, adjust=False
+    JumpRaiSanrenzan, direction=right, attacks=2
+    HyoruGetsuken, direction=right
+*, x=0.796, y=0.339, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.4
+*, x=0.882, y=0.339, frequency=1, skip=False, adjust=True
+    LongRope
+*, x=0.866, y=0.188, frequency=1, skip=False, adjust=True
+    JumpRaiSanrenzan, direction=left, attacks=2
+*, x=0.742, y=0.188, frequency=1, skip=False, adjust=True
+    SolJanus
+    JumpRaiSanrenzan, direction=left, attacks=2
+*, x=0.581, y=0.188, frequency=1, skip=False, adjust=True
+    SolJanus
+    JumpRaiSanrenzan, direction=left, attacks=2
+*, x=0.403, y=0.188, frequency=1, skip=False, adjust=True
+    ErdaShower
+    JumpRaiSanrenzan, direction=left, attacks=2
+*, x=0.210, y=0.188, frequency=1, skip=False, adjust=True
+    SolJanus
+    Walk, direction=left, duration=0.15
+*, x=0.145, y=0.188, frequency=1, skip=False, adjust=True
+    JumpDown
+*, x=0.145, y=0.269, frequency=1, skip=False, adjust=False
+    JumpDown

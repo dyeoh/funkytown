@@ -1,0 +1,53 @@
+*, x=0.193, y=0.343, frequency=1, skip=False, adjust=True
+    Reflection
+*, x=0.325, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.452, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.578, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.729, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.837, y=0.343, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, jump=False
+*, x=0.831, y=0.229, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.693, y=0.229, frequency=1, skip=False, adjust=True
+    Reflection
+    Teleport, direction=left, jump=False
+*, x=0.536, y=0.229, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.416, y=0.229, frequency=1, skip=False, adjust=False
+    Reflection
+    Teleport, direction=left, jump=False
+*, x=0.217, y=0.229, frequency=1, skip=False, adjust=False
+    ErdaShower
+*, x=0.169, y=0.229, frequency=1, skip=False, adjust=True
+    Teleport, direction=up, jump=False
+*, x=0.169, y=0.139, frequency=1, skip=False, adjust=False
+    Reflection
+    Teleport, direction=right, jump=False
+*, x=0.271, y=0.127, frequency=1, skip=False, adjust=False
+    Reflection
+    Teleport, direction=right, jump=False
+*, x=0.392, y=0.114, frequency=1, skip=False, adjust=False
+    Reflection
+    Teleport, direction=right, jump=False
+*, x=0.548, y=0.108, frequency=1, skip=False, adjust=False
+    Reflection
+    Teleport, direction=right, jump=False
+*, x=0.705, y=0.120, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.819, y=0.120, frequency=1, skip=False, adjust=True
+    Reflection
+    Teleport, direction=down, jump=False
+*, x=0.819, y=0.229, frequency=1, skip=False, adjust=False
+    Teleport, direction=down, jump=False
+*, x=0.819, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.681, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.548, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection
+*, x=0.416, y=0.343, frequency=1, skip=False, adjust=False
+    Reflection

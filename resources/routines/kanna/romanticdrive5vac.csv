@@ -1,0 +1,38 @@
+*, x=0.18, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+    Shikigami, direction=right, attacks=2, repetitions=1, jump=False
+    Teleport, direction=right, jump=False
+*, x=0.294, y=0.239, frequency=1, skip=False, adjust=False
+    Teleport, direction=right, jump=False
+*, x=0.411, y=0.239, frequency=1, skip=False, adjust=True
+    SolJanus
+*, x=0.442, y=0.239, frequency=1, skip=False, adjust=True
+    Teleport, direction=right, jump=False
+*, x=0.538, y=0.244, frequency=1, skip=False, adjust=False
+    Yaksha, direction=right
+    Walk, direction=right, duration=0.4
+*, x=0.645, y=0.244, frequency=1, skip=False, adjust=True
+    ErdaShower
+*, x=0.68, y=0.244, frequency=1, skip=False, adjust=True
+    Wait, duration=0.3
+    Teleport, direction=up, jump=False
+*, x=0.706, y=0.142, frequency=1, skip=False, adjust=False
+    Walk, direction=right, duration=0.3
+*, x=0.766, y=0.142, frequency=1, skip=False, adjust=True
+    SolJanus
+    Walk, direction=left, duration=0.5
+*, x=0.7, y=0.142, frequency=1, skip=False, adjust=True
+    Teleport, direction=down, jump=False
+*, x=0.7, y=0.244, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+*, x=0.548, y=0.244, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Teleport, direction=left, jump=False
+*, x=0.426, y=0.239, frequency=1, skip=False, adjust=False
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Domain, direction=None
+*, x=0.38, y=0.239, frequency=1, skip=False, adjust=True
+    Shikigami, direction=left, attacks=2, repetitions=1, jump=False
+    Teleport, direction=left, jump=False
+*, x=0.274, y=0.239, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.5
