@@ -176,12 +176,8 @@ class Bot(Configurable):
               if np.count_nonzero(gray < 15) / height / width < 0.05:
                   map_loaded = True
 
-          while map_loaded:
-              frame = config.capture.frame
-              height, width = frame.shape[:2]
-              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-              if not np.count_nonzero(gray < 15) / height / width < 0.05:
-                  map_loaded = False
+          time.sleep(3)
+          print("Map loaded")
           
           config.bot.rune_active = False
           self.ardent = time.time()
