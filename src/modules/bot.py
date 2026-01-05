@@ -168,6 +168,7 @@ class Bot(Configurable):
           operational_press(self.config['Ardentmill'], 1, down_time=0.4)
           operational_press('up', 2, down_time=0.3)
           wait_black_screen()
+          time.sleep(1)
           config.bot.rune_active = False
           self.ardent = time.time()
           config.set_bot_state(config.BotState.ENABLED)
