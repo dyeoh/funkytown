@@ -169,24 +169,24 @@ class Bot(Configurable):
           operational_press('up', 2, down_time=0.3)
           map_loaded = False
     
-          print("Waiting for map to load...")
+          print("Waiting for black screen...")
           while not map_loaded:
               frame = config.capture.frame
               height, width = frame.shape[:2]
               gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
               if np.count_nonzero(gray < 15) / height / width < 0.05:
                   map_loaded = True
-          
-          time.sleep(1)
-          print("Map loaded")
+          print("Black screen detected")
+          time.sleep(1.5)
+          print("Waiting for map to load...")
           while map_loaded:
               frame = config.capture.frame
               height, width = frame.shape[:2]
               gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
               if not np.count_nonzero(gray < 15) / height / width < 0.05:
                   map_loaded = False
-          
-          time.sleep(1)
+          print("Map loaded")
+          time.sleep(1.5)
           print("Re-enabling bot")
 
           config.bot.rune_active = False
