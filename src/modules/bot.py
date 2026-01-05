@@ -167,8 +167,22 @@ class Bot(Configurable):
           time.sleep(7)
           operational_press(self.config['Ardentmill'], 1, down_time=0.4)
           operational_press('up', 2, down_time=0.3)
-          wait_black_screen()
-          time.sleep(1)
+          map_loaded = False
+    
+          while not map_loaded:
+              frame = config.capture.frame
+              height, width = frame.shape[:2]
+              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+              if np.count_nonzero(gray < 15) / height / width < 0.05:
+                  map_loaded = True
+
+          while map_loaded:
+              frame = config.capture.frame
+              height, width = frame.shape[:2]
+              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+              if not np.count_nonzero(gray < 15) / height / width < 0.05:
+                  map_loaded = False
+          
           config.bot.rune_active = False
           self.ardent = time.time()
           config.set_bot_state(config.BotState.ENABLED)
