@@ -177,7 +177,17 @@ class Bot(Configurable):
               if np.count_nonzero(gray < 15) / height / width < 0.05:
                   map_loaded = True
           print("Black screen detected")
-          time.sleep(3.5)
+          time.sleep(1)
+          menu_icon = utils.multi_match(config.capture.frame,
+                                        MENU_ICON,
+                                        threshold=0.9)
+          while not menu_icon:
+            menu_icon = utils.multi_match(config.capture.frame,
+                                          MENU_ICON,
+                                          threshold=0.9)
+            time.sleep(0.5)
+          print("Menu icon detected: Map Loaded")
+          time.sleep(2)
           config.bot.rune_active = False
           self.ardent = time.time()
           config.set_bot_state(config.BotState.ENABLED)
