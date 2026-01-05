@@ -177,6 +177,7 @@ class Bot(Configurable):
               if np.count_nonzero(gray < 15) / height / width < 0.05:
                   map_loaded = True
           
+          time.sleep(1)
           print("Map loaded")
           while map_loaded:
               frame = config.capture.frame
