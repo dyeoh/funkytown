@@ -187,11 +187,15 @@ class Teleport(Command):
 
 
 class Reflection(Command):
-    def __init__(self):
+    def __init__(self, direction=None):
         super().__init__(locals())
+        self.direction = settings.validate_horizontal_arrows(direction) if direction is not None else None
 
     def main(self):
+        key_down(self.direction)
+        time.sleep(0.05)
         press(Key.REFLECTION, 1)
+        key_up(self.direction)
 
 class UpJump(Command):
     def main(self):
