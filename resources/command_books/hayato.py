@@ -168,7 +168,7 @@ class Buff(Command):
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
-                time.sleep(0.5)
+                time.sleep(0.6)
             self.wealth = now
 
         if self.falcon == 0 or now - self.falcon \

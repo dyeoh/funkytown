@@ -150,7 +150,7 @@ class Buff(Command):
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
                 press(potion, 1, down_time=0.2)
-                time.sleep(0.5)
+                time.sleep(0.6)
             self.wealth = time.time()
         if self.yuki_time == 0 or now - self.yuki_time > 77:
             press(Key.YUKIONA, 2)
