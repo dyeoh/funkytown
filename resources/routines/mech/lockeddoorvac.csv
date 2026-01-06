@@ -1,0 +1,31 @@
+*, x=0.266, y=0.249, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=right
+    RM7
+*, x=0.367, y=0.249, frequency=1, skip=False, adjust=False
+    JumpSplashF, direction=right
+*, x=0.464, y=0.249, frequency=1, skip=False, adjust=False
+    RockAndShopDoubleTopAdjust, x=0.451, y=0.135
+    JumpSplashF, direction=right
+*, x=0.565, y=0.249, frequency=1, skip=False, adjust=False
+    Infantry
+    JumpSplashF, direction=right
+*, x=0.692, y=0.249, frequency=1, skip=False, adjust=True
+    ErdaShower
+    Rope
+    Wait, duration=0.2
+*, x=0.692, y=0.135, frequency=1, skip=False, adjust=False
+    BotsNTots
+    JumpSplashF, direction=left
+*, x=0.574, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpSplashF, direction=left
+*, x=0.435, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus
+    Walk, direction=left, duration=0.25
+*, x=0.409, y=0.135, frequency=1, skip=False, adjust=True
+    JumpSplashF, direction=left
+*, x=0.274, y=0.135, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpDown
+*, x=0.274, y=0.190, frequency=1, skip=False, adjust=False
+    JumpDown
