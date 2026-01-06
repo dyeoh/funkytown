@@ -167,7 +167,6 @@ class Teleport(Command):
 
     def main(self):
         num_presses = 1
-        time.sleep(0.05)
         if self.direction in ['up', 'down']:
             num_presses = 1
         if self.direction != 'up':
