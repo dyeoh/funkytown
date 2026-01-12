@@ -231,7 +231,7 @@ class JumpDivineCharge(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.15)
-        press(Key.FLASH_JUMP, 2, up_time=0.05)
+        press(Key.FLASH_JUMP, 2, down_time=0.07)
         time.sleep(0.1)
         press(Key.DIVINE_CHARGE, 1)
         key_up(self.direction)
