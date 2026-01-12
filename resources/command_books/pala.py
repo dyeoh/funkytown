@@ -306,4 +306,10 @@ class JumpDown(Command):
         time.sleep(0.2)
         press(Key.JUMP, 2, down_time = 0.3) 	
         time.sleep(0.3)
-        key_up('down')	
+        key_up('down')
+
+class PressUp(Command):
+    """Uses 'Up' once."""
+
+    def main(self):
+        press('up', 2, down_time = 0.3)
