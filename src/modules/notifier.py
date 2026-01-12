@@ -187,10 +187,10 @@ class Notifier(Configurable):
                     print("You are dead. Attempting to revive.")
                     config.set_bot_state(config.BotState.IDLE)
                     release_all_keys()
-                    key_down(self.config['Interact'])
+                    key_down(config.bot.config['Interact'])
                     time.sleep(1.1)
                     wait_black_screen()
-                    key_up(self.config['Interact'])
+                    key_up(config.bot.config['Interact'])
                     print("You have been revived.")
                     time.sleep(1)
                     config.bot.rune_active = False
