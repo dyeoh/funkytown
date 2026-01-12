@@ -305,7 +305,7 @@ class JumpDown(Command):
         key_down('down')
         time.sleep(0.2)
         press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.3)
+        time.sleep(0.45)
         key_up('down')
 
 class PressUp(Command):
