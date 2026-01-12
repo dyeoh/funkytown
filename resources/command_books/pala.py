@@ -235,7 +235,7 @@ class JumpDivineCharge(Command):
         time.sleep(0.1)
         press(Key.DIVINE_CHARGE, 1)
         key_up(self.direction)
-        time.sleep(0.6)
+        time.sleep(0.75)
 
 
 class BlessedHammer(Command):
