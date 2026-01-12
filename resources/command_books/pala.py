@@ -169,12 +169,12 @@ class Buff(Command):
             > 10:
             press(Key.MIGHTY_MJOLNIR, 2, down_time=0.4)
             press(Key.SANCTUARY, 2, down_time=0.4)
-            time.sleep(0.4)
+            time.sleep(0.45)
             self.cd12_buff_time = now
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)
-            time.sleep(0.3)
+            time.sleep(0.35)
             self.cd250_buff_time = now
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
@@ -235,7 +235,7 @@ class JumpDivineCharge(Command):
         time.sleep(0.1)
         press(Key.DIVINE_CHARGE, 1)
         key_up(self.direction)
-        time.sleep(0.75)
+        time.sleep(0.85)
 
 
 class BlessedHammer(Command):
