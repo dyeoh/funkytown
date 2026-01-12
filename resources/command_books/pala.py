@@ -290,6 +290,14 @@ class LongRope(Command):
         press(Key.ROPE, 1, down_time=1)
         time.sleep(1.5)
 
+class ShortRope(Command):
+
+    """Uses 'Rope' once."""
+
+    def main(self):
+        press(Key.ROPE, 4, down_time=0.2)
+        time.sleep(1.2)
+
 class JumpDown(Command):
     """Uses 'Up' once."""
 
