@@ -15,7 +15,7 @@ import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
+from src.common.vkeys import key_down, key_up, operational_click, operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -186,18 +186,11 @@ class Notifier(Configurable):
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
                     config.set_bot_state(config.BotState.IDLE)
-                    revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                    revive_btn_pos = min(revive, key=lambda p: p[0])
-                    target = (
-                        round(revive_btn_pos[0] + config.capture.window['left']),
-                        round(revive_btn_pos[1] + config.capture.window['top'])
-                    )
-                    operational_click(target, button='left')
-                    time.sleep(0.2)
-                    operational_click(target, button='left')
-                    time.sleep(0.2)
-                    operational_click((target[0] + 350, target[1]), button='left')
+                    release_all_keys()
+                    key_down(self.config['Interact'])
+                    time.sleep(1.1)
                     wait_black_screen()
+                    key_up(self.config['Interact'])
                     print("You have been revived.")
                     time.sleep(1)
                     config.bot.rune_active = False
