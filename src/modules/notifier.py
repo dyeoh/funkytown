@@ -185,13 +185,32 @@ class Notifier(Configurable):
                 revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
-                    config.set_bot_state(config.BotState.IDLE)
-                    release_all_keys()
-                    key_down(config.bot.config['Interact'])
-                    time.sleep(1.1)
-                    wait_black_screen()
-                    key_up(config.bot.config['Interact'])
-                    print("You have been revived.")
+                    config.set_bot_state(config.BotState.REVIVING)
+                    
+                    # Wait for revive template to completely disappear
+                    while len(revive) > 0:
+                        release_all_keys()
+                        time.sleep(0.1)
+                        key_down(config.bot.config['Interact'])
+                        time.sleep(1.3)
+                        key_up(config.bot.config['Interact'])
+                        time.sleep(0.2)
+                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                    
+                    print("Revive template cleared. Waiting for map to load...")
+                    
+                    # Wait for black screen to clear (map to load)
+                    map_loaded = False
+                    while not map_loaded:
+                        frame = config.capture.frame
+                        height, width = frame.shape[:2]
+                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        if not np.count_nonzero(gray < 15) / height / width < 0.05:
+                            map_loaded = True
+                        else:
+                            time.sleep(0.1)
+                    
+                    print("Map loaded. Resuming bot.")
                     time.sleep(1)
                     config.bot.rune_active = False
                     if config.bot_state != config.BotState.ARDENT:
