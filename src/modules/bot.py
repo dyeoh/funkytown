@@ -33,9 +33,6 @@ user32.SetProcessDPIAware()
 # The rune's buff icon
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 
-ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
-ARDENT = cv2.imread('assets/ardent.png', 0)
-
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
@@ -63,7 +60,6 @@ class Bot(Configurable):
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
         self.command_book = None            # CommandBook instance
-        self.ardent = 0
         # self.module_name = None
         # self.buff = components.Buff()
 
@@ -98,12 +94,6 @@ class Bot(Configurable):
         last_fed = time.time()
         while True:
             if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
-                # Check if we need to go to ardentmill
-                auto_settings = config.gui.settings.auto
-                auto_ardent = auto_settings.auto_ardent.get()
-                if auto_ardent:
-                    self._check_ardent()
-                
                 # Buff and feed pets
                 self.command_book.buff.main()
                 pet_settings = config.gui.settings.pets
@@ -127,70 +117,6 @@ class Bot(Configurable):
                 config.routine.step()
             else:
                 time.sleep(0.01)
-
-    @utils.run_if_enabled
-    def _check_ardent(self):
-      ardent_now = time.time()
-      if self.ardent == 0 or ardent_now - self.ardent \
-          > 30.5 * 60:
-          print("Going to ardent")
-          ardent = None
-          while not ardent:
-              release_all_keys()
-              time.sleep(0.1)
-              operational_press(self.config['Ardentmill'], 1, down_time=0.3)
-              time.sleep(0.7)
-              ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
-          config.set_bot_state(config.BotState.ARDENT)
-          
-
-          ardent_btn_pos = min(ardent, key=lambda p: p[0])
-          target = (
-              round(ardent_btn_pos[0] + config.capture.window['left']),
-              round(ardent_btn_pos[1] + config.capture.window['top'])
-          )
-          
-          ardent_okay = None
-
-          while not ardent_okay:
-              operational_click(target, button='left')
-              time.sleep(0.5)
-              ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
-          
-          ardent_okay_btn_pos = min(ardent_okay, key=lambda p: p[0])
-          target = (
-              round(ardent_okay_btn_pos[0] + config.capture.window['left']),
-              round(ardent_okay_btn_pos[1] + config.capture.window['top'])
-          )
-          time.sleep(0.2)
-          operational_click(target, button='left')
-          time.sleep(7)
-          operational_press(self.config['Ardentmill'], 1, down_time=0.4)
-          operational_press('up', 2, down_time=0.3)
-          map_loaded = False
-    
-          print("Waiting for black screen...")
-          while not map_loaded:
-              frame = config.capture.frame
-              height, width = frame.shape[:2]
-              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-              if np.count_nonzero(gray < 15) / height / width < 0.05:
-                  map_loaded = True
-          print("Black screen detected")
-          time.sleep(1)
-          menu_icon = utils.multi_match(config.capture.frame,
-                                        MENU_ICON,
-                                        threshold=0.9)
-          while not menu_icon:
-            menu_icon = utils.multi_match(config.capture.frame,
-                                          MENU_ICON,
-                                          threshold=0.9)
-            time.sleep(0.5)
-          print("Menu icon detected: Map Loaded")
-          time.sleep(2)
-          config.bot.rune_active = False
-          self.ardent = time.time()
-          config.set_bot_state(config.BotState.ENABLED)
 
     @utils.run_if_enabled
     def _solve_rune(self):
