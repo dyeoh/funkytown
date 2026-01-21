@@ -46,7 +46,6 @@ class Bot(Configurable):
     DEFAULT_CONFIG = {
         'Interact': 'g',
         'Feed pet': '9',
-        'Ardentmill': '=',
         'Change Channel': '`'
     }
 
