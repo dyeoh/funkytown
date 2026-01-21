@@ -7,6 +7,7 @@ from src.modules.twilio import notify_number
 from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
 from src.common import config, utils
+from src.common.bot_state import BotState
 import time
 import os
 import cv2
@@ -78,7 +79,7 @@ class Notifier(Configurable):
         prev_others = 0
         rune_start_time = time.time()
         while True:
-            if config.bot_state == config.BotState.ENABLED or config.bot_state == config.BotState.ARDENT:
+            if config.state_manager.is_active():
                 frame = config.capture.frame
                 height, width, _ = frame.shape
                 minimap = config.capture.minimap['minimap']
@@ -88,7 +89,7 @@ class Notifier(Configurable):
                 #Character is dead
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
-                    config.set_bot_state(config.BotState.REVIVING)
+                    config.state_manager.set_state(BotState.REVIVING)
                     
                     # Close any open windows (including ardent window) if they exist
                     release_all_keys()
@@ -125,14 +126,14 @@ class Notifier(Configurable):
                     print("Map loaded. Resuming bot.")
                     time.sleep(1)
                     config.bot.rune_active = False
-                    config.set_bot_state(config.BotState.ENABLED)
+                    config.state_manager.set_state(BotState.ENABLED)
                     continue  # Skip remaining checks this iteration
 
                 # Check for unexpected black screen (skip during ardent visits as ardent handles its own black screens)
-                if config.bot_state != config.BotState.ARDENT:
+                if config.state_manager.should_check_black_screen():
                     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
-                        config.set_bot_state(config.BotState.BLACK_SCREEN)
+                        config.state_manager.set_state(BotState.BLACK_SCREEN)
                         print("Black screen detected.")
                         wait_black_screen()
                         print("Black screen ended.")
@@ -174,7 +175,7 @@ class Notifier(Configurable):
                 auto_settings = config.gui.settings.auto
 
                 if auto_settings.check_swap_to_first():
-                    config.set_bot_state(config.BotState.IDLE)
+                    config.state_manager.set_state(BotState.IDLE)
                     print("Swapping to first character at midnight")
                     time.sleep(0.3)
                     #Travel to henesys
@@ -201,7 +202,7 @@ class Notifier(Configurable):
                     bottom_right = config.capture.frame[height//2:, width//2:]
                     max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7)
                     if(len(max_meso)> 0):
-                        config.set_bot_state(config.BotState.IDLE)
+                        config.state_manager.set_state(BotState.IDLE)
                         print("Max meso reached")
                         auto_settings = config.gui.settings.auto
                         time.sleep(0.3)
@@ -253,7 +254,7 @@ class Notifier(Configurable):
                 # if auto cc enabled
                 if auto_cc:
                     if others:
-                        config.set_bot_state(config.BotState.IDLE)
+                        config.state_manager.set_state(BotState.IDLE)
                         print('attempting auto cc')
                         time.sleep(1)
                         press(config.bot.config["Change Channel"], 1, down_time = 0.4)
@@ -291,7 +292,7 @@ class Notifier(Configurable):
         once the key bound to 'Start/stop' is pressed.
         """
 
-        config.set_bot_state(config.BotState.IDLE)
+        config.state_manager.set_state(BotState.IDLE)
         config.listener.enabled = False
         self.mixer.load(get_alert_path(name))
         self.mixer.set_volume(volume)

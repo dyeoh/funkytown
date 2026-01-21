@@ -59,13 +59,6 @@ class Bot(Configurable):
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
         self.command_book = None            # CommandBook instance
-        # self.module_name = None
-        # self.buff = components.Buff()
-
-        # self.command_book = {}
-        # for c in (components.Wait, components.Walk, components.Fall,
-        #           components.Move, components.Adjust, components.Buff):
-        #     self.command_book[c.__name__.lower()] = c
 
         config.routine = Routine()
 
@@ -92,7 +85,7 @@ class Bot(Configurable):
         config.listener.enabled = True
         last_fed = time.time()
         while True:
-            if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
+            if config.state_manager.can_run_routine() and len(config.routine) > 0:
                 # Check if ardent should run before continuing routine
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
@@ -129,8 +122,6 @@ class Bot(Configurable):
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
-        :param model:   The TensorFlow model to classify with.
-        :param sct:     The mss instance object with which to take screenshots.
         :return:        None
         """
 
@@ -140,16 +131,13 @@ class Bot(Configurable):
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
         time.sleep(0.7)
-        press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
+        press(self.config['Interact'], 1, down_time=0.4)
 
         print('\nSolving rune:')
-        # inferences = []
         for _ in range(2):    # Try up to 2 times to solve the rune
-            # frame = config.capture.frame
-            # directions = find_arrow_directions(frame)
             directions = asyncio.run(runesolver3())
             print(directions)
-            if(len(directions) == 4):
+            if len(directions) == 4:
                 print('Solution found, entering result')
                 for arrow in directions:
                     press(arrow, 1, down_time=0.1)
@@ -169,32 +157,6 @@ class Bot(Configurable):
                         interception.move_to(target)
                 break
         self.rune_active = False
-                # solution = [directions[0][0], directions[1][0], directions[2][0], directions[3][0]]
-            # if solution:
-            #     print(len(solution))
-            #     print(', '.join(solution))
-            #     if solution in inferences:
-            #         print('Solution found, entering result')
-            #         # for arrow in solution:
-            #         #     press(arrow, 1, down_time=0.1)
-            #         time.sleep(1)
-            #         for _ in range(3):
-            #             time.sleep(0.3)
-            #             frame = config.capture.frame
-            #             rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
-            #                                           RUNE_BUFF_TEMPLATE,
-            #                                           threshold=0.9)
-            #             if rune_buff:
-            #                 rune_buff_pos = min(rune_buff, key=lambda p: p[0])
-            #                 target = (
-            #                     round(rune_buff_pos[0] + config.capture.window['left']),
-            #                     round(rune_buff_pos[1] + config.capture.window['top'])
-            #                 )
-            #                 click(target, button='right')
-            #         self.rune_active = False
-            #         break
-                # elif len(solution) == 4:
-                #     inferences.append(solution)
 
     def load_commands(self, file):
         try:

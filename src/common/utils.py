@@ -6,6 +6,7 @@ import cv2
 import threading
 import numpy as np
 from src.common import config, settings
+from src.common.bot_state import BotState
 from random import random
 
 
@@ -17,7 +18,7 @@ def run_if_enabled(function):
     """
 
     def helper(*args, **kwargs):
-        if config.bot_state == config.BotState.ENABLED:
+        if config.bot_state == BotState.ENABLED:
             return function(*args, **kwargs)
     return helper
 
@@ -31,7 +32,7 @@ def run_if_disabled(message=''):
 
     def decorator(function):
         def helper(*args, **kwargs):
-            if not config.bot_state == config.BotState.ENABLED:
+            if not config.bot_state == BotState.ENABLED:
                 return function(*args, **kwargs)
             elif message:
                 print(message)
@@ -191,7 +192,7 @@ def print_state():
 
     print_separator()
     print('#' * 18)
-    print(f"#    {'ENABLED ' if config.bot_state == config.BotState.ENABLED else 'DISABLED'}    #")
+    print(f"#    {'ENABLED ' if config.bot_state == BotState.ENABLED else 'DISABLED'}    #")
     print('#' * 18)
 
 

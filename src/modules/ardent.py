@@ -4,6 +4,7 @@ import time
 import cv2
 import numpy as np
 from src.common import config, utils
+from src.common.bot_state import BotState
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.interfaces import Configurable
 
@@ -54,7 +55,7 @@ class ArdentManager(Configurable):
         print("Going to ardent")
         
         # Set state to ARDENT immediately to prevent black screen detection from triggering
-        config.set_bot_state(config.BotState.ARDENT)
+        config.state_manager.set_state(BotState.ARDENT)
         
         # Open ardent menu
         if not self._open_ardent_menu():
@@ -62,7 +63,7 @@ class ArdentManager(Configurable):
             return
         
         # Click ardent button
-        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+        if not config.state_manager.can_visit_ardent():
             print("Ardent visit aborted - bot state changed")
             release_all_keys()
             press('esc', 1, down_time=0.2)
@@ -72,7 +73,7 @@ class ArdentManager(Configurable):
             return
         
         # Confirm ardent teleport
-        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+        if not config.state_manager.can_visit_ardent():
             print("Ardent visit aborted - bot state changed")
             release_all_keys()
             press('esc', 1, down_time=0.2)
@@ -82,14 +83,14 @@ class ArdentManager(Configurable):
             return
         
         # Navigate in ardent
-        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+        if not config.state_manager.can_visit_ardent():
             print("Ardent visit aborted - bot state changed")
             release_all_keys()
             return
         self._navigate_ardent()
         
         # Wait for map to load
-        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+        if not config.state_manager.can_visit_ardent():
             print("Ardent visit aborted - bot state changed")
             release_all_keys()
             return
@@ -100,7 +101,7 @@ class ArdentManager(Configurable):
         # Update timestamp and state
         config.bot.rune_active = False
         self.last_ardent_time = time.time()
-        config.set_bot_state(config.BotState.ENABLED)
+        config.state_manager.set_state(BotState.ENABLED)
         print("Successfully completed ardent visit")
     
     def _open_ardent_menu(self):
