@@ -1,5 +1,6 @@
 """Bot state management system."""
 
+import time
 from enum import Enum
 
 
@@ -16,8 +17,12 @@ class BotState(Enum):
 class BotStateManager:
     """Centralizes bot state management and provides semantic checks."""
     
+    BLACK_SCREEN_GRACE_PERIOD = 3  # Seconds to wait after certain states before checking black screen
+    
     def __init__(self):
         self._state = BotState.IDLE
+        self._previous_state = BotState.IDLE
+        self._state_change_time = 0
     
     @property
     def state(self):
@@ -28,7 +33,9 @@ class BotStateManager:
         """Set bot state and notify GUI."""
         if self._state != new_state:
             old_state = self._state
+            self._previous_state = old_state
             self._state = new_state
+            self._state_change_time = time.time()
             
             # Late import to avoid circular dependency
             from src.common import config
@@ -50,7 +57,13 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        return self._state not in (BotState.ARDENT, BotState.REVIVING)
+        if self._state in (BotState.ARDENT, BotState.REVIVING):
+            return False
+        # Grace period after leaving REVIVING state to avoid false triggers
+        if self._previous_state == BotState.REVIVING:
+            if time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD:
+                return False
+        return True
     
     def is_active(self) -> bool:
         """Check if bot is in any active state (not idle)."""

@@ -16,7 +16,7 @@ import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import key_down, key_up, operational_click, operational_press, press, click, release_all_keys
+from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -126,7 +126,7 @@ class Notifier(Configurable):
                     config.state_manager.set_state(BotState.ENABLED)
                     continue  # Skip remaining checks this iteration
 
-                # Check for unexpected black screen (skip during ardent visits as ardent handles its own black screens)
+                # Check for unexpected black screen (skip during ardent visits and shortly after revival)
                 # Uses pre-computed gray from above
                 if config.state_manager.should_check_black_screen():
                     if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
