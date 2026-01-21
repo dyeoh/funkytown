@@ -10,6 +10,29 @@ from src.common.bot_state import BotState
 from random import random
 
 
+# Cache for grayscale frame conversion to avoid redundant conversions
+_gray_cache = {
+    'frame_id': None,  # id() of the last frame processed
+    'gray': None       # cached grayscale version
+}
+
+
+def get_gray_frame(frame):
+    """
+    Returns a cached grayscale version of the frame.
+    Avoids redundant cv2.cvtColor calls when multiple template matches
+    are performed on the same frame.
+    
+    :param frame:   The BGR frame to convert.
+    :return:        Grayscale version of the frame.
+    """
+    frame_id = id(frame)
+    if _gray_cache['frame_id'] != frame_id:
+        _gray_cache['frame_id'] = frame_id
+        _gray_cache['gray'] = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    return _gray_cache['gray']
+
+
 def run_if_enabled(function):
     """
     Decorator for functions that should only run if the bot is enabled.
@@ -73,15 +96,17 @@ def separate_args(arguments):
     return args, kwargs
 
 
-def single_match(frame, template):
+def single_match(frame, template, gray=None):
     """
     Finds the best match within FRAME.
     :param frame:       The image in which to search for TEMPLATE.
     :param template:    The template to match with.
+    :param gray:        Optional pre-computed grayscale frame (for batch matching).
     :return:            The top-left and bottom-right positions of the best match.
     """
 
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    if gray is None:
+        gray = get_gray_frame(frame)
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF)
     _, _, _, top_left = cv2.minMaxLoc(result)
     w, h = template.shape[::-1]
@@ -89,18 +114,20 @@ def single_match(frame, template):
     return top_left, bottom_right
 
 
-def multi_match(frame, template, threshold=0.95):
+def multi_match(frame, template, threshold=0.95, gray=None):
     """
     Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
     :param frame:       The image in which to search.
     :param template:    The template to match with.
     :param threshold:   The minimum percentage of TEMPLATE that each result must match.
+    :param gray:        Optional pre-computed grayscale frame (for batch matching).
     :return:            An array of matches that exceed THRESHOLD.
     """
 
     if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
         return []
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    if gray is None:
+        gray = get_gray_frame(frame)
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     locations = np.where(result >= threshold)
     locations = list(zip(*locations[::-1]))

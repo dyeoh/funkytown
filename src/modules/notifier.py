@@ -43,6 +43,7 @@ MAX_MESO = cv2.imread('assets/max_meso.png', 0)
 EXPOSED_TEMPLATE = cv2.imread('assets/exposed.png', 0)
 WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
 TOWN_MENU_EXPAND = cv2.imread('assets/town_menu_expand.png', 0)
+ARDENT_TEMPLATE = cv2.imread('assets/ardent.png', 0)
 
 def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
@@ -83,9 +84,12 @@ class Notifier(Configurable):
                 frame = config.capture.frame
                 height, width, _ = frame.shape
                 minimap = config.capture.minimap['minimap']
+                
+                # Pre-compute grayscale once per iteration (major optimization)
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
                 # Check for revive template first (before black screen detection to avoid false triggers)
-                revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                revive = utils.multi_match(frame, REVIVE_TEMPLATE, threshold=0.75, gray=gray)
                 #Character is dead
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
@@ -94,7 +98,6 @@ class Notifier(Configurable):
                     # Close any open windows (including ardent window) if they exist
                     release_all_keys()
                     # Only press ESC if ardent window is actually open to avoid opening menu
-                    ARDENT_TEMPLATE = cv2.imread('assets/ardent.png', 0)
                     ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=0.75)
                     if ardent_window:
                         press('esc', 2, down_time=0.2)
@@ -130,12 +133,15 @@ class Notifier(Configurable):
                     continue  # Skip remaining checks this iteration
 
                 # Check for unexpected black screen (skip during ardent visits as ardent handles its own black screens)
+                # Uses pre-computed gray from above
                 if config.state_manager.should_check_black_screen():
-                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
                         config.state_manager.set_state(BotState.BLACK_SCREEN)
                         print("Black screen detected.")
-                        wait_black_screen()
+                        if not wait_black_screen(timeout=30):
+                            print("[!] Black screen wait timed out, resuming anyway")
+                            config.state_manager.set_state(BotState.ENABLED)
+                            continue
                         print("Black screen ended.")
 
                         #Town menu expansion
@@ -198,9 +204,10 @@ class Notifier(Configurable):
                 stop_on_max = auto_settings.stop_on_max.get()
                 if stop_on_max and not auto_settings.check_ignore_automation():
                     # Check for max meso
-                    # Check bottom right quadrant for max meso popup
-                    bottom_right = config.capture.frame[height//2:, width//2:]
-                    max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7)
+                    # Check bottom right quadrant for max meso popup (ROI optimization)
+                    bottom_right = frame[height//2:, width//2:]
+                    bottom_right_gray = gray[height//2:, width//2:]
+                    max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7, gray=bottom_right_gray)
                     if(len(max_meso)> 0):
                         config.state_manager.set_state(BotState.IDLE)
                         print("Max meso reached")
@@ -224,12 +231,12 @@ class Notifier(Configurable):
                             Listener.toggle_enabled()
 
                 #Check for unable to CC message
-                unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
+                unable_cc = utils.multi_match(frame, UNABLE_CC_TEMPLATE, threshold=0.5, gray=gray)
                 if(len(unable_cc)> 0):
                     press('esc', 1, down_time=0.4)
                 
                 #Check for end chat template
-                end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
+                end_chat = utils.multi_match(frame, END_CHAT_TEMPLATE, threshold=0.75, gray=gray)
                 if len(end_chat) > 0:
                     end_chat_pos = min(end_chat, key=lambda p: p[0])
                     target = (
@@ -326,12 +333,28 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def wait_black_screen():
-    map_loaded = False
+def wait_black_screen(timeout=30):
+    """
+    Waits for the black screen to clear.
+    :param timeout:     Maximum seconds to wait before giving up.
+    :return:            True if map loaded, False if timed out.
+    """
+    start_time = time.time()
     
-    while not map_loaded:
+    while True:
+        # Check for timeout
+        if time.time() - start_time > timeout:
+            print(f"[!] Black screen timeout after {timeout}s")
+            return False
+            
         frame = config.capture.frame
+        if frame is None:
+            time.sleep(0.1)
+            continue
+            
         height, width = frame.shape[:2]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if np.count_nonzero(gray < 15) / height / width < 0.05:
-            map_loaded = True
+            return True
+        
+        time.sleep(0.1)  # Prevent CPU spinning
