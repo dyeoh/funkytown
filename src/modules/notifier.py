@@ -116,15 +116,9 @@ class Notifier(Configurable):
                     print("Revive template cleared. Waiting for map to load...")
                     
                     # Wait for black screen to clear (map to load)
-                    map_loaded = False
-                    while not map_loaded:
-                        frame = config.capture.frame
-                        height, width = frame.shape[:2]
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        if not np.count_nonzero(gray < 15) / height / width < 0.05:
-                            map_loaded = True
-                        else:
-                            time.sleep(0.1)
+                    # Use the shared wait_black_screen function with timeout
+                    if not wait_black_screen(timeout=5):
+                        print("[!] Revive black screen wait timed out")
                     
                     print("Map loaded. Resuming bot.")
                     time.sleep(1)
