@@ -128,13 +128,14 @@ class Notifier(Configurable):
                     config.set_bot_state(config.BotState.ENABLED)
                     continue  # Skip remaining checks this iteration
 
-                # Check for unexpected black screen
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
-                    config.set_bot_state(config.BotState.BLACK_SCREEN)
-                    print("Black screen detected.")
-                    wait_black_screen()
-                    print("Black screen ended.")
+                # Check for unexpected black screen (skip during ardent visits as ardent handles its own black screens)
+                if config.bot_state != config.BotState.ARDENT:
+                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
+                        config.set_bot_state(config.BotState.BLACK_SCREEN)
+                        print("Black screen detected.")
+                        wait_black_screen()
+                        print("Black screen ended.")
 
                     #Town menu expansion
                     town_menu_expand = None
