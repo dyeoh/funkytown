@@ -13,7 +13,6 @@ bot = Bot()
 capture = Capture()
 notifier = Notifier()
 listener = Listener()
-ardent = ArdentManager()
 
 bot.start()
 while not bot.ready:
@@ -31,9 +30,8 @@ listener.start()
 while not listener.ready:
     time.sleep(0.01)
 
-ardent.start()
-while not ardent.ready:
-    time.sleep(0.01)
+# Ardent manager doesn't need a thread - bot calls it directly
+ardent = ArdentManager()
 
 print('\n[~] Successfully initialized Auto Maple')
 

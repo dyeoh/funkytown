@@ -93,6 +93,14 @@ class Bot(Configurable):
         last_fed = time.time()
         while True:
             if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
+                # Check if ardent should run before continuing routine
+                auto_settings = config.gui.settings.auto
+                auto_ardent = auto_settings.auto_ardent.get()
+                if auto_ardent and config.ardent and config.ardent.should_visit_ardent():
+                    print("[Bot] Pausing routine for ardent visit")
+                    config.ardent.visit_ardent()
+                    print("[Bot] Resuming routine after ardent visit")
+                
                 # Buff and feed pets
                 self.command_book.buff.main()
                 pet_settings = config.gui.settings.pets

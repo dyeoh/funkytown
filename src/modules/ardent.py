@@ -1,7 +1,6 @@
 """A module for handling Ardentmill visits and related functionality."""
 
 import time
-import threading
 import cv2
 import numpy as np
 from src.common import config, utils
@@ -26,39 +25,11 @@ class ArdentManager(Configurable):
     ARDENT_INTERVAL = 30.5 * 60
     
     def __init__(self):
-        """Initialize the ArdentManager with timestamp tracking and threading."""
+        """Initialize the ArdentManager with timestamp tracking."""
         super().__init__('keybindings')
         config.ardent = self
         
         self.last_ardent_time = 0
-        self.ready = False
-        self.thread = threading.Thread(target=self._main)
-        self.thread.daemon = True
-    
-    def start(self):
-        """
-        Starts this ArdentManager object's thread.
-        :return: None
-        """
-        print('\n[~] Started ardent manager')
-        self.thread.start()
-    
-    def _main(self):
-        """
-        The main loop that checks and executes ardent visits.
-        :return: None
-        """
-        self.ready = True
-        while True:
-            if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
-                # Check if auto ardent is enabled
-                auto_settings = config.gui.settings.auto
-                auto_ardent = auto_settings.auto_ardent.get()
-                
-                if auto_ardent and self.should_visit_ardent():
-                    self.visit_ardent()
-            
-            time.sleep(1)  # Check every second
     
     def should_visit_ardent(self):
         """
