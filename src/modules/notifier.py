@@ -78,10 +78,45 @@ class Notifier(Configurable):
         prev_others = 0
         rune_start_time = time.time()
         while True:
-            if config.bot_state == config.BotState.ENABLED:
+            if config.bot_state == config.BotState.ENABLED or config.bot_state == config.BotState.ARDENT:
                 frame = config.capture.frame
                 height, width, _ = frame.shape
                 minimap = config.capture.minimap['minimap']
+
+                # Check for revive template first (before black screen detection to avoid false triggers)
+                revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                if len(revive) > 0:
+                    print("You are dead. Attempting to revive.")
+                    config.set_bot_state(config.BotState.REVIVING)
+                    
+                    # Wait for revive template to completely disappear
+                    while len(revive) > 0:
+                        release_all_keys()
+                        time.sleep(0.1)
+                        key_down(config.bot.config['Interact'])
+                        time.sleep(1.3)
+                        key_up(config.bot.config['Interact'])
+                        time.sleep(0.2)
+                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                    
+                    print("Revive template cleared. Waiting for map to load...")
+                    
+                    # Wait for black screen to clear (map to load)
+                    map_loaded = False
+                    while not map_loaded:
+                        frame = config.capture.frame
+                        height, width = frame.shape[:2]
+                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        if not np.count_nonzero(gray < 15) / height / width < 0.05:
+                            map_loaded = True
+                        else:
+                            time.sleep(0.1)
+                    
+                    print("Map loaded. Resuming bot.")
+                    time.sleep(1)
+                    config.bot.rune_active = False
+                    config.set_bot_state(config.BotState.ENABLED)
+                    continue  # Skip remaining checks this iteration
 
                 # Check for unexpected black screen
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -144,7 +179,7 @@ class Notifier(Configurable):
                     start_dailies()
                     travel_to_bookmark()
                     time.sleep(1.5)
-                    self.ardent = time.time()
+                    config.ardent.reset_timer()
                     Listener.toggle_enabled()
 
                 #Check whether stop on max meso
@@ -173,48 +208,13 @@ class Notifier(Configurable):
                             start_dailies()
                             travel_to_bookmark()
                             time.sleep(1.5)
-                            self.ardent = time.time()
+                            config.ardent.reset_timer()
                             Listener.toggle_enabled()
 
                 #Check for unable to CC message
                 unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
                 if(len(unable_cc)> 0):
                     press('esc', 1, down_time=0.4)
-                
-                #Check for revive template
-                revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                if len(revive) > 0:
-                    print("You are dead. Attempting to revive.")
-                    config.set_bot_state(config.BotState.REVIVING)
-                    
-                    # Wait for revive template to completely disappear
-                    while len(revive) > 0:
-                        release_all_keys()
-                        time.sleep(0.1)
-                        key_down(config.bot.config['Interact'])
-                        time.sleep(1.3)
-                        key_up(config.bot.config['Interact'])
-                        time.sleep(0.2)
-                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                    
-                    print("Revive template cleared. Waiting for map to load...")
-                    
-                    # Wait for black screen to clear (map to load)
-                    map_loaded = False
-                    while not map_loaded:
-                        frame = config.capture.frame
-                        height, width = frame.shape[:2]
-                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        if not np.count_nonzero(gray < 15) / height / width < 0.05:
-                            map_loaded = True
-                        else:
-                            time.sleep(0.1)
-                    
-                    print("Map loaded. Resuming bot.")
-                    time.sleep(1)
-                    config.bot.rune_active = False
-                    if config.bot_state != config.BotState.ARDENT:
-                        config.set_bot_state(config.BotState.ENABLED)
                 
                 #Check for end chat template
                 end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)

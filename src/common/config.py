@@ -39,8 +39,8 @@ layout = None
 # Shares the main bot loop
 bot = None
 
-# Shares the auto ardent loop
-auto_ardent = None
+# Shares the ardent manager
+ardent = None
 
 # Shares the video capture loop
 capture = None
