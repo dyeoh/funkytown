@@ -82,10 +82,8 @@ class ArdentManager(Configurable):
         """
         print("Going to ardent")
         
-        # Check if bot state is still valid before proceeding
-        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
-            print("Ardent visit aborted - bot state changed")
-            return
+        # Set state to ARDENT immediately to prevent black screen detection from triggering
+        config.set_bot_state(config.BotState.ARDENT)
         
         # Open ardent menu
         if not self._open_ardent_menu():
@@ -160,8 +158,6 @@ class ArdentManager(Configurable):
         
         :return: Boolean indicating success
         """
-        config.set_bot_state(config.BotState.ARDENT)
-        
         ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
         if not ardent:
             return False
