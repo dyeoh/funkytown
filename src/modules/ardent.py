@@ -5,7 +5,7 @@ import threading
 import cv2
 import numpy as np
 from src.common import config, utils
-from src.common.vkeys import operational_click, operational_press, release_all_keys
+from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.interfaces import Configurable
 
 
@@ -82,25 +82,48 @@ class ArdentManager(Configurable):
         """
         print("Going to ardent")
         
+        # Check if bot state is still valid before proceeding
+        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+            print("Ardent visit aborted - bot state changed")
+            return
+        
         # Open ardent menu
         if not self._open_ardent_menu():
             print("Failed to open ardent menu")
             return
         
         # Click ardent button
+        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+            print("Ardent visit aborted - bot state changed")
+            release_all_keys()
+            press('esc', 1, down_time=0.2)
+            return
         if not self._click_ardent_button():
             print("Failed to click ardent button")
             return
         
         # Confirm ardent teleport
+        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+            print("Ardent visit aborted - bot state changed")
+            release_all_keys()
+            press('esc', 1, down_time=0.2)
+            return
         if not self._confirm_ardent_teleport():
             print("Failed to confirm ardent teleport")
             return
         
         # Navigate in ardent
+        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+            print("Ardent visit aborted - bot state changed")
+            release_all_keys()
+            return
         self._navigate_ardent()
         
         # Wait for map to load
+        if config.bot_state not in (config.BotState.ENABLED, config.BotState.ARDENT):
+            print("Ardent visit aborted - bot state changed")
+            release_all_keys()
+            return
         if not self._wait_for_map_load():
             print("Failed to wait for map load")
             return
