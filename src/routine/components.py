@@ -3,6 +3,7 @@
 import math
 import time
 from src.common import config, settings, utils
+from src.common.bot_state import BotState
 from src.common.vkeys import key_down, key_up, press
 
 
@@ -249,7 +250,7 @@ class Move(Command):
             self.prev_direction = ''
             local_error = utils.distance(config.player_pos, point)
             global_error = utils.distance(config.player_pos, self.target)
-            while config.bot_state == config.BotState.ENABLED and counter > 0 and \
+            while config.state_manager.state == BotState.ENABLED and counter > 0 and \
                     local_error > settings.move_tolerance and \
                     global_error > settings.move_tolerance:
                 if toggle:
@@ -305,7 +306,7 @@ def step(direction, target):
     """
 
     print("\n[!] Function 'step' not implemented in current command book, aborting process.")
-    config.set_bot_state(config.BotState.IDLE)
+    config.state_manager.set_state(BotState.IDLE)
 
 
 class Wait(Command):
@@ -351,7 +352,7 @@ class Fall(Command):
         if config.stage_fright and utils.bernoulli(0.5):
             time.sleep(utils.rand_float(0.2, 0.4))
         counter = 6
-        while config.bot_state == config.BotState.ENABLED and \
+        while config.state_manager.state == BotState.ENABLED and \
                 counter > 0 and \
                 utils.distance(start, config.player_pos) < self.distance:
             press('space', 1, down_time=0.1)
@@ -365,4 +366,4 @@ class Buff(Command):
 
     def main(self):
         print("\n[!] 'Buff' command not implemented in current command book, aborting process.")
-        config.set_bot_state(config.BotState.IDLE)
+        config.state_manager.set_state(BotState.IDLE)
