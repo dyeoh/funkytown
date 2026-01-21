@@ -1,0 +1,67 @@
+# GitHub Actions workflow for Python-native semantic versioning and automated merging on PR approval
+# Uses python-semantic-release to bump version in pyproject.toml/setup.py, tag, and create GitHub releases.
+
+name: CI & Python Semantic Versioning
+
+on:
+  pull_request_review:
+    types: [submitted]
+  push:
+    branches:
+      - main
+
+jobs:
+  automerge:
+    if: github.event_name == 'pull_request_review' && github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up GitHub CLI
+        uses: cli/cli-action@v2
+        with:
+          version: latest
+
+      - name: Auto-merge PR if approved and mergeable
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUMBER=${{ github.event.pull_request.number }}
+          REPO=${{ github.repository }}
+          gh pr view $PR_NUMBER --repo $REPO --json mergeable,state --jq '.mergeable + "," + .state' | grep 'MERGEABLE,OPEN'
+          if [ $? -eq 0 ]; then
+            gh pr merge $PR_NUMBER --repo $REPO --merge --admin --delete-branch
+          else
+            echo "PR is not mergeable or not open."
+            exit 1
+          fi
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Commitizen
+        run: |
+          python -m pip install --upgrade pip
+          pip install commitizen
+
+      - name: Run Commitizen bump and GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cz bump --yes
+          git push --follow-tags origin main
+          cz changelog --yes
+          git add CHANGELOG.md
+          git commit -m "docs(changelog): update changelog [skip ci]" || echo "No changes to commit."
+          git push origin main
+          cz github-release

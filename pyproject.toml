@@ -3,12 +3,12 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pyintercept"
-version = "0.0.0"
+name = "funkytown"
+version = "1.0.0"
 authors = [
-  { name="Kenny Hommel", email="kennyhommel36@gmail.com" },
+  { name="Darren Yeoh", email="cheanglengg@gmail.com" },
 ]
-description = "Pyintercept"
+description = "Funkytown automation suite"
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [
@@ -18,5 +18,5 @@ classifiers = [
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/kennyhml/pyintercept"
-"Bug Tracker" = "https://github.com/kennyhml/pyintercept/issues"
+"Homepage" = "https://github.com/dyeoh/funkytown"
+"Bug Tracker" = "https://github.com/dyeoh/funkytown/issues"
