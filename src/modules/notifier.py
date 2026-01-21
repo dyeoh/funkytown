@@ -137,38 +137,38 @@ class Notifier(Configurable):
                         wait_black_screen()
                         print("Black screen ended.")
 
-                    #Town menu expansion
-                    town_menu_expand = None
-                    retries = 3
-                    while not town_menu_expand and retries > 0:
-                        time.sleep(0.6)
-                        town_menu_expand = utils.multi_match(config.capture.frame,
-                                                TOWN_MENU_EXPAND,
-                                                threshold=0.8)
-                        retries -= 1
-                        time.sleep(0.6)
-                    
-                    if town_menu_expand:
-                        print("[!] Sent back to town! Waiting for exposed message")
-                        time.sleep(10)
-                        exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
-                        if len(exposed) > 0:
-                            print("You have been exposed!")
-                            operational_press('enter', 1, down_time=0.5)
-                            print("Closing exposed dialog...")
-                            time.sleep(2)
+                        #Town menu expansion
+                        town_menu_expand = None
+                        retries = 3
+                        while not town_menu_expand and retries > 0:
+                            time.sleep(0.6)
+                            town_menu_expand = utils.multi_match(config.capture.frame,
+                                                    TOWN_MENU_EXPAND,
+                                                    threshold=0.8)
+                            retries -= 1
+                            time.sleep(0.6)
+                        
+                        if town_menu_expand:
+                            print("[!] Sent back to town! Waiting for exposed message")
+                            time.sleep(10)
+                            exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
+                            if len(exposed) > 0:
+                                print("You have been exposed!")
+                                operational_press('enter', 1, down_time=0.5)
+                                print("Closing exposed dialog...")
+                                time.sleep(2)
 
-                    world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
-                    if len(world_map_icon) > 0:
-                        print("World map detected, attempting to travel back to bookmark...")
-                        self.mixer.stop()
-                        time.sleep(2)
-                        config.listener.enabled = True
-                        travel_to_bookmark()
-                        time.sleep(1.5)
-                        Listener.toggle_enabled()
-                    else:
-                        self._alert('siren')
+                        world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
+                        if len(world_map_icon) > 0:
+                            print("World map detected, attempting to travel back to bookmark...")
+                            self.mixer.stop()
+                            time.sleep(2)
+                            config.listener.enabled = True
+                            travel_to_bookmark()
+                            time.sleep(1.5)
+                            Listener.toggle_enabled()
+                        else:
+                            self._alert('siren')
 
                 #Check whether need to swap to first
                 auto_settings = config.gui.settings.auto
