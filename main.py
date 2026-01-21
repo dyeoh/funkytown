@@ -5,6 +5,7 @@ from src.modules.bot import Bot
 from src.modules.capture import Capture
 from src.modules.notifier import Notifier
 from src.modules.listener import Listener
+from src.modules.ardent import ArdentManager
 from src.modules.gui import GUI
 
 
@@ -28,6 +29,9 @@ while not notifier.ready:
 listener.start()
 while not listener.ready:
     time.sleep(0.01)
+
+# Ardent manager doesn't need a thread - bot calls it directly
+ardent = ArdentManager()
 
 print('\n[~] Successfully initialized Auto Maple')
 

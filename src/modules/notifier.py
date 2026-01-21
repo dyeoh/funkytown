@@ -7,15 +7,17 @@ from src.modules.twilio import notify_number
 from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
 from src.common import config, utils
+from src.common.bot_state import BotState
 import time
 import os
 import cv2
+from src.common.templates import REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE, WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE
 import pygame
 import threading
 import numpy as np
 import keyboard as kb
 from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
+from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -32,16 +34,7 @@ OTHER_RANGES = (
 other_filtered = utils.filter_color(cv2.imread('assets/other_template.png'), OTHER_RANGES)
 OTHER_TEMPLATE = cv2.cvtColor(other_filtered, cv2.COLOR_BGR2GRAY)
 
-# The Elite Boss's warning sign
-# ELITE_TEMPLATE = cv2.imread('assets/graveyard_template.png', 0)
-REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
-UNABLE_MUSH_TEMPLATE = cv2.imread('assets/unablemush.png', 0)
-UNABLE_CC_TEMPLATE = cv2.imread('assets/unable_cc.png', 0)
-END_CHAT_TEMPLATE = cv2.imread('assets/end_chat.png', 0)
-MAX_MESO = cv2.imread('assets/max_meso.png', 0)
-EXPOSED_TEMPLATE = cv2.imread('assets/exposed.png', 0)
-WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
-TOWN_MENU_EXPAND = cv2.imread('assets/town_menu_expand.png', 0)
+
 
 def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
@@ -78,57 +71,103 @@ class Notifier(Configurable):
         prev_others = 0
         rune_start_time = time.time()
         while True:
-            if config.bot_state == config.BotState.ENABLED:
+            if config.state_manager.is_active():
                 frame = config.capture.frame
                 height, width, _ = frame.shape
                 minimap = config.capture.minimap['minimap']
-
-                # Check for unexpected black screen
+                
+                # Cache settings once per iteration to avoid repeated GUI access
+                auto_settings = config.gui.settings.auto
+                
+                # Pre-compute grayscale once per iteration (major optimization)
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
-                    config.set_bot_state(config.BotState.BLACK_SCREEN)
-                    print("Black screen detected.")
-                    wait_black_screen()
-                    print("Black screen ended.")
 
-                    #Town menu expansion
-                    town_menu_expand = None
-                    retries = 3
-                    while not town_menu_expand and retries > 0:
-                        time.sleep(0.6)
-                        town_menu_expand = utils.multi_match(config.capture.frame,
-                                                TOWN_MENU_EXPAND,
-                                                threshold=0.8)
-                        retries -= 1
-                        time.sleep(0.6)
+                # Check for revive template first (before black screen detection to avoid false triggers)
+                revive = utils.multi_match(frame, REVIVE_TEMPLATE, threshold=0.75, gray=gray)
+                #Character is dead
+                if len(revive) > 0:
+                    print("You are dead. Attempting to revive.")
+                    config.state_manager.set_state(BotState.REVIVING)
                     
-                    if town_menu_expand:
-                        print("[!] Sent back to town! Waiting for exposed message")
-                        time.sleep(10)
-                        exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
-                        if len(exposed) > 0:
-                            print("You have been exposed!")
-                            operational_press('enter', 1, down_time=0.5)
-                            print("Closing exposed dialog...")
-                            time.sleep(2)
+                    # Close any open windows (including ardent window) if they exist
+                    release_all_keys()
+                    # Only press ESC if ardent window is actually open to avoid opening menu
+                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=0.75)
+                    if ardent_window:
+                        press('esc', 2, down_time=0.2)
+                        time.sleep(0.3)
+                    
+                    # Wait for revive template to completely disappear
+                    while len(revive) > 0:
+                        release_all_keys()
+                        time.sleep(0.1)
+                        key_down(config.bot.config['Interact'])
+                        time.sleep(1.3)
+                        key_up(config.bot.config['Interact'])
+                        time.sleep(0.2)
+                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                    
+                    print("Revive template cleared. Waiting for map to load...")
+                    
+                    # Wait for black screen to clear (map to load)
+                    # Use the shared wait_black_screen function with timeout
+                    if not wait_black_screen(timeout=5):
+                        print("[!] Revive black screen wait timed out")
+                    
+                    print("Map loaded. Resuming bot.")
+                    time.sleep(1)
+                    config.bot.rune_active = False
+                    config.state_manager.set_state(BotState.ENABLED)
+                    continue  # Skip remaining checks this iteration
 
-                    world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
-                    if len(world_map_icon) > 0:
-                        print("World map detected, attempting to travel back to bookmark...")
-                        self.mixer.stop()
-                        time.sleep(2)
-                        config.listener.enabled = True
-                        travel_to_bookmark()
-                        time.sleep(1.5)
-                        Listener.toggle_enabled()
-                    else:
-                        self._alert('siren')
+                # Check for unexpected black screen (skip during ardent visits and shortly after revival)
+                # Uses pre-computed gray from above
+                if config.state_manager.should_check_black_screen():
+                    if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
+                        config.state_manager.set_state(BotState.BLACK_SCREEN)
+                        print("Black screen detected.")
+                        if not wait_black_screen(timeout=30):
+                            print("[!] Black screen wait timed out, resuming anyway")
+                            config.state_manager.set_state(BotState.ENABLED)
+                            continue
+                        print("Black screen ended.")
+
+                        #Town menu expansion
+                        town_menu_expand = None
+                        retries = 3
+                        while not town_menu_expand and retries > 0:
+                            time.sleep(0.6)
+                            town_menu_expand = utils.multi_match(config.capture.frame,
+                                                    TOWN_MENU_EXPAND,
+                                                    threshold=0.8)
+                            retries -= 1
+                            time.sleep(0.6)
+                        
+                        if town_menu_expand:
+                            print("[!] Sent back to town! Waiting for exposed message")
+                            time.sleep(10)
+                            exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
+                            if len(exposed) > 0:
+                                print("You have been exposed!")
+                                operational_press('enter', 1, down_time=0.5)
+                                print("Closing exposed dialog...")
+                                time.sleep(2)
+
+                        world_map_icon = utils.multi_match(config.capture.frame, WORLD_MAP_ICON, threshold=0.8)
+                        if len(world_map_icon) > 0:
+                            print("World map detected, attempting to travel back to bookmark...")
+                            self.mixer.stop()
+                            time.sleep(2)
+                            config.listener.enabled = True
+                            travel_to_bookmark()
+                            time.sleep(1.5)
+                            Listener.toggle_enabled()
+                        else:
+                            self._alert('siren')
 
                 #Check whether need to swap to first
-                auto_settings = config.gui.settings.auto
-
                 if auto_settings.check_swap_to_first():
-                    config.set_bot_state(config.BotState.IDLE)
+                    config.state_manager.set_state(BotState.IDLE)
                     print("Swapping to first character at midnight")
                     time.sleep(0.3)
                     #Travel to henesys
@@ -144,20 +183,20 @@ class Notifier(Configurable):
                     start_dailies()
                     travel_to_bookmark()
                     time.sleep(1.5)
-                    self.ardent = time.time()
+                    config.ardent.reset_timer()
                     Listener.toggle_enabled()
 
                 #Check whether stop on max meso
                 stop_on_max = auto_settings.stop_on_max.get()
                 if stop_on_max and not auto_settings.check_ignore_automation():
                     # Check for max meso
-                    # Check bottom right quadrant for max meso popup
-                    bottom_right = config.capture.frame[height//2:, width//2:]
-                    max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7)
+                    # Check bottom right quadrant for max meso popup (ROI optimization)
+                    bottom_right = frame[height//2:, width//2:]
+                    bottom_right_gray = gray[height//2:, width//2:]
+                    max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7, gray=bottom_right_gray)
                     if(len(max_meso)> 0):
-                        config.set_bot_state(config.BotState.IDLE)
+                        config.state_manager.set_state(BotState.IDLE)
                         print("Max meso reached")
-                        auto_settings = config.gui.settings.auto
                         time.sleep(0.3)
                         release_all_keys()
                         travel_henesys()
@@ -173,39 +212,16 @@ class Notifier(Configurable):
                             start_dailies()
                             travel_to_bookmark()
                             time.sleep(1.5)
-                            self.ardent = time.time()
+                            config.ardent.reset_timer()
                             Listener.toggle_enabled()
 
                 #Check for unable to CC message
-                unable_cc = utils.multi_match(config.capture.frame, UNABLE_CC_TEMPLATE, threshold=0.5)
+                unable_cc = utils.multi_match(frame, UNABLE_CC_TEMPLATE, threshold=0.5, gray=gray)
                 if(len(unable_cc)> 0):
                     press('esc', 1, down_time=0.4)
                 
-                #Check for revive template
-                revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                if len(revive) > 0:
-                    print("You are dead. Attempting to revive.")
-                    config.set_bot_state(config.BotState.IDLE)
-                    revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
-                    revive_btn_pos = min(revive, key=lambda p: p[0])
-                    target = (
-                        round(revive_btn_pos[0] + config.capture.window['left']),
-                        round(revive_btn_pos[1] + config.capture.window['top'])
-                    )
-                    operational_click(target, button='left')
-                    time.sleep(0.2)
-                    operational_click(target, button='left')
-                    time.sleep(0.2)
-                    operational_click((target[0] + 350, target[1]), button='left')
-                    wait_black_screen()
-                    print("You have been revived.")
-                    time.sleep(1)
-                    config.bot.rune_active = False
-                    if config.bot_state != config.BotState.ARDENT:
-                        config.set_bot_state(config.BotState.ENABLED)
-                
                 #Check for end chat template
-                end_chat = utils.multi_match(config.capture.frame, END_CHAT_TEMPLATE, threshold=0.75)
+                end_chat = utils.multi_match(frame, END_CHAT_TEMPLATE, threshold=0.75, gray=gray)
                 if len(end_chat) > 0:
                     end_chat_pos = min(end_chat, key=lambda p: p[0])
                     target = (
@@ -224,13 +240,12 @@ class Notifier(Configurable):
                 others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=0.5))
                 config.stage_fright = others > 0
 
-                auto_settings = config.gui.settings.auto
                 auto_cc = auto_settings.auto_cc.get()
 
                 # if auto cc enabled
                 if auto_cc:
                     if others:
-                        config.set_bot_state(config.BotState.IDLE)
+                        config.state_manager.set_state(BotState.IDLE)
                         print('attempting auto cc')
                         time.sleep(1)
                         press(config.bot.config["Change Channel"], 1, down_time = 0.4)
@@ -268,7 +283,7 @@ class Notifier(Configurable):
         once the key bound to 'Start/stop' is pressed.
         """
 
-        config.set_bot_state(config.BotState.IDLE)
+        config.state_manager.set_state(BotState.IDLE)
         config.listener.enabled = False
         self.mixer.load(get_alert_path(name))
         self.mixer.set_volume(volume)
@@ -302,12 +317,28 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def wait_black_screen():
-    map_loaded = False
+def wait_black_screen(timeout=30):
+    """
+    Waits for the black screen to clear.
+    :param timeout:     Maximum seconds to wait before giving up.
+    :return:            True if map loaded, False if timed out.
+    """
+    start_time = time.time()
     
-    while not map_loaded:
+    while True:
+        # Check for timeout
+        if time.time() - start_time > timeout:
+            print(f"[!] Black screen timeout after {timeout}s")
+            return False
+            
         frame = config.capture.frame
+        if frame is None:
+            time.sleep(0.1)
+            continue
+            
         height, width = frame.shape[:2]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if np.count_nonzero(gray < 15) / height / width < 0.05:
-            map_loaded = True
+            return True
+        
+        time.sleep(0.1)  # Prevent CPU spinning

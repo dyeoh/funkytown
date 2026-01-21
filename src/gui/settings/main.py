@@ -20,6 +20,8 @@ class Settings(Tab):
         self.controls.pack(side=tk.TOP, fill='x', expand=True)
         self.common_bindings = KeyBindings(self.column1, 'In-game Keybindings', config.bot)
         self.common_bindings.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
+        self.ardent_bindings = KeyBindings(self.column1, 'Ardent Keybindings', config.ardent)
+        self.ardent_bindings.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
         self.pets = Pets(self.column1)
         self.pets.pack(side=tk.TOP, fill='x', expand=True, pady=(10, 0))
         self.auto = Automation(self.column1)

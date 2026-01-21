@@ -10,6 +10,7 @@ from src.modules.dailies import start_dailies
 from src.modules.travel import travel_to_bookmark
 from src.common.interfaces import Configurable
 from src.common import config, utils
+from src.common.bot_state import BotState
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.modules.character_swap import swap_character
@@ -91,7 +92,7 @@ class Listener(Configurable):
         """Returns whether the key bound to ACTION is pressed only if the bot is disabled."""
 
         if kb.is_pressed(self.config[action]):
-            if not config.bot_state == config.BotState.ENABLED:
+            if config.state_manager.state != BotState.ENABLED:
                 return True
             now = time.time()
             if now - self.block_time > Listener.BLOCK_DELAY:
@@ -105,15 +106,15 @@ class Listener(Configurable):
 
         config.bot.rune_active = False
 
-        if config.bot_state != config.BotState.ENABLED:
+        if config.state_manager.state != BotState.ENABLED:
             Listener.recalibrate_minimap()      # Recalibrate only when being enabled.
-            config.set_bot_state(config.BotState.ENABLED)
+            config.state_manager.set_state(BotState.ENABLED)
         else:
-            config.set_bot_state(config.BotState.IDLE)
+            config.state_manager.set_state(BotState.IDLE)
 
         utils.print_state()
 
-        if config.bot_state == config.BotState.ENABLED:
+        if config.state_manager.state == BotState.ENABLED:
             winsound.Beep(784, 333)     # G5
         else:
             winsound.Beep(523, 333)     # C5
@@ -146,7 +147,7 @@ class Listener(Configurable):
 
     @staticmethod
     def store_pets():
-        if config.bot_state == config.BotState.ENABLED:
+        if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Store pets" while Auto Maple is enabled')
             return
         print('\n[~] Storing pets, please wait...')
@@ -158,7 +159,7 @@ class Listener(Configurable):
 
     @staticmethod
     def retrieve_pets():
-        if config.bot_state == config.BotState.ENABLED:
+        if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Retrieve pets" while Auto Maple is enabled')
             return
         print('\n[~] Retrieving pets, please wait...')

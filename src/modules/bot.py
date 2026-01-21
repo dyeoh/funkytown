@@ -3,6 +3,7 @@
 import threading
 import time
 import cv2
+from src.common.templates import REVIVE_TEMPLATE
 import os
 import subprocess
 import sys
@@ -33,14 +34,11 @@ user32.SetProcessDPIAware()
 # The rune's buff icon
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 
-ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
-ARDENT = cv2.imread('assets/ardent.png', 0)
-
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
-REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
+
 
 
 class Bot(Configurable):
@@ -49,7 +47,6 @@ class Bot(Configurable):
     DEFAULT_CONFIG = {
         'Interact': 'g',
         'Feed pet': '9',
-        'Ardentmill': '=',
         'Change Channel': '`'
     }
 
@@ -63,14 +60,6 @@ class Bot(Configurable):
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
         self.command_book = None            # CommandBook instance
-        self.ardent = 0
-        # self.module_name = None
-        # self.buff = components.Buff()
-
-        # self.command_book = {}
-        # for c in (components.Wait, components.Walk, components.Fall,
-        #           components.Move, components.Adjust, components.Buff):
-        #     self.command_book[c.__name__.lower()] = c
 
         config.routine = Routine()
 
@@ -97,12 +86,14 @@ class Bot(Configurable):
         config.listener.enabled = True
         last_fed = time.time()
         while True:
-            if config.bot_state == config.BotState.ENABLED and len(config.routine) > 0:
-                # Check if we need to go to ardentmill
+            if config.state_manager.can_run_routine() and len(config.routine) > 0:
+                # Check if ardent should run before continuing routine
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
-                if auto_ardent:
-                    self._check_ardent()
+                if auto_ardent and config.ardent and config.ardent.should_visit_ardent():
+                    print("[Bot] Pausing routine for ardent visit")
+                    config.ardent.visit_ardent()
+                    print("[Bot] Resuming routine after ardent visit")
                 
                 # Buff and feed pets
                 self.command_book.buff.main()
@@ -129,75 +120,9 @@ class Bot(Configurable):
                 time.sleep(0.01)
 
     @utils.run_if_enabled
-    def _check_ardent(self):
-      ardent_now = time.time()
-      if self.ardent == 0 or ardent_now - self.ardent \
-          > 30.5 * 60:
-          print("Going to ardent")
-          ardent = None
-          while not ardent:
-              release_all_keys()
-              time.sleep(0.1)
-              operational_press(self.config['Ardentmill'], 1, down_time=0.3)
-              time.sleep(0.7)
-              ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
-          config.set_bot_state(config.BotState.ARDENT)
-          
-
-          ardent_btn_pos = min(ardent, key=lambda p: p[0])
-          target = (
-              round(ardent_btn_pos[0] + config.capture.window['left']),
-              round(ardent_btn_pos[1] + config.capture.window['top'])
-          )
-          
-          ardent_okay = None
-
-          while not ardent_okay:
-              operational_click(target, button='left')
-              time.sleep(0.5)
-              ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
-          
-          ardent_okay_btn_pos = min(ardent_okay, key=lambda p: p[0])
-          target = (
-              round(ardent_okay_btn_pos[0] + config.capture.window['left']),
-              round(ardent_okay_btn_pos[1] + config.capture.window['top'])
-          )
-          time.sleep(0.2)
-          operational_click(target, button='left')
-          time.sleep(7)
-          operational_press(self.config['Ardentmill'], 1, down_time=0.4)
-          operational_press('up', 2, down_time=0.3)
-          map_loaded = False
-    
-          print("Waiting for black screen...")
-          while not map_loaded:
-              frame = config.capture.frame
-              height, width = frame.shape[:2]
-              gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-              if np.count_nonzero(gray < 15) / height / width < 0.05:
-                  map_loaded = True
-          print("Black screen detected")
-          time.sleep(1)
-          menu_icon = utils.multi_match(config.capture.frame,
-                                        MENU_ICON,
-                                        threshold=0.9)
-          while not menu_icon:
-            menu_icon = utils.multi_match(config.capture.frame,
-                                          MENU_ICON,
-                                          threshold=0.9)
-            time.sleep(0.5)
-          print("Menu icon detected: Map Loaded")
-          time.sleep(2)
-          config.bot.rune_active = False
-          self.ardent = time.time()
-          config.set_bot_state(config.BotState.ENABLED)
-
-    @utils.run_if_enabled
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
-        :param model:   The TensorFlow model to classify with.
-        :param sct:     The mss instance object with which to take screenshots.
         :return:        None
         """
 
@@ -207,16 +132,13 @@ class Bot(Configurable):
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
         time.sleep(0.7)
-        press(self.config['Interact'], 1, down_time=0.4)        # Inherited from Configurable
+        press(self.config['Interact'], 1, down_time=0.4)
 
         print('\nSolving rune:')
-        # inferences = []
         for _ in range(2):    # Try up to 2 times to solve the rune
-            # frame = config.capture.frame
-            # directions = find_arrow_directions(frame)
             directions = asyncio.run(runesolver3())
             print(directions)
-            if(len(directions) == 4):
+            if len(directions) == 4:
                 print('Solution found, entering result')
                 for arrow in directions:
                     press(arrow, 1, down_time=0.1)
@@ -236,32 +158,6 @@ class Bot(Configurable):
                         interception.move_to(target)
                 break
         self.rune_active = False
-                # solution = [directions[0][0], directions[1][0], directions[2][0], directions[3][0]]
-            # if solution:
-            #     print(len(solution))
-            #     print(', '.join(solution))
-            #     if solution in inferences:
-            #         print('Solution found, entering result')
-            #         # for arrow in solution:
-            #         #     press(arrow, 1, down_time=0.1)
-            #         time.sleep(1)
-            #         for _ in range(3):
-            #             time.sleep(0.3)
-            #             frame = config.capture.frame
-            #             rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
-            #                                           RUNE_BUFF_TEMPLATE,
-            #                                           threshold=0.9)
-            #             if rune_buff:
-            #                 rune_buff_pos = min(rune_buff, key=lambda p: p[0])
-            #                 target = (
-            #                     round(rune_buff_pos[0] + config.capture.window['left']),
-            #                     round(rune_buff_pos[1] + config.capture.window['top'])
-            #                 )
-            #                 click(target, button='right')
-            #         self.rune_active = False
-            #         break
-                # elif len(solution) == 4:
-                #     inferences.append(solution)
 
     def load_commands(self, file):
         try:
