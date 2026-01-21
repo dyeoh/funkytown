@@ -50,7 +50,7 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        return self._state != BotState.ARDENT
+        return self._state not in (BotState.ARDENT, BotState.REVIVING)
     
     def is_active(self) -> bool:
         """Check if bot is in any active state (not idle)."""
