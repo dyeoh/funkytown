@@ -48,7 +48,7 @@ class Minimap(LabelFrame):
                            -1)
 
             # Draw the current path that the program is taking
-            if config.bot_state == BotState.ENABLED and len(path) > 1:
+            if config.state_manager.state == BotState.ENABLED and len(path) > 1:
                 for i in range(len(path) - 1):
                     start = utils.convert_to_absolute(path[i], img)
                     end = utils.convert_to_absolute(path[i + 1], img)
@@ -59,7 +59,7 @@ class Minimap(LabelFrame):
                 if isinstance(p, Point):
                     utils.draw_location(img,
                                         p.location,
-                                        (0, 255, 0) if config.bot_state == BotState.ENABLED else (255, 0, 0))
+                                        (0, 255, 0) if config.state_manager.state == BotState.ENABLED else (255, 0, 0))
 
             # Display the current Layout
             if config.layout:
