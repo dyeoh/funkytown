@@ -11,6 +11,7 @@ from src.common.bot_state import BotState
 import time
 import os
 import cv2
+from src.common.templates import REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE, WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE
 import pygame
 import threading
 import numpy as np
@@ -33,17 +34,7 @@ OTHER_RANGES = (
 other_filtered = utils.filter_color(cv2.imread('assets/other_template.png'), OTHER_RANGES)
 OTHER_TEMPLATE = cv2.cvtColor(other_filtered, cv2.COLOR_BGR2GRAY)
 
-# The Elite Boss's warning sign
-# ELITE_TEMPLATE = cv2.imread('assets/graveyard_template.png', 0)
-REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
-UNABLE_MUSH_TEMPLATE = cv2.imread('assets/unablemush.png', 0)
-UNABLE_CC_TEMPLATE = cv2.imread('assets/unable_cc.png', 0)
-END_CHAT_TEMPLATE = cv2.imread('assets/end_chat.png', 0)
-MAX_MESO = cv2.imread('assets/max_meso.png', 0)
-EXPOSED_TEMPLATE = cv2.imread('assets/exposed.png', 0)
-WORLD_MAP_ICON = cv2.imread('assets/world_map_icon.png', 0)
-TOWN_MENU_EXPAND = cv2.imread('assets/town_menu_expand.png', 0)
-ARDENT_TEMPLATE = cv2.imread('assets/ardent.png', 0)
+
 
 def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
@@ -84,6 +75,9 @@ class Notifier(Configurable):
                 frame = config.capture.frame
                 height, width, _ = frame.shape
                 minimap = config.capture.minimap['minimap']
+                
+                # Cache settings once per iteration to avoid repeated GUI access
+                auto_settings = config.gui.settings.auto
                 
                 # Pre-compute grayscale once per iteration (major optimization)
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -172,8 +166,6 @@ class Notifier(Configurable):
                             self._alert('siren')
 
                 #Check whether need to swap to first
-                auto_settings = config.gui.settings.auto
-
                 if auto_settings.check_swap_to_first():
                     config.state_manager.set_state(BotState.IDLE)
                     print("Swapping to first character at midnight")
@@ -205,7 +197,6 @@ class Notifier(Configurable):
                     if(len(max_meso)> 0):
                         config.state_manager.set_state(BotState.IDLE)
                         print("Max meso reached")
-                        auto_settings = config.gui.settings.auto
                         time.sleep(0.3)
                         release_all_keys()
                         travel_henesys()
@@ -249,7 +240,6 @@ class Notifier(Configurable):
                 others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=0.5))
                 config.stage_fright = others > 0
 
-                auto_settings = config.gui.settings.auto
                 auto_cc = auto_settings.auto_cc.get()
 
                 # if auto cc enabled
