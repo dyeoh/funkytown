@@ -2,6 +2,7 @@ import tkinter as tk
 import os
 from src.gui.interfaces import LabelFrame
 from src.common import config, utils
+from src.common.bot_state import BotState
 from tkinter.messagebox import askyesno
 
 
@@ -14,7 +15,7 @@ class Status(LabelFrame):
 
         self.curr_cb = tk.StringVar()
         self.curr_routine = tk.StringVar()
-        self.curr_bot_state = tk.StringVar(value=config.bot_state.value)
+        self.curr_bot_state = tk.StringVar(value=config.state_manager.state.value)
 
         self.cb_label = tk.Label(self, text='Command Book:')
         self.cb_label.grid(row=0, column=1, padx=5, pady=(5, 0), sticky=tk.E)
