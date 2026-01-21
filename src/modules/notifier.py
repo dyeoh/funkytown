@@ -85,9 +85,19 @@ class Notifier(Configurable):
 
                 # Check for revive template first (before black screen detection to avoid false triggers)
                 revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                #Character is dead
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
                     config.set_bot_state(config.BotState.REVIVING)
+                    
+                    # Close any open windows (including ardent window) if they exist
+                    release_all_keys()
+                    # Only press ESC if ardent window is actually open to avoid opening menu
+                    ARDENT_TEMPLATE = cv2.imread('assets/ardent.png', 0)
+                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=0.75)
+                    if ardent_window:
+                        press('esc', 2, down_time=0.2)
+                        time.sleep(0.3)
                     
                     # Wait for revive template to completely disappear
                     while len(revive) > 0:
