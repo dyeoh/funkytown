@@ -3,6 +3,7 @@
 import threading
 import time
 import cv2
+from src.common.templates import REVIVE_TEMPLATE
 import os
 import subprocess
 import sys
@@ -37,7 +38,7 @@ RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001"
 MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
-REVIVE_TEMPLATE = cv2.imread('assets/revive_template.png', 0)
+
 
 
 class Bot(Configurable):
