@@ -4,6 +4,7 @@ import cv2
 import tensorflow as tf
 import numpy as np
 from src.common import utils
+from src.common.bot_state import BotState
 
 
 #########################
@@ -179,7 +180,7 @@ def merge_detection(model, image):
 if __name__ == '__main__':
     from src.common import config, utils
     import mss
-    config.bot_state = config.BotState.ENABLED
+    config.state_manager.set_state(BotState.ENABLED)
     monitor = {'top': 0, 'left': 0, 'width': 1366, 'height': 768}
     model = load_model()
     while True:

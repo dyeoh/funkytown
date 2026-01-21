@@ -80,7 +80,7 @@ class Adjust(Command):
         counter = self.max_steps
         toggle = True
         error = utils.distance(config.player_pos, self.target)
-        while config.bot_state == config.BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
+        while config.state_manager.state == config.BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
             if toggle:
                 d_x = self.target[0] - config.player_pos[0]
                 threshold = settings.adjust_tolerance / math.sqrt(2)
@@ -88,14 +88,14 @@ class Adjust(Command):
                     walk_counter = 0
                     if d_x < 0:
                         key_down('left')
-                        while config.bot_state == config.BotState.ENABLED and d_x < -1 * threshold and walk_counter < 60:
+                        while config.state_manager.state == config.BotState.ENABLED and d_x < -1 * threshold and walk_counter < 60:
                             time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
                         key_up('left')
                     else:
                         key_down('right')
-                        while config.bot_state == config.BotState.ENABLED and d_x > threshold and walk_counter < 60:
+                        while config.state_manager.state == config.BotState.ENABLED and d_x > threshold and walk_counter < 60:
                             time.sleep(0.02)
                             walk_counter += 1
                             d_x = self.target[0] - config.player_pos[0]
@@ -169,12 +169,12 @@ class Buff(Command):
             > 10:
             press(Key.MIGHTY_MJOLNIR, 2, down_time=0.4)
             press(Key.SANCTUARY, 2, down_time=0.4)
-            time.sleep(0.4)
+            time.sleep(0.45)
             self.cd12_buff_time = now
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
             press(Key.ARACHNID, 2, down_time=0.5)
-            time.sleep(0.3)
+            time.sleep(0.35)
             self.cd250_buff_time = now
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
@@ -231,11 +231,11 @@ class JumpDivineCharge(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.15)
-        press(Key.FLASH_JUMP, 2)
+        press(Key.FLASH_JUMP, 2, down_time=0.09)
         time.sleep(0.1)
         press(Key.DIVINE_CHARGE, 1)
         key_up(self.direction)
-        time.sleep(0.45)
+        time.sleep(0.85)
 
 
 class BlessedHammer(Command):
@@ -290,6 +290,14 @@ class LongRope(Command):
         press(Key.ROPE, 1, down_time=1)
         time.sleep(1.5)
 
+class ShortRope(Command):
+
+    """Uses 'Rope' once."""
+
+    def main(self):
+        press(Key.ROPE, 4, down_time=0.2)
+        time.sleep(1.2)
+
 class JumpDown(Command):
     """Uses 'Up' once."""
 
@@ -297,5 +305,11 @@ class JumpDown(Command):
         key_down('down')
         time.sleep(0.2)
         press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.3)
-        key_up('down')	
+        time.sleep(0.45)
+        key_up('down')
+
+class PressUp(Command):
+    """Uses 'Up' once."""
+
+    def main(self):
+        press('up', 2, down_time = 0.3)
