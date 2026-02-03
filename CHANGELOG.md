@@ -1,0 +1,30 @@
+## 1.1.1 (2026-02-03)
+
+### Fix
+
+- **ci**: split bump, push, and release into separate steps for reliability
+
+## 1.1.0 (2026-02-03)
+
+### Feat
+
+- added twin coupon functionality
+- optimise templates
+- added grace period after leaving revive state to avoid false triggers
+- wait black screen added to revive
+- handle black screen race condition
+- fixed black screen check
+- updated remaining bot states
+- fixed status initialiasing values from state manager instead
+- updated bot states
+- removed ardent manager as a thread
+- moved logic for travelling back into the black screen handler
+- fixed ardent state machine
+- dont run black screen check if in ardent loop
+- close ardent windows if dead
+- created ardent module
+- added xbow romanticdrive5vac
+
+### Fix
+
+- **ci**: configure git identity for automated commits
