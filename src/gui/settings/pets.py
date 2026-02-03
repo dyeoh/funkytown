@@ -10,6 +10,7 @@ class Pets(LabelFrame):
         self.pet_settings = PetSettings('pets')
         self.auto_feed = tk.BooleanVar(value=self.pet_settings.get('Auto-feed'))
         self.num_pets = tk.IntVar(value=self.pet_settings.get('Num pets'))
+        self.twin_coupons = tk.IntVar(value=self.pet_settings.get('Twin coupons'))
 
         feed_row = Frame(self)
         feed_row.pack(side=tk.TOP, fill='x', expand=True, pady=5, padx=5)
@@ -37,16 +38,34 @@ class Pets(LabelFrame):
             )
             radio.pack(side=tk.LEFT, padx=(0, 10))
 
+        coupon_row = Frame(self)
+        coupon_row.pack(side=tk.TOP, fill='x', expand=True, pady=(0, 5), padx=5)
+        coupon_label = tk.Label(coupon_row, text='Twin coupons to store:')
+        coupon_label.pack(side=tk.LEFT, padx=(0, 15))
+        coupon_radio_group = Frame(coupon_row)
+        coupon_radio_group.pack(side=tk.LEFT)
+        for i in range(0, 5):
+            radio = tk.Radiobutton(
+                coupon_radio_group,
+                text=str(i),
+                variable=self.twin_coupons,
+                value=i,
+                command=self._on_change
+            )
+            radio.pack(side=tk.LEFT, padx=(0, 10))
+
     def _on_change(self):
         self.pet_settings.set('Auto-feed', self.auto_feed.get())
         self.pet_settings.set('Num pets', self.num_pets.get())
+        self.pet_settings.set('Twin coupons', self.twin_coupons.get())
         self.pet_settings.save_config()
 
 
 class PetSettings(Configurable):
     DEFAULT_CONFIG = {
         'Auto-feed': False,
-        'Num pets': 1
+        'Num pets': 1,
+        'Twin coupons': 4
     }
 
     def get(self, key):
