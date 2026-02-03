@@ -281,7 +281,12 @@ class Listener(Configurable):
         time.sleep(1.2)
         interception.left_click(1)
         time.sleep(1.2)
-        for i in range(7):
+        
+        # Get twin coupons count from settings (0-4)
+        twin_coupons = config.gui.settings.pets.pet_settings.get('Twin coupons')
+        # Total items to select: twin_coupons + 3 pets in a 4-column grid
+        total_items = twin_coupons + 3
+        for i in range(total_items):
             interception.move_to(target[0] + (i * 45), target[1] + 120)
             time.sleep(0.1)
             interception.left_click(1)
@@ -316,7 +321,12 @@ class Listener(Configurable):
         interception.move_to(target[0], target[1] + 75)
         interception.left_click(1)
         time.sleep(0.6)
-        for i in range(7):
+        
+        # Get twin coupons count from settings (0-4)
+        twin_coupons = config.gui.settings.pets.pet_settings.get('Twin coupons')
+        # Total items to retrieve: twin_coupons + 3 pets
+        total_items = twin_coupons + 3
+        for i in range(total_items):
             interception.move_to(target[0] - 15 + (i * 50), target[1] + 125)
             interception.left_click(1)
             time.sleep(0.3)
