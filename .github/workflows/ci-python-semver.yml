@@ -52,4 +52,9 @@ jobs:
         if: steps.bump.outcome == 'success'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: cz github-release
+        run: |
+          VERSION="${{ steps.bump.outputs.version }}"
+          gh release create "$VERSION" \
+            --title "Release $VERSION" \
+            --notes-file CHANGELOG.md \
+            --latest
