@@ -289,12 +289,137 @@ class Move(Command):
 
 
 class Adjust(Command):
-    """Fine-tunes player position using small movements."""
+    """
+    Fine-tunes player position using small movements.
+    Uses adaptive timing to handle both fast systems and laggy VMs.
+    
+    Command books can override:
+    - _move_up(): How to move upward (rope, teleport, etc.)
+    - _move_down(): How to move downward (drop, teleport, etc.)
+    """
 
     def __init__(self, x, y, max_steps=5):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
+
+    def _wait_for_position_update(self, last_pos, timeout=0.5):
+        """
+        Wait until position changes or timeout.
+        Returns True if position changed, False if timed out.
+        """
+        start = time.time()
+        while time.time() - start < timeout:
+            if config.player_pos != last_pos:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def _micro_walk(self, direction, target_x):
+        """
+        Perform a micro-adjustment walk with position feedback.
+        Releases key as soon as we pass the target or stop moving.
+        """
+        threshold = settings.adjust_tolerance / math.sqrt(2)
+        last_pos = config.player_pos
+        stall_count = 0
+        max_stalls = 8  # Stop if position doesn't change multiple times in a row
+        
+        key_down(direction)
+        time.sleep(0.05)  # Initial press delay for input registration
+        
+        walk_start = time.time()
+        max_walk_time = 1.5  # Safety timeout
+        min_walk_time = 0.15  # Minimum time before stall detection kicks in
+        
+        while config.state_manager.state == BotState.ENABLED:
+            # Safety timeout
+            if time.time() - walk_start > max_walk_time:
+                break
+                
+            current_pos = config.player_pos
+            d_x = self.target[0] - current_pos[0]
+            
+            # Check if we've reached or passed target
+            if direction == 'left' and d_x >= -threshold:
+                break
+            if direction == 'right' and d_x <= threshold:
+                break
+            
+            # Detect if we've stopped moving (hit a wall, edge, etc)
+            # Only check for stalls after minimum walk time to avoid false positives
+            if time.time() - walk_start > min_walk_time:
+                if current_pos == last_pos:
+                    stall_count += 1
+                    if stall_count >= max_stalls:
+                        break
+                else:
+                    stall_count = 0
+                    last_pos = current_pos
+            else:
+                last_pos = current_pos
+            
+            # Poll interval - not too fast to avoid stuttering
+            time.sleep(0.025)
+        
+        key_up(direction)
+        
+        # Wait for position to stabilize after releasing key
+        time.sleep(0.05)
+
+    def _move_up(self):
+        """
+        Move upward. Override in command book for class-specific movement.
+        Default: down-jump (does nothing useful, should be overridden)
+        """
+        press('space', 1)
+        time.sleep(0.5)
+
+    def _move_down(self):
+        """
+        Move downward. Override in command book for class-specific movement.
+        Default: down-jump off platform
+        """
+        key_down('down')
+        time.sleep(0.05)
+        press('space', 3, down_time=0.1)
+        key_up('down')
+        time.sleep(0.3)
+
+    def main(self):
+        counter = self.max_steps
+        toggle = True
+        error = utils.distance(config.player_pos, self.target)
+        threshold = settings.adjust_tolerance / math.sqrt(2)
+        
+        # Wait for initial position to be accurate
+        time.sleep(0.05)
+        
+        while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
+            if toggle:
+                d_x = self.target[0] - config.player_pos[0]
+                if abs(d_x) > threshold:
+                    direction = 'left' if d_x < 0 else 'right'
+                    self._micro_walk(direction, self.target[0])
+                    counter -= 1
+            else:
+                d_y = self.target[1] - config.player_pos[1]
+                if abs(d_y) > threshold:
+                    last_pos = config.player_pos
+                    if d_y < 0:
+                        self._move_up()
+                        self._wait_for_position_update(last_pos, timeout=1.5)
+                        time.sleep(0.2)
+                    else:
+                        self._move_down()
+                        self._wait_for_position_update(last_pos, timeout=1.0)
+                        time.sleep(0.1)
+                    counter -= 1
+            
+            # Brief pause to let position update
+            time.sleep(0.03)
+            error = utils.distance(config.player_pos, self.target)
+            toggle = not toggle
 
 
 def step(direction, target):

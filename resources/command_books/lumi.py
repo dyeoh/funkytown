@@ -3,7 +3,7 @@
 from src.common import config, settings, utils
 import time
 import math
-from src.routine.components import Command
+from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
 
 
@@ -63,54 +63,19 @@ def step(direction, target):
     press(Key.TELEPORT, num_presses)
 
 
-class Adjust(Command):
-    """Fine-tunes player position using small movements."""
+class Adjust(BaseAdjust):
+    """Fine-tunes player position using Teleport for vertical movement."""
 
-    def __init__(self, x, y, max_steps=5):
-        super().__init__(locals())
-        self.target = (float(x), float(y))
-        self.max_steps = settings.validate_nonnegative_int(max_steps)
+    def _move_up(self):
+        """Use Teleport to move upward."""
+        Teleport('up').main()
 
-    def main(self):
-        counter = self.max_steps
-        toggle = True
-        error = utils.distance(config.player_pos, self.target)
-        while config.state_manager.state == config.BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
-            if toggle:
-                d_x = self.target[0] - config.player_pos[0]
-                threshold = settings.adjust_tolerance / math.sqrt(2)
-                if abs(d_x) > threshold:
-                    walk_counter = 0
-                    if d_x < 0:
-                        key_down('left')
-                        while config.state_manager.state == config.BotState.ENABLED and d_x < -1 * threshold and walk_counter < 60:
-                            time.sleep(0.02)
-                            walk_counter += 1
-                            d_x = self.target[0] - config.player_pos[0]
-                        key_up('left')
-                    else:
-                        key_down('right')
-                        while config.state_manager.state == config.BotState.ENABLED and d_x > threshold and walk_counter < 60:
-                            time.sleep(0.02)
-                            walk_counter += 1
-                            d_x = self.target[0] - config.player_pos[0]
-                        key_up('right')
-                    counter -= 1
-            else:
-                d_y = self.target[1] - config.player_pos[1]
-                if abs(d_y) > settings.adjust_tolerance / math.sqrt(2):
-                    if d_y < 0:
-                        Teleport('up').main()
-                        time.sleep(0.3)
-                    else:
-                        key_down('down')
-                        time.sleep(0.05)
-                        press(Key.JUMP, 3, down_time=0.1)
-                        key_up('down')
-                        time.sleep(0.5)
-                    counter -= 1
-            error = utils.distance(config.player_pos, self.target)
-            toggle = not toggle
+    def _move_down(self):
+        """Drop down through platform."""
+        key_down('down')
+        time.sleep(0.05)
+        press(Key.JUMP, 3, down_time=0.1)
+        key_up('down')
 
 
 class Buff(Command):
