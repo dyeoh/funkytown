@@ -45,6 +45,7 @@ class AdaptiveTiming:
         'ui_transition': 0.4,         # UI state transition time
         'walk_poll': 0.025,           # Walking position poll interval
         'template_retry_delay': 0.3,  # Delay between template match retries
+        'idle_poll': 0.1,             # Poll interval when idle (CPU saving)
     }
     
     # Multipliers for each performance profile
@@ -73,6 +74,9 @@ class AdaptiveTiming:
         self._initialized = True
         self._profile = self._get_initial_profile()
         self._multiplier = self.PROFILE_MULTIPLIERS.get(self._profile, 1.5)
+        
+        # CPU throttling mode (reduces resource usage)
+        self._low_power_mode = os.getenv('LOW_POWER_MODE', 'false').lower() == 'true'
         
         # Latency tracking for auto-adaptation
         self._latency_samples = deque(maxlen=50)
@@ -155,7 +159,22 @@ class AdaptiveTiming:
         :return: Adapted timing value in seconds
         """
         base = self.BASE_TIMINGS.get(timing_key, 0.1)
-        return base * self._multiplier * extra_multiplier
+        result = base * self._multiplier * extra_multiplier
+        
+        # In low power mode, increase delays by 50% to reduce CPU usage
+        if self._low_power_mode:
+            result *= 1.5
+        
+        return result
+    
+    @property
+    def low_power_mode(self) -> bool:
+        return self._low_power_mode
+    
+    def set_low_power_mode(self, enabled: bool):
+        """Enable or disable low power mode for reduced CPU usage."""
+        self._low_power_mode = enabled
+        print(f"[Timing] Low power mode: {'enabled' if enabled else 'disabled'}")
     
     def get_key_timing(self, is_direction: bool = False) -> tuple:
         """
