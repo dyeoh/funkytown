@@ -38,6 +38,13 @@ jobs:
       - name: Bump version with Commitizen
         id: bump
         run: |
+          # Get the last tag to check commits since then
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$LAST_TAG" ]; then
+            echo "Checking commits since $LAST_TAG"
+            # Show all commits (including merged PR commits) for debugging
+            git log --oneline $LAST_TAG..HEAD
+          fi
           cz bump --yes --changelog
           echo "version=$(cz version -p)" >> $GITHUB_OUTPUT
         continue-on-error: true

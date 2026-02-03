@@ -1,3 +1,10 @@
+## 1.3.1 (2026-02-04)
+
+### Feat
+
+- smooth out walk time
+- created extensible adjust class for consolidating movement patterns
+
 ## 1.3.0 (2026-02-03)
 
 ### Feat
