@@ -1,3 +1,9 @@
+## 1.3.0 (2026-02-03)
+
+### Feat
+
+- shad delay updates to fix fj issues
+
 ## 1.2.0 (2026-02-03)
 
 ### Feat
