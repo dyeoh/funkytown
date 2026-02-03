@@ -323,13 +323,14 @@ class Adjust(Command):
         threshold = settings.adjust_tolerance / math.sqrt(2)
         last_pos = config.player_pos
         stall_count = 0
-        max_stalls = 3  # Stop if position doesn't change 3 times in a row
+        max_stalls = 8  # Stop if position doesn't change multiple times in a row
         
         key_down(direction)
-        time.sleep(0.03)  # Initial press delay for input registration
+        time.sleep(0.05)  # Initial press delay for input registration
         
         walk_start = time.time()
         max_walk_time = 1.5  # Safety timeout
+        min_walk_time = 0.15  # Minimum time before stall detection kicks in
         
         while config.state_manager.state == BotState.ENABLED:
             # Safety timeout
@@ -346,22 +347,25 @@ class Adjust(Command):
                 break
             
             # Detect if we've stopped moving (hit a wall, edge, etc)
-            if current_pos == last_pos:
-                stall_count += 1
-                if stall_count >= max_stalls:
-                    break
+            # Only check for stalls after minimum walk time to avoid false positives
+            if time.time() - walk_start > min_walk_time:
+                if current_pos == last_pos:
+                    stall_count += 1
+                    if stall_count >= max_stalls:
+                        break
+                else:
+                    stall_count = 0
+                    last_pos = current_pos
             else:
-                stall_count = 0
                 last_pos = current_pos
             
-            # Adaptive sleep - shorter on fast systems, longer on slow
-            time.sleep(0.015)
+            # Poll interval - not too fast to avoid stuttering
+            time.sleep(0.025)
         
         key_up(direction)
         
         # Wait for position to stabilize after releasing key
         time.sleep(0.05)
-        self._wait_for_position_update(config.player_pos, timeout=0.1)
 
     def _move_up(self):
         """
