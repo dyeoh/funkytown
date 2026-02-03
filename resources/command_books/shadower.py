@@ -50,20 +50,20 @@ def step(direction, target):
     Should not press any arrow keys, as those are handled by Auto Maple.
     """
 
-    num_presses = 2
-    if direction == 'up' or direction == 'down':
-        num_presses = 1
     # if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
     #     time.sleep(utils.rand_float(0.1, 0.3))
     d_y = target[1] - config.player_pos[1]
     d_x = target[0] - config.player_pos[0]
     if abs(d_y) > settings.move_tolerance * 1.9:
         if direction == 'down':
-            press(Key.JUMP, 3)
+            press(Key.JUMP, 3, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
         elif direction == 'up':
-            press(Key.JUMP, 1)
+            press(Key.JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
     if abs(d_x) > 0.1:
-        press(Key.FLASH_JUMP, num_presses)
+        # Two separate presses with gap for more reliable flash jump in VM
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
+        time.sleep(utils.rand_float(0.06, 0.12))  # Small gap between presses
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
 
 class Rope(Command):
 
@@ -194,14 +194,12 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2)
-        # if self.direction == 'up':
-        #     press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.15, 0.3))
-        # else:
-        #     press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.15, 0.3))
+        time.sleep(utils.rand_float(0.12, 0.18))  # Longer hold before jump for VM
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
+        time.sleep(utils.rand_float(0.08, 0.14))  # Gap between jumps
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
         key_up(self.direction)
-        time.sleep(0.1)
+        time.sleep(utils.rand_float(0.08, 0.15))
 
 class DiagShadowAssault(Command):
     """
@@ -279,23 +277,26 @@ class FlashJumpCruelStab(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.05)
-        press(Key.FLASH_JUMP, 2, up_time=0.245)
+        time.sleep(utils.rand_float(0.10, 0.15))
+        # Split flash jump into two separate presses for VM reliability
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
+        time.sleep(utils.rand_float(0.08, 0.14))
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.20, 0.28))
         key_up(self.direction)
-        time.sleep(0.05)
+        time.sleep(utils.rand_float(0.05, 0.10))
 
         if(self.cs_direction != None and self.direction != self.cs_direction):
-            time.sleep(0.05)
+            time.sleep(utils.rand_float(0.04, 0.08))
             key_down(self.cs_direction)
-            time.sleep(0.05)
+            time.sleep(utils.rand_float(0.04, 0.08))
         
         
-        press(Key.CRUEL_STAB, 1, up_time=0.2)
+        press(Key.CRUEL_STAB, 1, up_time=utils.rand_float(0.18, 0.25))
         #add 70% chance to meso explosion
         if utils.bernoulli(0.7):
-            time.sleep(0.15)
+            time.sleep(utils.rand_float(0.12, 0.18))
             press(Key.MESO_EXPLOSION, 1)
-        time.sleep(0.15)
+        time.sleep(utils.rand_float(0.12, 0.18))
 
         if(self.cs_direction != None):
             key_up(self.cs_direction)

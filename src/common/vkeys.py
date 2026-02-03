@@ -161,7 +161,7 @@ def key_up(key):
 
 
 @utils.run_if_enabled
-def press(key, n, down_time=0.065, up_time=0.065):
+def press(key, n, down_time=0.08, up_time=0.08):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
     :param key:         The keyboard input to press.
@@ -174,9 +174,9 @@ def press(key, n, down_time=0.065, up_time=0.065):
     # interception.press(key, n, down_time + up_time)
     for _ in range(n):
         key_down(key)
-        time.sleep(down_time * (0.8 + 0.4 * random()))
+        time.sleep(down_time * (0.85 + 0.3 * random()))
         key_up(key)
-        time.sleep(up_time * (0.8 + 0.4 * random()))
+        time.sleep(up_time * (0.85 + 0.3 * random()))
 
 
 @utils.run_if_enabled
