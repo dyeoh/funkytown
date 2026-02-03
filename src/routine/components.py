@@ -405,7 +405,6 @@ class Adjust(Command):
 
     def main(self):
         counter = self.max_steps
-        toggle = True
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
         
@@ -413,31 +412,35 @@ class Adjust(Command):
         time.sleep(timing.get('input_registration'))
         
         while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
-            if toggle:
-                d_x = self.target[0] - config.player_pos[0]
-                if abs(d_x) > threshold:
-                    direction = 'left' if d_x < 0 else 'right'
-                    self._micro_walk(direction, self.target[0])
-                    counter -= 1
+            d_x = self.target[0] - config.player_pos[0]
+            d_y = self.target[1] - config.player_pos[1]
+            
+            # PRIORITY 1: Always adjust X (horizontal) first before vertical
+            # This ensures we walk to the rune's X position before using rope/teleport
+            if abs(d_x) > threshold:
+                direction = 'left' if d_x < 0 else 'right'
+                self._micro_walk(direction, self.target[0])
+                counter -= 1
+            # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
+            elif abs(d_y) > threshold:
+                last_pos = config.player_pos
+                if d_y < 0:
+                    self._move_up()
+                    # Adaptive wait for vertical movement
+                    self._wait_for_position_update(last_pos)
+                    adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
+                else:
+                    self._move_down()
+                    self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
+                    adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
+                counter -= 1
             else:
-                d_y = self.target[1] - config.player_pos[1]
-                if abs(d_y) > threshold:
-                    last_pos = config.player_pos
-                    if d_y < 0:
-                        self._move_up()
-                        # Adaptive wait for vertical movement
-                        self._wait_for_position_update(last_pos)
-                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
-                    else:
-                        self._move_down()
-                        self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
-                        adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
-                    counter -= 1
+                # Both X and Y are within tolerance, we're done
+                break
             
             # Brief pause to let position update - adaptive
             time.sleep(timing.get('position_update'))
             error = utils.distance(config.player_pos, self.target)
-            toggle = not toggle
 
 
 def step(direction, target):
