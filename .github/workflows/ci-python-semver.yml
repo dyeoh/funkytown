@@ -35,14 +35,21 @@ jobs:
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git config --global user.name "github-actions[bot]"
 
-      - name: Run Commitizen bump and GitHub release
+      - name: Bump version with Commitizen
+        id: bump
+        run: |
+          cz bump --yes --changelog
+          echo "version=$(cz version -p)" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: Push changes and tags
+        if: steps.bump.outcome == 'success'
+        run: |
+          git push origin main
+          git push --tags
+
+      - name: Create GitHub Release
+        if: steps.bump.outcome == 'success'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cz bump --yes
-          git push --follow-tags origin main
-          cz changelog --yes
-          git add CHANGELOG.md
-          git commit -m "docs(changelog): update changelog [skip ci]" || echo "No changes to commit."
-          git push origin main
-          cz github-release
+        run: cz github-release
