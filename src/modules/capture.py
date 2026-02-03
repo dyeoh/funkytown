@@ -8,6 +8,7 @@ import mss
 import mss.windows
 import numpy as np
 from src.common import config, utils
+from src.common.timing import timing
 from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
@@ -155,11 +156,18 @@ class Capture:
 
                     if not self.ready:
                         self.ready = True
-                    time.sleep(0.001)
+                    
+                    # Adaptive sleep based on system performance
+                    # On high-end systems, capture faster; on VMs, reduce CPU load
+                    poll_interval = timing.get('position_update')
+                    time.sleep(max(0.001, min(0.05, poll_interval * 0.3)))
 
     def screenshot(self, delay=1):
         try:
-            return np.array(self.sct.grab(self.window))
+            result = np.array(self.sct.grab(self.window))
+            # Record frame time for performance tracking
+            timing.record_frame_time()
+            return result
         except mss.exception.ScreenShotError:
             print(f'\n[!] Error while taking screenshot, retrying in {delay} second'
                   + ('s' if delay != 1 else ''))

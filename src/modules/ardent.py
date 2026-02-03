@@ -7,6 +7,8 @@ from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.interfaces import Configurable
+from src.common.timing import timing, adaptive_sleep, wait_with_timeout
+from src.common.ui_interaction import UIInteraction
 
 
 # Ardent-related templates
@@ -107,30 +109,51 @@ class ArdentManager(Configurable):
     def _open_ardent_menu(self):
         """
         Open the Ardentmill menu by pressing the configured key.
+        Uses adaptive timing and verification for reliable operation.
         
         :return: Boolean indicating success
         """
-        ardent = None
+        max_attempts = timing.get('menu_open_wait') * 10  # Scale attempts with timing
         attempts = 0
-        max_attempts = 10
+        max_attempts = max(5, min(15, int(max_attempts)))  # Clamp between 5-15
         
-        while not ardent and attempts < max_attempts:
+        while attempts < max_attempts:
             release_all_keys()
-            time.sleep(0.1)
-            operational_press(self.config['Ardentmill'], 1, down_time=0.3)
-            time.sleep(0.7)
+            adaptive_sleep(0.1)
+            
+            # Press the ardent key with adaptive timing
+            key_delay = timing.get('key_down') * 3  # Hold slightly longer for menu activation
+            operational_press(self.config['Ardentmill'], 1, down_time=max(0.2, key_delay))
+            
+            # Wait for menu to appear with adaptive delay
+            menu_wait = timing.get('menu_open_wait')
+            time.sleep(menu_wait)
+            
+            # Verify the menu appeared
             ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+            if ardent:
+                return True
+            
             attempts += 1
+            if attempts < max_attempts:
+                adaptive_sleep(0.2)  # Brief pause before retry
         
-        return ardent is not None
+        return False
     
     def _click_ardent_button(self):
         """
         Click on the Ardentmill button in the menu.
+        Uses verified click for reliable button interaction.
         
         :return: Boolean indicating success
         """
-        ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+        # Find the ardent button with retries
+        for attempt in range(3):
+            ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+            if ardent:
+                break
+            adaptive_sleep(timing.get('frame_stabilize'))
+        
         if not ardent:
             return False
         
@@ -140,24 +163,28 @@ class ArdentManager(Configurable):
             round(ardent_btn_pos[1] + config.capture.window['top'])
         )
         
+        # Click with adaptive timing
         operational_click(target, button='left')
-        time.sleep(0.5)
+        adaptive_sleep(timing.get('button_click_wait'))
         return True
     
     def _confirm_ardent_teleport(self):
         """
         Confirm the Ardentmill teleport by clicking the OK button.
+        Uses template waiting and verified clicking for reliable operation.
         
         :return: Boolean indicating success
         """
-        ardent_okay = None
+        # Wait for OK button to appear with adaptive timing
+        max_wait = timing.get('ui_transition') * 3
         attempts = 0
-        max_attempts = 5
+        max_attempts = max(3, int(max_wait * 3))  # Scale attempts with timing
         
+        ardent_okay = None
         while not ardent_okay and attempts < max_attempts:
             ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
             if not ardent_okay:
-                time.sleep(0.3)
+                adaptive_sleep(timing.get('template_retry_delay'))
                 attempts += 1
         
         if not ardent_okay:
@@ -168,25 +195,32 @@ class ArdentManager(Configurable):
             round(ardent_okay_btn_pos[0] + config.capture.window['left']),
             round(ardent_okay_btn_pos[1] + config.capture.window['top'])
         )
-        time.sleep(0.2)
+        
+        # Small pre-click delay for stability
+        adaptive_sleep(0.15)
         operational_click(target, button='left')
-        time.sleep(7)
+        
+        # Adaptive teleport wait - this is the map load time
+        teleport_wait = timing.get('teleport_wait')
+        time.sleep(teleport_wait)
         return True
     
     def _navigate_ardent(self):
         """
         Perform navigation actions in Ardentmill.
-        Presses the ardent key and moves up.
+        Presses the ardent key and moves up with adaptive timing.
         
         :return: None
         """
-        operational_press(self.config['Ardentmill'], 1, down_time=0.4)
-        operational_press('up', 2, down_time=0.3)
+        key_delay = timing.get('key_down') * 4
+        operational_press(self.config['Ardentmill'], 1, down_time=max(0.3, key_delay))
+        operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
     
     def _wait_for_map_load(self):
         """
         Wait for the map to fully load after teleporting.
         First waits for black screen to clear, then waits for menu icon.
+        Uses UIInteraction for more reliable map load detection.
         
         :return: Boolean indicating success
         """
@@ -196,59 +230,75 @@ class ArdentManager(Configurable):
             return False
         
         print("Black screen detected")
-        time.sleep(1)
+        adaptive_sleep(0.5)  # Small stabilization delay
         
-        # Wait for menu icon to appear
+        # Wait for menu icon to appear using UI interaction helper
         if not self._wait_for_menu_icon():
             return False
         
         print("Menu icon detected: Map Loaded")
-        time.sleep(2)
+        
+        # Extra stabilization time scaled by timing profile
+        stabilize_time = timing.get('frame_stabilize') * 10
+        time.sleep(min(3.0, max(1.0, stabilize_time)))
         return True
     
     def _wait_for_black_screen_clear(self):
         """
         Wait for black screen transition to complete.
+        Uses adaptive timeout based on system performance profile.
         
         :return: Boolean indicating success
         """
         map_loaded = False
         start_time = time.time()
-        timeout = 10  # 10 second timeout
+        # Adaptive timeout - slower systems need more time for map loads
+        timeout = timing.get('teleport_wait') * 2
+        timeout = max(8, min(20, timeout))  # Clamp between 8-20 seconds
+        
+        poll_interval = timing.get('frame_stabilize')
         
         while not map_loaded:
             if time.time() - start_time > timeout:
                 return False
             
             frame = config.capture.frame
+            if frame is None:
+                time.sleep(poll_interval)
+                continue
+                
             height, width = frame.shape[:2]
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             if np.count_nonzero(gray < 15) / height / width < 0.05:
                 map_loaded = True
             else:
-                time.sleep(0.1)
+                time.sleep(poll_interval)
         
         return True
     
     def _wait_for_menu_icon(self):
         """
         Wait for the menu icon to appear, indicating map is fully loaded.
+        Uses adaptive timing for different system configurations.
         
         :return: Boolean indicating success
         """
-        menu_icon = None
         start_time = time.time()
-        timeout = 10  # 10 second timeout
+        # Adaptive timeout - VMs may need more time for UI to render
+        timeout = timing.get('teleport_wait') * 2
+        timeout = max(8, min(20, timeout))
         
-        while not menu_icon:
+        poll_interval = timing.get('frame_stabilize') * 3  # Less aggressive polling
+        
+        while True:
             if time.time() - start_time > timeout:
                 return False
             
             menu_icon = utils.multi_match(config.capture.frame, MENU_ICON, threshold=0.9)
-            if not menu_icon:
-                time.sleep(0.5)
-        
-        return True
+            if menu_icon:
+                return True
+            
+            time.sleep(poll_interval)
     
     def reset_timer(self):
         """

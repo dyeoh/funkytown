@@ -5,6 +5,7 @@ import time
 from src.common import config, settings, utils
 from src.common.bot_state import BotState
 from src.common.vkeys import key_down, key_up, press
+from src.common.timing import timing, adaptive_sleep
 
 
 #################################
@@ -266,7 +267,8 @@ class Move(Command):
                             config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
-                            time.sleep(0.15)
+                            # Adaptive timing for movement pauses
+                            adaptive_sleep(0.1, min_time=0.05, max_time=0.3)
                 else:
                     d_y = point[1] - config.player_pos[1]
                     if abs(d_y) > settings.move_tolerance / math.sqrt(2):
@@ -280,7 +282,8 @@ class Move(Command):
                             config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
-                            time.sleep(0.05)
+                            # Shorter pause for vertical movement
+                            adaptive_sleep(0.03, min_time=0.02, max_time=0.1)
                 local_error = utils.distance(config.player_pos, point)
                 global_error = utils.distance(config.player_pos, self.target)
                 toggle = not toggle
@@ -303,22 +306,29 @@ class Adjust(Command):
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
 
-    def _wait_for_position_update(self, last_pos, timeout=0.5):
+    def _wait_for_position_update(self, last_pos, timeout=None):
         """
         Wait until position changes or timeout.
+        Uses adaptive timeout based on system performance.
         Returns True if position changed, False if timed out.
         """
+        if timeout is None:
+            timeout = timing.get('position_update') * 20  # Scale with system speed
+            timeout = max(0.3, min(1.0, timeout))
+        
+        poll_interval = timing.get('position_update')
         start = time.time()
         while time.time() - start < timeout:
             if config.player_pos != last_pos:
                 return True
-            time.sleep(0.01)
+            time.sleep(poll_interval)
         return False
 
     def _micro_walk(self, direction, target_x):
         """
         Perform a micro-adjustment walk with position feedback.
         Releases key as soon as we pass the target or stop moving.
+        Uses adaptive timing for reliable movement on all systems.
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
         last_pos = config.player_pos
@@ -326,11 +336,18 @@ class Adjust(Command):
         max_stalls = 8  # Stop if position doesn't change multiple times in a row
         
         key_down(direction)
-        time.sleep(0.05)  # Initial press delay for input registration
+        # Adaptive initial press delay for input registration
+        time.sleep(timing.get('input_registration'))
         
         walk_start = time.time()
-        max_walk_time = 1.5  # Safety timeout
-        min_walk_time = 0.15  # Minimum time before stall detection kicks in
+        # Adaptive safety timeout
+        max_walk_time = timing.get('teleport_wait') * 0.3
+        max_walk_time = max(1.0, min(2.5, max_walk_time))
+        
+        min_walk_time = timing.get('input_registration') * 3
+        min_walk_time = max(0.1, min(0.3, min_walk_time))
+        
+        poll_interval = timing.get('walk_poll')
         
         while config.state_manager.state == BotState.ENABLED:
             # Safety timeout
@@ -359,13 +376,13 @@ class Adjust(Command):
             else:
                 last_pos = current_pos
             
-            # Poll interval - not too fast to avoid stuttering
-            time.sleep(0.025)
+            # Adaptive poll interval
+            time.sleep(poll_interval)
         
         key_up(direction)
         
         # Wait for position to stabilize after releasing key
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
 
     def _move_up(self):
         """
@@ -373,7 +390,7 @@ class Adjust(Command):
         Default: down-jump (does nothing useful, should be overridden)
         """
         press('space', 1)
-        time.sleep(0.5)
+        adaptive_sleep(0.3, min_time=0.2, max_time=0.8)
 
     def _move_down(self):
         """
@@ -381,10 +398,10 @@ class Adjust(Command):
         Default: down-jump off platform
         """
         key_down('down')
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
         press('space', 3, down_time=0.1)
         key_up('down')
-        time.sleep(0.3)
+        adaptive_sleep(0.2, min_time=0.1, max_time=0.5)
 
     def main(self):
         counter = self.max_steps
@@ -393,7 +410,7 @@ class Adjust(Command):
         threshold = settings.adjust_tolerance / math.sqrt(2)
         
         # Wait for initial position to be accurate
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
         
         while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
             if toggle:
@@ -408,16 +425,17 @@ class Adjust(Command):
                     last_pos = config.player_pos
                     if d_y < 0:
                         self._move_up()
-                        self._wait_for_position_update(last_pos, timeout=1.5)
-                        time.sleep(0.2)
+                        # Adaptive wait for vertical movement
+                        self._wait_for_position_update(last_pos)
+                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
                     else:
                         self._move_down()
-                        self._wait_for_position_update(last_pos, timeout=1.0)
-                        time.sleep(0.1)
+                        self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
+                        adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
                     counter -= 1
             
-            # Brief pause to let position update
-            time.sleep(0.03)
+            # Brief pause to let position update - adaptive
+            time.sleep(timing.get('position_update'))
             error = utils.distance(config.player_pos, self.target)
             toggle = not toggle
 
@@ -457,7 +475,7 @@ class Walk(Command):
         key_down(self.direction)
         time.sleep(self.duration)
         key_up(self.direction)
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
 
 
 class Fall(Command):
@@ -473,9 +491,9 @@ class Fall(Command):
     def main(self):
         start = config.player_pos
         key_down('down')
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
         if config.stage_fright and utils.bernoulli(0.5):
-            time.sleep(utils.rand_float(0.2, 0.4))
+            adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
         counter = 6
         while config.state_manager.state == BotState.ENABLED and \
                 counter > 0 and \
@@ -483,7 +501,7 @@ class Fall(Command):
             press('space', 1, down_time=0.1)
             counter -= 1
         key_up('down')
-        time.sleep(0.05)
+        time.sleep(timing.get('input_registration'))
 
 
 class Buff(Command):

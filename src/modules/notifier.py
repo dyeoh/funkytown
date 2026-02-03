@@ -8,6 +8,7 @@ from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
 from src.common import config, utils
 from src.common.bot_state import BotState
+from src.common.timing import timing, adaptive_sleep
 import time
 import os
 import cv2
@@ -317,13 +318,21 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def wait_black_screen(timeout=30):
+def wait_black_screen(timeout=None):
     """
     Waits for the black screen to clear.
-    :param timeout:     Maximum seconds to wait before giving up.
+    Uses adaptive timing based on system performance.
+    
+    :param timeout:     Maximum seconds to wait before giving up. Uses adaptive default if None.
     :return:            True if map loaded, False if timed out.
     """
+    if timeout is None:
+        # Adaptive timeout based on system performance
+        timeout = timing.get('teleport_wait') * 4
+        timeout = max(15, min(60, timeout))
+    
     start_time = time.time()
+    poll_interval = timing.get('frame_stabilize')
     
     while True:
         # Check for timeout
@@ -333,7 +342,7 @@ def wait_black_screen(timeout=30):
             
         frame = config.capture.frame
         if frame is None:
-            time.sleep(0.1)
+            time.sleep(poll_interval)
             continue
             
         height, width = frame.shape[:2]
@@ -341,4 +350,4 @@ def wait_black_screen(timeout=30):
         if np.count_nonzero(gray < 15) / height / width < 0.05:
             return True
         
-        time.sleep(0.1)  # Prevent CPU spinning
+        time.sleep(poll_interval)  # Adaptive polling
