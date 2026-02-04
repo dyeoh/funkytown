@@ -177,33 +177,65 @@ class Bot(Configurable):
         press(self.config['Interact'], 1, down_time=interact_time)
 
         print('\nSolving rune:')
-        for _ in range(2):    # Try up to 2 times to solve the rune
+        for attempt in range(3):    # Try up to 3 times to solve the rune
+            # Wait a bit for rune UI to fully render (longer on first attempt)
+            if attempt == 0:
+                adaptive_sleep(0.8, min_time=0.5, max_time=1.2)
+            else:
+                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+            
             directions = asyncio.run(runesolver3())
-            print(directions)
-            if len(directions) == 4:
-                print('Solution found, entering result')
-                for arrow in directions:
-                    # Adaptive arrow key press timing
-                    arrow_time = timing.get('key_down') * 1.5
-                    press(arrow, 1, down_time=max(0.08, min(0.15, arrow_time)))
+            print(f'[Rune] Attempt {attempt + 1}: {directions}')
+            
+            # Must have exactly 4 directions - anything else is a false positive
+            if len(directions) != 4:
+                print(f'[Rune] ⚠ Got {len(directions)} directions, need exactly 4 - retrying...')
+                continue
+            
+            # Validate directions are actual arrow keys (prevent garbage input)
+            valid_arrows = {'up', 'down', 'left', 'right'}
+            if not all(d in valid_arrows for d in directions):
+                print(f'[Rune] ⚠ Invalid direction detected - retrying...')
+                continue
                 
-                # Wait for rune animation with adaptive timing
-                adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
-                
-                for _ in range(3):
-                    adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
-                    frame = config.capture.frame
-                    rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
-                                                    RUNE_BUFF_TEMPLATE,
-                                                    threshold=0.9)
-                    if rune_buff:
-                        rune_buff_pos = min(rune_buff, key=lambda p: p[0])
-                        target = (
-                            round(rune_buff_pos[0] + config.capture.window['left']),
-                            round(rune_buff_pos[1] + config.capture.window['top'] + 75)
-                        )
-                        interception.move_to(target)
-                break
+            print('[Rune] Solution found, entering result')
+            
+            # Store position before arrow presses to detect accidental movement
+            pre_solve_pos = config.player_pos
+            
+            for arrow in directions:
+                # Use very short taps - rune UI only needs a brief press
+                # Longer presses risk moving the character if UI isn't capturing input
+                press(arrow, 1, down_time=0.05)
+                # Small delay between arrows to prevent input buffering/acceleration
+                time.sleep(0.08)
+            
+            # Check if we accidentally moved (arrow keys moved character instead of solving)
+            post_solve_pos = config.player_pos
+            if post_solve_pos:
+                y_drift = abs(post_solve_pos[1] - pre_solve_pos[1])
+                x_drift = abs(post_solve_pos[0] - pre_solve_pos[0])
+                if y_drift > 0.03 or x_drift > 0.05:
+                    print(f'[Rune] ⚠ Detected movement during solve (X: {x_drift:.3f}, Y: {y_drift:.3f})')
+                    print('[Rune] Arrow keys may have moved character instead of solving rune')
+            
+            # Wait for rune animation with adaptive timing
+            adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
+            
+            for _ in range(3):
+                adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
+                frame = config.capture.frame
+                rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
+                                                RUNE_BUFF_TEMPLATE,
+                                                threshold=0.9)
+                if rune_buff:
+                    rune_buff_pos = min(rune_buff, key=lambda p: p[0])
+                    target = (
+                        round(rune_buff_pos[0] + config.capture.window['left']),
+                        round(rune_buff_pos[1] + config.capture.window['top'] + 75)
+                    )
+                    interception.move_to(target)
+            break
         self.rune_active = False
 
     def load_commands(self, file):
