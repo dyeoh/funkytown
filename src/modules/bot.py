@@ -47,7 +47,7 @@ class Bot(Configurable):
 
     DEFAULT_CONFIG = {
         'Interact': 'g',
-        'Feed pet': '9',
+        'Feed pet': '\\',
         'Change Channel': '`'
     }
 
