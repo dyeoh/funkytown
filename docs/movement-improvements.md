@@ -18,8 +18,9 @@ This document describes the movement system improvements made to Auto Maple, inc
 4. [Teleport Optimization](#4-teleport-optimization)
 5. [Stage Fright GUI Toggle](#5-stage-fright-gui-toggle)
 6. [Pet Equipping Fix](#6-pet-equipping-fix)
-7. [Configuration System Fixes](#7-configuration-system-fixes)
-8. [Files Changed](#8-files-changed)
+7. [Rune Landing Fix](#7-rune-landing-fix)
+8. [Configuration System Fixes](#8-configuration-system-fixes)
+9. [Files Changed](#9-files-changed)
 
 ---
 
@@ -243,7 +244,80 @@ interception.move_to(x_pos, y_pos)
 
 ---
 
-## 7. Configuration System Fixes
+## 7. Rune Landing Fix
+
+### Problem
+When adjusting position to reach a rune on a lower platform, the character would jump down and immediately attempt another action before fully landing. This caused the character to miss the platform entirely and fall further than intended.
+
+**Symptoms:**
+- Character jumps down, then jumps again mid-air
+- Misses the target platform where the rune is located
+- Falls to the bottom of the map
+
+### Root Cause
+The `_move_down()` method had insufficient wait time after the down-jump:
+```python
+# OLD (too fast)
+def _move_down(self):
+    key_down('down')
+    time.sleep(timing.get('input_registration'))
+    press('space', 3, down_time=0.1)
+    key_up('down')
+    adaptive_sleep(0.2, min_time=0.1, max_time=0.5)  # Too short!
+```
+
+Additionally, the main `Adjust` loop didn't verify that the character had actually landed before proceeding.
+
+### Solution
+Two-part fix in `src/routine/components.py`:
+
+**1. Increased `_move_down()` wait time:**
+```python
+def _move_down(self):
+    key_down('down')
+    time.sleep(timing.get('input_registration'))
+    press('space', 3, down_time=0.1)
+    key_up('down')
+    # Wait for jump animation and landing
+    adaptive_sleep(0.5, min_time=0.35, max_time=0.8)
+```
+
+**2. Added landing stabilization check in `main()`:**
+```python
+self._move_down()
+self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
+
+# Wait for character to fully land (Y position stabilizes)
+stable_checks = 0
+for _ in range(10):
+    prev_y = config.player_pos[1]
+    time.sleep(0.05)
+    curr_y = config.player_pos[1]
+    if abs(curr_y - prev_y) < 0.002:  # Y stable
+        stable_checks += 1
+        if stable_checks >= 2:  # Stable for 2 consecutive checks
+            break
+    else:
+        stable_checks = 0  # Reset if still moving
+
+# Additional settle time after landing
+adaptive_sleep(0.15, min_time=0.1, max_time=0.3)
+```
+
+### How It Works
+1. After down-jumping, wait longer for the animation
+2. Poll Y position to detect when it stops changing (character landed)
+3. Require 2 consecutive stable readings to confirm landing
+4. Add settle time before next movement action
+
+### Result
+- Character reliably lands on target platform
+- No more mid-air jumps
+- Rune adjustment works correctly for multi-level platforms
+
+---
+
+## 8. Configuration System Fixes
 
 ### Issue 1: Missing Config Keys
 **Problem:** Adding new settings caused crashes for existing users (empty string instead of default value).
@@ -274,7 +348,7 @@ with open(path, 'wb') as file:
 
 ---
 
-## 8. Files Changed
+## 9. Files Changed
 
 ### New Files
 | File | Description |
@@ -289,7 +363,7 @@ with open(path, 'wb') as file:
 |------|---------|
 | `src/common/timing.py` | Added AdaptiveTiming class with performance profiles |
 | `src/common/interfaces.py` | Fixed config loading, added fsync for VMs |
-| `src/routine/components.py` | Hybrid walking algorithm in `_micro_walk()` |
+| `src/routine/components.py` | Hybrid walking algorithm in `_micro_walk()`, rune landing fix |
 | `src/gui/settings/automation.py` | Added Stage Fright toggle |
 | `src/modules/notifier.py` | Fixed config file collision |
 | `src/modules/listener.py` | Fixed pet equipping grid calculation |
@@ -340,6 +414,7 @@ These improvements result in:
 - **~300 lines of duplicated code removed** from command books
 - **More human-like movement** with hybrid walking
 - **Better accuracy** at platform edges and runes
+- **Reliable rune landing** with stabilization checks
 - **Easier maintenance** with centralized movement logic
 - **Easier extensibility** with template and factory pattern
 - **Cross-platform reliability** with adaptive timing and VM fixes
