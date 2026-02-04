@@ -119,11 +119,13 @@ def _should_walk(distance: float, config: MovementConfig) -> bool:
     return distance < threshold
 
 
-def _apply_stage_fright(config: MovementConfig) -> None:
-    """Apply random delay for anti-detection if enabled."""
-    if config.stage_fright_enabled and utils.bernoulli(config.stage_fright_probability):
-        delay = utils.rand_float(config.stage_fright_delay_min, config.stage_fright_delay_max)
-        time.sleep(delay)
+def _apply_stage_fright(movement_config: MovementConfig) -> None:
+    """Apply random delay for anti-detection if enabled globally and in config."""
+    # Check both global setting (GUI toggle) and per-class setting
+    if config.stage_fright and movement_config.stage_fright_enabled:
+        if utils.bernoulli(movement_config.stage_fright_probability):
+            delay = utils.rand_float(movement_config.stage_fright_delay_min, movement_config.stage_fright_delay_max)
+            time.sleep(delay)
 
 
 def _teleport_step(direction: str, target: tuple, skill_key: str, movement_config: MovementConfig) -> None:

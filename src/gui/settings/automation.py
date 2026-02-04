@@ -15,6 +15,10 @@ class Automation(LabelFrame):
         self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
         self.swap_to_first = tk.BooleanVar(value=self.auto_change_settings.get('Swap to First Character at Midnight'))
+        self.stage_fright = tk.BooleanVar(value=self.auto_change_settings.get('Stage Fright'))
+        
+        # Initialize global config with saved value
+        config.stage_fright = self.stage_fright.get()
 
         auto_row = Frame(self)
         auto_row.pack(side=tk.TOP, fill='x', expand=True, pady=5, padx=5)
@@ -62,6 +66,14 @@ class Automation(LabelFrame):
             command=self._on_swap_to_first
         )
         self.swap_to_first_checkbox.pack()
+        
+        self.stage_fright_checkbox = tk.Checkbutton(
+            auto_row,
+            variable=self.stage_fright,
+            text='Stage Fright (random delays)',
+            command=self._on_stage_fright
+        )
+        self.stage_fright_checkbox.pack()
 
     def _on_ardent(self):
         auto_ardent = self.auto_ardent.get()
@@ -103,6 +115,12 @@ class Automation(LabelFrame):
         self.auto_change_settings.set('Swap to First Character at Midnight', swap_to_first)
         self.auto_change_settings.save_config()
     
+    def _on_stage_fright(self):
+        stage_fright = self.stage_fright.get()
+        self.auto_change_settings.set('Stage Fright', stage_fright)
+        config.stage_fright = stage_fright  # Update global config
+        self.auto_change_settings.save_config()
+    
     def check_ignore_automation(self):
         current_sg_hour = (time.gmtime(time.time() + 8 * 3600).tm_hour)
         if self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20:
@@ -125,7 +143,8 @@ class AutoChangeSettings(Configurable):
         'Stop on Max Meso': False,
         'Swap Character on Max Meso': False,
         'Ignore Automation': True,
-        'Swap to First Character at Midnight': False
+        'Swap to First Character at Midnight': False,
+        'Stage Fright': False
     }
 
     def get(self, key):
