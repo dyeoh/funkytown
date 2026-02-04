@@ -4,6 +4,7 @@ import time
 import interception
 import os
 from src.common import utils
+from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
 from dotenv import load_dotenv
 import keyboard
@@ -161,76 +162,106 @@ def key_up(key):
 
 
 @utils.run_if_enabled
-def press(key, n, down_time=0.08, up_time=0.08):
+def press(key, n, down_time=None, up_time=None):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
+    Uses adaptive timing if down_time/up_time not specified.
+    
     :param key:         The keyboard input to press.
     :param n:           Number of times to press KEY.
-    :param down_time:   Duration of down-press (in seconds).
-    :param up_time:     Duration of release (in seconds).
+    :param down_time:   Duration of down-press (in seconds). Uses adaptive timing if None.
+    :param up_time:     Duration of release (in seconds). Uses adaptive timing if None.
     :return:            None
     """
-
-    # interception.press(key, n, down_time + up_time)
+    is_direction = key.lower() in directions if isinstance(key, str) else False
+    adaptive_down, adaptive_up = timing.get_key_timing(is_direction)
+    
+    actual_down = down_time if down_time is not None else adaptive_down
+    actual_up = up_time if up_time is not None else adaptive_up
+    
     for _ in range(n):
         key_down(key)
-        time.sleep(down_time * (0.85 + 0.3 * random()))
+        time.sleep(actual_down * (0.85 + 0.3 * random()))
         key_up(key)
-        time.sleep(up_time * (0.85 + 0.3 * random()))
+        time.sleep(actual_up * (0.85 + 0.3 * random()))
 
 
 @utils.run_if_enabled
-def click(position, button='left'):
+def click(position, button='left', verify_move=True):
     """
     Simulate a mouse click with BUTTON at POSITION.
+    Uses adaptive timing for more reliable clicks on all systems.
+    
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
+    :param verify_move: Whether to add a small delay after move to ensure cursor is positioned.
     :return:            None
     """
-
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
     else:
         interception.move_to(position[0], position[1])
+        if verify_move:
+            # Small delay to ensure cursor position is registered
+            time.sleep(timing.get('input_registration'))
         if button == 'left':
             interception.left_click(1)
         else:
             interception.right_click(1)
        
 
-def operational_press(key, n=1, down_time=0.065, up_time=0.065):
+def operational_press(key, n=1, down_time=None, up_time=None):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
-    Only works when Auto Maple is disabled.
+    Only works when Auto Maple is disabled. Uses adaptive timing if times not specified.
+    
     :param key:         The keyboard input to press.
     :param n:           Number of times to press KEY.
-    :param down_time:   Duration of down-press (in seconds).
-    :param up_time:     Duration of release (in seconds).
+    :param down_time:   Duration of down-press (in seconds). Uses adaptive timing if None.
+    :param up_time:     Duration of release (in seconds). Uses adaptive timing if None.
     :return:            None
     """
+    is_direction = key.lower() in directions if isinstance(key, str) else False
+    adaptive_down, adaptive_up = timing.get_key_timing(is_direction)
+    
+    # Use slightly longer defaults for operational (non-routine) presses
+    actual_down = down_time if down_time is not None else (adaptive_down * 1.2)
+    actual_up = up_time if up_time is not None else (adaptive_up * 1.2)
+    
     for _ in range(n):
         key_down(key)
-        time.sleep(down_time * (0.8 + 0.4 * random()))
+        time.sleep(actual_down * (0.8 + 0.4 * random()))
         key_up(key)
-        time.sleep(up_time * (0.8 + 0.4 * random()))
+        time.sleep(actual_up * (0.8 + 0.4 * random()))
 
-def operational_click(position, button='left'):
+
+def operational_click(position, button='left', pre_delay=None, post_delay=None):
     """
     Simulate a mouse click with BUTTON at POSITION.
-    Only works when Auto Maple is disabled.
+    Only works when Auto Maple is disabled. Uses adaptive timing for reliable UI clicks.
+    
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
+    :param pre_delay:   Delay before clicking after moving cursor. Uses adaptive timing if None.
+    :param post_delay:  Delay after clicking. Uses adaptive timing if None.
     :return:            None
     """ 
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
     else:
+        # Get adaptive timings for menu clicks (typically need longer delays)
+        adaptive_pre, adaptive_post = timing.get_click_timing(is_menu=True)
+        
+        actual_pre = pre_delay if pre_delay is not None else adaptive_pre
+        actual_post = post_delay if post_delay is not None else adaptive_post
+        
         interception.move_to(position[0], position[1])
-        time.sleep(0.7)
+        time.sleep(actual_pre)
         if button == 'left':
             interception.left_click(1)
         else:
             interception.right_click(1)
+        time.sleep(actual_post)
 
 def check_held_keys():
     """Check what keys are currently held down."""

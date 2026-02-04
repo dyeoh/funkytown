@@ -16,6 +16,15 @@ _gray_cache = {
     'gray': None       # cached grayscale version
 }
 
+# Cache for resized templates (reduces memory allocations)
+_template_cache = {}
+
+# Cache for ROI extractions
+_roi_cache = {
+    'frame_id': None,
+    'rois': {}  # (y1, y2, x1, x2) -> cropped region
+}
+
 
 def get_gray_frame(frame):
     """
@@ -114,29 +123,64 @@ def single_match(frame, template, gray=None):
     return top_left, bottom_right
 
 
-def multi_match(frame, template, threshold=0.95, gray=None):
+def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     """
     Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
-    :param frame:       The image in which to search.
-    :param template:    The template to match with.
-    :param threshold:   The minimum percentage of TEMPLATE that each result must match.
-    :param gray:        Optional pre-computed grayscale frame (for batch matching).
-    :return:            An array of matches that exceed THRESHOLD.
+    Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
+    
+    :param frame:           The image in which to search.
+    :param template:        The template to match with.
+    :param threshold:       The minimum percentage of TEMPLATE that each result must match.
+    :param gray:            Optional pre-computed grayscale frame (for batch matching).
+    :param nms_threshold:   Distance threshold for NMS (pixels). Matches closer than this are merged.
+    :return:                An array of matches that exceed THRESHOLD.
     """
-
+    if template is None or frame is None:
+        return []
     if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
         return []
     if gray is None:
         gray = get_gray_frame(frame)
+    
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     locations = np.where(result >= threshold)
-    locations = list(zip(*locations[::-1]))
-    results = []
-    for p in locations:
-        x = int(round(p[0] + template.shape[1] / 2))
-        y = int(round(p[1] + template.shape[0] / 2))
-        results.append((x, y))
-    return results
+    
+    if len(locations[0]) == 0:
+        return []
+    
+    # Convert to center coordinates
+    half_w = template.shape[1] // 2
+    half_h = template.shape[0] // 2
+    
+    # Use numpy operations instead of loops for speed
+    xs = locations[1] + half_w
+    ys = locations[0] + half_h
+    
+    if len(xs) == 0:
+        return []
+    
+    # Apply Non-Maximum Suppression to reduce redundant matches
+    if len(xs) > 1 and nms_threshold > 0:
+        # Get confidence scores for each match
+        scores = result[locations]
+        points = np.column_stack((xs, ys, scores))
+        # Sort by score descending
+        points = points[points[:, 2].argsort()[::-1]]
+        
+        kept = []
+        for p in points:
+            px, py = p[0], p[1]
+            # Check if this point is too close to any kept point
+            is_duplicate = False
+            for kp in kept:
+                if abs(px - kp[0]) < nms_threshold and abs(py - kp[1]) < nms_threshold:
+                    is_duplicate = True
+                    break
+            if not is_duplicate:
+                kept.append((int(px), int(py)))
+        return kept
+    
+    return [(int(xs[i]), int(ys[i])) for i in range(len(xs))]
 
 
 def convert_to_relative(point, frame):
@@ -251,6 +295,76 @@ def rand_float(start, end):
 
     assert start < end, 'START must be less than END'
     return (end - start) * random() + start
+
+
+#############################
+#    ROI Helper Functions   #
+#############################
+def get_roi(frame, region, gray=None):
+    """
+    Extract a Region of Interest from frame efficiently.
+    Caches ROI for repeated access within same frame.
+    
+    :param frame:   The full frame
+    :param region:  Tuple (y1, y2, x1, x2) defining the region, or string shortcut
+                    ('top_left', 'top_right', 'bottom_left', 'bottom_right', 
+                     'top_half', 'bottom_half', 'left_half', 'right_half')
+    :param gray:    Optional grayscale frame for ROI extraction
+    :return:        Tuple (roi_frame, roi_gray, offset) where offset is (x_offset, y_offset)
+    """
+    if frame is None:
+        return None, None, (0, 0)
+    
+    h, w = frame.shape[:2]
+    
+    # Handle string shortcuts
+    if isinstance(region, str):
+        region_map = {
+            'top_left': (0, h//2, 0, w//2),
+            'top_right': (0, h//2, w//2, w),
+            'bottom_left': (h//2, h, 0, w//2),
+            'bottom_right': (h//2, h, w//2, w),
+            'top_half': (0, h//2, 0, w),
+            'bottom_half': (h//2, h, 0, w),
+            'left_half': (0, h, 0, w//2),
+            'right_half': (0, h, w//2, w),
+            'top_quarter': (0, h//4, 0, w),
+            'minimap_area': (0, h//4, 0, w//4),  # Common minimap location
+        }
+        region = region_map.get(region, (0, h, 0, w))
+    
+    y1, y2, x1, x2 = region
+    roi_frame = frame[y1:y2, x1:x2]
+    
+    roi_gray = None
+    if gray is not None:
+        roi_gray = gray[y1:y2, x1:x2]
+    
+    return roi_frame, roi_gray, (x1, y1)
+
+
+def multi_match_roi(frame, template, region, threshold=0.95, gray=None):
+    """
+    Optimized template matching in a specific region of interest.
+    Reduces computation by only processing relevant area.
+    
+    :param frame:       Full frame
+    :param template:    Template to find
+    :param region:      ROI definition (tuple or string shortcut)
+    :param threshold:   Match threshold
+    :param gray:        Optional pre-computed grayscale
+    :return:            List of match positions in FULL FRAME coordinates
+    """
+    roi_frame, roi_gray, (x_off, y_off) = get_roi(frame, region, gray)
+    
+    if roi_frame is None or roi_frame.size == 0:
+        return []
+    
+    # Get matches in ROI coordinates
+    matches = multi_match(roi_frame, template, threshold=threshold, gray=roi_gray)
+    
+    # Convert to full frame coordinates
+    return [(x + x_off, y + y_off) for x, y in matches]
 
 
 ##########################

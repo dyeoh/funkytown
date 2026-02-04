@@ -8,6 +8,7 @@ import mss
 import mss.windows
 import numpy as np
 from src.common import config, utils
+from src.common.timing import timing
 from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
@@ -41,6 +42,10 @@ class Capture:
     the config module with information regarding these events. It also annotates and
     displays the minimap in a pop-up window.
     """
+    
+    # Target FPS for capture (reduces CPU when bot is idle)
+    TARGET_FPS_ACTIVE = 60   # When bot is running
+    TARGET_FPS_IDLE = 15     # When bot is paused
 
     def __init__(self):
         """Initializes this Capture object's main thread."""
@@ -58,6 +63,10 @@ class Capture:
             'width': 1366,
             'height': 768
         }
+        
+        # Performance tracking
+        self._last_frame_time = 0
+        self._frame_count = 0
 
         self.ready = False
         self.calibrated = False
@@ -130,6 +139,18 @@ class Capture:
                 while True:
                     if not self.calibrated:
                         break
+                    
+                    # Adaptive frame rate based on bot state (CPU optimization)
+                    now = time.time()
+                    if config.state_manager.is_active():
+                        target_interval = 1.0 / self.TARGET_FPS_ACTIVE
+                    else:
+                        target_interval = 1.0 / self.TARGET_FPS_IDLE
+                    
+                    elapsed = now - self._last_frame_time
+                    if elapsed < target_interval:
+                        time.sleep(target_interval - elapsed)
+                    self._last_frame_time = time.time()
 
                     # Take screenshot
                     self.frame = self.screenshot()
@@ -155,11 +176,14 @@ class Capture:
 
                     if not self.ready:
                         self.ready = True
-                    time.sleep(0.001)
+                    self._frame_count += 1
 
     def screenshot(self, delay=1):
         try:
-            return np.array(self.sct.grab(self.window))
+            result = np.array(self.sct.grab(self.window))
+            # Record frame time for performance tracking
+            timing.record_frame_time()
+            return result
         except mss.exception.ScreenShotError:
             print(f'\n[!] Error while taking screenshot, retrying in {delay} second'
                   + ('s' if delay != 1 else ''))

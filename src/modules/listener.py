@@ -11,6 +11,7 @@ from src.modules.travel import travel_to_bookmark
 from src.common.interfaces import Configurable
 from src.common import config, utils
 from src.common.bot_state import BotState
+from src.common.timing import timing, adaptive_sleep
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.modules.character_swap import swap_character
@@ -63,6 +64,7 @@ class Listener(Configurable):
     def _main(self):
         """
         Constantly listens for user inputs and updates variables in config accordingly.
+        Uses adaptive polling for better responsiveness on different systems.
         :return:    None
         """
 
@@ -86,7 +88,8 @@ class Listener(Configurable):
                     Listener.toggle_enabled()
                 elif self.restricted_pressed('Swap next character'):
                     swap_character()
-            time.sleep(0.01)
+            # Adaptive polling interval
+            time.sleep(timing.get('position_update'))
 
     def restricted_pressed(self, action):
         """Returns whether the key bound to ACTION is pressed only if the bot is disabled."""
@@ -134,7 +137,7 @@ class Listener(Configurable):
     def recalibrate_minimap():
         config.capture.calibrated = False
         while not config.capture.calibrated:
-            time.sleep(0.01)
+            time.sleep(timing.get('position_update'))
         config.gui.edit.minimap.redraw()
 
     @staticmethod
@@ -283,7 +286,7 @@ class Listener(Configurable):
         time.sleep(1.2)
         
         # Get twin coupons count from settings (0-4)
-        twin_coupons = config.gui.settings.pets.pet_settings.get('Twin coupons')
+        twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons', 0))
         # Total items to select: twin_coupons + 3 pets in a 4-column grid
         total_items = twin_coupons + 3
         for i in range(total_items):
