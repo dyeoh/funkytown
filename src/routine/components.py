@@ -324,81 +324,48 @@ class Adjust(Command):
             time.sleep(poll_interval)
         return False
 
+    # Learned walk speed (normalized units per second) - calibrated over time
+    _walk_speed = 0.15  # Default estimate, updated during runtime
+    
     def _micro_walk(self, direction, target_x):
         """
-        Perform a smooth micro-adjustment walk with velocity-based predictive stopping.
-        Holds direction key smoothly but releases early based on movement speed.
-        Includes edge detection to prevent walking off platforms.
+        Perform a smooth human-like walk by holding direction for estimated duration.
+        No polling during walk - just smooth key hold and release.
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
-        start_pos = config.player_pos
+        start_x = config.player_pos[0]
         start_y = config.player_pos[1]
+        distance = abs(target_x - start_x)
         
-        # Y-change threshold for falling detection
-        fall_threshold = 0.015
+        # Estimate walk duration based on learned speed
+        # Hold for slightly less time (85%) to account for momentum
+        estimated_time = (distance / Adjust._walk_speed) * 0.85
+        estimated_time = max(0.05, min(1.2, estimated_time))  # Clamp 50ms - 1.2s
         
-        # Velocity tracking - sample every ~30ms for smooth movement
-        positions = [(start_pos[0], time.time())]
-        
-        # Start smooth walk - no initial delay, just hold the key
+        # Single smooth key hold - no polling, just like a human
         key_down(direction)
-        
-        walk_start = time.time()
-        max_walk_time = 1.5
-        
-        while config.state_manager.state == BotState.ENABLED:
-            # Smooth 30ms polling - not too fast (stuttery) or slow (overshoot)
-            time.sleep(0.03)
-            
-            now = time.time()
-            if now - walk_start > max_walk_time:
-                break
-            
-            current_x = config.player_pos[0]
-            current_y = config.player_pos[1]
-            d_x = target_x - current_x
-            distance = abs(d_x)
-            
-            # Track position for velocity calculation
-            positions.append((current_x, now))
-            if len(positions) > 3:
-                positions.pop(0)
-            
-            # Calculate velocity from recent samples
-            if len(positions) >= 2:
-                dx = abs(positions[-1][0] - positions[0][0])
-                dt = positions[-1][1] - positions[0][1]
-                velocity = dx / dt if dt > 0 else 0
-            else:
-                velocity = 0
-            
-            # Edge detection - stop if falling
-            if abs(current_y - start_y) > fall_threshold:
-                print(f"  [Adjust] Edge detected!")
-                break
-            
-            # Check if passed target
-            if direction == 'left' and d_x > threshold:
-                break
-            if direction == 'right' and d_x < -threshold:
-                break
-            
-            # Predictive stopping - release when momentum will carry us there
-            # Use 40ms stopping estimate for smooth deceleration
-            stopping_distance = velocity * 0.04
-            if distance <= threshold + stopping_distance:
-                break
-            
-            # Stall detection
-            if len(positions) >= 3 and positions[-1][0] == positions[0][0]:
-                if now - walk_start > 0.12:
-                    break
-        
+        time.sleep(estimated_time)
         key_up(direction)
         
-        end_pos = config.player_pos
-        distance_moved = abs(end_pos[0] - start_pos[0])
-        print(f"  Walk {direction}: {start_pos[0]:.4f} → {end_pos[0]:.4f} (Δ{distance_moved:.4f})")
+        # Brief moment for position to settle
+        time.sleep(0.025)
+        
+        # Check result and update speed estimate
+        end_x = config.player_pos[0]
+        end_y = config.player_pos[1]
+        actual_distance = abs(end_x - start_x)
+        
+        # Edge detection - if Y changed significantly, we fell
+        if abs(end_y - start_y) > 0.015:
+            print(f"  [Adjust] Edge detected!")
+        
+        # Update walk speed estimate using exponential moving average
+        if actual_distance > 0.005 and estimated_time > 0.03:
+            measured_speed = actual_distance / estimated_time
+            Adjust._walk_speed = Adjust._walk_speed * 0.7 + measured_speed * 0.3
+            Adjust._walk_speed = max(0.08, min(0.35, Adjust._walk_speed))
+        
+        print(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (Δ{actual_distance:.4f})")
 
     def _move_up(self):
         """
