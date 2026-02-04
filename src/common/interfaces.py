@@ -39,8 +39,7 @@ class Configurable:
 
     def save_config(self):
         path = os.path.join(self.DIRECTORY, self.TARGET)
-        directory = os.path.dirname(path)
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        if not os.path.exists(self.DIRECTORY):
+            os.makedirs(self.DIRECTORY)
         with open(path, 'wb') as file:
             pickle.dump(self.config, file)
