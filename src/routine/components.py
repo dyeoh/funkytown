@@ -447,12 +447,17 @@ class Adjust(Command):
         """
         Move downward. Override in command book for class-specific movement.
         Default: down-jump off platform
+        
+        Important: Includes sufficient wait time for the character to land
+        on the platform below before the next movement action.
         """
         key_down('down')
         time.sleep(timing.get('input_registration'))
         press('space', 3, down_time=0.1)
         key_up('down')
-        adaptive_sleep(0.2, min_time=0.1, max_time=0.5)
+        # Wait for the jump animation to complete and character to land
+        # This is critical - too short and we'll jump again before landing
+        adaptive_sleep(0.5, min_time=0.35, max_time=0.8)
 
     def main(self):
         counter = self.max_steps
@@ -499,8 +504,26 @@ class Adjust(Command):
                     adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
                 else:
                     self._move_down()
-                    self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
-                    adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
+                    # Wait for position update with longer timeout for falling
+                    self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
+                    
+                    # CRITICAL: Wait for character to fully land on the platform
+                    # Check if Y position has stabilized (not still falling)
+                    stable_checks = 0
+                    for _ in range(10):  # Up to 10 checks
+                        prev_y = config.player_pos[1]
+                        time.sleep(0.05)
+                        curr_y = config.player_pos[1]
+                        if abs(curr_y - prev_y) < 0.002:  # Y stable
+                            stable_checks += 1
+                            if stable_checks >= 2:  # Stable for 2 consecutive checks
+                                break
+                        else:
+                            stable_checks = 0  # Reset if still moving
+                    
+                    # Additional settle time after landing
+                    adaptive_sleep(0.15, min_time=0.1, max_time=0.3)
+                    
                 counter -= 1
                 print(f" → {config.player_pos[1]:.4f}")
                 
