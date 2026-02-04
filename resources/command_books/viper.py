@@ -49,9 +49,9 @@ class Key:
     ERDA_SHOWER = 'h'
     SOL_JANUS = 'j'
     NAUTILUS = 'r'
-    LIBERATE_NEPTUNE = 'f3'
-    ARACHNID = 'ctrl'
-    CREST_OF_SOLAR = 'f2'
+    LIBERATE_NEPTUNE = '1'
+    ARACHNID = '4'
+    CREST_OF_SOLAR = '3'
 
     #Potions
     UNION_MESO = '7'
