@@ -173,13 +173,18 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
+        from src.common.timing import timing
+        
         num_presses = 3
-        time.sleep(0.05)
+        # Use adaptive timing for direction key registration
+        dir_delay = timing.get('input_registration')
+        
+        time.sleep(dir_delay)
         if self.direction in ['up', 'down']:
             num_presses = 2
         if self.direction != 'up':
             key_down(self.direction)
-            time.sleep(0.05)
+            time.sleep(dir_delay)
         if self.jump:
             if self.direction == 'down':
                 press(Key.JUMP, 3, down_time=0.1)
@@ -187,9 +192,11 @@ class Teleport(Command):
                 press(Key.JUMP, 1)
         if self.direction == 'up':
             key_down(self.direction)
-            time.sleep(0.05)
+            time.sleep(dir_delay)
         press(Key.TELEPORT, num_presses)
         key_up(self.direction)
+        # Wait for teleport to complete and position to update
+        time.sleep(timing.get('input_registration') * 2)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 

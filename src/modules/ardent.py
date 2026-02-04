@@ -11,6 +11,7 @@ from src.common.interfaces import Configurable
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.ui_interaction import UIInteraction
 from src.common.templates import thresholds, load_template
+from src.modules.notifier import wait_black_screen
 
 
 # Ardent-related templates (using centralized loader)
@@ -222,16 +223,21 @@ class ArdentManager(Configurable):
         """
         Wait for the map to fully load after teleporting.
         First waits for black screen to clear, then waits for menu icon.
-        Uses UIInteraction for more reliable map load detection.
+        Uses shared wait_black_screen for consistent detection.
         
         :return: Boolean indicating success
         """
-        # Wait for black screen to clear
-        print("Waiting for black screen...")
-        if not self._wait_for_black_screen_clear():
+        # Wait for black screen to clear using shared function
+        # Use shorter timeout since we expect a quick transition from ardent
+        timeout = timing.get('teleport_wait') * 2
+        timeout = max(8, min(20, timeout))
+        
+        print("Waiting for black screen to clear...")
+        if not wait_black_screen(timeout=timeout):
+            print("[!] Black screen clear timeout")
             return False
         
-        print("Black screen detected")
+        print("Black screen cleared")
         adaptive_sleep(0.5)  # Small stabilization delay
         
         # Wait for menu icon to appear using UI interaction helper
@@ -243,39 +249,6 @@ class ArdentManager(Configurable):
         # Extra stabilization time scaled by timing profile
         stabilize_time = timing.get('frame_stabilize') * 10
         time.sleep(min(3.0, max(1.0, stabilize_time)))
-        return True
-    
-    def _wait_for_black_screen_clear(self):
-        """
-        Wait for black screen transition to complete.
-        Uses adaptive timeout based on system performance profile.
-        
-        :return: Boolean indicating success
-        """
-        map_loaded = False
-        start_time = time.time()
-        # Adaptive timeout - slower systems need more time for map loads
-        timeout = timing.get('teleport_wait') * 2
-        timeout = max(8, min(20, timeout))  # Clamp between 8-20 seconds
-        
-        poll_interval = timing.get('frame_stabilize')
-        
-        while not map_loaded:
-            if time.time() - start_time > timeout:
-                return False
-            
-            frame = config.capture.frame
-            if frame is None:
-                time.sleep(poll_interval)
-                continue
-                
-            height, width = frame.shape[:2]
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if np.count_nonzero(gray < 15) / height / width < 0.05:
-                map_loaded = True
-            else:
-                time.sleep(poll_interval)
-        
         return True
     
     def _wait_for_menu_icon(self):
