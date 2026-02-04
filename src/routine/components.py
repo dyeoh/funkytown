@@ -329,11 +329,18 @@ class Adjust(Command):
         Perform a micro-adjustment walk with position feedback.
         Releases key as soon as we pass the target or stop moving.
         Uses adaptive timing for reliable movement on all systems.
+        Includes edge detection to prevent walking off platforms.
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
+        
+        # Use a slightly larger stopping threshold to account for momentum
+        # This helps stop BEFORE overshooting, especially at platform edges
+        stop_threshold = threshold * 1.5
+        
         last_pos = config.player_pos
+        last_y = config.player_pos[1]
         stall_count = 0
-        max_stalls = 12  # Increased to allow more time for position updates
+        max_stalls = 12  # Allow time for position updates
         
         start_pos = config.player_pos
         key_down(direction)
@@ -348,8 +355,12 @@ class Adjust(Command):
         min_walk_time = timing.get('input_registration') * 4
         min_walk_time = max(0.12, min(0.4, min_walk_time))
         
-        # Use faster polling for more responsive movement
-        poll_interval = timing.get('position_update')
+        # Use faster polling for more responsive movement - reduced for quicker response
+        poll_interval = timing.get('position_update') * 0.5  # Poll twice as fast
+        poll_interval = max(0.01, min(0.03, poll_interval))  # Clamp to 10-30ms
+        
+        # Y-change threshold for falling detection (normalized coords)
+        fall_threshold = 0.015  # ~1.5% of screen height indicates falling (more sensitive)
         
         while config.state_manager.state == BotState.ENABLED:
             # Safety timeout
@@ -360,10 +371,16 @@ class Adjust(Command):
             current_pos = config.player_pos
             d_x = self.target[0] - current_pos[0]
             
-            # Check if we've reached or passed target
-            if direction == 'left' and d_x >= -threshold:
+            # EDGE DETECTION: Stop immediately if Y changes significantly (falling off platform)
+            y_change = current_pos[1] - last_y
+            if abs(y_change) > fall_threshold:
+                print(f"  [Adjust] Edge detected! Y changed by {y_change:.4f}, stopping walk")
                 break
-            if direction == 'right' and d_x <= threshold:
+            
+            # Check if we've reached or are close enough to target (use stop_threshold for early stopping)
+            if direction == 'left' and d_x >= -stop_threshold:
+                break
+            if direction == 'right' and d_x <= stop_threshold:
                 break
             
             # Detect if we've stopped moving (hit a wall, edge, etc)

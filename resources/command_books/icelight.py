@@ -1,8 +1,22 @@
-"""A collection of all commands that a Kanna can use to interact with the game."""
+"""
+Ice Lightning Command Book
+==========================
+A collection of all commands that Ice Lightning can use to interact with the game.
+
+This command book uses adaptive timing that automatically scales based on
+system performance (high-end PC, VM, low-end hardware).
+
+Timing helper usage:
+    from src.common.command_timing import t
+    
+    t.sleep_after_skill()     # After using a skill
+    t.sleep_after_teleport()  # After teleporting
+    t.direction_delay()       # Get delay for direction key
+"""
 
 from src.common import config, settings, utils
+from src.common.command_timing import t  # Adaptive timing helper
 import time
-import math
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
 
@@ -76,8 +90,8 @@ class Adjust(BaseAdjust):
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
-        time.sleep(0.05)
-        press(Key.JUMP, 3, down_time=0.1)
+        t.sleep_fast()
+        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
         key_up('down')
 
 
