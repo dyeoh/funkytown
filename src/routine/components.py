@@ -333,12 +333,9 @@ class Adjust(Command):
     
     def _micro_walk(self, direction, target_x):
         """
-        Smooth walking with real-time edge detection.
+        Smooth walking with real-time edge detection and momentum compensation.
         
-        Single continuous key hold with fast polling to:
-        1. Detect when we've reached the target
-        2. Detect if we've fallen off an edge (Y changed significantly downward)
-        3. Stop at the right moment
+        Uses anticipation to stop before overshooting the target.
         
         Returns:
             True if edge was hit (fell off), False if reached target normally
@@ -349,12 +346,12 @@ class Adjust(Command):
         distance = abs(target_x - start_x)
         
         # Edge detection - only if Y INCREASES significantly (falling down)
-        # Positive Y change = falling, Negative Y change = going up (not an edge)
-        EDGE_Y_THRESHOLD = 0.02  # More lenient - only trigger on real falls
+        # Higher threshold to avoid false positives after teleport
+        EDGE_Y_THRESHOLD = 0.035
         
         # Be more conservative if we've hit edges before
         if Adjust._edge_hit_count > 0:
-            max_distance = 0.03
+            max_distance = 0.025
             if distance > max_distance:
                 if direction == 'left':
                     target_x = start_x - max_distance
@@ -363,48 +360,54 @@ class Adjust(Command):
                 distance = max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # No stopping buffer - stop exactly at target
-        effective_target = target_x
+        # Anticipation buffer - stop slightly before target to account for momentum
+        # Character continues moving ~0.005 after key release
+        ANTICIPATION = 0.004
+        if direction == 'left':
+            stop_target = target_x + ANTICIPATION
+        else:
+            stop_target = target_x - ANTICIPATION
         
         key_down(direction)
         
-        # Poll rapidly while walking - check position every ~6ms
+        # Poll rapidly while walking
         max_iterations = 250
+        prev_x = start_x
+        
         for i in range(max_iterations):
-            time.sleep(0.006)
+            time.sleep(0.005)  # 5ms polling for faster response
             
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
             
             # EDGE CHECK: Only if Y INCREASED (fell down) significantly
             y_change = current_y - start_y
-            if y_change > EDGE_Y_THRESHOLD:  # Only positive change = falling
+            if y_change > EDGE_Y_THRESHOLD:
                 key_up(direction)
                 Adjust._edge_hit_count += 1
                 print(f"  ⚠ Edge detected! Y fell from {start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
-                return True  # Edge was hit
+                return True
             
-            # POSITION CHECK: Have we reached or passed the target?
+            # POSITION CHECK: Stop when we reach the anticipation point
             if direction == 'left':
-                if current_x <= effective_target:
+                if current_x <= stop_target:
                     break
-            else:  # right
-                if current_x >= effective_target:
+            else:
+                if current_x >= stop_target:
                     break
+            
+            prev_x = current_x
         
         key_up(direction)
-        
-        # Brief settle time for position to update
-        time.sleep(0.015)
+        time.sleep(0.012)  # Brief settle
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
         final_error = abs(end_x - target_x)
         print(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (moved {actual_distance:.4f}, error {final_error:.4f})")
         
-        # Reset edge count on successful walk
         Adjust._edge_hit_count = max(0, Adjust._edge_hit_count - 1)
-        return False  # No edge hit
+        return False
 
     def _move_up(self):
         """
