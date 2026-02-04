@@ -48,48 +48,45 @@
 
 ### Feat
 
-- smooth out walk time
-- created extensible adjust class for consolidating movement patterns
+- Smooth out walk time
+- Created extensible adjust class for consolidating movement patterns
 
 ## 1.3.0 (2026-02-03)
 
 ### Feat
 
-- shad delay updates to fix fj issues
+- Shad delay updates to fix fj issues
 
 ## 1.2.0 (2026-02-03)
 
 ### Feat
 
-- ci auto bump release
+- CI auto bump release
 
 ## 1.1.1 (2026-02-03)
 
 ### Fix
 
 - **ci**: split bump, push, and release into separate steps for reliability
+- **ci**: configure git identity for automated commits
 
 ## 1.1.0 (2026-02-03)
 
 ### Feat
 
-- added twin coupon functionality
-- optimise templates
-- added grace period after leaving revive state to avoid false triggers
-- wait black screen added to revive
-- handle black screen race condition
-- fixed black screen check
-- updated remaining bot states
-- fixed status initialiasing values from state manager instead
-- updated bot states
-- removed ardent manager as a thread
-- moved logic for travelling back into the black screen handler
-- fixed ardent state machine
-- dont run black screen check if in ardent loop
-- close ardent windows if dead
-- created ardent module
-- added xbow romanticdrive5vac
-
-### Fix
-
-- **ci**: configure git identity for automated commits
+- Added twin coupon functionality
+- Optimise templates
+- Added grace period after leaving revive state to avoid false triggers
+- Wait black screen added to revive
+- Handle black screen race condition
+- Fixed black screen check
+- Updated remaining bot states
+- Fixed status initialiasing values from state manager instead
+- Updated bot states
+- Removed ardent manager as a thread
+- Moved logic for travelling back into the black screen handler
+- Fixed ardent state machine
+- Dont run black screen check if in ardent loop
+- Close ardent windows if dead
+- Created ardent module
+- Added xbow romanticdrive5vac
