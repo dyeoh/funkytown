@@ -335,72 +335,66 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         
         # Y-change threshold for falling detection
-        fall_threshold = 0.015  # ~1.5% of screen height
+        fall_threshold = 0.015
         
-        # Velocity tracking for predictive stopping
-        last_x = start_pos[0]
-        last_time = time.time()
-        velocity = 0.0
+        # Velocity tracking - sample every ~30ms for smooth movement
+        positions = [(start_pos[0], time.time())]
         
-        # Start smooth walk
+        # Start smooth walk - no initial delay, just hold the key
         key_down(direction)
-        time.sleep(0.02)  # Brief initial delay for input registration
         
         walk_start = time.time()
-        max_walk_time = 1.5  # Safety timeout
+        max_walk_time = 1.5
         
         while config.state_manager.state == BotState.ENABLED:
-            now = time.time()
+            # Smooth 30ms polling - not too fast (stuttery) or slow (overshoot)
+            time.sleep(0.03)
             
-            # Safety timeout
+            now = time.time()
             if now - walk_start > max_walk_time:
-                print(f"  [Adjust] Walk timeout")
                 break
             
-            current_pos = config.player_pos
-            current_x = current_pos[0]
+            current_x = config.player_pos[0]
+            current_y = config.player_pos[1]
             d_x = target_x - current_x
             distance = abs(d_x)
             
-            # Calculate velocity (units per second)
-            dt = now - last_time
-            if dt > 0.005:  # Avoid division by tiny numbers
-                velocity = abs(current_x - last_x) / dt
-                last_x = current_x
-                last_time = now
+            # Track position for velocity calculation
+            positions.append((current_x, now))
+            if len(positions) > 3:
+                positions.pop(0)
             
-            # EDGE DETECTION: Stop if Y changed (falling)
-            y_change = abs(current_pos[1] - start_y)
-            if y_change > fall_threshold:
-                print(f"  [Adjust] Edge detected! Y changed by {y_change:.4f}")
+            # Calculate velocity from recent samples
+            if len(positions) >= 2:
+                dx = abs(positions[-1][0] - positions[0][0])
+                dt = positions[-1][1] - positions[0][1]
+                velocity = dx / dt if dt > 0 else 0
+            else:
+                velocity = 0
+            
+            # Edge detection - stop if falling
+            if abs(current_y - start_y) > fall_threshold:
+                print(f"  [Adjust] Edge detected!")
                 break
             
-            # Check if we've passed the target
+            # Check if passed target
             if direction == 'left' and d_x > threshold:
                 break
             if direction == 'right' and d_x < -threshold:
                 break
             
-            # PREDICTIVE STOPPING: Release early based on velocity
-            # Estimate how far we'll travel during the stopping time (~50ms momentum)
-            stopping_distance = velocity * 0.05
-            
-            # If we're close enough that momentum will carry us to target, stop now
+            # Predictive stopping - release when momentum will carry us there
+            # Use 40ms stopping estimate for smooth deceleration
+            stopping_distance = velocity * 0.04
             if distance <= threshold + stopping_distance:
                 break
             
-            # Stall detection - if position hasn't changed
-            if current_x == start_pos[0] and now - walk_start > 0.15:
-                print(f"  [Adjust] Stall at {current_x:.4f}")
-                break
-            
-            # Fast polling for responsive control
-            time.sleep(0.008)
+            # Stall detection
+            if len(positions) >= 3 and positions[-1][0] == positions[0][0]:
+                if now - walk_start > 0.12:
+                    break
         
         key_up(direction)
-        
-        # Brief settle time
-        time.sleep(0.02)
         
         end_pos = config.player_pos
         distance_moved = abs(end_pos[0] - start_pos[0])
