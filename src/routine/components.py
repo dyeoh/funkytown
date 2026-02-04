@@ -324,73 +324,71 @@ class Adjust(Command):
             time.sleep(poll_interval)
         return False
 
+    # Learned walk speed (normalized units per second) - calibrated over time
+    _walk_speed = 0.15  # Default estimate, updated during runtime
+    
     def _micro_walk(self, direction, target_x):
         """
-        Perform a micro-adjustment walk with position feedback.
-        Releases key as soon as we pass the target or stop moving.
-        Uses adaptive timing for reliable movement on all systems.
+        Hybrid approach: smooth human-like hold, then precise finish.
+        - Phase 1: Smooth hold for ~70% of distance (no polling)
+        - Phase 2: Precise polling for final approach
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
-        last_pos = config.player_pos
-        stall_count = 0
-        max_stalls = 12  # Increased to allow more time for position updates
+        start_x = config.player_pos[0]
+        start_y = config.player_pos[1]
+        distance = abs(target_x - start_x)
         
-        start_pos = config.player_pos
-        key_down(direction)
-        # Adaptive initial press delay for input registration
-        time.sleep(timing.get('input_registration'))
+        # PHASE 1: Smooth hold for bulk of the distance (stop at ~70% to leave room for precision)
+        if distance > 0.03:  # Only do smooth phase if far enough
+            smooth_distance = distance * 0.70
+            estimated_time = smooth_distance / Adjust._walk_speed
+            estimated_time = max(0.04, min(1.0, estimated_time))
+            
+            key_down(direction)
+            time.sleep(estimated_time)
+            key_up(direction)
+            time.sleep(0.02)
+            
+            # Update speed estimate from smooth phase
+            phase1_end_x = config.player_pos[0]
+            phase1_distance = abs(phase1_end_x - start_x)
+            if phase1_distance > 0.005 and estimated_time > 0.03:
+                measured_speed = phase1_distance / estimated_time
+                Adjust._walk_speed = Adjust._walk_speed * 0.8 + measured_speed * 0.2
+                Adjust._walk_speed = max(0.08, min(0.35, Adjust._walk_speed))
         
-        walk_start = time.time()
-        # Adaptive safety timeout
-        max_walk_time = timing.get('teleport_wait') * 0.3
-        max_walk_time = max(1.0, min(2.5, max_walk_time))
+        # PHASE 2: Precise polling for final approach
+        current_x = config.player_pos[0]
+        d_x = target_x - current_x
+        remaining = abs(d_x)
         
-        min_walk_time = timing.get('input_registration') * 4
-        min_walk_time = max(0.12, min(0.4, min_walk_time))
-        
-        # Use faster polling for more responsive movement
-        poll_interval = timing.get('position_update')
-        
-        while config.state_manager.state == BotState.ENABLED:
-            # Safety timeout
-            if time.time() - walk_start > max_walk_time:
-                print(f"  [Adjust] Walk timeout after {max_walk_time:.2f}s")
-                break
+        if remaining > threshold:
+            # Check direction still correct
+            if (direction == 'left' and d_x < 0) or (direction == 'right' and d_x > 0):
+                key_down(direction)
                 
-            current_pos = config.player_pos
-            d_x = self.target[0] - current_pos[0]
-            
-            # Check if we've reached or passed target
-            if direction == 'left' and d_x >= -threshold:
-                break
-            if direction == 'right' and d_x <= threshold:
-                break
-            
-            # Detect if we've stopped moving (hit a wall, edge, etc)
-            # Only check for stalls after minimum walk time to avoid false positives
-            if time.time() - walk_start > min_walk_time:
-                if current_pos == last_pos:
-                    stall_count += 1
-                    if stall_count >= max_stalls:
-                        print(f"  [Adjust] Stall detected after {stall_count} polls")
+                for _ in range(50):  # Max 50 polls (~1.5s)
+                    time.sleep(0.03)
+                    
+                    current_x = config.player_pos[0]
+                    current_y = config.player_pos[1]
+                    d_x = target_x - current_x
+                    
+                    # Edge detection
+                    if abs(current_y - start_y) > 0.015:
                         break
-                else:
-                    stall_count = 0
-                    last_pos = current_pos
-            else:
-                last_pos = current_pos
-            
-            # Adaptive poll interval
-            time.sleep(poll_interval)
+                    
+                    # Reached or passed target
+                    if direction == 'left' and d_x >= -threshold:
+                        break
+                    if direction == 'right' and d_x <= threshold:
+                        break
+                
+                key_up(direction)
         
-        key_up(direction)
-        
-        # Wait for position to stabilize after releasing key
-        time.sleep(timing.get('input_registration'))
-        
-        end_pos = config.player_pos
-        distance_moved = abs(end_pos[0] - start_pos[0])
-        print(f"  Walk {direction}: {start_pos[0]:.4f} → {end_pos[0]:.4f} (Δ{distance_moved:.4f})")
+        end_x = config.player_pos[0]
+        actual_distance = abs(end_x - start_x)
+        print(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (Δ{actual_distance:.4f})")
 
     def _move_up(self):
         """

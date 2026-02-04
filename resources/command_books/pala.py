@@ -1,8 +1,23 @@
-"""A collection of all commands that Shadower can use to interact with the game. 	"""
+"""
+Paladin Command Book
+====================
+A collection of all commands that Paladin can use to interact with the game.
+
+This command book uses adaptive timing that automatically scales based on
+system performance (high-end PC, VM, low-end hardware).
+
+Timing helper usage:
+    from src.common.command_timing import t
+    
+    t.sleep_after_skill()       # After using a skill
+    t.sleep_after_flash_jump()  # After flash jumping
+    t.direction_delay()         # Get delay for direction key
+"""
 
 from src.common import config, settings, utils
+from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import flash_jump_step_factory
 import time
-import math
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
 
@@ -39,26 +54,20 @@ class Key:
 #########################
 #       Commands        #
 #########################
-def step(direction, target):
-    """
-    Performs one movement step in the given DIRECTION towards TARGET.
-    Should not press any arrow keys, as those are handled by Auto Maple.
-    """
 
-    num_presses = 2
-    if direction == 'up' or direction == 'down':
-        num_presses = 1
-    if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
-        time.sleep(utils.rand_float(0.1, 0.3))
-    d_y = target[1] - config.player_pos[1]
-    d_x = target[0] - config.player_pos[0]
-    if abs(d_y) > settings.move_tolerance * 1.5:
-        if direction == 'down':
-            press(Key.JUMP, 3)
-        elif direction == 'up':
-            press(Key.UPPER_CHARGE, 1)
-    if abs(d_x) > 0.1:
-        press(Key.FLASH_JUMP, num_presses)
+# =============================================================================
+# MOVEMENT - Using centralized movement system
+# =============================================================================
+# Paladin uses flash jump horizontally, Upper Charge for vertical movement.
+
+def _upper_charge_up():
+    """Custom vertical movement using Upper Charge."""
+    press(Key.UPPER_CHARGE, 1)
+
+step = flash_jump_step_factory(
+    Key.FLASH_JUMP,
+    custom_vertical_up=_upper_charge_up
+)
 
 class UpperCharge(Command):
 
@@ -73,14 +82,14 @@ class Adjust(BaseAdjust):
 
     def _move_up(self):
         """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=1)
-        time.sleep(0.7)
+        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
+        t.sleep_after_rope()
 
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
-        time.sleep(0.05)
-        press(Key.JUMP, 3, down_time=0.1)
+        t.sleep_fast()
+        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
         key_up('down')
 
 

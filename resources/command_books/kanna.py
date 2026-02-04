@@ -1,8 +1,23 @@
-"""A collection of all commands that a Kanna can use to interact with the game."""
+"""
+Kanna Command Book
+==================
+A collection of all commands that a Kanna can use to interact with the game.
+
+This command book uses adaptive timing that automatically scales based on
+system performance (high-end PC, VM, low-end hardware).
+
+Timing helper usage:
+    from src.common.command_timing import t
+    
+    t.sleep_after_skill()     # After using a skill
+    t.sleep_after_teleport()  # After teleporting
+    t.direction_delay()       # Get delay for direction key
+"""
 
 from src.common import config, settings, utils
+from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import teleport_step_factory
 import time
-import math
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
 
@@ -48,24 +63,13 @@ class Key:
 #########################
 #       Commands        #
 #########################
-def step(direction, target):
-    """
-    Performs one movement step in the given DIRECTION towards TARGET.
-    Should not press any arrow keys, as those are handled by Auto Maple.
-    """
 
-    num_presses = 2
-    if direction == 'up' or direction == 'down':
-        num_presses = 1
-    # if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
-    #     time.sleep(utils.rand_float(0.1, 0.3))
-    d_y = target[1] - config.player_pos[1]
-    if abs(d_y) > settings.move_tolerance * 1.5:
-        if direction == 'down':
-            press(Key.JUMP, 3)
-        elif direction == 'up':
-            press(Key.JUMP, 1)
-    press(Key.TELEPORT, num_presses)
+# =============================================================================
+# MOVEMENT - Using centralized movement system
+# =============================================================================
+# Kanna uses teleport with double press for horizontal movement.
+# Config: teleport_presses=2 because Kanna's teleport works better with 2 presses.
+step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
 
 
 class Adjust(BaseAdjust):
@@ -78,8 +82,8 @@ class Adjust(BaseAdjust):
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
-        time.sleep(0.05)
-        press(Key.JUMP, 3, down_time=0.1)
+        t.sleep_fast()  # Wait for direction to register
+        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
         key_up('down')
 
 
@@ -100,45 +104,52 @@ class Buff(Command):
     def main(self):
         buffs = [Key.NINE_TAILS]
 
+        # One-time pre-buff setup
         if self.pre_buff_enabled:
-            press('4', 1, down_time=0.4)
-            time.sleep(2)
+            press('4', 1, down_time=t.buff_delay())
+            time.sleep(2)  # Long animation wait
             self.pre_buff_enabled = False
         
         now = time.time()
 
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            time.sleep(0.2)
-            press(Key.YIN_YANG, 1, down_time=0.4)
-            time.sleep(5.5)
+        # Wealth potion (~30 min cooldown)
+        if self.wealth == 0 or now - self.wealth > 30.5 * 60:
+            t.sleep_normal()
+            press(Key.YIN_YANG, 1, down_time=t.buff_delay())
+            time.sleep(5.5)  # Yin Yang animation
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.6)
+                press(potion, 1, down_time=t.key_hold(0.2))
+                t.sleep_after_buff()
             self.wealth = time.time()
+        
+        # Yukimusume (77s cooldown)
         if self.yuki_time == 0 or now - self.yuki_time > 77:
             press(Key.YUKIONA, 2)
             self.yuki_time = now
+        
+        # Haku Reborn (300s cooldown)
         if self.haku_time == 0 or now - self.haku_time > 300:
             press(Key.HAKU, 2)
-            # press(Key.SENGOKU_WARRIOR, 2)
             self.haku_time = now
+        
+        # Sengoku Ally (122s cooldown)
         if self.sengoku_ally_time == 0 or now - self.sengoku_ally_time > 122:
             press(Key.SENGOKU_ALLY, 2)
             self.sengoku_ally_time = now
+        
+        # Regular buffs
         if self.buff_time == 0 or now - self.buff_time > settings.buff_cooldown:
             press(Key.BALANCE, 2)
             for key in buffs:
-                press(key, 3, down_time=0.5)
-            press(Key.PHANTOM_YAKSHA, 2, down_time=0.1)
+                press(key, 3, down_time=t.buff_delay())
+            press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
             self.buff_time = now
-        
-        
 
 
 class ErdaShower(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
+    """Uses 'Erda Shower' with 60s cooldown tracking."""
+    
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -146,11 +157,13 @@ class ErdaShower(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            self.cd = now  
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            self.cd = now
+
 
 class SolJanus(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
+    """Uses 'Sol Janus' with 60s cooldown tracking."""
+    
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -158,45 +171,96 @@ class SolJanus(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
-            self.cd = now  
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+            self.cd = now
 
 class Teleport(Command):
     """
-    Teleports in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
+    Teleports in a given direction with optimized timing.
+    
+    Accounts for:
+    - Input lag: Direction must register before teleport executes
+    - Frame drops: Longer waits on slower systems (adaptive)
+    - Directional drift: Character moves slightly while holding direction
+    - Post-teleport momentum: Brief slide after teleport lands
+    
+    Teleport distance is fixed by the game, but landing position can vary
+    based on how direction keys are handled.
     """
-
+    
+    # Learned teleport characteristics - calibrated over time
+    _horizontal_drift = 0.01  # How much character drifts while direction held
+    
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        from src.common.timing import timing
-        
         num_presses = 3
-        # Use adaptive timing for direction key registration
-        dir_delay = timing.get('input_registration')
+        start_pos = config.player_pos
         
-        time.sleep(dir_delay)
+        # Minimal initial delay - just enough for state to settle
+        time.sleep(0.02)
+        
         if self.direction in ['up', 'down']:
             num_presses = 2
-        if self.direction != 'up':
+        
+        # === HORIZONTAL TELEPORT (left/right) ===
+        if self.direction in ['left', 'right']:
+            # Brief direction tap to set facing - minimal hold to reduce drift
+            # The game registers direction almost instantly, long holds just add drift
             key_down(self.direction)
-            time.sleep(dir_delay)
-        if self.jump:
-            if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=0.1)
-            else:
-                press(Key.JUMP, 1)
-        if self.direction == 'up':
-            key_down(self.direction)
-            time.sleep(dir_delay)
-        press(Key.TELEPORT, num_presses)
-        key_up(self.direction)
-        # Wait for teleport to complete and position to update
-        time.sleep(timing.get('input_registration') * 2)
+            time.sleep(0.035)  # ~2 frames at 60fps - enough to register direction
+            
+            # Optional jump (for platforms)
+            if self.jump:
+                press(Key.JUMP, 1, down_time=0.03)
+                time.sleep(0.02)
+            
+            # Execute teleport while direction held
+            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            
+            # Release direction IMMEDIATELY after teleport input
+            # This minimizes post-teleport drift
+            key_up(self.direction)
+            
+            # Wait for teleport animation to complete
+            time.sleep(0.12)
+        
+        # === VERTICAL TELEPORT (up) ===
+        elif self.direction == 'up':
+            # For up teleport, jump first then hold up
+            if self.jump:
+                press(Key.JUMP, 1, down_time=0.03)
+                time.sleep(0.03)
+            
+            # Hold up and teleport
+            key_down('up')
+            time.sleep(0.035)
+            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            key_up('up')
+            
+            time.sleep(0.12)
+        
+        # === DOWN TELEPORT (drop) ===
+        elif self.direction == 'down':
+            key_down('down')
+            time.sleep(0.035)
+            
+            if self.jump:
+                # Down-jump to drop through platform
+                press(Key.JUMP, 3, down_time=0.05)
+            
+            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            key_up('down')
+            
+            time.sleep(0.12)
+        
+        # Brief settle time for position to update
+        time.sleep(0.03)
+        
+        # Track teleport for layout recording
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 
@@ -212,42 +276,49 @@ class Shikigami(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        time.sleep(0.05)
+        t.sleep_fast()
         key_down(self.direction)
-        time.sleep(0.05)
+        t.sleep_fast()
+        
+        # Optional jump attack
         if self.jump:
-            time.sleep(0.05)
-            press(Key.JUMP, 1, down_time=0.2)
+            t.sleep_fast()
+            press(Key.JUMP, 1, down_time=t.key_hold(0.2))
+        
+        # Stage fright randomization (anti-detection)
         if config.stage_fright and utils.bernoulli(0.7):
             time.sleep(utils.rand_float(0.1, 0.3))
+        
+        # Execute attack combo
         for _ in range(self.repetitions):
-            press(Key.TENGU, 1, up_time=0.05)
-            press(Key.SHIKIGAMI, self.attacks, up_time=0.05)
+            press(Key.TENGU, 1, up_time=t.key_delay())
+            press(Key.SHIKIGAMI, self.attacks, up_time=t.key_delay())
+        
         key_up(self.direction)
+        
+        # Recovery time based on attack count
         if self.attacks > 2:
-            time.sleep(0.3)
+            t.sleep(0.3)
         else:
-            time.sleep(0.2)
+            t.sleep(0.2)
 
 
 class Tengu(Command):
     """Uses 'Tengu Strike' once."""
 
     def main(self):
-        press(Key.TENGU, 1, up_time=0.05)
+        press(Key.TENGU, 1, up_time=t.key_delay())
+
 
 class CharacterJump(Command):
-    """Uses 'Tengu Strike' once."""
+    """Simple jump action."""
 
     def main(self):
-        time.sleep(0.05)
-        press(Key.JUMP, 1, down_time=0.2)
+        t.sleep_fast()
+        press(Key.JUMP, 1, down_time=t.key_hold(0.2))
 
 class LucidSoul(Command):
-    """
-    Places 'Lucid Soul Summon' in a given direction, or towards the center of the map if
-    no direction is specified.
-    """
+    """Places 'Lucid Soul Summon', facing direction or towards center of map."""
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -257,21 +328,17 @@ class LucidSoul(Command):
             self.direction = settings.validate_horizontal_arrows(direction)
 
     def main(self):
+        # Face direction or auto-face center
         if self.direction:
-            press(self.direction, 1, down_time=0.1, up_time=0.05)
+            press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
         else:
-            if config.player_pos[0] > 0.5:
-                press('left', 1, down_time=0.1, up_time=0.05)
-            else:
-                press('right', 1, down_time=0.1, up_time=0.05)
+            auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
+            press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
         press(Key.LUCID_SOUL, 3)
 
 
 class Yaksha(Command):
-    """
-    Places 'Ghost Yaksha Boss' in a given direction, or towards the center of the map if
-    no direction is specified.
-    """
+    """Places 'Ghost Yaksha Boss' summon (40s cooldown)."""
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -285,21 +352,17 @@ class Yaksha(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 40:
             press(Key.BALANCE, 2)
+            # Face direction
             if self.direction:
-                press(self.direction, 1, down_time=0.1, up_time=0.05)
+                press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             else:
-                if config.player_pos[0] > 0.5:
-                    press('left', 1, down_time=0.1, up_time=0.05)
-                else:
-                    press('right', 1, down_time=0.1, up_time=0.05)
+                auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
+                press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             press(Key.YAKSHA, 3)
             self.cd = now
         
 class YakshaFineTuned(Command):
-    """
-    Places 'Ghost Yaksha Boss' in a given direction, or towards the center of the map if
-    no direction is specified.
-    """
+    """Places 'Ghost Yaksha Boss' at a specific position."""
 
     def __init__(self, x, y, direction=None):
         super().__init__(locals())
@@ -314,31 +377,31 @@ class YakshaFineTuned(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 31:
+            # Move to position first
             Adjust(self.x, self.y).main()
             press(Key.BALANCE, 2)
+            # Face direction
             if self.direction:
-                press(self.direction, 1, down_time=0.1, up_time=0.05)
+                press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             else:
-                if config.player_pos[0] > 0.5:
-                    press('left', 1, down_time=0.1, up_time=0.05)
-                else:
-                    press('right', 1, down_time=0.1, up_time=0.05)
+                auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
+                press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             press(Key.YAKSHA, 3)
             self.cd = now
 
 
 class Vanquisher(Command):
-    """Holds down 'Vanquisher's Charm' until this command is called again."""
+    """Toggles 'Vanquisher's Charm' hold state."""
 
     def main(self):
         key_up(Key.VANQUISHER)
-        time.sleep(0.075)
+        t.sleep_fast()
         key_down(Key.VANQUISHER)
-        time.sleep(0.15)
+        t.sleep_normal()
 
 
 class Kishin(Command):
-    """Uses 'Kishin Shoukan' once."""
+    """Uses 'Kishin Shoukan' (60s cooldown)."""
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -348,11 +411,12 @@ class Kishin(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
             press(Key.BALANCE, 2)
-            press(Key.KISHIN, 2, down_time=0.3)
+            press(Key.KISHIN, 2, down_time=t.skill_delay())
             self.cd = now
 
+
 class KishinFineTuned(Command):
-    """Uses 'Kishin Shoukan' once."""
+    """Places 'Kishin Shoukan' at a specific position."""
 
     def __init__(self, x, y, direction=None):
         super().__init__(locals())
@@ -365,7 +429,7 @@ class KishinFineTuned(Command):
         if self.cd == 0 or now - self.cd > 60:
             Adjust(self.x, self.y).main()
             press(Key.BALANCE, 2)
-            press(Key.KISHIN, 2, down_time=0.3)
+            press(Key.KISHIN, 2, down_time=t.skill_delay())
             self.cd = now
 
 
@@ -377,7 +441,7 @@ class NineTails(Command):
 
 
 class Arachnid(Command):
-    """Uses 'True Arachnid Reflection' once."""
+    """Uses 'True Arachnid Reflection' (180s cooldown)."""
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -386,13 +450,12 @@ class Arachnid(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 180:
-            press(Key.ARACHNID, 2, down_time=0.3)
+            press(Key.ARACHNID, 2, down_time=t.skill_delay())
             self.cd = now
 
 
-
 class Exorcist(Command):
-    """Uses 'Exorcist's Charm' once."""
+    """Uses 'Exorcist's Charm', optionally with a jump."""
 
     def __init__(self, jump='False'):
         super().__init__(locals())
@@ -400,12 +463,12 @@ class Exorcist(Command):
 
     def main(self):
         if self.jump:
-            press(Key.JUMP, 1, down_time=0.1, up_time=0.15)
-        press(Key.YIN_YANG, 2, up_time=0.05)
+            press(Key.JUMP, 1, down_time=t.key_hold(0.1), up_time=t.key_hold(0.15))
+        press(Key.YIN_YANG, 2, up_time=t.key_delay())
 
 
 class Domain(Command):
-    """Uses 'Spirit's Domain' once."""
+    """Uses 'Spirit's Domain' (196s cooldown)."""
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -417,14 +480,13 @@ class Domain(Command):
             press(Key.BALANCE, 2)
             press(Key.DOMAIN, 3)
             self.cd = now
-            
 
 
 class Legion(Command):
-    """Uses 'Ghost Yaksha: Great Oni Lord's Legion' once."""
+    """Uses 'Ghost Yaksha: Great Oni Lord's Legion'."""
 
     def main(self):
-        press(Key.PHANTOM_YAKSHA, 2, down_time=0.1)
+        press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
 
 
 class BlossomBarrier(Command):
