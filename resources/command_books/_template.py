@@ -6,27 +6,32 @@ This is a template for creating new command books. Copy this file and customize
 it for your class.
 
 The centralized movement system handles:
-- Distance-based walk/skill decisions
-- Teleport timing optimization
-- Flash jump configuration
-- Stage fright randomization
-- Custom vertical movement
+- Distance-based walk/skill decisions (walk for short distances, skill for long)
+- Teleport timing optimization (35ms direction hold, minimal drift)
+- Flash jump with stage fright (anti-detection randomization)
+- Custom vertical movement (Shadow Leap, Upper Charge, etc.)
+- VM-optimized flash jump (separate presses with gap)
 
-Just configure the movement type and keys, and you're done!
+QUICK START:
+1. Copy this file to resources/command_books/yourclass.py
+2. Update the Key class with your keybindings
+3. Choose one of the step options (teleport or flash jump)
+4. Customize Adjust, Buff, and Attack commands
+
+EXAMPLE CONFIGURATIONS:
+- Teleport class: step = teleport_step_factory(Key.TELEPORT)
+- Flash jump class: step = flash_jump_step_factory(Key.FLASH_JUMP)  
+- Kanna (double teleport): step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
+- Night Lord (Shadow Leap): step = flash_jump_step_factory(Key.FLASH_JUMP, custom_vertical_up=shadow_leap)
+- VM-optimized: step = flash_jump_step_factory(Key.FLASH_JUMP, flash_jump_gap=0.09)
 """
 
 import time
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
 from src.common.command_timing import t
-from src.common.movement import (
-    MovementType, 
-    MovementConfig,
-    create_step_function,
-    teleport_step_factory,
-    flash_jump_step_factory,
-)
-from src.routine.components import Command, BaseAdjust
+from src.common.movement import teleport_step_factory, flash_jump_step_factory
+from src.routine.components import Command, Adjust as BaseAdjust
 
 
 #########################
@@ -52,52 +57,38 @@ class Key:
     SECONDARY_ATTACK = 's'
 
 
-#########################
-#     Movement Setup    #
-#########################
+# =============================================================================
+# MOVEMENT - Choose ONE of the following options
+# =============================================================================
 
-# ========== OPTION 1: Simple - Use factory function ==========
-# For most classes, just pick one of these:
-
-# Teleport class (Kanna, Bishop, Lumi, Ice/Lightning, etc.)
+# ========== TELEPORT CLASSES (Kanna, Bishop, Luminous, Ice/Lightning) ==========
+# Basic teleport:
 # step = teleport_step_factory(Key.TELEPORT)
+#
+# Kanna (needs double press):
+# step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
 
-# Flash Jump class (most other classes)
+# ========== FLASH JUMP CLASSES (Most other classes) ==========
+# Basic flash jump with stage fright:
 # step = flash_jump_step_factory(Key.FLASH_JUMP)
+#
+# Without stage fright (fast classes like Hayato):
+# step = flash_jump_step_factory(Key.FLASH_JUMP, stage_fright_enabled=False)
+#
+# VM-optimized (separate presses for reliability):
+# step = flash_jump_step_factory(Key.FLASH_JUMP, flash_jump_gap=0.09)
 
-
-# ========== OPTION 2: Custom configuration ==========
-# If you need to customize distances, timing, etc:
-
-# step = create_step_function(
-#     movement_type=MovementType.TELEPORT,
-#     skill_key=Key.TELEPORT,
-#     movement_config=MovementConfig(
-#         skill_distance=0.15,      # Custom teleport distance
-#         walk_threshold=0.6,       # Walk if < 60% of skill distance
-#         direction_hold=0.04,      # Hold direction slightly longer
-#         post_skill_delay=0.12,    # Wait longer after teleport
-#     ),
-# )
-
-
-# ========== OPTION 3: Custom vertical movement ==========
-# For classes with special vertical skills (Night Lord, Paladin, etc.):
-
-# def custom_up():
-#     """Custom upward movement (e.g., Shadow Leap)."""
+# ========== CUSTOM VERTICAL MOVEMENT ==========
+# For classes with special vertical skills (Night Lord, Paladin):
+#
+# def _shadow_leap_up():
 #     time.sleep(0.5)
 #     press(Key.SHADOW_LEAP, 1)
 #     time.sleep(0.5)
 #
-# step = create_step_function(
-#     movement_type=MovementType.FLASH_JUMP,
-#     skill_key=Key.FLASH_JUMP,
-#     custom_vertical_up=custom_up,
-# )
+# step = flash_jump_step_factory(Key.FLASH_JUMP, custom_vertical_up=_shadow_leap_up)
 
-
-# ========== DEFAULT: Use flash jump ==========
+# ========== DEFAULT: Flash jump with stage fright ==========
 step = flash_jump_step_factory(Key.FLASH_JUMP)
 
 

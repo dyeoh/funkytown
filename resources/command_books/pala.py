@@ -16,6 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import flash_jump_step_factory
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -54,34 +55,19 @@ class Key:
 #       Commands        #
 #########################
 
-# Flash jump distance (approximate, in normalized screen units)
-FLASH_JUMP_DISTANCE = 0.15
+# =============================================================================
+# MOVEMENT - Using centralized movement system
+# =============================================================================
+# Paladin uses flash jump horizontally, Upper Charge for vertical movement.
 
-def step(direction, target):
-    """
-    Performs one movement step in the given DIRECTION towards TARGET.
-    Uses flash jump for longer distances, walks for short distances to avoid overshooting.
-    """
-    d_x = target[0] - config.player_pos[0]
-    d_y = target[1] - config.player_pos[1]
-    
-    # Handle vertical movement
-    if abs(d_y) > settings.move_tolerance * 1.5:
-        if direction == 'down':
-            press(Key.JUMP, 3)
-        elif direction == 'up':
-            press(Key.UPPER_CHARGE, 1)
-    
-    # Handle horizontal movement - only flash jump if distance is large enough
-    if direction in ['left', 'right']:
-        if abs(d_x) > FLASH_JUMP_DISTANCE * 0.6:
-            # Stage fright randomization
-            if config.stage_fright and utils.bernoulli(0.75):
-                time.sleep(utils.rand_float(0.1, 0.3))
-            press(Key.FLASH_JUMP, 2)
-        else:
-            # Short distance - just walk
-            time.sleep(0.15)
+def _upper_charge_up():
+    """Custom vertical movement using Upper Charge."""
+    press(Key.UPPER_CHARGE, 1)
+
+step = flash_jump_step_factory(
+    Key.FLASH_JUMP,
+    custom_vertical_up=_upper_charge_up
+)
 
 class UpperCharge(Command):
 

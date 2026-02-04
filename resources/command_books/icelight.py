@@ -16,6 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import teleport_step_factory
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -61,50 +62,11 @@ class Key:
 #       Commands        #
 #########################
 
-# Ice/Lightning teleport distance (approximate, in normalized screen units)
-TELEPORT_DISTANCE = 0.12
-
-def step(direction, target):
-    """
-    Performs one movement step in the given DIRECTION towards TARGET.
-    Uses teleport for longer distances, walks for short distances to avoid overshooting.
-    """
-    d_x = target[0] - config.player_pos[0]
-    d_y = target[1] - config.player_pos[1]
-    
-    # HORIZONTAL MOVEMENT
-    if direction in ['left', 'right']:
-        horizontal_dist = abs(d_x)
-        
-        # Short distance: WALK instead of teleport to avoid overshooting
-        if horizontal_dist < TELEPORT_DISTANCE * 0.7:
-            time.sleep(0.15)
-        else:
-            # Long distance: Use teleport
-            key_down(direction)
-            time.sleep(0.035)
-            press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
-            key_up(direction)
-            time.sleep(0.1)
-    
-    # VERTICAL MOVEMENT
-    elif direction == 'up':
-        if abs(d_y) > settings.move_tolerance * 1.5:
-            press(Key.JUMP, 1)
-        key_down('up')
-        time.sleep(0.035)
-        press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
-        key_up('up')
-        time.sleep(0.1)
-    
-    elif direction == 'down':
-        if abs(d_y) > settings.move_tolerance * 1.5:
-            press(Key.JUMP, 3)
-        key_down('down')
-        time.sleep(0.035)
-        press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
-        key_up('down')
-        time.sleep(0.1)
+# =============================================================================
+# MOVEMENT - Using centralized movement system
+# =============================================================================
+# Ice/Lightning uses standard mage teleport (single press).
+step = teleport_step_factory(Key.TELEPORT)
 
 
 class Adjust(BaseAdjust):

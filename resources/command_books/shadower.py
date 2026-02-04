@@ -16,6 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import flash_jump_step_factory
 import time
 import random
 from src.routine.components import Command, Adjust as BaseAdjust
@@ -55,30 +56,17 @@ class Key:
     UNION_MESO = '7'
 
 
-#########################
-#       Commands        #
-#########################
-def step(direction, target):
-    """
-    Performs one movement step in the given DIRECTION towards TARGET.
-    Should not press any arrow keys, as those are handled by Auto Maple.
-    """
-    d_y = target[1] - config.player_pos[1]
-    d_x = target[0] - config.player_pos[0]
-    
-    # Handle vertical movement
-    if abs(d_y) > settings.move_tolerance * 1.9:
-        if direction == 'down':
-            press(Key.JUMP, 3, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
-        elif direction == 'up':
-            press(Key.JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
-    
-    # Handle horizontal movement with flash jump
-    if abs(d_x) > 0.1:
-        # Two separate presses with gap for more reliable flash jump in VM
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
-        time.sleep(utils.rand_float(0.06, 0.12))  # Small gap between presses
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
+# =============================================================================
+# MOVEMENT - Using centralized movement system
+# =============================================================================
+# Shadower uses VM-optimized flash jump with gap between presses for reliability.
+# flash_jump_gap=0.09 creates separate presses instead of a single multi-press.
+step = flash_jump_step_factory(
+    Key.FLASH_JUMP,
+    skill_distance=0.10,           # Lower threshold for more responsive walking
+    flash_jump_gap=0.09,           # Gap between presses (VM-optimized)
+    vertical_tolerance_mult=1.9,   # Higher tolerance for vertical
+)
 
 class Rope(Command):
     """Uses 'Rope' once."""

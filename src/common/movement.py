@@ -4,26 +4,36 @@ Centralized Movement System
 
 This module provides base movement functions for command books.
 Instead of duplicating step/teleport/flash jump logic in each command book,
-classes can inherit from these base implementations.
+use the factory functions to generate properly configured step functions.
 
-Usage in command books:
-    from src.common.movement import MovementType, create_step_function
+QUICK START - Add to your command book:
     
-    # Simple: Just specify movement type and skill key
-    step = create_step_function(
-        movement_type=MovementType.TELEPORT,
-        skill_key=Key.TELEPORT
-    )
+    from src.common.movement import teleport_step_factory, flash_jump_step_factory
     
-    # Or with custom config:
-    step = create_step_function(
-        movement_type=MovementType.FLASH_JUMP,
-        skill_key=Key.FLASH_JUMP,
-        config=MovementConfig(
-            skill_distance=0.18,  # Longer flash jump
-            walk_threshold=0.7,   # Walk if < 70% of skill distance
-        )
+    # For teleport classes (Kanna, Bishop, Lumi, Ice/Lightning):
+    step = teleport_step_factory(Key.TELEPORT)
+    
+    # For flash jump classes (most other classes):
+    step = flash_jump_step_factory(Key.FLASH_JUMP)
+    
+    # With custom vertical movement (Night Lord has Shadow Leap):
+    def shadow_leap_up():
+        time.sleep(0.5)
+        press(Key.SHADOW_LEAP, 1)
+        time.sleep(0.5)
+    
+    step = flash_jump_step_factory(
+        Key.FLASH_JUMP,
+        custom_vertical_up=shadow_leap_up
     )
+
+CONFIGURATION OPTIONS (pass to factory):
+    skill_distance=0.12      # How far the skill moves you (0-1 normalized)
+    walk_threshold=0.7       # Walk if distance < this * skill_distance
+    direction_hold=0.035     # How long to hold direction before skill
+    post_skill_delay=0.10    # Delay after skill for position update
+    teleport_presses=1       # For Kanna use 2
+    stage_fright_enabled=True  # Random delays for anti-detection
 
 Movement Types:
     - TELEPORT: Mage-style teleport (Kanna, Bishop, Lumi, Ice/Lightning)
@@ -66,6 +76,7 @@ class MovementConfig:
     
     # Flash jump-specific
     flash_jump_presses: int = 2         # Number of times to press flash jump key
+    flash_jump_gap: float = 0.0         # Gap between flash jump presses (0 = single press call)
     jump_before_flash: bool = False     # Press jump before flash jump
     
     # Vertical movement
@@ -207,7 +218,18 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
             if movement_config.jump_before_flash:
                 press(jump_key, 1)
                 time.sleep(0.03)
-            press(skill_key, movement_config.flash_jump_presses)
+            
+            # Flash jump with optional gap between presses (for VM reliability)
+            if movement_config.flash_jump_gap > 0:
+                # Separate presses with gap (more reliable in VM)
+                for i in range(movement_config.flash_jump_presses):
+                    press(skill_key, 1)
+                    if i < movement_config.flash_jump_presses - 1:
+                        time.sleep(movement_config.flash_jump_gap)
+            else:
+                # Single press call (standard)
+                press(skill_key, movement_config.flash_jump_presses)
+            
             time.sleep(movement_config.post_skill_delay)
     
     # Post-skill callback
@@ -299,23 +321,90 @@ def create_step_function(
 # Pre-built step functions for common classes
 # ============================================
 
-def teleport_step_factory(teleport_key: str, jump_key: str = 'space', **config_overrides) -> Callable:
+def teleport_step_factory(
+    teleport_key: str, 
+    jump_key: str = 'space',
+    custom_vertical_up: Optional[Callable] = None,
+    custom_vertical_down: Optional[Callable] = None,
+    **config_overrides
+) -> Callable:
     """
-    Quick factory for teleport classes.
+    Quick factory for teleport classes (Kanna, Bishop, Lumi, Ice/Lightning).
     
     Usage:
+        # Simple - uses defaults
         step = teleport_step_factory(Key.TELEPORT)
+        
+        # Kanna with double teleport press
+        step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
+    
+    Args:
+        teleport_key: Key to press for teleport skill
+        jump_key: Key to press for regular jump (default: 'space')
+        custom_vertical_up: Custom function for moving up
+        custom_vertical_down: Custom function for moving down  
+        **config_overrides: Any MovementConfig fields to override
     """
     cfg = MovementConfig(**{**TELEPORT_CONFIG.__dict__, **config_overrides})
-    return create_step_function(MovementType.TELEPORT, teleport_key, jump_key, cfg)
+    return create_step_function(
+        MovementType.TELEPORT, 
+        teleport_key, 
+        jump_key, 
+        cfg,
+        custom_vertical_up=custom_vertical_up,
+        custom_vertical_down=custom_vertical_down
+    )
 
 
-def flash_jump_step_factory(flash_jump_key: str, jump_key: str = 'space', **config_overrides) -> Callable:
+def flash_jump_step_factory(
+    flash_jump_key: str, 
+    jump_key: str = 'space',
+    custom_vertical_up: Optional[Callable] = None,
+    custom_vertical_down: Optional[Callable] = None,
+    **config_overrides
+) -> Callable:
     """
-    Quick factory for flash jump classes.
+    Quick factory for flash jump classes (most classes).
     
     Usage:
+        # Simple - uses defaults with stage fright
         step = flash_jump_step_factory(Key.FLASH_JUMP)
+        
+        # Night Lord with Shadow Leap for vertical
+        def shadow_leap_up():
+            time.sleep(0.5)
+            press(Key.SHADOW_LEAP, 1)
+            time.sleep(0.5)
+        
+        step = flash_jump_step_factory(
+            Key.FLASH_JUMP,
+            custom_vertical_up=shadow_leap_up
+        )
+        
+        # Paladin with Upper Charge for vertical
+        def upper_charge():
+            time.sleep(0.15)
+            press(Key.UPPER_CHARGE, 1)
+            time.sleep(1.5)
+        
+        step = flash_jump_step_factory(
+            Key.FLASH_JUMP,
+            custom_vertical_up=upper_charge
+        )
+    
+    Args:
+        flash_jump_key: Key to press for flash jump skill
+        jump_key: Key to press for regular jump (default: 'space')
+        custom_vertical_up: Custom function for moving up (e.g., Shadow Leap, Upper Charge)
+        custom_vertical_down: Custom function for moving down
+        **config_overrides: Any MovementConfig fields to override
     """
     cfg = MovementConfig(**{**FLASH_JUMP_CONFIG.__dict__, **config_overrides})
-    return create_step_function(MovementType.FLASH_JUMP, flash_jump_key, jump_key, cfg)
+    return create_step_function(
+        MovementType.FLASH_JUMP, 
+        flash_jump_key, 
+        jump_key, 
+        cfg,
+        custom_vertical_up=custom_vertical_up,
+        custom_vertical_down=custom_vertical_down
+    )
