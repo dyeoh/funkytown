@@ -1,38 +1,75 @@
+"""
+File Menu.
+
+Provides file operations:
+- New Routine: Create an empty routine
+- Save Routine: Save current routine to file
+- Load Command Book: Load a command book Python file
+- Load Routine: Load a routine CSV file
+
+Most options require a command book to be loaded first.
+"""
+
 import os
 import tkinter as tk
 from src.common import config, utils
-from src.gui.interfaces import MenuBarItem
+from src.gui.theme import Theme
 from tkinter.filedialog import askopenfilename, asksaveasfilename
 from tkinter.messagebox import askyesno
 
 
-class File(MenuBarItem):
+class File:
+    """
+    File menu for routine and command book management.
+    
+    Provides commands for loading and saving routines and command
+    books. Routine operations are disabled until a command book is loaded.
+    
+    Args:
+        parent: Parent dropdown menu (tk.Menu)
+        **kwargs: Additional arguments (unused)
+    """
+    
     def __init__(self, parent, **kwargs):
-        super().__init__(parent, 'File', **kwargs)
-        # parent.add_cascade(label='File', menu=self)
-
-        self.add_command(
+        self._menu = parent
+        
+        # Apply theme styling to the menu
+        Theme.apply_to_menu(parent)
+        
+        # New Routine - creates empty routine (requires command book)
+        parent.add_command(
             label='New Routine',
             command=utils.async_callback(self, File._new_routine),
             state=tk.DISABLED
         )
-        self.add_command(
+        
+        # Save Routine - save current routine to CSV (requires command book)
+        parent.add_command(
             label='Save Routine',
             command=utils.async_callback(self, File._save_routine),
             state=tk.DISABLED
         )
-        self.add_separator()
-        self.add_command(label='Load Command Book', command=utils.async_callback(self, File._load_commands))
-        self.add_command(
+        
+        parent.add_separator()
+        
+        # Load Command Book - always available
+        parent.add_command(
+            label='Load Command Book', 
+            command=utils.async_callback(self, File._load_commands)
+        )
+        
+        # Load Routine - load routine CSV (requires command book)
+        parent.add_command(
             label='Load Routine',
             command=utils.async_callback(self, File._load_routine),
             state=tk.DISABLED
         )
 
     def enable_routine_state(self):
-        self.entryconfig('New Routine', state=tk.NORMAL)
-        self.entryconfig('Save Routine', state=tk.NORMAL)
-        self.entryconfig('Load Routine', state=tk.NORMAL)
+        """Enable routine-related menu items after command book is loaded."""
+        self._menu.entryconfig('New Routine', state=tk.NORMAL)
+        self._menu.entryconfig('Save Routine', state=tk.NORMAL)
+        self._menu.entryconfig('Load Routine', state=tk.NORMAL)
 
     @staticmethod
     @utils.run_if_disabled('\n[!] Cannot create a new routine while Auto Maple is enabled')

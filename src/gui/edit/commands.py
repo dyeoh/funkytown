@@ -1,31 +1,71 @@
-import tkinter as tk
+"""
+Commands List for Edit Tab.
 
+Displays the list of Commands attached to the currently selected Point.
+Commands are actions that execute when the bot reaches a Point.
+"""
+
+import tkinter as tk
 from src.common import config
 from src.routine.components import Point
 from src.gui.interfaces import Frame
+from src.gui.theme import Theme
 
 
 class Commands(Frame):
+    """
+    List of Commands for the selected Point.
+    
+    Shows all Commands attached to the currently selected Point.
+    Selecting a Command updates the Editor panel.
+    
+    Args:
+        parent: Parent widget
+        **kwargs: Additional arguments passed to Frame
+    
+    Attributes:
+        listbox (tk.Listbox): The command list display
+    """
+    
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
 
+        # Header label
         self.label = tk.Label(self, text='Commands')
-        self.label.pack(fill='x', padx=5)
+        Theme.apply_to_label(self.label)
+        self.label.pack(fill='x', padx=Theme.PADDING['small'])
 
+        # Scrollbar
         self.scroll = tk.Scrollbar(self)
-        self.scroll.pack(side=tk.RIGHT, fill='y', pady=(0, 5))
+        Theme.apply_to_scrollbar(self.scroll)
+        self.scroll.pack(side=tk.RIGHT, fill='y', pady=(0, Theme.PADDING['small']))
 
-        self.listbox = tk.Listbox(self, width=25,
-                                  listvariable=parent.parent.commands_var,
-                                  exportselection=False,
-                                  activestyle='none',
-                                  yscrollcommand=self.scroll.set)
+        # Listbox with scaled width
+        listbox_width = Theme.DIMENSIONS.get('listbox_width', 25)
+        self.listbox = tk.Listbox(
+            self, 
+            width=listbox_width,
+            listvariable=parent.parent.commands_var,
+            exportselection=False,
+            activestyle='none',
+            yscrollcommand=self.scroll.set
+        )
+        Theme.apply_to_listbox(self.listbox)
+        
+        # Disable arrow key navigation
         self.listbox.bind('<Up>', lambda e: 'break')
         self.listbox.bind('<Down>', lambda e: 'break')
         self.listbox.bind('<Left>', lambda e: 'break')
         self.listbox.bind('<Right>', lambda e: 'break')
         self.bind_select()
-        self.listbox.pack(side=tk.LEFT, expand=True, fill='both', padx=(5, 0), pady=(0, 5))
+        
+        self.listbox.pack(
+            side=tk.LEFT, 
+            expand=True, 
+            fill='both', 
+            padx=(Theme.PADDING['small'], 0), 
+            pady=(0, Theme.PADDING['small'])
+        )
 
         self.scroll.config(command=self.listbox.yview)
 
