@@ -126,6 +126,10 @@ class Bot(Configurable):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
         Uses adaptive timing for reliable interaction on all systems.
+        
+        Safety features:
+        - Verifies position after adjust to detect edge falls
+        - Re-attempts adjust if position drifted significantly
         :return:        None
         """
         move = self.command_book['move']
@@ -135,7 +139,28 @@ class Bot(Configurable):
         adaptive_sleep(0.3, min_time=0.2, max_time=0.6)
         
         adjust = self.command_book['adjust']
-        adjust(*self.rune_pos).execute()
+        
+        # Try adjust up to 2 times in case of edge issues
+        for attempt in range(2):
+            pre_adjust_y = config.player_pos[1]
+            adjust(*self.rune_pos).execute()
+            post_adjust_y = config.player_pos[1]
+            
+            # Check if we fell off an edge (significant Y change)
+            y_drift = abs(post_adjust_y - pre_adjust_y)
+            x_error = abs(config.player_pos[0] - self.rune_pos[0])
+            
+            if y_drift > 0.05:  # Significant Y change indicates fall
+                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), re-attempting...")
+                # Move back to rune position
+                move(*self.rune_pos).execute()
+                adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
+                continue
+            elif x_error > 0.02:  # X position still off
+                print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
+                continue
+            else:
+                break  # Position looks good
         
         # Adaptive wait before interact
         adaptive_sleep(0.5, min_time=0.3, max_time=1.0)

@@ -296,6 +296,11 @@ class Adjust(Command):
     Fine-tunes player position using small movements.
     Uses adaptive timing to handle both fast systems and laggy VMs.
     
+    Features:
+    - Edge detection: Stops immediately if Y position changes (fell off platform)
+    - Deceleration: Uses shorter steps when close to target
+    - Acceleration compensation: Accounts for character momentum
+    
     Command books can override:
     - _move_up(): How to move upward (rope, teleport, etc.)
     - _move_down(): How to move downward (drop, teleport, etc.)
@@ -327,64 +332,134 @@ class Adjust(Command):
     # Learned walk speed (normalized units per second) - calibrated over time
     _walk_speed = 0.15  # Default estimate, updated during runtime
     
+    # Edge safety margin - stop this far from where we detect edge risk
+    _edge_safety_margin = 0.008
+
     def _micro_walk(self, direction, target_x):
         """
-        Hybrid approach: smooth human-like hold, then precise finish.
-        - Phase 1: Smooth hold for ~70% of distance (no polling)
-        - Phase 2: Precise polling for final approach
+        Precision walking with edge awareness and deceleration.
+        
+        Uses a three-phase approach:
+        - Phase 1: Smooth hold for ~50% of distance (far from target)
+        - Phase 2: Tap-and-check for next ~40% (approaching)
+        - Phase 3: Micro-taps for final ~10% (precision finish)
+        
+        Edge detection: Immediately stops if Y position changes significantly,
+        indicating the character fell or jumped off the platform.
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
         start_x = config.player_pos[0]
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # PHASE 1: Smooth hold for bulk of the distance (stop at ~70% to leave room for precision)
-        if distance > 0.03:  # Only do smooth phase if far enough
-            smooth_distance = distance * 0.70
+        # Define distance thresholds for each phase
+        SMOOTH_THRESHOLD = 0.05    # Use smooth phase only if > this distance
+        TAP_THRESHOLD = 0.025      # Use tap phase if > this distance
+        MICRO_THRESHOLD = threshold  # Use micro-taps if <= tap threshold
+        
+        # Edge detection threshold - if Y changes by this much, we fell
+        EDGE_Y_THRESHOLD = 0.012
+        
+        def check_edge():
+            """Returns True if we've fallen off an edge."""
+            return abs(config.player_pos[1] - start_y) > EDGE_Y_THRESHOLD
+        
+        # =================================================================
+        # PHASE 1: Smooth hold for bulk movement (only if far enough)
+        # Stop at 50% to leave room for deceleration
+        # =================================================================
+        if distance > SMOOTH_THRESHOLD:
+            smooth_distance = distance * 0.50  # Only cover 50% in smooth phase
             estimated_time = smooth_distance / Adjust._walk_speed
-            estimated_time = max(0.04, min(1.0, estimated_time))
+            estimated_time = max(0.03, min(0.8, estimated_time))
             
             key_down(direction)
-            time.sleep(estimated_time)
+            
+            # Poll during smooth phase for early edge detection
+            poll_count = int(estimated_time / 0.015)  # Poll every 15ms
+            for _ in range(max(1, poll_count)):
+                time.sleep(0.015)
+                if check_edge():
+                    key_up(direction)
+                    print(f"  ⚠ Edge detected during smooth phase!")
+                    return
+            
             key_up(direction)
-            time.sleep(0.02)
+            time.sleep(0.015)  # Brief pause for position update
             
             # Update speed estimate from smooth phase
             phase1_end_x = config.player_pos[0]
             phase1_distance = abs(phase1_end_x - start_x)
-            if phase1_distance > 0.005 and estimated_time > 0.03:
-                measured_speed = phase1_distance / estimated_time
-                Adjust._walk_speed = Adjust._walk_speed * 0.8 + measured_speed * 0.2
+            actual_time = poll_count * 0.015
+            if phase1_distance > 0.005 and actual_time > 0.02:
+                measured_speed = phase1_distance / actual_time
+                # Weighted average with more weight on recent measurements
+                Adjust._walk_speed = Adjust._walk_speed * 0.7 + measured_speed * 0.3
                 Adjust._walk_speed = max(0.08, min(0.35, Adjust._walk_speed))
         
-        # PHASE 2: Precise polling for final approach
+        # =================================================================
+        # PHASE 2: Tap-and-check for controlled approach
+        # Short taps with position checking between each
+        # =================================================================
         current_x = config.player_pos[0]
         d_x = target_x - current_x
         remaining = abs(d_x)
         
-        if remaining > threshold:
-            # Check direction still correct
-            if (direction == 'left' and d_x < 0) or (direction == 'right' and d_x > 0):
-                key_down(direction)
-                
-                for _ in range(50):  # Max 50 polls (~1.5s)
-                    time.sleep(0.03)
-                    
-                    current_x = config.player_pos[0]
-                    current_y = config.player_pos[1]
-                    d_x = target_x - current_x
-                    
-                    # Edge detection
-                    if abs(current_y - start_y) > 0.015:
-                        break
-                    
-                    # Reached or passed target
-                    if direction == 'left' and d_x >= -threshold:
-                        break
-                    if direction == 'right' and d_x <= threshold:
-                        break
-                
-                key_up(direction)
+        while remaining > TAP_THRESHOLD:
+            # Verify direction is still correct (in case we overshot)
+            if (direction == 'left' and d_x > 0) or (direction == 'right' and d_x < 0):
+                break  # We've passed the target
+            
+            # Calculate tap duration based on remaining distance
+            # Shorter taps as we get closer
+            tap_time = min(0.06, remaining / Adjust._walk_speed * 0.4)
+            tap_time = max(0.025, tap_time)
+            
+            key_down(direction)
+            time.sleep(tap_time)
+            key_up(direction)
+            time.sleep(0.02)  # Let position update
+            
+            # Check for edge
+            if check_edge():
+                print(f"  ⚠ Edge detected during tap phase!")
+                return
+            
+            # Update remaining distance
+            current_x = config.player_pos[0]
+            d_x = target_x - current_x
+            remaining = abs(d_x)
+        
+        # =================================================================
+        # PHASE 3: Micro-taps for precision finish
+        # Very short taps with immediate position feedback
+        # =================================================================
+        micro_attempts = 0
+        max_micro_attempts = 15  # Prevent infinite loop
+        
+        while remaining > threshold and micro_attempts < max_micro_attempts:
+            # Verify direction
+            if (direction == 'left' and d_x > 0) or (direction == 'right' and d_x < 0):
+                break
+            
+            # Very short tap - just enough to move a tiny bit
+            micro_time = 0.012 + (remaining * 0.5)  # Scale with distance
+            micro_time = max(0.010, min(0.030, micro_time))
+            
+            key_down(direction)
+            time.sleep(micro_time)
+            key_up(direction)
+            time.sleep(0.015)
+            
+            # Check for edge
+            if check_edge():
+                print(f"  ⚠ Edge detected during micro phase!")
+                return
+            
+            current_x = config.player_pos[0]
+            d_x = target_x - current_x
+            remaining = abs(d_x)
+            micro_attempts += 1
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
