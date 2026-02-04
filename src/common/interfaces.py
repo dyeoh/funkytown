@@ -43,3 +43,5 @@ class Configurable:
             os.makedirs(self.DIRECTORY)
         with open(path, 'wb') as file:
             pickle.dump(self.config, file)
+            file.flush()
+            os.fsync(file.fileno())  # Force write to disk (important for VMs)
