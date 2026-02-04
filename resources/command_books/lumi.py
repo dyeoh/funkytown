@@ -57,24 +57,51 @@ class Key:
 #########################
 #       Commands        #
 #########################
+
+# Luminous teleport distance (approximate, in normalized screen units)
+TELEPORT_DISTANCE = 0.12
+
 def step(direction, target):
     """
     Performs one movement step in the given DIRECTION towards TARGET.
-    Should not press any arrow keys, as those are handled by Auto Maple.
+    Uses teleport for longer distances, walks for short distances to avoid overshooting.
     """
-
-    num_presses = 1
-    if direction == 'up' or direction == 'down':
-        num_presses = 1
-    # if config.stage_fright and direction != 'up' and utils.bernoulli(0.75):
-    #     time.sleep(utils.rand_float(0.1, 0.3))
+    d_x = target[0] - config.player_pos[0]
     d_y = target[1] - config.player_pos[1]
-    if abs(d_y) > settings.move_tolerance * 1.5:
-        if direction == 'down':
-            press(Key.JUMP, 3)
-        elif direction == 'up':
+    
+    # HORIZONTAL MOVEMENT
+    if direction in ['left', 'right']:
+        horizontal_dist = abs(d_x)
+        
+        # Short distance: WALK instead of teleport to avoid overshooting
+        if horizontal_dist < TELEPORT_DISTANCE * 0.7:
+            time.sleep(0.15)
+        else:
+            # Long distance: Use teleport
+            key_down(direction)
+            time.sleep(0.035)
+            press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
+            key_up(direction)
+            time.sleep(0.1)
+    
+    # VERTICAL MOVEMENT
+    elif direction == 'up':
+        if abs(d_y) > settings.move_tolerance * 1.5:
             press(Key.JUMP, 1)
-    press(Key.TELEPORT, num_presses)
+        key_down('up')
+        time.sleep(0.035)
+        press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
+        key_up('up')
+        time.sleep(0.1)
+    
+    elif direction == 'down':
+        if abs(d_y) > settings.move_tolerance * 1.5:
+            press(Key.JUMP, 3)
+        key_down('down')
+        time.sleep(0.035)
+        press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
+        key_up('down')
+        time.sleep(0.1)
 
 
 class Adjust(BaseAdjust):

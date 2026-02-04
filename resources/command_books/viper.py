@@ -64,27 +64,31 @@ class Key:
 #       Commands        #
 ######################## # d
 
+# Flash jump distance (approximate, in normalized screen units)
+FLASH_JUMP_DISTANCE = 0.15
+
 def step(direction, target):
     """
     Performs one movement step in the given DIRECTION towards TARGET.
-    Should not press any arrow keys, as those are handled by Auto Maple.
+    Uses flash jump for longer distances, walks for short distances to avoid overshooting.
     """
-
-    num_presses = 2
-    if direction == 'up' or direction == 'down':
-        num_presses = 1
-    # if config.stage_fright and direction != 'up' \
-    #     and utils.bernoulli(0.75):
-    #     time.sleep(utils.rand_float(0.075, 0.1))
-    d_y = target[1] - config.player_pos[1]
     d_x = target[0] - config.player_pos[0]
+    d_y = target[1] - config.player_pos[1]
+    
+    # Handle vertical movement
     if abs(d_y) > settings.move_tolerance * 1.5:
         if direction == 'down':
             press(Key.JUMP, 3)
         elif direction == 'up':
             press(Key.JUMP, 1)
-    if abs(d_x) > 0.05:
-        press(Key.FLASH_JUMP, num_presses)
+    
+    # Handle horizontal movement - only flash jump if distance is large enough
+    if direction in ['left', 'right']:
+        if abs(d_x) > FLASH_JUMP_DISTANCE * 0.6:  # ~0.09 threshold
+            press(Key.FLASH_JUMP, 2)
+        else:
+            # Short distance - just walk
+            time.sleep(0.15)
 
 
 class Adjust(BaseAdjust):
