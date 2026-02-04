@@ -328,6 +328,9 @@ class Adjust(Command):
             time.sleep(poll_interval)
         return False
 
+    # Track edge hits for smarter recovery
+    _edge_hit_count = 0
+    
     def _micro_walk(self, direction, target_x):
         """
         Smooth walking with real-time edge detection.
@@ -337,18 +340,31 @@ class Adjust(Command):
         2. Detect if we've fallen off an edge (Y changed)
         3. Stop before overshooting
         
-        No stuttering - just hold and release at the right moment.
+        Returns:
+            True if edge was hit (fell off), False if reached target normally
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
         start_x = config.player_pos[0]
         start_y = config.player_pos[1]
+        distance = abs(target_x - start_x)
         
         # Edge detection - if Y changes by this much, we fell
-        EDGE_Y_THRESHOLD = 0.01
+        EDGE_Y_THRESHOLD = 0.008
         
-        # Calculate stopping distance to account for momentum/deceleration
-        # Character continues moving slightly after key release
-        STOPPING_BUFFER = 0.005
+        # Be more conservative if we've hit edges before
+        if Adjust._edge_hit_count > 0:
+            # Use shorter, safer movements after edge hits
+            max_distance = 0.03  # Limit how far we walk in one go
+            if distance > max_distance:
+                if direction == 'left':
+                    target_x = start_x - max_distance
+                else:
+                    target_x = start_x + max_distance
+                distance = max_distance
+                print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
+        
+        # Calculate stopping distance to account for momentum
+        STOPPING_BUFFER = 0.003
         
         # Effective target accounts for stopping distance
         if direction == 'left':
@@ -357,11 +373,12 @@ class Adjust(Command):
             effective_target = target_x - STOPPING_BUFFER
         
         key_down(direction)
+        edge_hit = False
         
-        # Poll rapidly while walking - check position every ~8ms
-        max_iterations = 200  # ~1.6 seconds max walk time
-        for _ in range(max_iterations):
-            time.sleep(0.008)
+        # Poll rapidly while walking - check position every ~6ms for faster response
+        max_iterations = 250  # ~1.5 seconds max walk time
+        for i in range(max_iterations):
+            time.sleep(0.006)
             
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
@@ -369,8 +386,9 @@ class Adjust(Command):
             # EDGE CHECK: Did we fall off?
             if abs(current_y - start_y) > EDGE_Y_THRESHOLD:
                 key_up(direction)
-                print(f"  ⚠ Edge detected! Y changed from {start_y:.4f} to {current_y:.4f}")
-                return
+                Adjust._edge_hit_count += 1
+                print(f"  ⚠ Edge detected! Y changed from {start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
+                return True  # Edge was hit
             
             # POSITION CHECK: Have we reached or passed the target?
             if direction == 'left':
@@ -383,12 +401,16 @@ class Adjust(Command):
         key_up(direction)
         
         # Brief settle time for position to update
-        time.sleep(0.02)
+        time.sleep(0.015)
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
         final_error = abs(end_x - target_x)
         print(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (moved {actual_distance:.4f}, error {final_error:.4f})")
+        
+        # Reset edge count on successful walk
+        Adjust._edge_hit_count = max(0, Adjust._edge_hit_count - 1)
+        return False  # No edge hit
 
     def _move_up(self):
         """
@@ -413,8 +435,12 @@ class Adjust(Command):
         counter = self.max_steps
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
+        edge_hits = 0  # Track consecutive edge hits
         
         print(f"[Adjust] Target: {self.target}, Current: {config.player_pos}, Error: {error:.4f}")
+        
+        # Reset edge hit counter at start of adjust
+        Adjust._edge_hit_count = 0
         
         # Wait for initial position to be accurate
         time.sleep(timing.get('input_registration'))
@@ -427,8 +453,18 @@ class Adjust(Command):
             # This ensures we walk to the rune's X position before using rope/teleport
             if abs(d_x) > threshold:
                 direction = 'left' if d_x < 0 else 'right'
-                self._micro_walk(direction, self.target[0])
+                hit_edge = self._micro_walk(direction, self.target[0])
                 counter -= 1
+                
+                if hit_edge:
+                    edge_hits += 1
+                    # If we hit 3+ edges, abort - the target is likely unreachable from this direction
+                    if edge_hits >= 3:
+                        print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
+                        break
+                else:
+                    edge_hits = 0  # Reset on successful walk
+                    
             # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
             elif abs(d_y) > threshold:
                 last_pos = config.player_pos
@@ -445,13 +481,14 @@ class Adjust(Command):
                 counter -= 1
                 print(f" → {config.player_pos[1]:.4f}")
                 
-                # After vertical movement (especially teleport), re-check X position
-                # Teleports can cause horizontal displacement, so we need to correct X again
+                # After vertical movement, re-check X position
                 d_x = self.target[0] - config.player_pos[0]
                 if abs(d_x) > threshold and counter > 0:
                     direction = 'left' if d_x < 0 else 'right'
-                    self._micro_walk(direction, self.target[0])
+                    hit_edge = self._micro_walk(direction, self.target[0])
                     counter -= 1
+                    if hit_edge:
+                        edge_hits += 1
             else:
                 # Both X and Y are within tolerance, we're done
                 break

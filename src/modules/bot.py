@@ -140,26 +140,32 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
-        # Try adjust up to 2 times in case of edge issues
-        for attempt in range(2):
-            pre_adjust_y = config.player_pos[1]
+        # Try adjust up to 3 times in case of edge issues
+        for attempt in range(3):
+            pre_adjust_pos = config.player_pos
             adjust(*self.rune_pos).execute()
-            post_adjust_y = config.player_pos[1]
+            post_adjust_pos = config.player_pos
             
-            # Check if we fell off an edge (significant Y change)
-            y_drift = abs(post_adjust_y - pre_adjust_y)
-            x_error = abs(config.player_pos[0] - self.rune_pos[0])
+            # Check if we fell off an edge (Y change indicates fall)
+            y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
+            x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
+            y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
             
-            if y_drift > 0.05:  # Significant Y change indicates fall
-                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), re-attempting...")
-                # Move back to rune position
+            if y_drift > 0.025:  # Y changed significantly - likely fell
+                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), moving back...")
+                move(*self.rune_pos).execute()
+                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+                continue
+            elif y_error > 0.03:  # Not on the right Y level
+                print(f"[Rune] Wrong Y level (error: {y_error:.3f}), moving back...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
                 continue
-            elif x_error > 0.02:  # X position still off
+            elif x_error > 0.015:  # X position still off
                 print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
                 continue
             else:
+                print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
                 break  # Position looks good
         
         # Adaptive wait before interact
