@@ -390,7 +390,7 @@ class Adjust(Command):
         
         end_pos = config.player_pos
         distance_moved = abs(end_pos[0] - start_pos[0])
-        print(f"  [Adjust] Walked {direction}: {start_pos[0]:.4f} -> {end_pos[0]:.4f} (moved {distance_moved:.4f})")
+        print(f"  Walk {direction}: {start_pos[0]:.4f} → {end_pos[0]:.4f} (Δ{distance_moved:.4f})")
 
     def _move_up(self):
         """
@@ -416,7 +416,7 @@ class Adjust(Command):
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
         
-        print(f"[Adjust] Starting: target={self.target}, current={config.player_pos}, error={error:.4f}, threshold={threshold:.4f}")
+        print(f"[Adjust] Target: {self.target}, Current: {config.player_pos}, Error: {error:.4f}")
         
         # Wait for initial position to be accurate
         time.sleep(timing.get('input_registration'))
@@ -424,8 +424,6 @@ class Adjust(Command):
         while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
             d_x = self.target[0] - config.player_pos[0]
             d_y = self.target[1] - config.player_pos[1]
-            
-            print(f"  [Adjust] Step {self.max_steps - counter + 1}: d_x={d_x:.4f}, d_y={d_y:.4f}, pos={config.player_pos}")
             
             # PRIORITY 1: Always adjust X (horizontal) first before vertical
             # This ensures we walk to the rune's X position before using rope/teleport
@@ -436,7 +434,7 @@ class Adjust(Command):
             # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
             elif abs(d_y) > threshold:
                 last_pos = config.player_pos
-                print(f"  [Adjust] Moving {'up' if d_y < 0 else 'down'} from {last_pos}")
+                print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
                 if d_y < 0:
                     self._move_up()
                     # Adaptive wait for vertical movement
@@ -447,13 +445,12 @@ class Adjust(Command):
                     self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
                     adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
                 counter -= 1
-                print(f"  [Adjust] After vertical move: pos={config.player_pos}")
+                print(f" → {config.player_pos[1]:.4f}")
                 
                 # After vertical movement (especially teleport), re-check X position
                 # Teleports can cause horizontal displacement, so we need to correct X again
                 d_x = self.target[0] - config.player_pos[0]
                 if abs(d_x) > threshold and counter > 0:
-                    print(f"  [Adjust] Post-teleport X correction needed: d_x={d_x:.4f}")
                     direction = 'left' if d_x < 0 else 'right'
                     self._micro_walk(direction, self.target[0])
                     counter -= 1
@@ -466,7 +463,8 @@ class Adjust(Command):
             error = utils.distance(config.player_pos, self.target)
         
         final_error = utils.distance(config.player_pos, self.target)
-        print(f"[Adjust] Finished: final_pos={config.player_pos}, final_error={final_error:.4f}, steps_used={self.max_steps - counter}")
+        status = '✓' if final_error <= settings.adjust_tolerance else '✗'
+        print(f"[Adjust] {status} Final: {config.player_pos}, Error: {final_error:.4f}, Steps: {self.max_steps - counter}/{self.max_steps}")
 
 
 def step(direction, target):
