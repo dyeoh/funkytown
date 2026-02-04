@@ -390,8 +390,12 @@ class Listener(Configurable):
             )
             operational_click(target, button='left')
             time.sleep(1)
+            # Get twin coupons count to offset pet positions
+            twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
+            # Pets are stored after twin coupons, so start from slot (twin_coupons)
             for i in range(3):
-                interception.move_to(target[0] - 550 + (i * 50), target[1] + 125)
+                slot_index = twin_coupons + i
+                interception.move_to(target[0] - 550 + (slot_index * 50), target[1] + 125)
                 interception.left_click(2)
                 time.sleep(2.3)
             time.sleep(1)
