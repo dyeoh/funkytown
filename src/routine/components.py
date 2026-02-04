@@ -329,42 +329,65 @@ class Adjust(Command):
     
     def _micro_walk(self, direction, target_x):
         """
-        Perform a smooth human-like walk by holding direction for estimated duration.
-        No polling during walk - just smooth key hold and release.
+        Hybrid approach: smooth human-like hold, then precise finish.
+        - Phase 1: Smooth hold for ~70% of distance (no polling)
+        - Phase 2: Precise polling for final approach
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
         start_x = config.player_pos[0]
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Estimate walk duration based on learned speed
-        # Hold for slightly less time (85%) to account for momentum
-        estimated_time = (distance / Adjust._walk_speed) * 0.85
-        estimated_time = max(0.05, min(1.2, estimated_time))  # Clamp 50ms - 1.2s
+        # PHASE 1: Smooth hold for bulk of the distance (stop at ~70% to leave room for precision)
+        if distance > 0.03:  # Only do smooth phase if far enough
+            smooth_distance = distance * 0.70
+            estimated_time = smooth_distance / Adjust._walk_speed
+            estimated_time = max(0.04, min(1.0, estimated_time))
+            
+            key_down(direction)
+            time.sleep(estimated_time)
+            key_up(direction)
+            time.sleep(0.02)
+            
+            # Update speed estimate from smooth phase
+            phase1_end_x = config.player_pos[0]
+            phase1_distance = abs(phase1_end_x - start_x)
+            if phase1_distance > 0.005 and estimated_time > 0.03:
+                measured_speed = phase1_distance / estimated_time
+                Adjust._walk_speed = Adjust._walk_speed * 0.8 + measured_speed * 0.2
+                Adjust._walk_speed = max(0.08, min(0.35, Adjust._walk_speed))
         
-        # Single smooth key hold - no polling, just like a human
-        key_down(direction)
-        time.sleep(estimated_time)
-        key_up(direction)
+        # PHASE 2: Precise polling for final approach
+        current_x = config.player_pos[0]
+        d_x = target_x - current_x
+        remaining = abs(d_x)
         
-        # Brief moment for position to settle
-        time.sleep(0.025)
+        if remaining > threshold:
+            # Check direction still correct
+            if (direction == 'left' and d_x < 0) or (direction == 'right' and d_x > 0):
+                key_down(direction)
+                
+                for _ in range(50):  # Max 50 polls (~1.5s)
+                    time.sleep(0.03)
+                    
+                    current_x = config.player_pos[0]
+                    current_y = config.player_pos[1]
+                    d_x = target_x - current_x
+                    
+                    # Edge detection
+                    if abs(current_y - start_y) > 0.015:
+                        break
+                    
+                    # Reached or passed target
+                    if direction == 'left' and d_x >= -threshold:
+                        break
+                    if direction == 'right' and d_x <= threshold:
+                        break
+                
+                key_up(direction)
         
-        # Check result and update speed estimate
         end_x = config.player_pos[0]
-        end_y = config.player_pos[1]
         actual_distance = abs(end_x - start_x)
-        
-        # Edge detection - if Y changed significantly, we fell
-        if abs(end_y - start_y) > 0.015:
-            print(f"  [Adjust] Edge detected!")
-        
-        # Update walk speed estimate using exponential moving average
-        if actual_distance > 0.005 and estimated_time > 0.03:
-            measured_speed = actual_distance / estimated_time
-            Adjust._walk_speed = Adjust._walk_speed * 0.7 + measured_speed * 0.3
-            Adjust._walk_speed = max(0.08, min(0.35, Adjust._walk_speed))
-        
         print(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (Δ{actual_distance:.4f})")
 
     def _move_up(self):
