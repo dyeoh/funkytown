@@ -8,10 +8,15 @@ from src.modules.listener import Listener
 from src.modules.travel import travel_henesys, travel_to_bookmark
 from src.common import config, utils
 from src.common.bot_state import BotState
+from src.common.timing import timing, adaptive_sleep
 import time
 import os
 import cv2
-from src.common.templates import REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE, WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE
+from src.common.templates import (
+    REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE,
+    WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
+    thresholds
+)
 import pygame
 import threading
 import numpy as np
@@ -70,20 +75,36 @@ class Notifier(Configurable):
         self.ready = True
         prev_others = 0
         rune_start_time = time.time()
+        
+        # Frame skip counter for less critical checks (CPU optimization)
+        frame_counter = 0
+        
         while True:
             if config.state_manager.is_active():
                 frame = config.capture.frame
-                height, width, _ = frame.shape
-                minimap = config.capture.minimap['minimap']
+                if frame is None:
+                    time.sleep(0.05)
+                    continue
+                    
+                height, width = frame.shape[:2]
+                minimap = config.capture.minimap.get('minimap')
+                if minimap is None:
+                    time.sleep(0.05)
+                    continue
                 
                 # Cache settings once per iteration to avoid repeated GUI access
                 auto_settings = config.gui.settings.auto
                 
                 # Pre-compute grayscale once per iteration (major optimization)
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                
+                # Increment frame counter for periodic checks
+                frame_counter += 1
 
-                # Check for revive template first (before black screen detection to avoid false triggers)
-                revive = utils.multi_match(frame, REVIVE_TEMPLATE, threshold=0.75, gray=gray)
+                # Check for revive template (center of screen - use ROI)
+                # Revive dialog appears in center, so check center region only
+                center_region = (height//4, 3*height//4, width//4, 3*width//4)
+                revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region, threshold=thresholds.REVIVE, gray=gray)
                 #Character is dead
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
@@ -92,7 +113,7 @@ class Notifier(Configurable):
                     # Close any open windows (including ardent window) if they exist
                     release_all_keys()
                     # Only press ESC if ardent window is actually open to avoid opening menu
-                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=0.75)
+                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=thresholds.ARDENT_BUTTON)
                     if ardent_window:
                         press('esc', 2, down_time=0.2)
                         time.sleep(0.3)
@@ -215,29 +236,32 @@ class Notifier(Configurable):
                             config.ardent.reset_timer()
                             Listener.toggle_enabled()
 
-                #Check for unable to CC message
-                unable_cc = utils.multi_match(frame, UNABLE_CC_TEMPLATE, threshold=0.5, gray=gray)
-                if(len(unable_cc)> 0):
-                    press('esc', 1, down_time=0.4)
+                #Check for unable to CC message (only check every 3rd frame - not critical)
+                if frame_counter % 3 == 0:
+                    # CC message appears in center
+                    unable_cc = utils.multi_match_roi(frame, UNABLE_CC_TEMPLATE, 'bottom_half', threshold=thresholds.UNABLE_CC, gray=gray)
+                    if len(unable_cc) > 0:
+                        press('esc', 1, down_time=0.4)
                 
-                #Check for end chat template
-                end_chat = utils.multi_match(frame, END_CHAT_TEMPLATE, threshold=0.75, gray=gray)
-                if len(end_chat) > 0:
-                    end_chat_pos = min(end_chat, key=lambda p: p[0])
-                    target = (
-                        round(end_chat_pos[0] + config.capture.window['left']),
-                        round(end_chat_pos[1] + config.capture.window['top'])
-                    )
-                    click(target, button='left')
-                    time.sleep(0.2)
-                    click(target, button='left')
-                    time.sleep(0.2)
-                    click((target[0] + 350, target[1]), button='left')
-                    time.sleep(5)
+                #Check for end chat template (only check every 5th frame - rare event)
+                if frame_counter % 5 == 0:
+                    end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half', threshold=thresholds.END_CHAT, gray=gray)
+                    if len(end_chat) > 0:
+                        end_chat_pos = min(end_chat, key=lambda p: p[0])
+                        target = (
+                            round(end_chat_pos[0] + config.capture.window['left']),
+                            round(end_chat_pos[1] + config.capture.window['top'])
+                        )
+                        click(target, button='left')
+                        time.sleep(0.2)
+                        click(target, button='left')
+                        time.sleep(0.2)
+                        click((target[0] + 350, target[1]), button='left')
+                        time.sleep(5)
 
-                # Check for other players entering the map
+                # Check for other players entering the map (every frame - important for safety)
                 filtered = utils.filter_color(minimap, OTHER_RANGES)
-                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=0.5))
+                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=thresholds.OTHER_PLAYER))
                 config.stage_fright = others > 0
 
                 auto_cc = auto_settings.auto_cc.get()
@@ -258,7 +282,7 @@ class Notifier(Configurable):
                         prev_others = others
                 
 
-                # Check for rune
+                # Check for rune (every frame - important)
                 now = time.time()
                 if not config.bot.rune_active:
                     filtered = utils.filter_color(minimap, RUNE_RANGES)
@@ -317,13 +341,21 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def wait_black_screen(timeout=30):
+def wait_black_screen(timeout=None):
     """
     Waits for the black screen to clear.
-    :param timeout:     Maximum seconds to wait before giving up.
+    Uses adaptive timing based on system performance.
+    
+    :param timeout:     Maximum seconds to wait before giving up. Uses adaptive default if None.
     :return:            True if map loaded, False if timed out.
     """
+    if timeout is None:
+        # Adaptive timeout based on system performance
+        timeout = timing.get('teleport_wait') * 4
+        timeout = max(15, min(60, timeout))
+    
     start_time = time.time()
+    poll_interval = timing.get('frame_stabilize')
     
     while True:
         # Check for timeout
@@ -333,7 +365,7 @@ def wait_black_screen(timeout=30):
             
         frame = config.capture.frame
         if frame is None:
-            time.sleep(0.1)
+            time.sleep(poll_interval)
             continue
             
         height, width = frame.shape[:2]
@@ -341,4 +373,4 @@ def wait_black_screen(timeout=30):
         if np.count_nonzero(gray < 15) / height / width < 0.05:
             return True
         
-        time.sleep(0.1)  # Prevent CPU spinning
+        time.sleep(poll_interval)  # Adaptive polling

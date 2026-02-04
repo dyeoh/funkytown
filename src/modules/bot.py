@@ -18,6 +18,7 @@ from ctypes import wintypes
 
 from src.modules.notifier import wait_black_screen
 from src.common import config, utils
+from src.common.timing import timing, adaptive_sleep
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
@@ -117,22 +118,32 @@ class Bot(Configurable):
                 element.execute()
                 config.routine.step()
             else:
-                time.sleep(0.01)
+                # Use adaptive sleep when idle to reduce CPU usage appropriately
+                time.sleep(timing.get('position_update'))
 
     @utils.run_if_enabled
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
+        Uses adaptive timing for reliable interaction on all systems.
         :return:        None
         """
-
         move = self.command_book['move']
         move(*self.rune_pos).execute()
-        time.sleep(0.4)
+        
+        # Adaptive wait after move
+        adaptive_sleep(0.3, min_time=0.2, max_time=0.6)
+        
         adjust = self.command_book['adjust']
         adjust(*self.rune_pos).execute()
-        time.sleep(0.7)
-        press(self.config['Interact'], 1, down_time=0.4)
+        
+        # Adaptive wait before interact
+        adaptive_sleep(0.5, min_time=0.3, max_time=1.0)
+        
+        # Hold interact key longer on slower systems
+        interact_time = timing.get('key_down') * 5
+        interact_time = max(0.3, min(0.6, interact_time))
+        press(self.config['Interact'], 1, down_time=interact_time)
 
         print('\nSolving rune:')
         for _ in range(2):    # Try up to 2 times to solve the rune
@@ -141,10 +152,15 @@ class Bot(Configurable):
             if len(directions) == 4:
                 print('Solution found, entering result')
                 for arrow in directions:
-                    press(arrow, 1, down_time=0.1)
-                time.sleep(1)
+                    # Adaptive arrow key press timing
+                    arrow_time = timing.get('key_down') * 1.5
+                    press(arrow, 1, down_time=max(0.08, min(0.15, arrow_time)))
+                
+                # Wait for rune animation with adaptive timing
+                adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
+                
                 for _ in range(3):
-                    time.sleep(0.3)
+                    adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
                     frame = config.capture.frame
                     rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
                                                     RUNE_BUFF_TEMPLATE,

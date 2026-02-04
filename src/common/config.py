@@ -1,58 +1,69 @@
 """A collection of variables shared across multiple modules."""
 
+from typing import Optional, Tuple, List, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.routine.routine import Routine
+    from src.routine.layout import Layout
+    from src.modules.bot import Bot
+    from src.modules.ardent import ArdentManager
+    from src.modules.capture import Capture
+    from src.modules.listener import Listener
+    from src.modules.gui import GUI
+
 from src.common.bot_state import BotState, BotStateManager
 
 #########################
 #       Constants       #
 #########################
-RESOURCES_DIR = 'resources'
+RESOURCES_DIR: str = 'resources'
 
 
 #################################
 #       Global Variables        #
 #################################
 # The player's position relative to the minimap
-player_pos = (0, 0)
+player_pos: Tuple[float, float] = (0, 0)
 
 # Describes whether the main bot loop is currently running or not
-enabled = False
+enabled: bool = False
 
 # If there is another player in the map, Auto Maple will purposely make random human-like mistakes
-stage_fright = False
+stage_fright: bool = False
 
 # Represents the current shortest path that the bot is taking
-path = []
+path: List[Tuple[float, float]] = []
 
-#Current Preset
-current_preset = None
+# Current Preset
+current_preset: Optional[int] = None
 
 
 #############################
 #       Shared Modules      #
 #############################
 # A Routine object that manages the 'machine code' of the current routine
-routine = None
+routine: Optional['Routine'] = None
 
 # Stores the Layout object associated with the current routine
-layout = None
+layout: Optional['Layout'] = None
 
 # Shares the main bot loop
-bot = None
+bot: Optional['Bot'] = None
 
 # Shares the ardent manager
-ardent = None
+ardent: Optional['ArdentManager'] = None
 
 # Shares the video capture loop
-capture = None
+capture: Optional['Capture'] = None
 
 # Shares the keyboard listener
-listener = None
+listener: Optional['Listener'] = None
 
 # Shares the gui to all modules
-gui = None
+gui: Optional['GUI'] = None
 
 #############################
 #       Bot State System    #
 #############################
 # Global state manager instance
-state_manager = BotStateManager()
+state_manager: BotStateManager = BotStateManager()

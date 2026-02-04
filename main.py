@@ -1,6 +1,10 @@
 """The central program that ties all the modules together."""
 
+import sys
 import time
+from typing import List, Tuple
+
+from src.common.timing import timing  # Initialize timing system early
 from src.modules.bot import Bot
 from src.modules.capture import Capture
 from src.modules.notifier import Notifier
@@ -9,31 +13,127 @@ from src.modules.ardent import ArdentManager
 from src.modules.gui import GUI
 
 
+#############################
+#       Health Checks       #
+#############################
+def run_health_checks() -> Tuple[bool, List[str]]:
+    """
+    Run startup health checks to verify all systems are operational.
+    
+    :return: Tuple of (success, list of error messages)
+    """
+    errors: List[str] = []
+    
+    # Check 1: Verify critical templates loaded
+    try:
+        from src.common.templates import verify_templates, get_loaded_templates
+        if not verify_templates():
+            loaded = get_loaded_templates()
+            failed = [name for name, status in loaded.items() if not status]
+            errors.append(f"Failed to load templates: {', '.join(failed)}")
+    except Exception as e:
+        errors.append(f"Template system error: {e}")
+    
+    # Check 2: Verify interception driver
+    try:
+        import interception
+        # Test that we can get keyboard/mouse devices
+        if interception.inputs.keyboard is None:
+            errors.append("Interception keyboard device not found")
+        if interception.inputs.mouse is None:
+            errors.append("Interception mouse device not found")
+    except ImportError:
+        errors.append("Interception module not installed")
+    except Exception as e:
+        errors.append(f"Interception error: {e}")
+    
+    # Check 3: Verify assets directory exists
+    import os
+    if not os.path.exists('assets'):
+        errors.append("Assets directory not found")
+    
+    # Check 4: Verify environment loaded
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except Exception as e:
+        errors.append(f"Environment loading error: {e}")
+    
+    return len(errors) == 0, errors
+
+
+def print_startup_banner():
+    """Print startup information."""
+    print("\n" + "=" * 50)
+    print("          Auto Maple - Starting Up")
+    print("=" * 50)
+
+
+def print_health_status(success: bool, errors: List[str]):
+    """Print health check results."""
+    if success:
+        print("[✓] Health checks passed")
+    else:
+        print("[✗] Health checks failed:")
+        for error in errors:
+            print(f"    - {error}")
+        print("\nSome features may not work correctly.")
+        print("Press Enter to continue anyway, or Ctrl+C to exit...")
+        try:
+            input()
+        except KeyboardInterrupt:
+            print("\nExiting...")
+            sys.exit(1)
+
+
+#############################
+#       Main Startup        #
+#############################
+print_startup_banner()
+
+# Run health checks
+print("\n[~] Running health checks...")
+health_ok, health_errors = run_health_checks()
+print_health_status(health_ok, health_errors)
+
+# Initialize modules
 bot = Bot()
 capture = Capture()
 notifier = Notifier()
 listener = Listener()
 
+# Use adaptive polling during startup
+poll_interval = timing.get('position_update')
+
+print("\n[~] Starting modules...")
+
 bot.start()
 while not bot.ready:
-    time.sleep(0.01)
+    time.sleep(poll_interval)
+print("[✓] Bot initialized")
 
 capture.start()
 while not capture.ready:
-    time.sleep(0.01)
+    time.sleep(poll_interval)
+print("[✓] Capture initialized")
 
 notifier.start()
 while not notifier.ready:
-    time.sleep(0.01)
+    time.sleep(poll_interval)
+print("[✓] Notifier initialized")
 
 listener.start()
 while not listener.ready:
-    time.sleep(0.01)
+    time.sleep(poll_interval)
+print("[✓] Listener initialized")
 
 # Ardent manager doesn't need a thread - bot calls it directly
 ardent = ArdentManager()
+print("[✓] Ardent manager initialized")
 
 print('\n[~] Successfully initialized Auto Maple')
+print(f'[~] Performance profile: {timing.profile.value} (multiplier: {timing.multiplier:.2f})')
+print("=" * 50 + "\n")
 
 gui = GUI()
 gui.start()
