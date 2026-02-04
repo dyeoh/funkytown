@@ -301,7 +301,7 @@ class Adjust(Command):
     - _move_down(): How to move downward (drop, teleport, etc.)
     """
 
-    def __init__(self, x, y, max_steps=5):
+    def __init__(self, x, y, max_steps=8):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
@@ -434,6 +434,14 @@ class Adjust(Command):
                     self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
                     adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
                 counter -= 1
+                
+                # After vertical movement (especially teleport), re-check X position
+                # Teleports can cause horizontal displacement, so we need to correct X again
+                d_x = self.target[0] - config.player_pos[0]
+                if abs(d_x) > threshold and counter > 0:
+                    direction = 'left' if d_x < 0 else 'right'
+                    self._micro_walk(direction, self.target[0])
+                    counter -= 1
             else:
                 # Both X and Y are within tolerance, we're done
                 break
