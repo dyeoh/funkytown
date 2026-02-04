@@ -1,0 +1,255 @@
+# GUI Theme and Scaling Updates
+
+**Date:** February 5, 2026  
+**Branch:** `feature/gui-updates`
+
+## Overview
+
+This document describes the GUI improvements made to Auto Maple, including the Gruvbox dark theme implementation, high DPI / 4K display support, and various UI enhancements for better usability across different screen resolutions.
+
+---
+
+## Table of Contents
+
+1. [Gruvbox Dark Theme](#1-gruvbox-dark-theme)
+2. [Resolution-Based Scaling](#2-resolution-based-scaling)
+3. [Scrollable Panels](#3-scrollable-panels)
+4. [Themed UI Components](#4-themed-ui-components)
+5. [Documentation and Code Quality](#5-documentation-and-code-quality)
+6. [Files Changed](#6-files-changed)
+
+---
+
+## 1. Gruvbox Dark Theme
+
+### Description
+Replaced the previous dark theme with **Gruvbox**, a retro groove color scheme designed to be warm and easy on the eyes while maintaining good contrast and readability.
+
+### Color Palette
+
+| Category | Color | Hex Code | Gruvbox Name |
+|----------|-------|----------|--------------|
+| Background | Main | `#282828` | dark0 |
+| Background | Secondary | `#3c3836` | dark1 |
+| Background | Tertiary | `#504945` | dark2 |
+| Background | Input | `#32302f` | dark0_soft |
+| Accent | Primary | `#fe8019` | bright_orange |
+| Accent | Hover | `#fabd2f` | bright_yellow |
+| Accent | Secondary | `#d3869b` | bright_purple |
+| Text | Primary | `#ebdbb2` | light1 |
+| Text | Secondary | `#a89984` | gray |
+| Text | Disabled | `#665c54` | dark4 |
+| Status | Success | `#b8bb26` | bright_green |
+| Status | Warning | `#fabd2f` | bright_yellow |
+| Status | Error | `#fb4934` | bright_red |
+| Status | Info | `#83a598` | bright_blue |
+| Canvas | Path Lines | `#8ec07c` | bright_aqua |
+
+### Benefits
+- Warm, comfortable colors reduce eye strain during extended use
+- High contrast maintains readability
+- Consistent with popular code editor themes (VS Code, Vim, etc.)
+
+---
+
+## 2. Resolution-Based Scaling
+
+### Problem
+The GUI was designed for 1080p displays and didn't scale properly on 4K displays (3840x2160), causing elements to appear too small or overflow the window.
+
+### Solution
+Implemented automatic window scaling based on screen resolution:
+
+```python
+def _calculate_resolutions(self):
+    screen_width = self.root.winfo_screenwidth()
+    screen_height = self.root.winfo_screenheight()
+    
+    # Reference: 1080p (base sizes designed for this)
+    ref_height = 1080
+    scale = screen_height / ref_height
+    
+    # Scale window sizes proportionally
+    for name, (width, height) in self.BASE_RESOLUTIONS.items():
+        scaled_width = int(width * scale)
+        scaled_height = int(height * scale)
+        resolutions[name] = f"{scaled_width}x{scaled_height}"
+```
+
+### Behavior
+| Screen Resolution | Default Window | Edit Window |
+|-------------------|---------------|-------------|
+| 1080p (1920x1080) | 800x800 | 1400x800 |
+| 1440p (2560x1440) | 1067x1067 | 1867x1067 |
+| 4K (3840x2160) | 1600x1600 | 2800x1600 |
+
+The GUI now takes up the same relative screen space regardless of resolution.
+
+---
+
+## 3. Scrollable Panels
+
+### New Component: ScrollableFrame
+Added a reusable `ScrollableFrame` class in `src/gui/interfaces.py` that provides:
+
+- Vertical scrollbar when content overflows
+- Mouse wheel scrolling support
+- Automatic content width adjustment
+- Proper event binding/unbinding
+
+### Usage
+```python
+from src.gui.interfaces import ScrollableFrame
+
+# Create scrollable container
+scrollable = ScrollableFrame(parent)
+scrollable.pack(fill='both', expand=True)
+
+# Add content to the interior frame
+tk.Label(scrollable.interior, text="Content").pack()
+```
+
+### Applied To
+- **Settings Tab**: Left column now scrolls if content exceeds window height
+- Ensures all settings (keybindings, automation toggles, pet settings) are accessible regardless of window size
+
+---
+
+## 4. Themed UI Components
+
+### Scrollbars
+Custom Gruvbox-themed scrollbars:
+- Thumb: `#7c6f64` (gray_245)
+- Track: `#504945` (dark2)  
+- Hover: `#fe8019` (bright_orange)
+
+### Custom Title Bar
+Windows default title bar doesn't support dark theming, so a custom title bar was implemented:
+
+**Components:**
+- Application icon (if available)
+- Title text: "Auto Maple"
+- Minimize button (─)
+- Maximize/Restore button (☐/❐)
+- Close button (✕)
+
+**Features:**
+- Full Gruvbox theming (`bg_secondary` background)
+- Hover effects on window control buttons
+- Close button turns red on hover
+- Drag-to-move window support
+- Double-click to maximize/restore
+- Proper minimize to taskbar support
+
+### Custom Menu Bar
+The standard `tk.Menu` was replaced with a Frame-based menu bar positioned below the title bar:
+
+**Layout:**
+```
+┌─────────────────────────────────────────────┐
+│ [Icon] Auto Maple              [─] [☐] [✕] │  ← Custom Title Bar
+├─────────────────────────────────────────────┤
+│ File ▾  Update                              │  ← Custom Menu Bar
+├─────────────────────────────────────────────┤
+│                                             │
+│              Tab Content                    │
+│                                             │
+└─────────────────────────────────────────────┘
+```
+
+**Styling:**
+- Background: `#3c3836` (dark1 / bg_secondary)
+- Text: `#ebdbb2` (light1)
+- Hover: `#504945` (dark2 / bg_tertiary)
+- Dropdown menus use same colors with orange hover state
+
+### Menus (Dropdown)
+File and Update dropdown menus styled with:
+- Background: `#3c3836` (dark1)
+- Text: `#ebdbb2` (light1)
+- Hover/Active: `#fe8019` (bright_orange)
+
+### All Widgets
+Every widget type has a dedicated `apply_to_*` method:
+- `apply_to_frame()`
+- `apply_to_button()`
+- `apply_to_entry()`
+- `apply_to_listbox()`
+- `apply_to_scrollbar()`
+- `apply_to_menu()`
+- `apply_to_checkbutton()`
+- `apply_to_radiobutton()`
+- `apply_to_canvas()`
+- `apply_to_text()`
+- `apply_to_label()`
+
+---
+
+## 5. Documentation and Code Quality
+
+### Improvements Made
+- Added comprehensive docstrings to all GUI modules
+- Documented each class and method with Args, Returns, and Attributes
+- Added inline comments explaining complex logic
+- Consistent code formatting and organization
+
+### Module Documentation
+Each GUI module now includes:
+- Module-level docstring explaining purpose
+- Class-level docstrings with attributes
+- Method-level docstrings with parameters
+
+---
+
+## 6. Files Changed
+
+### New Files
+| File | Description |
+|------|-------------|
+| `src/gui/theme.py` | Centralized Gruvbox theme configuration |
+| `docs/gui-theme-updates.md` | This documentation file |
+
+### Modified Files
+| File | Changes |
+|------|---------|
+| `src/modules/gui.py` | Resolution-based scaling, documentation |
+| `src/gui/interfaces.py` | Added ScrollableFrame, themed base classes |
+| `src/gui/view/main.py` | Themed styling, documentation |
+| `src/gui/view/minimap.py` | Themed canvas, scaled dimensions |
+| `src/gui/view/status.py` | Themed widgets, documentation |
+| `src/gui/view/details.py` | Themed styling, documentation |
+| `src/gui/view/routine.py` | Themed listbox, documentation |
+| `src/gui/settings/main.py` | Scrollable left column, documentation |
+| `src/gui/settings/automation.py` | Themed checkbuttons, documentation |
+| `src/gui/settings/pets.py` | Themed widgets, documentation |
+| `src/gui/edit/main.py` | Themed styling, documentation |
+| `src/gui/edit/minimap.py` | Themed canvas, documentation |
+| `src/gui/edit/routine.py` | Themed listbox, documentation |
+| `src/gui/edit/status.py` | Themed widgets, documentation |
+| `src/gui/edit/record.py` | Themed styling, documentation |
+| `src/gui/edit/components.py` | Themed listbox, documentation |
+| `src/gui/edit/commands.py` | Themed widgets, documentation |
+| `src/gui/edit/controls.py` | Themed buttons, documentation |
+| `src/gui/menu/main.py` | Themed menu bar, documentation |
+| `src/gui/menu/file.py` | Documentation |
+| `src/gui/menu/update.py` | Themed dialog, Gruvbox colors |
+
+---
+
+## Testing Notes
+
+### 1080p Display
+- All elements fit within default window size
+- Settings tab scrolls if window is resized smaller
+- Fonts and padding are readable
+
+### 4K Display (3840x2160)
+- Window scales to 1600x1600 by default
+- Same relative proportions as 1080p
+- All content visible without overflow
+
+### Theme Consistency
+- All widgets use Gruvbox colors
+- Scrollbars match theme
+- Menus have consistent styling
+- Hover states use orange accent

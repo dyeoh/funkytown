@@ -1,84 +1,176 @@
+"""
+Status Display Component.
+
+Shows the current bot status including:
+- Loaded command book name
+- Active routine name  
+- Current bot state (enabled/disabled/etc)
+- Preset buttons for quick configuration switching
+
+The component is styled with the dark theme and scales for high DPI displays.
+"""
+
 import tkinter as tk
 import os
-from src.gui.interfaces import LabelFrame
+from src.gui.interfaces import LabelFrame, Frame
 from src.common import config, utils
 from src.common.bot_state import BotState
 from tkinter.messagebox import askyesno
+from src.gui.theme import Theme
 
 
 class Status(LabelFrame):
+    """
+    Panel displaying current bot status and preset quick-load buttons.
+    
+    Shows three status fields:
+    - Command Book: The currently loaded command book
+    - Routine: The currently loaded routine file
+    - Bot State: Current operational state
+    
+    Also provides numbered preset buttons (1-4) for quickly loading
+    predefined command book and routine combinations from environment
+    variables.
+    
+    Args:
+        parent: Parent widget
+        **kwargs: Additional arguments passed to LabelFrame
+    
+    Attributes:
+        curr_cb (tk.StringVar): Current command book name
+        curr_routine (tk.StringVar): Current routine name
+        curr_bot_state (tk.StringVar): Current bot state
+    """
+    
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Status', **kwargs)
 
+        # Configure grid for centered content
         self.grid_columnconfigure(0, weight=1)
         self.grid_columnconfigure(3, weight=1)
 
+        # Status display variables
         self.curr_cb = tk.StringVar()
         self.curr_routine = tk.StringVar()
         self.curr_bot_state = tk.StringVar(value=config.state_manager.state.value)
 
+        # ----- Command Book Row -----
         self.cb_label = tk.Label(self, text='Command Book:')
-        self.cb_label.grid(row=0, column=1, padx=5, pady=(5, 0), sticky=tk.E)
+        Theme.apply_to_label(self.cb_label)
+        self.cb_label.grid(row=0, column=1, 
+                          padx=Theme.PADDING['small'], 
+                          pady=(Theme.PADDING['small'], 0), 
+                          sticky=tk.E)
+        
         self.cb_entry = tk.Entry(self, textvariable=self.curr_cb, state=tk.DISABLED)
-        self.cb_entry.grid(row=0, column=2, padx=(0, 5), pady=(5, 0), sticky=tk.EW)
+        Theme.apply_to_entry(self.cb_entry, disabled=True)
+        self.cb_entry.grid(row=0, column=2, 
+                          padx=(0, Theme.PADDING['small']), 
+                          pady=(Theme.PADDING['small'], 0), 
+                          sticky=tk.EW)
 
+        # ----- Routine Row -----
         self.r_label = tk.Label(self, text='Routine:')
-        self.r_label.grid(row=1, column=1, padx=5, pady=(0, 5), sticky=tk.E)
+        Theme.apply_to_label(self.r_label)
+        self.r_label.grid(row=1, column=1, 
+                         padx=Theme.PADDING['small'], 
+                         pady=(0, Theme.PADDING['small']), 
+                         sticky=tk.E)
+        
         self.r_entry = tk.Entry(self, textvariable=self.curr_routine, state=tk.DISABLED)
-        self.r_entry.grid(row=1, column=2, padx=(0, 5), pady=(0, 5), sticky=tk.EW)
+        Theme.apply_to_entry(self.r_entry, disabled=True)
+        self.r_entry.grid(row=1, column=2, 
+                         padx=(0, Theme.PADDING['small']), 
+                         pady=(0, Theme.PADDING['small']), 
+                         sticky=tk.EW)
 
+        # ----- Bot State Row -----
         self.state_label = tk.Label(self, text='Bot State:')
-        self.state_label.grid(row=2, column=1, padx=5, pady=(0, 5), sticky=tk.E)
+        Theme.apply_to_label(self.state_label)
+        self.state_label.grid(row=2, column=1, 
+                             padx=Theme.PADDING['small'], 
+                             pady=(0, Theme.PADDING['small']), 
+                             sticky=tk.E)
+        
         self.state_entry = tk.Entry(self, textvariable=self.curr_bot_state, state=tk.DISABLED)
-        self.state_entry.grid(row=2, column=2, padx=(0, 5), pady=(0, 5), sticky=tk.EW)
+        Theme.apply_to_entry(self.state_entry, disabled=True)
+        self.state_entry.grid(row=2, column=2, 
+                             padx=(0, Theme.PADDING['small']), 
+                             pady=(0, Theme.PADDING['small']), 
+                             sticky=tk.EW)
 
-        # Add three new buttons labeled 1, 2, 3 under Routine
-        self.button_frame = tk.Frame(self)
-        self.button_frame.grid(row=3, column=1, columnspan=2, pady=(5, 10))
+        # ----- Preset Buttons -----
+        self._create_preset_buttons()
+
+    def _create_preset_buttons(self):
+        """Create numbered preset buttons for quick configuration loading."""
+        self.button_frame = Frame(self)
+        self.button_frame.grid(row=3, column=1, columnspan=2, 
+                              pady=(Theme.PADDING['small'], Theme.PADDING['medium']))
         
-        # Check environment variables and disable buttons if missing
-        cmd_book_1 = os.getenv('CMD_BOOK_1')
-        routine_1 = os.getenv('ROUTINE_1')
-        cmd_book_2 = os.getenv('CMD_BOOK_2')
-        routine_2 = os.getenv('ROUTINE_2')
-        cmd_book_3 = os.getenv('CMD_BOOK_3')
-        routine_3 = os.getenv('ROUTINE_3')
-        cmd_book_4 = os.getenv('CMD_BOOK_4')
-        routine_4 = os.getenv('ROUTINE_4')
+        # Check environment variables for each preset
+        presets = [
+            (1, os.getenv('CMD_BOOK_1'), os.getenv('ROUTINE_1')),
+            (2, os.getenv('CMD_BOOK_2'), os.getenv('ROUTINE_2')),
+            (3, os.getenv('CMD_BOOK_3'), os.getenv('ROUTINE_3')),
+            (4, os.getenv('CMD_BOOK_4'), os.getenv('ROUTINE_4')),
+        ]
         
-        self.button1 = tk.Button(self.button_frame, text='1', command=utils.async_callback(self, lambda: self._load_preset(1)))
-        self.button1.pack(side=tk.LEFT, padx=5)
-        if not cmd_book_1 or not routine_1:
-            self.button1.config(state=tk.DISABLED)
+        for num, cmd_book, routine in presets:
+            btn = tk.Button(
+                self.button_frame, 
+                text=str(num), 
+                command=utils.async_callback(self, lambda n=num: self._load_preset(n)),
+                width=3
+            )
+            Theme.apply_to_button(btn, secondary=True)
+            btn.pack(side=tk.LEFT, padx=Theme.PADDING['small'])
             
-        self.button2 = tk.Button(self.button_frame, text='2', command=utils.async_callback(self, lambda: self._load_preset(2)))
-        self.button2.pack(side=tk.LEFT, padx=5)
-        if not cmd_book_2 or not routine_2:
-            self.button2.config(state=tk.DISABLED)
+            # Disable button if environment variables not set
+            if not cmd_book or not routine:
+                btn.config(state=tk.DISABLED)
             
-        self.button3 = tk.Button(self.button_frame, text='3', command=utils.async_callback(self, lambda: self._load_preset(3)))
-        self.button3.pack(side=tk.LEFT, padx=5)
-        if not cmd_book_3 or not routine_3:
-            self.button3.config(state=tk.DISABLED)
-            
-        self.button4 = tk.Button(self.button_frame, text='4', command=utils.async_callback(self, lambda: self._load_preset(4)))
-        self.button4.pack(side=tk.LEFT, padx=5)
-        if not cmd_book_4 or not routine_4:
-            self.button4.config(state=tk.DISABLED)
+            # Store reference
+            setattr(self, f'button{num}', btn)
 
     def set_cb(self, string):
+        """
+        Update the displayed command book name.
+        
+        Args:
+            string: The command book name to display
+        """
         self.curr_cb.set(string)
 
     def set_routine(self, string):
+        """
+        Update the displayed routine name.
+        
+        Args:
+            string: The routine name to display
+        """
         self.curr_routine.set(string)
 
     def set_bot_state(self, state):
+        """
+        Update the displayed bot state.
+        
+        Args:
+            state: BotState enum value or string to display
+        """
         self.curr_bot_state.set(state.value if hasattr(state, 'value') else str(state))
 
     @utils.run_if_disabled('\n[!] Cannot load presets while Auto Maple is enabled')
     def _load_preset(self, preset_num):
-        """Load command book and routine based on environment variables for the given preset number."""
+        """
+        Load command book and routine based on environment variables.
         
+        Reads CMD_BOOK_N, ROUTINE_N, and AUTO_ARDENT_ENABLED_N environment
+        variables where N is the preset number (1-4).
+        
+        Args:
+            preset_num: The preset number to load (1-4)
+        """
         cmd_book_var = f'CMD_BOOK_{preset_num}'
         routine_var = f'ROUTINE_{preset_num}'
         auto_ardent_var = f'AUTO_ARDENT_ENABLED_{preset_num}'
@@ -93,10 +185,12 @@ class Status(LabelFrame):
             
         # Check if current routine has unsaved changes
         if config.routine.dirty:
-            if not askyesno(title=f'Load Preset {preset_num}',
-                            message='The current routine has unsaved changes. '
-                                    'Would you like to proceed anyways?',
-                            icon='warning'):
+            if not askyesno(
+                title=f'Load Preset {preset_num}',
+                message='The current routine has unsaved changes. '
+                        'Would you like to proceed anyways?',
+                icon='warning'
+            ):
                 return
         
         # Load command book
