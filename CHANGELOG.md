@@ -1,3 +1,36 @@
+## 1.3.2 (2026-02-04)
+
+### Feat
+
+- **Adaptive Timing System**: New `src/common/timing.py` module that automatically adjusts delays based on system performance
+  - Auto-detects performance profile (high_end, medium, low_end, vm)
+  - Configurable via `PERFORMANCE_PROFILE` and `LOW_POWER_MODE` environment variables
+  - Tracks latency and auto-adjusts multiplier for optimal performance
+- **UI Interaction Utilities**: New `src/common/ui_interaction.py` module for reliable menu interactions
+  - Verified clicks with template-based confirmation
+  - Robust template waiting with adaptive timeouts
+  - Map load detection with black screen handling
+- **Template Matching Optimizations**: Non-Maximum Suppression (NMS) to eliminate redundant matches
+- **ROI-based Matching**: Region of Interest matching reduces computation by 50-75%
+- **Adaptive Frame Rate**: Capture module now uses 60 FPS when active, 15 FPS when idle
+- **Frame Skip for Non-Critical Checks**: Less frequent checks for rare events (unable to CC, end chat)
+- **Movement Improvements**: Prioritize X (horizontal) movement before Y (vertical) in Adjust command
+
+### Fix
+
+- Fixed twin coupons setting returning string instead of int causing TypeError
+
+### Docs
+
+- Added comprehensive `docs/performance-optimizations.md` documentation
+
+### Changed
+
+- All key press/click timings now use adaptive system
+- Ardent module uses verified clicks and adaptive timing
+- Bot rune solving uses adaptive delays
+- Movement components use adaptive sleep for better cross-system compatibility
+
 ## 1.3.1 (2026-02-04)
 
 ### Feat
