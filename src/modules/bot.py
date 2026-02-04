@@ -168,24 +168,57 @@ class Bot(Configurable):
                 print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
                 break  # Position looks good
         
-        # Adaptive wait before interact
-        adaptive_sleep(0.5, min_time=0.3, max_time=1.0)
+        # Store position before interact
+        pre_interact_pos = config.player_pos
         
-        # Hold interact key longer on slower systems
-        interact_time = timing.get('key_down') * 5
-        interact_time = max(0.3, min(0.6, interact_time))
+        # Adaptive wait before interact
+        adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+        
+        # Use shorter interact press to minimize movement risk
+        interact_time = timing.get('key_down') * 3
+        interact_time = max(0.15, min(0.3, interact_time))
         press(self.config['Interact'], 1, down_time=interact_time)
+        
+        # Brief wait then check if we drifted during interact
+        time.sleep(0.1)
+        post_interact_pos = config.player_pos
+        if post_interact_pos and pre_interact_pos:
+            y_drift = post_interact_pos[1] - pre_interact_pos[1]
+            if y_drift > 0.02:  # Fell during interact
+                print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
+                self.rune_active = False
+                return
 
         print('\nSolving rune:')
+        empty_count = 0  # Track consecutive empty results
         for attempt in range(3):    # Try up to 3 times to solve the rune
             # Wait a bit for rune UI to fully render (longer on first attempt)
             if attempt == 0:
-                adaptive_sleep(0.8, min_time=0.5, max_time=1.2)
+                adaptive_sleep(0.5, min_time=0.3, max_time=0.8)
             else:
-                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+                adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+            
+            # Check position before each solve attempt - abort if we fell
+            current_pos = config.player_pos
+            if current_pos and pre_interact_pos:
+                y_drift = current_pos[1] - pre_interact_pos[1]
+                if y_drift > 0.02:
+                    print(f'[Rune] ⚠ Fell while waiting (Y drift: {y_drift:.3f}), aborting')
+                    self.rune_active = False
+                    return
             
             directions = asyncio.run(runesolver3())
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
+            
+            # Track empty results - if we get 2 empties, rune UI probably never appeared
+            if len(directions) == 0:
+                empty_count += 1
+                if empty_count >= 2:
+                    print('[Rune] ⚠ No rune UI detected after 2 attempts, aborting')
+                    self.rune_active = False
+                    return
+                print(f'[Rune] ⚠ Empty result (no arrows detected) - retrying...')
+                continue
             
             # Must have exactly 4 directions - anything else is a false positive
             if len(directions) != 4:
