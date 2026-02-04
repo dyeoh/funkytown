@@ -19,6 +19,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
+
+      - name: Fetch all tags
+        run: |
+          git fetch --tags --force
+          echo "Latest tag: $(git describe --tags --abbrev=0 2>/dev/null || echo 'none')"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -44,19 +50,28 @@ jobs:
             echo "Checking commits since $LAST_TAG"
             # Show all commits (including merged PR commits) for debugging
             git log --oneline $LAST_TAG..HEAD
+          else
+            echo "No tags found - this may cause issues"
+            git log --oneline -10
           fi
-          cz bump --yes --changelog
-          echo "version=$(cz version -p)" >> $GITHUB_OUTPUT
-        continue-on-error: true
+          
+          # Run bump and capture exit code
+          if cz bump --yes --changelog; then
+            echo "bump_success=true" >> $GITHUB_OUTPUT
+            echo "version=$(cz version -p)" >> $GITHUB_OUTPUT
+          else
+            echo "bump_success=false" >> $GITHUB_OUTPUT
+            echo "Commitizen bump failed or found nothing to bump"
+          fi
 
       - name: Push changes and tags
-        if: steps.bump.outcome == 'success'
+        if: steps.bump.outputs.bump_success == 'true'
         run: |
           git push origin main
           git push --tags
 
       - name: Create GitHub Release
-        if: steps.bump.outcome == 'success'
+        if: steps.bump.outputs.bump_success == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
