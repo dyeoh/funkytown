@@ -395,7 +395,7 @@ class Listener(Configurable):
             twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
             # Inventory is a "grid of grids" - each mini-grid is 4 columns
             # There's spacing within a grid, and larger gap between grids
-            col_spacing = 40       # Spacing between slots within a 4-col grid
+            col_spacing = 50       # Spacing between slots within a 4-col grid
             grid_spacing = 10      # Extra gap between each 4-col grid section
             grid_width = 4         # 4 columns per mini-grid
             base_x = target[0] - 548  # Offset from Cash tab to first slot
