@@ -335,7 +335,7 @@ class Adjust(Command):
         """
         Smooth walking with real-time edge detection and momentum compensation.
         
-        Uses anticipation to stop before overshooting the target.
+        Uses a probe step first to detect immediate edges before committing.
         
         Returns:
             True if edge was hit (fell off), False if reached target normally
@@ -345,24 +345,55 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Edge detection - only if Y INCREASES significantly (falling down)
-        # Higher threshold to avoid false positives after teleport
-        EDGE_Y_THRESHOLD = 0.035
+        # Edge detection threshold
+        EDGE_Y_THRESHOLD = 0.025
+        
+        # ============================================================
+        # PROBE STEP: Test for immediate edges before full walk
+        # This catches edges that are right next to us
+        # ============================================================
+        key_down(direction)
+        time.sleep(0.015)  # Very short tap - just enough to start moving
+        key_up(direction)
+        time.sleep(0.020)  # Wait for position to update
+        
+        probe_x = config.player_pos[0]
+        probe_y = config.player_pos[1]
+        
+        # Check if we fell during probe
+        if probe_y - start_y > EDGE_Y_THRESHOLD:
+            Adjust._edge_hit_count += 1
+            print(f"  ⚠ Edge detected in probe! Y fell from {start_y:.4f} to {probe_y:.4f} (hit #{Adjust._edge_hit_count})")
+            return True
+        
+        # Check if probe already reached target
+        if direction == 'left' and probe_x <= target_x:
+            print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
+            return False
+        if direction == 'right' and probe_x >= target_x:
+            print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
+            return False
+        
+        # ============================================================
+        # MAIN WALK: Continue toward target
+        # ============================================================
+        # Update start position after probe
+        walk_start_x = probe_x
+        walk_start_y = probe_y
         
         # Be more conservative if we've hit edges before
         if Adjust._edge_hit_count > 0:
-            max_distance = 0.025
-            if distance > max_distance:
+            max_distance = 0.02
+            remaining = abs(target_x - probe_x)
+            if remaining > max_distance:
                 if direction == 'left':
-                    target_x = start_x - max_distance
+                    target_x = probe_x - max_distance
                 else:
-                    target_x = start_x + max_distance
-                distance = max_distance
+                    target_x = probe_x + max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Anticipation buffer - stop slightly before target to account for momentum
-        # Character continues moving ~0.005 after key release
-        ANTICIPATION = 0.004
+        # Anticipation buffer for momentum
+        ANTICIPATION = 0.003
         if direction == 'left':
             stop_target = target_x + ANTICIPATION
         else:
@@ -370,36 +401,31 @@ class Adjust(Command):
         
         key_down(direction)
         
-        # Poll rapidly while walking
-        max_iterations = 250
-        prev_x = start_x
-        
+        # Poll while walking
+        max_iterations = 200
         for i in range(max_iterations):
-            time.sleep(0.005)  # 5ms polling for faster response
+            time.sleep(0.005)
             
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
             
-            # EDGE CHECK: Only if Y INCREASED (fell down) significantly
-            y_change = current_y - start_y
-            if y_change > EDGE_Y_THRESHOLD:
+            # EDGE CHECK
+            if current_y - walk_start_y > EDGE_Y_THRESHOLD:
                 key_up(direction)
                 Adjust._edge_hit_count += 1
-                print(f"  ⚠ Edge detected! Y fell from {start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
+                print(f"  ⚠ Edge detected! Y fell from {walk_start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
                 return True
             
-            # POSITION CHECK: Stop when we reach the anticipation point
+            # POSITION CHECK
             if direction == 'left':
                 if current_x <= stop_target:
                     break
             else:
                 if current_x >= stop_target:
                     break
-            
-            prev_x = current_x
         
         key_up(direction)
-        time.sleep(0.012)  # Brief settle
+        time.sleep(0.012)
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
