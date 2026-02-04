@@ -398,8 +398,8 @@ class Listener(Configurable):
             col_spacing = 36       # Spacing between slots within a 4-col grid
             grid_spacing = 10      # Extra gap between each 4-col grid section
             grid_width = 4         # 4 columns per mini-grid
-            base_x = target[0] - 558  # Offset from Cash tab to first slot
-            base_y = target[1] + 65   # Offset from Cash tab to first item row
+            base_x = target[0] - 548  # Offset from Cash tab to first slot (adjusted left for center)
+            base_y = target[1] + 75   # Offset from Cash tab to first item row (adjusted down for center)
             for i in range(3):
                 slot_index = twin_coupons + i
                 grid_num = slot_index // grid_width    # Which 4-col grid (0, 1, 2...)
