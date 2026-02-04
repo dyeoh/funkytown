@@ -286,7 +286,7 @@ class Listener(Configurable):
         time.sleep(1.2)
         
         # Get twin coupons count from settings (0-4)
-        twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons', 0))
+        twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
         # Total items to select: twin_coupons + 3 pets in a 4-column grid
         total_items = twin_coupons + 3
         for i in range(total_items):
@@ -326,7 +326,7 @@ class Listener(Configurable):
         time.sleep(0.6)
         
         # Get twin coupons count from settings (0-4)
-        twin_coupons = config.gui.settings.pets.pet_settings.get('Twin coupons')
+        twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
         # Total items to retrieve: twin_coupons + 3 pets
         total_items = twin_coupons + 3
         for i in range(total_items):
