@@ -82,11 +82,13 @@ class Details(LabelFrame):
 
     def update_details(self):
         """Update details to show info about the current selection."""
-        selects = self.parent.routine.listbox.curselection()
-        if len(selects) > 0:
-            self.display_info(int(selects[0]))
-        else:
-            self.clear_info()
+        # Access routine through config.gui.view since our parent is a Frame, not View
+        if hasattr(config, 'gui') and config.gui and hasattr(config.gui, 'view'):
+            selects = config.gui.view.routine.listbox.curselection()
+            if len(selects) > 0:
+                self.display_info(int(selects[0]))
+            else:
+                self.clear_info()
 
     def display_info(self, index):
         """

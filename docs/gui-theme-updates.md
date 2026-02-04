@@ -1,11 +1,12 @@
 # GUI Theme and Scaling Updates
 
 **Date:** February 5, 2026  
+**Last Updated:** February 5, 2026  
 **Branch:** `feature/gui-updates`
 
 ## Overview
 
-This document describes the GUI improvements made to Auto Maple, including the Gruvbox dark theme implementation, high DPI / 4K display support, and various UI enhancements for better usability across different screen resolutions.
+This document describes the GUI improvements made to Auto Maple, including the Gruvbox dark theme implementation, high DPI / 4K display support, system tray integration, integrated logging, and various UI enhancements for better usability across different screen resolutions.
 
 ---
 
@@ -15,8 +16,11 @@ This document describes the GUI improvements made to Auto Maple, including the G
 2. [Resolution-Based Scaling](#2-resolution-based-scaling)
 3. [Scrollable Panels](#3-scrollable-panels)
 4. [Themed UI Components](#4-themed-ui-components)
-5. [Documentation and Code Quality](#5-documentation-and-code-quality)
-6. [Files Changed](#6-files-changed)
+5. [System Tray Integration](#5-system-tray-integration)
+6. [Integrated Logs Tab](#6-integrated-logs-tab)
+7. [Non-Blocking Startup](#7-non-blocking-startup)
+8. [Documentation and Code Quality](#8-documentation-and-code-quality)
+9. [Files Changed](#9-files-changed)
 
 ---
 
@@ -185,7 +189,96 @@ Every widget type has a dedicated `apply_to_*` method:
 
 ---
 
-## 5. Documentation and Code Quality
+## 5. System Tray Integration
+
+### Description
+Added system tray icon using `pystray` library, allowing the application to run in the background and be restored from the system tray.
+
+### Features
+- **Tray Icon**: Uses `assets/icon.png` (falls back to orange square if not found)
+- **Tray Menu**:
+  - "Show" - Restore the window (also default action on double-click)
+  - "Quit" - Exit the application completely
+- **Minimize to Taskbar**: Minimize button still works normally
+- **Close Button**: Now quits the application (changed from hide-to-tray)
+
+### Implementation
+```python
+import pystray
+from PIL import Image
+
+# Create tray menu
+menu = pystray.Menu(
+    pystray.MenuItem('Show', self._show_from_tray, default=True),
+    pystray.MenuItem('Quit', self._quit_from_tray)
+)
+
+# Create and run tray icon in background thread
+self._tray_icon = pystray.Icon('funkytown', image, 'funkytown', menu)
+```
+
+### Dependencies
+Added `pystray` to `requirements.txt`
+
+---
+
+## 6. Integrated Logs Tab
+
+### Description
+Added a new "Logs" tab that displays all Python console output (stdout/stderr) directly in the GUI, eliminating the need for a separate terminal window.
+
+### Features
+- **Real-time Output**: All print statements and errors appear in the GUI
+- **Color-coded Output**:
+  - Normal text: White (`#ebdbb2`)
+  - Errors (stderr): Red (`#fb4934`)
+- **Auto-scroll**: Automatically scrolls to latest output
+- **Clear Button**: "Clear Logs" button to reset the console
+- **Line Limit**: Trims to 5000 lines to prevent memory issues
+- **Early Capture**: Captures startup messages before GUI loads
+
+### Console Window Hidden
+The Windows console window is now hidden at startup:
+```python
+import ctypes
+if sys.platform == 'win32':
+    ctypes.windll.user32.ShowWindow(
+        ctypes.windll.kernel32.GetConsoleWindow(), 0
+    )
+```
+
+### Tab Order
+View → **Logs** → Edit → Settings
+
+### Implementation
+- `TextRedirector` class redirects stdout/stderr to Text widget
+- `EarlyLogCapture` buffers logs before GUI is ready
+- `setup_early_capture()` called at app startup to capture all messages
+
+---
+
+## 7. Non-Blocking Startup
+
+### Problem
+The GUI would not appear until MapleStory window was detected, leaving users with no visual feedback during startup.
+
+### Solution
+Restructured startup sequence so the GUI opens immediately:
+
+1. **Bot, Notifier, Listener**: Initialize and wait (fast)
+2. **Capture**: Starts in background thread, doesn't block
+3. **GUI**: Opens immediately, shows startup logs
+4. **Capture Ready**: Message appears in Logs tab when MapleStory is found
+
+### User Experience
+- GUI opens within seconds of launching
+- All startup messages visible in Logs tab
+- "[✓] Capture initialized - MapleStory window found" appears when game is detected
+- Can view settings and logs while waiting for game
+
+---
+
+## 8. Documentation and Code Quality
 
 ### Improvements Made
 - Added comprehensive docstrings to all GUI modules
@@ -201,12 +294,14 @@ Each GUI module now includes:
 
 ---
 
-## 6. Files Changed
+## 9. Files Changed
 
 ### New Files
 | File | Description |
 |------|-------------|
 | `src/gui/theme.py` | Centralized Gruvbox theme configuration |
+| `src/gui/view/logs.py` | Logs tab with stdout/stderr redirection |
+| `src/gui/view/__init__.py` | Package init for view module |
 | `docs/gui-theme-updates.md` | This documentation file |
 
 ### Modified Files
@@ -233,6 +328,10 @@ Each GUI module now includes:
 | `src/gui/menu/main.py` | Themed menu bar, documentation |
 | `src/gui/menu/file.py` | Documentation |
 | `src/gui/menu/update.py` | Themed dialog, Gruvbox colors |
+| `src/gui/__init__.py` | Added Logs export, setup_early_capture |
+| `src/modules/gui.py` | System tray, quit handling, Logs tab integration |
+| `main.py` | Console hiding, early log capture, non-blocking startup |
+| `requirements.txt` | Added pystray dependency |
 
 ---
 

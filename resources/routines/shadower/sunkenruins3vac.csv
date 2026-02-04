@@ -1,0 +1,31 @@
+*, x=0.153, y=0.328, frequency=1, skip=False, adjust=True
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.339, y=0.328, frequency=1, skip=False, adjust=False
+    ShadowVeil, direction=None, jump=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.525, y=0.328, frequency=1, skip=False, adjust=False
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.710, y=0.328, frequency=1, skip=False, adjust=False
+    Walk, direction=left, duration=0.3
+    FlashJumpCruelStab, direction=right, cs_direction=None
+*, x=0.902, y=0.328, frequency=1, skip=False, adjust=True
+    ShadowAssault, direction=up, jump=False
+*, x=0.880, y=0.191, frequency=1, skip=False, adjust=True
+    DarkFlare, direction=left
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.661, y=0.180, frequency=1, skip=False, adjust=True
+    SolJanus, jump=False
+    Walk, direction=right, duration=0.2
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.486, y=0.186, frequency=1, skip=False, adjust=True
+    SolJanus, jump=True
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.290, y=0.180, frequency=1, skip=False, adjust=True
+    SolJanus, jump=False
+    Walk, direction=right, duration=0.25
+    FlashJumpCruelStab, direction=left, cs_direction=None
+*, x=0.137, y=0.191, frequency=1, skip=False, adjust=True
+    ErdaShower, direction=down, jump=False
+    JumpDown
+*, x=0.137, y=0.257, frequency=1, skip=False, adjust=False
+    JumpDown
