@@ -53,7 +53,7 @@ class Notifier(Configurable):
 
     def __init__(self):
         """Initializes this Notifier object's main thread."""
-        super().__init__('controls')
+        super().__init__('notifier')  # Fixed: was using 'controls' which conflicts with Listener
         config.notifier = self
         pygame.mixer.init()
         self.mixer = pygame.mixer.music

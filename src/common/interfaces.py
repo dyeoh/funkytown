@@ -22,7 +22,14 @@ class Configurable:
             try:
                 with open(path, 'rb') as file:
                     loaded = pickle.load(file)
-                    self.config = {key: loaded.get(key, '') for key in self.DEFAULT_CONFIG}
+                    # Use DEFAULT_CONFIG value as fallback for missing keys
+                    self.config = {
+                        key: loaded.get(key, self.DEFAULT_CONFIG[key]) 
+                        for key in self.DEFAULT_CONFIG
+                    }
+                    # Save config if new keys were added (keeps config file in sync)
+                    if set(loaded.keys()) != set(self.DEFAULT_CONFIG.keys()):
+                        self.save_config()
             except (EOFError, pickle.UnpicklingError, FileNotFoundError):
                 # Handle empty files or corrupted pickle files
                 print(f"Warning: Config file {path} is empty or corrupted, using defaults")
@@ -32,8 +39,9 @@ class Configurable:
 
     def save_config(self):
         path = os.path.join(self.DIRECTORY, self.TARGET)
-        directory = os.path.dirname(path)
-        if not os.path.exists(directory):
-            os.makedirs(directory)
+        if not os.path.exists(self.DIRECTORY):
+            os.makedirs(self.DIRECTORY)
         with open(path, 'wb') as file:
             pickle.dump(self.config, file)
+            file.flush()
+            os.fsync(file.fileno())  # Force write to disk (important for VMs)
