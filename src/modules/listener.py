@@ -392,10 +392,17 @@ class Listener(Configurable):
             time.sleep(1)
             # Get twin coupons count to offset pet positions
             twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
-            # Pets are stored after twin coupons, so start from slot (twin_coupons)
+            # Cash inventory is a 4-column grid, pets are stored after twin coupons
+            # Calculate position in 2D grid (4 columns)
+            col_spacing = 50
+            row_spacing = 50
+            base_x = target[0] - 550
+            base_y = target[1] + 125
             for i in range(3):
                 slot_index = twin_coupons + i
-                interception.move_to(target[0] - 550 + (slot_index * 50), target[1] + 125)
+                col = slot_index % 4
+                row = slot_index // 4
+                interception.move_to(base_x + (col * col_spacing), base_y + (row * row_spacing))
                 interception.left_click(2)
                 time.sleep(2.3)
             time.sleep(1)
