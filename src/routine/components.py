@@ -337,8 +337,8 @@ class Adjust(Command):
         
         Single continuous key hold with fast polling to:
         1. Detect when we've reached the target
-        2. Detect if we've fallen off an edge (Y changed)
-        3. Stop before overshooting
+        2. Detect if we've fallen off an edge (Y changed significantly downward)
+        3. Stop at the right moment
         
         Returns:
             True if edge was hit (fell off), False if reached target normally
@@ -348,13 +348,13 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Edge detection - if Y changes by this much, we fell
-        EDGE_Y_THRESHOLD = 0.008
+        # Edge detection - only if Y INCREASES significantly (falling down)
+        # Positive Y change = falling, Negative Y change = going up (not an edge)
+        EDGE_Y_THRESHOLD = 0.02  # More lenient - only trigger on real falls
         
         # Be more conservative if we've hit edges before
         if Adjust._edge_hit_count > 0:
-            # Use shorter, safer movements after edge hits
-            max_distance = 0.03  # Limit how far we walk in one go
+            max_distance = 0.03
             if distance > max_distance:
                 if direction == 'left':
                     target_x = start_x - max_distance
@@ -363,31 +363,25 @@ class Adjust(Command):
                 distance = max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Calculate stopping distance to account for momentum
-        STOPPING_BUFFER = 0.003
-        
-        # Effective target accounts for stopping distance
-        if direction == 'left':
-            effective_target = target_x + STOPPING_BUFFER
-        else:
-            effective_target = target_x - STOPPING_BUFFER
+        # No stopping buffer - stop exactly at target
+        effective_target = target_x
         
         key_down(direction)
-        edge_hit = False
         
-        # Poll rapidly while walking - check position every ~6ms for faster response
-        max_iterations = 250  # ~1.5 seconds max walk time
+        # Poll rapidly while walking - check position every ~6ms
+        max_iterations = 250
         for i in range(max_iterations):
             time.sleep(0.006)
             
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
             
-            # EDGE CHECK: Did we fall off?
-            if abs(current_y - start_y) > EDGE_Y_THRESHOLD:
+            # EDGE CHECK: Only if Y INCREASED (fell down) significantly
+            y_change = current_y - start_y
+            if y_change > EDGE_Y_THRESHOLD:  # Only positive change = falling
                 key_up(direction)
                 Adjust._edge_hit_count += 1
-                print(f"  ⚠ Edge detected! Y changed from {start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
+                print(f"  ⚠ Edge detected! Y fell from {start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
                 return True  # Edge was hit
             
             # POSITION CHECK: Have we reached or passed the target?
