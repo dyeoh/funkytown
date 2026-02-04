@@ -1,61 +1,77 @@
+"""
+Update Menu.
+
+Provides functionality to check for and apply application updates
+from the remote git repository.
+"""
+
 import tkinter as tk
 from tkinter import messagebox
 from src.common import config
+from src.gui.theme import Theme
+
 
 class Update:
-    def __init__(self, parent, **kwargs):
-        # Add Update as a direct command to the menu bar, not a submenu
-        parent.add_command(
-            label='Update',
-            command=self.show_update_confirmation
-        )
+    """
+    Update command handler for checking application updates.
+    
+    Provides the 'Update' functionality that checks for incoming
+    changes from the git repository and optionally restarts the
+    application to apply them.
+    
+    Args:
+        parent: Parent menu (can be None if used standalone)
+        **kwargs: Additional arguments (unused)
+    """
+    
+    def __init__(self, parent=None, **kwargs):
+        # If parent is provided and is a tk.Menu, add command to it
+        if parent is not None and hasattr(parent, 'add_command'):
+            parent.add_command(
+                label='Update',
+                command=self.show_update_confirmation
+            )
 
     def show_update_confirmation(self):
-        """Show confirmation dialog before checking for updates"""
+        """
+        Show confirmation dialog before checking for updates.
+        
+        Displays a dialog explaining what will happen, then
+        proceeds with the update check if confirmed.
+        """
         # Create custom dialog window
         dialog = tk.Toplevel()
         dialog.title("Check for Updates")
-        dialog.geometry("400x200")
+        
+        # Scale dialog size for DPI
+        dialog_width = int(400 * Theme.SCALE)
+        dialog_height = int(200 * Theme.SCALE)
+        dialog.geometry(f"{dialog_width}x{dialog_height}")
         dialog.resizable(False, False)
         dialog.transient()
         dialog.grab_set()
         
-        # Inherit parent window's icon
-        try:
-            # Get the main window and copy its icon
-            main_window = config.gui.root
-            if main_window:
-                # Try different methods to get and set the icon
-                try:
-                    # Method 1: Use the same PhotoImage icon as the main window
-                    icon = tk.PhotoImage(file='assets/icon.png')
-                    dialog.iconphoto(False, icon)
-                    # Store reference to prevent garbage collection
-                    dialog._icon = icon
-                except:
-                    try:
-                        # Method 2: Try .ico file versions
-                        import os
-                        possible_icons = ['assets/funky.ico', 'assets/icon.ico', 'icon.ico']
-                        for icon_path in possible_icons:
-                            if os.path.exists(icon_path):
-                                dialog.iconbitmap(icon_path)
-                                break
-                    except:
-                        pass
-        except:
-            pass  # If all else fails, use default icon
+        # Apply dark theme background
+        dialog.configure(bg=Theme.COLORS['bg_secondary'])
         
-        # Center the dialog
+        # Try to set window icon
+        try:
+            icon = tk.PhotoImage(file='assets/icon.png')
+            dialog.iconphoto(False, icon)
+            dialog._icon = icon  # Prevent garbage collection
+        except:
+            pass
+        
+        # Center the dialog on screen
         dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() // 2) - (400 // 2)
-        y = (dialog.winfo_screenheight() // 2) - (200 // 2)
-        dialog.geometry(f"400x200+{x}+{y}")
+        x = (dialog.winfo_screenwidth() // 2) - (dialog_width // 2)
+        y = (dialog.winfo_screenheight() // 2) - (dialog_height // 2)
+        dialog.geometry(f"{dialog_width}x{dialog_height}+{x}+{y}")
         
         # Result variable
         result = tk.StringVar()
         
-        # Message text
+        # Message text with dark theme styling
         message = tk.Label(
             dialog,
             text="Are you sure you want to check for updates?\n\n"
@@ -64,36 +80,38 @@ class Update:
                  "• Restart the program if updates are found\n"
                  "• Skip restart if only control folder files changed",
             justify="left",
-            wraplength=350,
-            pady=20
+            wraplength=int(350 * Theme.SCALE),
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            font=Theme.FONTS['default']
         )
-        message.pack()
+        message.pack(pady=int(20 * Theme.SCALE))
         
         # Button frame
-        button_frame = tk.Frame(dialog)
-        button_frame.pack(pady=10)
+        button_frame = tk.Frame(dialog, bg=Theme.COLORS['bg_secondary'])
+        button_frame.pack(pady=int(10 * Theme.SCALE))
         
-        # Proceed button
+        # Proceed button (styled with accent color)
         proceed_btn = tk.Button(
             button_frame,
             text="Proceed",
             command=lambda: [result.set("proceed"), dialog.destroy()],
-            width=10,
-            bg="#4CAF50",
-            fg="white"
+            width=10
         )
-        proceed_btn.pack(side="left", padx=5)
+        Theme.apply_to_button(proceed_btn)
+        proceed_btn.pack(side="left", padx=Theme.PADDING['small'])
         
-        # Cancel button
+        # Cancel button (secondary style)
         cancel_btn = tk.Button(
             button_frame,
             text="Cancel",
             command=lambda: [result.set("cancel"), dialog.destroy()],
             width=10
         )
-        cancel_btn.pack(side="left", padx=5)
+        Theme.apply_to_button(cancel_btn, secondary=True)
+        cancel_btn.pack(side="left", padx=Theme.PADDING['small'])
         
-        # Set focus and default button
+        # Set focus and keyboard bindings
         proceed_btn.focus_set()
         dialog.bind('<Return>', lambda e: proceed_btn.invoke())
         dialog.bind('<Escape>', lambda e: cancel_btn.invoke())
@@ -101,30 +119,28 @@ class Update:
         # Wait for dialog to close
         dialog.wait_window()
         
-        # Check result and proceed if user clicked Proceed
+        # Process result
         if result.get() == "proceed":
-            # Run the update check and get the result
-            update_result = config.bot.update_program()
-            
-            # Show appropriate message based on result
-            if update_result == "UP_TO_DATE":
-                messagebox.showinfo(
-                    "Program Up to Date",
-                    "The program is already up to date.\n\n"
-                    "No incoming changes were found from the remote repository.",
-                    icon="info"
-                )
-            elif update_result == "ERROR":
-                messagebox.showerror(
-                    "Update Check Failed",
-                    "An error occurred while checking for updates.\n\n"
-                    "Please check the console output for more details.",
-                    icon="error"
-                )
-            # If update_result is None or anything else, the program will restart
-            # so no need to show a message
-
-        # self.add_command(
-        #     label='Restart Program',
-        #     command=lambda: config.bot.update_program()
-        # )
+            self._perform_update()
+    
+    def _perform_update(self):
+        """
+        Perform the actual update check and show result.
+        """
+        update_result = config.bot.update_program()
+        
+        if update_result == "UP_TO_DATE":
+            messagebox.showinfo(
+                "Program Up to Date",
+                "The program is already up to date.\n\n"
+                "No incoming changes were found from the remote repository.",
+                icon="info"
+            )
+        elif update_result == "ERROR":
+            messagebox.showerror(
+                "Update Check Failed",
+                "An error occurred while checking for updates.\n\n"
+                "Please check the console output for more details.",
+                icon="error"
+            )
+        # If result is None or other, program will restart

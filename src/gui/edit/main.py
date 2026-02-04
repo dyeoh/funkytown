@@ -1,4 +1,14 @@
-"""Allows the user to edit routines while viewing each Point's location on the minimap."""
+"""
+Edit Tab - Routine Editor.
+
+This tab allows users to create and modify routines by:
+- Viewing and editing routine components (Points, Labels, etc.)
+- Managing commands attached to Points
+- Recording player positions for new Points
+- Visualizing Point locations on the minimap
+
+The layout is designed for efficient routine editing workflow.
+"""
 
 from src.common import config
 import inspect
@@ -9,89 +19,155 @@ from src.gui.edit.record import Record
 from src.gui.edit.routine import Routine
 from src.gui.edit.status import Status
 from src.gui.interfaces import Tab, Frame, LabelFrame
+from src.gui.theme import Theme
 
 
 class Edit(Tab):
+    """
+    The routine editing tab.
+    
+    Layout:
+        - Left: Routine components and commands lists with controls
+        - Center: Component/Command editor panel
+        - Right: Minimap, Status, and Recorded positions
+    
+    Args:
+        parent: Parent ttk.Notebook widget
+        **kwargs: Additional arguments passed to Tab
+    
+    Attributes:
+        minimap (Minimap): Minimap display for Point visualization
+        status (Status): Current command book status
+        record (Record): List of recorded player positions
+        routine (Routine): Component and command lists
+        editor (Editor): Property editor for selected items
+    """
+    
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Edit', **kwargs)
 
-        self.columnconfigure(0, weight=1)
-        self.columnconfigure(4, weight=1)
+        # Configure grid for three-column layout
+        self.columnconfigure(0, weight=1)  # Left spacer
+        self.columnconfigure(1, weight=0)  # Routine lists
+        self.columnconfigure(2, weight=0)  # Editor
+        self.columnconfigure(3, weight=0)  # Info panels
+        self.columnconfigure(4, weight=1)  # Right spacer
 
+        # Recorded positions panel - shows recent player positions
         self.record = Record(self)
-        self.record.grid(row=2, column=3, sticky=tk.NSEW, padx=10, pady=10)
+        self.record.grid(row=2, column=3, sticky=tk.NSEW, 
+                        padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
+        # Minimap panel - shows Point locations visually
         self.minimap = Minimap(self)
-        self.minimap.grid(row=0, column=3, sticky=tk.NSEW, padx=10, pady=10)
+        self.minimap.grid(row=0, column=3, sticky=tk.NSEW, 
+                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
+        # Status panel - shows current command book
         self.status = Status(self)
-        self.status.grid(row=1, column=3, sticky=tk.NSEW, padx=10, pady=10)
+        self.status.grid(row=1, column=3, sticky=tk.NSEW, 
+                        padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
+        # Routine panel - component and command lists
         self.routine = Routine(self)
-        self.routine.grid(row=0, column=1, rowspan=3, sticky=tk.NSEW, padx=10, pady=10)
+        self.routine.grid(row=0, column=1, rowspan=3, sticky=tk.NSEW, 
+                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
+        # Editor panel - edit properties of selected items
         self.editor = Editor(self)
-        self.editor.grid(row=0, column=2, rowspan=3, sticky=tk.NSEW, padx=10, pady=10)
+        self.editor.grid(row=0, column=2, rowspan=3, sticky=tk.NSEW, 
+                        padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
 
 class Editor(LabelFrame):
+    """
+    Property editor panel for routine components.
+    
+    Displays and allows editing of the currently selected Component's
+    or Command's properties. Also provides UI for creating new items.
+    
+    Args:
+        parent: Parent widget
+        **kwargs: Additional arguments passed to LabelFrame
+    
+    Attributes:
+        vars (dict): StringVar instances for each editable property
+        contents (Frame): Container for the editor UI elements
+    """
+    
+    # Minimum width for the editor panel (scaled)
+    BASE_MIN_WIDTH = 350
+    
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Editor', **kwargs)
 
-        self.columnconfigure(0, minsize=350)
+        # Set minimum width (scaled for DPI)
+        min_width = int(self.BASE_MIN_WIDTH * Theme.SCALE)
+        self.columnconfigure(0, minsize=min_width)
 
         self.vars = {}
         self.contents = None
         self.create_default_state()
 
     def reset(self):
-        """Resets the Editor UI to its default state."""
-
+        """Reset the Editor UI to its default state."""
         self.contents.destroy()
         self.create_default_state()
 
     def create_default_state(self):
+        """Create the default 'nothing selected' state."""
         self.vars = {}
 
         self.contents = Frame(self)
-        self.contents.grid(row=0, column=0, sticky=tk.EW, padx=5)
+        self.contents.grid(row=0, column=0, sticky=tk.EW, padx=Theme.PADDING['small'])
 
+        # Title showing current state
         title = tk.Entry(self.contents, justify=tk.CENTER)
-        title.pack(expand=True, fill='x', pady=(5, 2))
+        Theme.apply_to_entry(title, disabled=True)
+        title.pack(expand=True, fill='x', pady=(Theme.PADDING['small'], Theme.PADDING['tiny']))
         title.insert(0, 'Nothing selected')
         title.config(state=tk.DISABLED)
 
         self.create_disabled_entry()
 
     def create_disabled_entry(self):
+        """Create a disabled placeholder entry row."""
         row = Frame(self.contents, highlightthickness=0)
         row.pack(expand=True, fill='x')
 
         label = tk.Entry(row)
+        Theme.apply_to_entry(label, disabled=True)
         label.pack(side=tk.LEFT, expand=True, fill='x')
         label.config(state=tk.DISABLED)
 
         entry = tk.Entry(row)
+        Theme.apply_to_entry(entry, disabled=True)
         entry.pack(side=tk.RIGHT, expand=True, fill='x')
         entry.config(state=tk.DISABLED)
 
     def create_entry(self, key, value):
         """
-        Creates an input row for a single Component attribute. KEY is the name
-        of the attribute while VALUE is its currently assigned value.
+        Create an input row for a single Component attribute.
+        
+        Args:
+            key: The attribute name
+            value: The current attribute value
         """
-
         self.vars[key] = tk.StringVar(value=str(value))
 
         row = Frame(self.contents, highlightthickness=0)
         row.pack(expand=True, fill='x')
 
+        # Property name (read-only)
         label = tk.Entry(row)
+        Theme.apply_to_entry(label, disabled=True)
         label.pack(side=tk.LEFT, expand=True, fill='x')
         label.insert(0, key)
         label.config(state=tk.DISABLED)
 
+        # Property value (editable)
         entry = tk.Entry(row, textvariable=self.vars[key])
+        Theme.apply_to_entry(entry)
         entry.pack(side=tk.RIGHT, expand=True, fill='x')
 
     def create_edit_ui(self, arr, i, func):
