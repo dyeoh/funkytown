@@ -3,18 +3,20 @@
 import time
 import cv2
 import numpy as np
+from typing import Optional, Tuple
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.interfaces import Configurable
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.ui_interaction import UIInteraction
+from src.common.templates import thresholds, load_template
 
 
-# Ardent-related templates
-ARDENT_OKAY = cv2.imread('assets/ardent-okay.png', 0)
-ARDENT = cv2.imread('assets/ardent.png', 0)
-MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
+# Ardent-related templates (using centralized loader)
+ARDENT_OKAY = load_template('ardent-okay.png')
+ARDENT = load_template('ardent.png')
+MENU_ICON = load_template('menu_icon.png')
 
 
 class ArdentManager(Configurable):
@@ -130,7 +132,7 @@ class ArdentManager(Configurable):
             time.sleep(menu_wait)
             
             # Verify the menu appeared
-            ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+            ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=thresholds.ARDENT_BUTTON)
             if ardent:
                 return True
             
@@ -149,7 +151,7 @@ class ArdentManager(Configurable):
         """
         # Find the ardent button with retries
         for attempt in range(3):
-            ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=0.75)
+            ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=thresholds.ARDENT_BUTTON)
             if ardent:
                 break
             adaptive_sleep(timing.get('frame_stabilize'))
@@ -182,7 +184,7 @@ class ArdentManager(Configurable):
         
         ardent_okay = None
         while not ardent_okay and attempts < max_attempts:
-            ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=0.75)
+            ardent_okay = utils.multi_match(config.capture.frame, ARDENT_OKAY, threshold=thresholds.ARDENT_OKAY)
             if not ardent_okay:
                 adaptive_sleep(timing.get('template_retry_delay'))
                 attempts += 1
@@ -294,7 +296,7 @@ class ArdentManager(Configurable):
             if time.time() - start_time > timeout:
                 return False
             
-            menu_icon = utils.multi_match(config.capture.frame, MENU_ICON, threshold=0.9)
+            menu_icon = utils.multi_match(config.capture.frame, MENU_ICON, threshold=thresholds.MENU_ICON)
             if menu_icon:
                 return True
             

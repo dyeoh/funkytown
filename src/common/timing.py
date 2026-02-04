@@ -9,6 +9,7 @@ import os
 from enum import Enum
 from threading import Lock
 from collections import deque
+from typing import Dict, Tuple, Callable, Optional, Any
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -265,7 +266,7 @@ class AdaptiveTiming:
     def multiplier(self) -> float:
         return self._multiplier
     
-    def get_stats(self) -> dict:
+    def get_stats(self) -> Dict[str, Any]:
         """Get performance statistics."""
         return {
             'profile': self._profile.value,
@@ -295,7 +296,7 @@ def adaptive_sleep(base_time: float, min_time: float = 0.01, max_time: float = 5
     time.sleep(clamped)
 
 
-def wait_with_timeout(condition_fn, timeout: float, poll_interval: float = None) -> bool:
+def wait_with_timeout(condition_fn: Callable[[], bool], timeout: float, poll_interval: Optional[float] = None) -> bool:
     """
     Wait for a condition with adaptive polling and timeout.
     
@@ -315,7 +316,7 @@ def wait_with_timeout(condition_fn, timeout: float, poll_interval: float = None)
     return False
 
 
-def verify_with_retry(verify_fn, max_attempts: int = 5, delay: float = None) -> bool:
+def verify_with_retry(verify_fn: Callable[[], bool], max_attempts: int = 5, delay: Optional[float] = None) -> bool:
     """
     Verify a condition with retries and adaptive delays.
     

@@ -1,18 +1,110 @@
-"""Centralized template loading for all modules."""
+"""Centralized template loading and detection thresholds for all modules."""
+
+from typing import Dict, Any, Optional
 import cv2
 import os
+import numpy as np
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 
-def asset_path(filename):
+
+#############################
+#    Detection Thresholds   #
+#############################
+class Thresholds:
+    """
+    Centralized detection thresholds for template matching.
+    Adjust these values to tune detection sensitivity.
+    """
+    # UI Elements (higher = stricter matching)
+    REVIVE: float = 0.75
+    ARDENT_BUTTON: float = 0.75
+    ARDENT_OKAY: float = 0.75
+    MENU_ICON: float = 0.90
+    END_CHAT: float = 0.75
+    UNABLE_CC: float = 0.50
+    MAX_MESO: float = 0.80
+    
+    # Minimap Elements
+    RUNE: float = 0.90
+    OTHER_PLAYER: float = 0.50
+    
+    # Rune Solver
+    RUNE_BUFF: float = 0.90
+    
+    # General defaults
+    DEFAULT: float = 0.80
+    STRICT: float = 0.95
+    LOOSE: float = 0.60
+
+
+# Singleton instance for easy access
+thresholds = Thresholds()
+
+
+#############################
+#      Asset Loading        #
+#############################
+def asset_path(filename: str) -> str:
+    """Get full path to an asset file."""
     return os.path.join(ASSETS_DIR, filename)
 
-REVIVE_TEMPLATE = cv2.imread(asset_path('revive_template.png'), 0)
-ARDENT_TEMPLATE = cv2.imread(asset_path('ardent.png'), 0)
-TOWN_MENU_EXPAND = cv2.imread(asset_path('town_menu_expand.png'), 0)
-EXPOSED_TEMPLATE = cv2.imread(asset_path('exposed.png'), 0)
-WORLD_MAP_ICON = cv2.imread(asset_path('world_map_icon.png'), 0)
-MAX_MESO = cv2.imread(asset_path('max_meso.png'), 0)
-END_CHAT_TEMPLATE = cv2.imread(asset_path('end_chat.png'), 0)
-UNABLE_CC_TEMPLATE = cv2.imread(asset_path('unable_cc.png'), 0)
-# Add others as needed
+
+def load_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+    """
+    Safely load a template image with error handling.
+    
+    :param filename: Name of the asset file
+    :param grayscale: Whether to load as grayscale (default True)
+    :return: Loaded template or None if failed
+    """
+    path = asset_path(filename)
+    flag = 0 if grayscale else cv2.IMREAD_COLOR
+    template = cv2.imread(path, flag)
+    if template is None:
+        print(f"[!] Warning: Failed to load template: {filename}")
+    return template
+
+
+#############################
+#    Template Definitions   #
+#############################
+# UI Templates
+REVIVE_TEMPLATE = load_template('revive_template.png')
+ARDENT_TEMPLATE = load_template('ardent.png')
+TOWN_MENU_EXPAND = load_template('town_menu_expand.png')
+EXPOSED_TEMPLATE = load_template('exposed.png')
+WORLD_MAP_ICON = load_template('world_map_icon.png')
+MAX_MESO = load_template('max_meso.png')
+END_CHAT_TEMPLATE = load_template('end_chat.png')
+UNABLE_CC_TEMPLATE = load_template('unable_cc.png')
+
+
+def get_loaded_templates() -> Dict[str, bool]:
+    """
+    Check which templates loaded successfully.
+    Useful for health checks at startup.
+    
+    :return: Dictionary of template names and their load status
+    """
+    return {
+        'revive_template': REVIVE_TEMPLATE is not None,
+        'ardent': ARDENT_TEMPLATE is not None,
+        'town_menu_expand': TOWN_MENU_EXPAND is not None,
+        'exposed': EXPOSED_TEMPLATE is not None,
+        'world_map_icon': WORLD_MAP_ICON is not None,
+        'max_meso': MAX_MESO is not None,
+        'end_chat': END_CHAT_TEMPLATE is not None,
+        'unable_cc': UNABLE_CC_TEMPLATE is not None,
+    }
+
+
+def verify_templates() -> bool:
+    """
+    Verify all critical templates are loaded.
+    
+    :return: True if all critical templates loaded, False otherwise
+    """
+    critical = [REVIVE_TEMPLATE, ARDENT_TEMPLATE]
+    return all(t is not None for t in critical)
+

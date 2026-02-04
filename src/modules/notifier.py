@@ -12,7 +12,11 @@ from src.common.timing import timing, adaptive_sleep
 import time
 import os
 import cv2
-from src.common.templates import REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE, WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE
+from src.common.templates import (
+    REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE,
+    WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
+    thresholds
+)
 import pygame
 import threading
 import numpy as np
@@ -100,7 +104,7 @@ class Notifier(Configurable):
                 # Check for revive template (center of screen - use ROI)
                 # Revive dialog appears in center, so check center region only
                 center_region = (height//4, 3*height//4, width//4, 3*width//4)
-                revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region, threshold=0.75, gray=gray)
+                revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region, threshold=thresholds.REVIVE, gray=gray)
                 #Character is dead
                 if len(revive) > 0:
                     print("You are dead. Attempting to revive.")
@@ -109,7 +113,7 @@ class Notifier(Configurable):
                     # Close any open windows (including ardent window) if they exist
                     release_all_keys()
                     # Only press ESC if ardent window is actually open to avoid opening menu
-                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=0.75)
+                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=thresholds.ARDENT_BUTTON)
                     if ardent_window:
                         press('esc', 2, down_time=0.2)
                         time.sleep(0.3)
@@ -235,13 +239,13 @@ class Notifier(Configurable):
                 #Check for unable to CC message (only check every 3rd frame - not critical)
                 if frame_counter % 3 == 0:
                     # CC message appears in center
-                    unable_cc = utils.multi_match_roi(frame, UNABLE_CC_TEMPLATE, 'bottom_half', threshold=0.5, gray=gray)
+                    unable_cc = utils.multi_match_roi(frame, UNABLE_CC_TEMPLATE, 'bottom_half', threshold=thresholds.UNABLE_CC, gray=gray)
                     if len(unable_cc) > 0:
                         press('esc', 1, down_time=0.4)
                 
                 #Check for end chat template (only check every 5th frame - rare event)
                 if frame_counter % 5 == 0:
-                    end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half', threshold=0.75, gray=gray)
+                    end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half', threshold=thresholds.END_CHAT, gray=gray)
                     if len(end_chat) > 0:
                         end_chat_pos = min(end_chat, key=lambda p: p[0])
                         target = (
@@ -257,7 +261,7 @@ class Notifier(Configurable):
 
                 # Check for other players entering the map (every frame - important for safety)
                 filtered = utils.filter_color(minimap, OTHER_RANGES)
-                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=0.5))
+                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=thresholds.OTHER_PLAYER))
                 config.stage_fright = others > 0
 
                 auto_cc = auto_settings.auto_cc.get()
