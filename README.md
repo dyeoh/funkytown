@@ -1,80 +1,472 @@
-# pyinterception
-This is a greatly reworked version of [interception_py][wrp], a python port for [interception][c_ception], which is now obsolete and points here instead.
+# Funkytown
 
-The Interception API aims to build a portable programming interface that allows one to intercept and control a range of input devices.
+<p align="center">
+  <img src="assets/icon.png" alt="Funkytown Logo" width="128" height="128">
+</p>
 
-## Why use interception?
-Did you ever try to send inputs to an application or game and, well, nothing happened? Sure, in alot of cases this is resolved by running your
-code with administrative privileges, but this is not always the case.
+**Funkytown** is a sophisticated MapleStory automation system built with Python. It features computer vision-based navigation, a modular command system, and an extensible architecture that supports multiple character classes.
 
-Take parsec as example, you are entirely unable to send any simulated inputs to parsec, but it has no problems with real inputs, so why is this?
+> ⚠️ **Disclaimer**: This software is for educational purposes only. Use at your own risk.
 
-Long story short, injected inputs actually have a `LowLevelKeyHookInjected` (0x10) flag. This flag will **always** be set when sending an Input with `SendInput` or the even older `mouse_event` and `keyb_event`. This flag is not at all hard to pick up for programs, if you have python3.7 and pyHook installed, you can try it yourself using this code:
+---
 
-```py
-import pyHook
-import pythoncom
+## Table of Contents
 
-def keyb_event(event):
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Architecture Overview](#architecture-overview)
+- [Core Modules](#core-modules)
+- [Command Books](#command-books)
+- [Routines & Layouts](#routines--layouts)
+- [GUI](#gui)
+- [Configuration](#configuration)
+- [Design Patterns](#design-patterns)
+- [Creating a New Command Book](#creating-a-new-command-book)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
 
-    if event.flags & 0x10:
-        print("Injected input sent")
-    else:
-        print("Real input sent")
+---
 
-    return True
+## Features
 
-hm = pyHook.HookManager()
-hm.KeyDown = keyb_event
+- **Computer Vision Navigation**: Uses OpenCV template matching to detect minimap position and navigate autonomously
+- **Multi-Class Support**: 15+ command books for different MapleStory classes (Kanna, Bishop, Night Lord, etc.)
+- **Centralized Movement System**: Factory-based movement with teleport and flash jump variants
+- **Adaptive Timing**: Auto-detects system performance and adjusts timing accordingly
+- **Modern GUI**: Gruvbox-themed dark interface with 4K display support
+- **Integrated Logging**: All console output displayed in GUI Logs tab
+- **System Tray**: Runs in background with tray icon for quick access
+- **Routine Editor**: Visual editor for creating and modifying farming routes
+- **Pet Management**: Automatic pet feeding, equipping, and cash storage handling
+- **Anti-Detection**: Stage fright mode with human-like random delays
 
-hm.HookKeyboard()
+---
 
-pythoncom.PumpMessages()
+## Requirements
+
+- **OS**: Windows 10/11
+- **Python**: 3.10+
+- **Interception Driver**: Required for input simulation
+- **MapleStory**: Running in windowed mode
+
+### Dependencies
+
 ```
-You will quickly see that, no matter what conventional python library you try, all of them will be flagged as injected. Thats because in the end, they all either rely on `SendInput` or `keyb_event` | `mouse_event`.
-
-Why is this bad? Well, it's not always bad. If whatever you're sending inputs to currently works fine, and you are not worried about getting flagged by some sort of anti-cheat, then by all means its totally fine to stick to pyautogui / pydirectinput.
-
-Alright, enough about that, onto the important shit.
-
-## Why use this fork?
-- I aim to make this port as simple to use as possible
-- Comparable to things like pyautogui or pydirectinput
-- The codebase has been refactored in a much more readable fashion
-- I work with loads of automation first hand so there is alot of QoL features.
-
-Unfortunately, the original repository is entirely undocumented and stuffed into one file for the most part,
-which made some things pretty hard to decipher and understand.
-
-
-## How to use?
-First of all, you absolutely need to install the [interception-driver][c_ception], otherwise none of this will work. It's a very simple install.
-
-Now, once you have all of that set up, you can go ahead and import `interception`. Let's start by identifying your used devices!
-
-```py
-import interception
-
-kdevice = interception.listen_to_keyboard()
-mdevice = interception.listen_to_mouse()
-```
-You will get two integers back, those integers are the number of the device you just used. Let's set this device in interception to ensure it sends events from the correct one!
-```py
-interception.inputs.keyboard = kdevice
-interception.inputs.mouse = mdevice
-```
-
-So, now you can begin to send inputs, just like you are used to it from pyautogui or pydirectinput!
-```py
-interception.move_to(960, 540)
-
-with interception.hold_key("shift"):
-    interception.press("a")
-
-interception.click(120, 160, button="right", delay=1)
+GitPython
+keyboard
+mss
+numpy
+opencv-python-headless
+Pillow
+pygame
+pystray
+pywin32
 ```
 
-Have fun :D
+---
 
-[wrp]: https://github.com/cobrce/interception_py
+## Installation
+
+### 1. Install Interception Driver
+
+Download and install the [Interception Driver](https://github.com/oblitum/Interception):
+
+```batch
+# Run install.bat as Administrator from pyinterception folder
+cd pyinterception
+install.bat
+```
+
+**Reboot required after installation.**
+
+### 2. Clone Repository
+
+```bash
+git clone https://github.com/dyeoh/funkytown.git
+cd funkytown
+```
+
+### 3. Install Python Dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Configure Device IDs
+
+Run the device detection to identify your keyboard and mouse:
+
+```bash
+cd pyinterception
+python -c "import interception; print('Keyboard:', interception.listen_to_keyboard()); print('Mouse:', interception.listen_to_mouse())"
+```
+
+Press keys and click to get your device IDs, then update your configuration.
+
+---
+
+## Quick Start
+
+1. **Start MapleStory** in windowed mode
+2. **Run Funkytown**:
+   ```bash
+   python main.py
+   ```
+3. **Load a Command Book** via File → Load Command Book
+4. **Load a Routine** via File → Load Routine
+5. **Press F1** to start the bot
+
+### Default Hotkeys
+
+| Key | Action |
+|-----|--------|
+| F1 | Start/Stop bot |
+| F2 | Pause/Resume |
+| F3 | Toggle recording mode |
+| F4 | Reload command book |
+| Esc | Emergency stop |
+
+---
+
+## Architecture Overview
+
+```
+funkytown/
+├── main.py                 # Entry point - initializes all modules
+├── src/
+│   ├── common/             # Shared utilities and configuration
+│   │   ├── config.py       # Global state and module references
+│   │   ├── movement.py     # Centralized movement system
+│   │   ├── timing.py       # Adaptive timing with performance profiles
+│   │   ├── vkeys.py        # Virtual key press functions
+│   │   └── utils.py        # Template matching, decorators
+│   │
+│   ├── modules/            # Core system modules (threads)
+│   │   ├── bot.py          # Main bot loop - executes routines
+│   │   ├── capture.py      # Screen capture and minimap detection
+│   │   ├── listener.py     # Keyboard/mouse event handling
+│   │   ├── gui.py          # GUI window management
+│   │   └── notifier.py     # Alert system (Twilio, sounds)
+│   │
+│   ├── routine/            # Routine system
+│   │   ├── routine.py      # Routine parser and executor
+│   │   ├── layout.py       # Map layout and pathfinding
+│   │   └── components.py   # Point, Command, Label classes
+│   │
+│   └── gui/                # GUI components
+│       ├── theme.py        # Gruvbox color scheme
+│       ├── view/           # View tab (minimap, status)
+│       ├── edit/           # Edit tab (routine editor)
+│       └── settings/       # Settings tab (automation, pets)
+│
+└── resources/
+    ├── command_books/      # Class-specific skill definitions
+    ├── keybindings/        # Key configuration files
+    ├── layouts/            # Map layouts (platform positions)
+    └── routines/           # Farming route definitions
+```
+
+---
+
+## Core Modules
+
+### Bot (`src/modules/bot.py`)
+
+The main execution loop that:
+- Executes routine components in sequence
+- Handles rune detection and solving
+- Manages buff timers
+- Coordinates with other modules
+
+### Capture (`src/modules/capture.py`)
+
+Screen capture and computer vision:
+- Detects minimap corners using template matching
+- Tracks player position on minimap
+- Provides frame data to other modules
+
+### Listener (`src/modules/listener.py`)
+
+Input handling:
+- Hotkey registration and callbacks
+- Pet equip/unequip automation
+- Cash storage management
+
+### GUI (`src/modules/gui.py`)
+
+Modern Tkinter interface:
+- Tabbed layout (View, Logs, Edit, Settings)
+- System tray integration
+- 4K display scaling
+
+---
+
+## Command Books
+
+Command books define class-specific skills and movement. Located in `resources/command_books/`.
+
+### Structure
+
+```python
+from src.common.movement import flash_jump_step_factory
+from src.routine.components import Command
+
+class Key:
+    JUMP = 'space'
+    FLASH_JUMP = 'x'
+    MAIN_ATTACK = 'a'
+
+# Movement function (generated by factory)
+step = flash_jump_step_factory(Key.FLASH_JUMP)
+
+class MainAttack(Command):
+    def main(self):
+        press(Key.MAIN_ATTACK, 3)
+```
+
+### Available Command Books
+
+| Class | File | Movement Type |
+|-------|------|---------------|
+| Kanna | `kanna.py` | Teleport (2x press) |
+| Bishop | `bishop.py` | Teleport |
+| Night Lord | `nl.py` | Flash Jump + Shadow Leap |
+| Shadower | `shadower.py` | Flash Jump (VM-optimized) |
+| Paladin | `pala.py` | Flash Jump + Upper Charge |
+| Wild Hunter | `wh.py` | Flash Jump |
+| Demon Avenger | `da.py` | Flash Jump |
+| Dual Blade | `db.py` | Flash Jump |
+| Hayato | `hayato.py` | Flash Jump (no stage fright) |
+| ... | ... | ... |
+
+---
+
+## Routines & Layouts
+
+### Routines
+
+Text-based scripts defining farming paths. Located in `resources/routines/`.
+
+```
+# Example routine
+config:
+    Potion_Key='1'
+
+main:
+    * 0.5, 0.3, adjust=True
+        MainAttack()
+        Buff()
+    * 0.8, 0.7
+        MainAttack()
+
+    goto main
+```
+
+### Layouts
+
+Define platform positions and rune locations for maps. Located in `resources/layouts/`.
+
+---
+
+## GUI
+
+### Tabs
+
+1. **View** - Real-time minimap, bot status, routine progress
+2. **Logs** - Integrated console output (stdout/stderr)
+3. **Edit** - Visual routine editor with drag-and-drop
+4. **Settings** - Automation toggles, pet settings, keybindings
+
+### Theme
+
+Uses **Gruvbox Dark** color scheme:
+- Warm, eye-friendly colors
+- High contrast for readability
+- Consistent with popular code editors
+
+### System Tray
+
+- Double-click tray icon to show window
+- Right-click for menu (Show/Quit)
+
+---
+
+## Configuration
+
+### Settings Directory
+
+Configuration files are stored in `.settings/`:
+
+| File | Purpose |
+|------|---------|
+| `auto` | Automation toggles (auto-buff, auto-feed, etc.) |
+| `controls` | Keybindings |
+| `notifier` | Alert configuration |
+| `pets` | Pet feeding settings |
+
+### Performance Profiles
+
+The timing system auto-detects hardware capability:
+
+| Profile | Multiplier | Use Case |
+|---------|------------|----------|
+| HIGH_END | 1.0× | Gaming PC |
+| MEDIUM | 1.5× | Average hardware |
+| LOW_END | 2.5× | Older systems |
+| VM | 3.5× | Virtual machines |
+
+---
+
+## Design Patterns
+
+### Factory Pattern - Movement System
+
+```python
+# Instead of duplicating movement code in each command book:
+step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
+step = flash_jump_step_factory(Key.FLASH_JUMP, custom_vertical_up=shadow_leap)
+```
+
+### Singleton Pattern - Global Configuration
+
+```python
+from src.common import config
+
+# All modules share state through config
+config.bot      # Bot instance
+config.capture  # Capture instance
+config.enabled  # Global enable flag
+```
+
+### Command Pattern - Routine Components
+
+```python
+class Component:
+    def execute(self):
+        self.main()
+
+class Point(Component):
+    # Navigate to location, then execute commands
+
+class Command(Component):
+    # Execute a skill or action
+```
+
+### Observer Pattern - State Management
+
+```python
+class BotStateManager:
+    def transition_to(self, new_state):
+        self._notify_listeners(new_state)
+```
+
+### Template Method - BaseAdjust
+
+```python
+class Adjust(BaseAdjust):
+    # Override _micro_walk() or _get_walk_speed() to customize
+```
+
+---
+
+## Creating a New Command Book
+
+1. **Copy the template**:
+   ```bash
+   cp resources/command_books/_template.py resources/command_books/myclass.py
+   ```
+
+2. **Update keybindings**:
+   ```python
+   class Key:
+       JUMP = 'space'
+       FLASH_JUMP = 'x'
+       MAIN_ATTACK = 'a'
+       # Add your skills...
+   ```
+
+3. **Choose movement type**:
+   ```python
+   # Teleport class
+   step = teleport_step_factory(Key.TELEPORT)
+
+   # Flash jump class
+   step = flash_jump_step_factory(Key.FLASH_JUMP)
+
+   # With custom vertical
+   step = flash_jump_step_factory(
+       Key.FLASH_JUMP,
+       custom_vertical_up=my_vertical_skill
+   )
+   ```
+
+4. **Define commands**:
+   ```python
+   class MainAttack(Command):
+       def __init__(self, direction='left'):
+           super().__init__(locals())
+           self.direction = direction
+
+       def main(self):
+           press(Key.MAIN_ATTACK, 3)
+   ```
+
+5. **Create keybindings file** in `resources/keybindings/myclass`
+
+---
+
+## Troubleshooting
+
+### "Interception device not found"
+
+- Ensure Interception driver is installed
+- Reboot after installation
+- Run device detection to get correct IDs
+
+### GUI doesn't appear
+
+- MapleStory window not detected (capture waiting)
+- GUI now opens immediately; check Logs tab for status
+
+### Bot overshoots targets
+
+- Reduce `skill_distance` in movement config
+- Increase `walk_threshold` to walk more often
+
+### Inputs not registering
+
+- Run as Administrator
+- Verify Interception driver installation
+- Check device IDs match your hardware
+
+### VM performance issues
+
+- Use `VM` timing profile
+- Add `flash_jump_gap=0.09` for flash jump classes
+- Increase delays in movement config
+
+---
+
+## Documentation
+
+Additional documentation in `docs/`:
+
+- [GUI Theme Updates](docs/gui-theme-updates.md) - Theme system, system tray, logs tab
+- [Movement Improvements](docs/movement-improvements.md) - Movement system, timing, fixes
+
+---
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
+
+---
+
+## Credits
+
+- **Interception Driver**: [oblitum/Interception](https://github.com/oblitum/Interception)
+- **Gruvbox Theme**: [morhetz/gruvbox](https://github.com/morhetz/gruvbox)
+- **Original Auto Maple**: Community contributors
 [c_ception]: https://github.com/oblitum/Interception

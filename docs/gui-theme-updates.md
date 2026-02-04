@@ -19,8 +19,9 @@ This document describes the GUI improvements made to Auto Maple, including the G
 5. [System Tray Integration](#5-system-tray-integration)
 6. [Integrated Logs Tab](#6-integrated-logs-tab)
 7. [Non-Blocking Startup](#7-non-blocking-startup)
-8. [Documentation and Code Quality](#8-documentation-and-code-quality)
-9. [Files Changed](#9-files-changed)
+8. [Device Settings Panel](#8-device-settings-panel)
+9. [Documentation and Code Quality](#9-documentation-and-code-quality)
+10. [Files Changed](#10-files-changed)
 
 ---
 
@@ -260,25 +261,80 @@ View → **Logs** → Edit → Settings
 ## 7. Non-Blocking Startup
 
 ### Problem
-The GUI would not appear until MapleStory window was detected, leaving users with no visual feedback during startup.
+The GUI would not appear until MapleStory window was detected, leaving users with no visual feedback during startup. Additionally, on systems without the Interception driver properly configured (e.g., Hyper-V VMs), the app would block waiting for device detection.
 
 ### Solution
 Restructured startup sequence so the GUI opens immediately:
 
-1. **Bot, Notifier, Listener**: Initialize and wait (fast)
-2. **Capture**: Starts in background thread, doesn't block
-3. **GUI**: Opens immediately, shows startup logs
-4. **Capture Ready**: Message appears in Logs tab when MapleStory is found
+1. **Device Detection**: Uses default device IDs (keyboard=1, mouse=11) if not configured
+2. **Bot, Notifier, Listener**: Initialize and wait (fast)
+3. **Capture**: Starts in background thread, doesn't block
+4. **GUI**: Opens immediately, shows startup logs
+5. **Capture Ready**: Message appears in Logs tab when MapleStory is found
 
 ### User Experience
 - GUI opens within seconds of launching
 - All startup messages visible in Logs tab
 - "[✓] Capture initialized - MapleStory window found" appears when game is detected
 - Can view settings and logs while waiting for game
+- Device IDs can be configured via Settings > Device Settings
 
 ---
 
-## 8. Documentation and Code Quality
+## 8. Device Settings Panel
+
+### Description
+Added a Device Settings panel in the Settings tab to configure Interception driver device IDs without needing to edit the `.env` file manually.
+
+### Problem Solved
+Previously, if `KDEVICE` and `MDEVICE` environment variables weren't set, the app would call `interception.listen_to_keyboard()` and `interception.listen_to_mouse()`, which **block** waiting for user input. This caused the GUI to never appear on systems where the Interception driver wasn't working (e.g., Hyper-V VMs).
+
+### Solution
+- **Default Device IDs**: Now uses defaults (keyboard=1, mouse=11) instead of blocking
+- **GUI Configuration**: Device Settings panel allows users to:
+  - View current device IDs
+  - Manually enter device IDs
+  - Click "Detect" to find devices by pressing a key or clicking
+  - Save settings to `.env` file
+
+### Location
+Settings Tab → Scroll down → Device Settings panel
+
+### Features
+| Feature | Description |
+|---------|-------------|
+| Keyboard ID field | Enter numeric device ID for keyboard |
+| Mouse ID field | Enter numeric device ID for mouse |
+| Detect buttons | Automatically detect device by pressing key/clicking |
+| Save & Apply | Saves to `.env` and applies immediately |
+| Status display | Shows detection progress and results |
+
+### Implementation
+```python
+# vkeys.py - Non-blocking device initialization
+DEFAULT_KEYBOARD_DEVICE = 1
+DEFAULT_MOUSE_DEVICE = 11
+
+def get_device_id(env_var, default_value):
+    value = os.getenv(env_var)
+    if value and value.isdigit():
+        return int(value)
+    return default_value  # Use default instead of blocking
+
+# Initialize without blocking
+kdevice, mdevice = configure_devices()
+```
+
+### Environment Variables
+Users can also configure via `.env` file:
+```bash
+KDEVICE=1
+MDEVICE=11
+```
+
+---
+
+## 9. Documentation and Code Quality
 
 ### Improvements Made
 - Added comprehensive docstrings to all GUI modules
@@ -294,7 +350,7 @@ Each GUI module now includes:
 
 ---
 
-## 9. Files Changed
+## 10. Files Changed
 
 ### New Files
 | File | Description |
@@ -302,6 +358,7 @@ Each GUI module now includes:
 | `src/gui/theme.py` | Centralized Gruvbox theme configuration |
 | `src/gui/view/logs.py` | Logs tab with stdout/stderr redirection |
 | `src/gui/view/__init__.py` | Package init for view module |
+| `src/gui/settings/devices.py` | Device Settings panel for Interception IDs |
 | `docs/gui-theme-updates.md` | This documentation file |
 
 ### Modified Files
@@ -314,7 +371,7 @@ Each GUI module now includes:
 | `src/gui/view/status.py` | Themed widgets, documentation |
 | `src/gui/view/details.py` | Themed styling, documentation |
 | `src/gui/view/routine.py` | Themed listbox, documentation |
-| `src/gui/settings/main.py` | Scrollable left column, documentation |
+| `src/gui/settings/main.py` | Scrollable left column, Device Settings, documentation |
 | `src/gui/settings/automation.py` | Themed checkbuttons, documentation |
 | `src/gui/settings/pets.py` | Themed widgets, documentation |
 | `src/gui/edit/main.py` | Themed styling, documentation |
@@ -330,6 +387,7 @@ Each GUI module now includes:
 | `src/gui/menu/update.py` | Themed dialog, Gruvbox colors |
 | `src/gui/__init__.py` | Added Logs export, setup_early_capture |
 | `src/modules/gui.py` | System tray, quit handling, Logs tab integration |
+| `src/common/vkeys.py` | Non-blocking device initialization with defaults |
 | `main.py` | Console hiding, early log capture, non-blocking startup |
 | `requirements.txt` | Added pystray dependency |
 

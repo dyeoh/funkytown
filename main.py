@@ -60,11 +60,16 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     # Check 2: Verify interception driver
     try:
         import interception
+        from src.common.vkeys import devices_configured
         # Test that we can get keyboard/mouse devices
         if interception.inputs.keyboard is None:
             errors.append("Interception keyboard device not found")
         if interception.inputs.mouse is None:
             errors.append("Interception mouse device not found")
+        if not devices_configured:
+            # Not a fatal error - just a warning
+            print("[!] Device IDs not configured - using defaults")
+            print("[!] Configure in Settings > Device Settings or set KDEVICE/MDEVICE in .env")
     except ImportError:
         errors.append("Interception module not installed")
     except Exception as e:
@@ -101,12 +106,9 @@ def print_health_status(success: bool, errors: List[str]):
         for error in errors:
             print(f"    - {error}")
         print("\nSome features may not work correctly.")
-        print("Press Enter to continue anyway, or Ctrl+C to exit...")
-        try:
-            input()
-        except KeyboardInterrupt:
-            print("\nExiting...")
-            sys.exit(1)
+        # Don't block on input - just continue after a brief pause
+        # (console is hidden, so input() would block forever)
+        time.sleep(2)
 
 
 #############################

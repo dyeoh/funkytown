@@ -11,19 +11,53 @@ import keyboard
 
 load_dotenv()
 
-def parse_device(env_var, fallback_func):
-    """Try to get device from env; fallback to function if not valid."""
+# Default device IDs (common values, may not work for all systems)
+DEFAULT_KEYBOARD_DEVICE = 1
+DEFAULT_MOUSE_DEVICE = 11
+
+# Flag to track if devices are properly configured
+devices_configured = False
+
+def get_device_id(env_var, default_value):
+    """
+    Get device ID from environment variable or use default.
+    
+    Does NOT block waiting for user input - uses defaults if env var not set.
+    Users can configure device IDs through the GUI Settings > Device Settings panel.
+    
+    Args:
+        env_var: Environment variable name (KDEVICE or MDEVICE)
+        default_value: Default device ID to use if not configured
+        
+    Returns:
+        Device ID as integer
+    """
     value = os.getenv(env_var)
     if value and value.isdigit():
         return int(value)
-    return fallback_func()
+    print(f"[vkeys] {env_var} not configured, using default: {default_value}")
+    print(f"[vkeys] Configure in Settings > Device Settings or add {env_var}={default_value} to .env")
+    return default_value
 
-# Get device values from environment or fallback to listener
-kdevice = parse_device("KDEVICE", interception.listen_to_keyboard)
-mdevice = parse_device("MDEVICE", interception.listen_to_mouse)
+def configure_devices():
+    """
+    Configure interception device IDs.
+    
+    Call this to re-read device IDs from environment after they've been changed.
+    """
+    global devices_configured
+    kdevice = get_device_id("KDEVICE", DEFAULT_KEYBOARD_DEVICE)
+    mdevice = get_device_id("MDEVICE", DEFAULT_MOUSE_DEVICE)
+    
+    interception.inputs.keyboard = kdevice
+    interception.inputs.mouse = mdevice
+    
+    # Mark as configured if env vars were set
+    devices_configured = bool(os.getenv('KDEVICE')) and bool(os.getenv('MDEVICE'))
+    return kdevice, mdevice
 
-interception.inputs.keyboard = kdevice
-interception.inputs.mouse = mdevice
+# Initialize devices on module load (non-blocking)
+kdevice, mdevice = configure_devices()
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
 KEY_MAP = {
