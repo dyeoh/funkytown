@@ -142,9 +142,9 @@ class Notifier(Configurable):
                     continue  # Skip remaining checks this iteration
 
                 # Check for unexpected black screen (skip during ardent visits and shortly after revival)
-                # Uses pre-computed gray from above
+                # Uses is_black_screen helper with stricter threshold for detection
                 if config.state_manager.should_check_black_screen():
-                    if np.count_nonzero(gray < 15) / height / width > self.room_change_threshold:
+                    if is_black_screen(frame, threshold=self.room_change_threshold):
                         config.state_manager.set_state(BotState.BLACK_SCREEN)
                         print("Black screen detected.")
                         if not wait_black_screen(timeout=30):
@@ -341,21 +341,46 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def wait_black_screen(timeout=None):
+def is_black_screen(frame=None, threshold=0.9):
+    """
+    Check if the current frame is a black screen.
+    Centralized function for consistent black screen detection across the codebase.
+    
+    :param frame:       Frame to check. If None, uses current capture frame.
+    :param threshold:   Ratio of dark pixels (< 15 brightness) to consider as black screen.
+                        Default 0.9 (90% dark pixels). Use lower values for stricter detection.
+    :return:            True if black screen detected, False otherwise.
+    """
+    if frame is None:
+        frame = config.capture.frame
+    if frame is None:
+        return False
+    
+    height, width = frame.shape[:2]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    dark_ratio = np.count_nonzero(gray < 15) / height / width
+    return dark_ratio > threshold
+
+
+def wait_black_screen(timeout=None, confirm_frames=3):
     """
     Waits for the black screen to clear.
     Uses adaptive timing based on system performance.
+    Requires multiple consecutive non-black frames for confirmation to avoid false positives.
     
-    :param timeout:     Maximum seconds to wait before giving up. Uses adaptive default if None.
-    :return:            True if map loaded, False if timed out.
+    :param timeout:         Maximum seconds to wait before giving up. Uses adaptive default if None.
+    :param confirm_frames:  Number of consecutive non-black frames required to confirm clear.
+    :return:                True if map loaded, False if timed out.
     """
     if timeout is None:
         # Adaptive timeout based on system performance
         timeout = timing.get('teleport_wait') * 4
         timeout = max(15, min(60, timeout))
     
+    print(f"Waiting for black screen to clear (timeout={timeout}s, confirm_frames={confirm_frames})")
     start_time = time.time()
     poll_interval = timing.get('frame_stabilize')
+    clear_count = 0  # Count consecutive non-black frames
     
     while True:
         # Check for timeout
@@ -367,10 +392,15 @@ def wait_black_screen(timeout=None):
         if frame is None:
             time.sleep(poll_interval)
             continue
-            
-        height, width = frame.shape[:2]
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        if np.count_nonzero(gray < 15) / height / width < 0.05:
-            return True
+        
+        # Use centralized is_black_screen with stricter threshold for "is clear" check
+        if not is_black_screen(frame, threshold=0.05):
+            clear_count += 1
+            if clear_count >= confirm_frames:
+                elapsed = time.time() - start_time
+                print(f"Black screen cleared after {elapsed:.2f}s")
+                return True
+        else:
+            clear_count = 0  # Reset if we see a black frame again
         
         time.sleep(poll_interval)  # Adaptive polling

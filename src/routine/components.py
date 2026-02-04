@@ -301,7 +301,7 @@ class Adjust(Command):
     - _move_down(): How to move downward (drop, teleport, etc.)
     """
 
-    def __init__(self, x, y, max_steps=5):
+    def __init__(self, x, y, max_steps=8):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
@@ -333,8 +333,9 @@ class Adjust(Command):
         threshold = settings.adjust_tolerance / math.sqrt(2)
         last_pos = config.player_pos
         stall_count = 0
-        max_stalls = 8  # Stop if position doesn't change multiple times in a row
+        max_stalls = 12  # Increased to allow more time for position updates
         
+        start_pos = config.player_pos
         key_down(direction)
         # Adaptive initial press delay for input registration
         time.sleep(timing.get('input_registration'))
@@ -344,14 +345,16 @@ class Adjust(Command):
         max_walk_time = timing.get('teleport_wait') * 0.3
         max_walk_time = max(1.0, min(2.5, max_walk_time))
         
-        min_walk_time = timing.get('input_registration') * 3
-        min_walk_time = max(0.1, min(0.3, min_walk_time))
+        min_walk_time = timing.get('input_registration') * 4
+        min_walk_time = max(0.12, min(0.4, min_walk_time))
         
-        poll_interval = timing.get('walk_poll')
+        # Use faster polling for more responsive movement
+        poll_interval = timing.get('position_update')
         
         while config.state_manager.state == BotState.ENABLED:
             # Safety timeout
             if time.time() - walk_start > max_walk_time:
+                print(f"  [Adjust] Walk timeout after {max_walk_time:.2f}s")
                 break
                 
             current_pos = config.player_pos
@@ -369,6 +372,7 @@ class Adjust(Command):
                 if current_pos == last_pos:
                     stall_count += 1
                     if stall_count >= max_stalls:
+                        print(f"  [Adjust] Stall detected after {stall_count} polls")
                         break
                 else:
                     stall_count = 0
@@ -383,6 +387,10 @@ class Adjust(Command):
         
         # Wait for position to stabilize after releasing key
         time.sleep(timing.get('input_registration'))
+        
+        end_pos = config.player_pos
+        distance_moved = abs(end_pos[0] - start_pos[0])
+        print(f"  Walk {direction}: {start_pos[0]:.4f} → {end_pos[0]:.4f} (Δ{distance_moved:.4f})")
 
     def _move_up(self):
         """
@@ -408,6 +416,8 @@ class Adjust(Command):
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
         
+        print(f"[Adjust] Target: {self.target}, Current: {config.player_pos}, Error: {error:.4f}")
+        
         # Wait for initial position to be accurate
         time.sleep(timing.get('input_registration'))
         
@@ -424,6 +434,7 @@ class Adjust(Command):
             # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
             elif abs(d_y) > threshold:
                 last_pos = config.player_pos
+                print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
                 if d_y < 0:
                     self._move_up()
                     # Adaptive wait for vertical movement
@@ -434,6 +445,15 @@ class Adjust(Command):
                     self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 30)
                     adaptive_sleep(0.08, min_time=0.05, max_time=0.2)
                 counter -= 1
+                print(f" → {config.player_pos[1]:.4f}")
+                
+                # After vertical movement (especially teleport), re-check X position
+                # Teleports can cause horizontal displacement, so we need to correct X again
+                d_x = self.target[0] - config.player_pos[0]
+                if abs(d_x) > threshold and counter > 0:
+                    direction = 'left' if d_x < 0 else 'right'
+                    self._micro_walk(direction, self.target[0])
+                    counter -= 1
             else:
                 # Both X and Y are within tolerance, we're done
                 break
@@ -441,6 +461,10 @@ class Adjust(Command):
             # Brief pause to let position update - adaptive
             time.sleep(timing.get('position_update'))
             error = utils.distance(config.player_pos, self.target)
+        
+        final_error = utils.distance(config.player_pos, self.target)
+        status = '✓' if final_error <= settings.adjust_tolerance else '✗'
+        print(f"[Adjust] {status} Final: {config.player_pos}, Error: {final_error:.4f}, Steps: {self.max_steps - counter}/{self.max_steps}")
 
 
 def step(direction, target):

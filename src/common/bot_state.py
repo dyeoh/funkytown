@@ -57,10 +57,11 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        if self._state in (BotState.ARDENT, BotState.REVIVING):
+        if self._state in (BotState.ARDENT, BotState.REVIVING, BotState.CHANGING_CHANNELS):
             return False
-        # Grace period after leaving REVIVING state to avoid false triggers
-        if self._previous_state == BotState.REVIVING:
+        # Grace period after leaving certain states to avoid false triggers
+        # (e.g., lingering dark frames after ardent teleport or revival)
+        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.CHANGING_CHANNELS):
             if time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD:
                 return False
         return True
