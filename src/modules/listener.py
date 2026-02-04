@@ -30,7 +30,7 @@ INVENTORY_EXPAND = cv2.imread('assets/inventory_expand.png', 0)
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
-        'Start/stop': 'f12',
+        'Start/stop': 'f10',
         'Reload routine': 'f6',
         'Record position': 'f7',
         'Store pets': 'f8',
