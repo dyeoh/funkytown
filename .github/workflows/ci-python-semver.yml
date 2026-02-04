@@ -55,13 +55,34 @@ jobs:
             git log --oneline -10
           fi
           
-          # Run bump and capture exit code
-          if cz bump --yes --changelog; then
+          # Run bump and capture exit code (without --changelog to avoid tag lookup issues)
+          if cz bump --yes; then
             echo "bump_success=true" >> $GITHUB_OUTPUT
             echo "version=$(cz version -p)" >> $GITHUB_OUTPUT
           else
             echo "bump_success=false" >> $GITHUB_OUTPUT
             echo "Commitizen bump failed or found nothing to bump"
+          fi
+
+      - name: Generate changelog and prepend to existing
+        if: steps.bump.outputs.bump_success == 'true'
+        run: |
+          VERSION="${{ steps.bump.outputs.version }}"
+          
+          # Generate changelog for just this version to stdout
+          NEW_CHANGELOG=$(cz changelog --dry-run --unreleased-version "$VERSION" 2>/dev/null || echo "")
+          
+          if [ -n "$NEW_CHANGELOG" ]; then
+            echo "Generated changelog for $VERSION"
+            # Create temp file with new changelog + existing
+            echo "$NEW_CHANGELOG" > /tmp/new_changelog.md
+            echo "" >> /tmp/new_changelog.md
+            cat CHANGELOG.md >> /tmp/new_changelog.md
+            mv /tmp/new_changelog.md CHANGELOG.md
+            git add CHANGELOG.md
+            git commit --amend --no-edit
+          else
+            echo "No new changelog entries generated"
           fi
 
       - name: Push changes and tags
