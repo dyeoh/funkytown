@@ -116,16 +116,20 @@ class KeyBindings(LabelFrame):
     def save_keybindings(self):
         utils.print_separator()
         print(f"[~] Saving key bindings to '{self.target.TARGET}':")
+        print(f"[DEBUG] forward dict: {self.forward}")
 
         failures = 0
         for action, key in self.forward.items():
             if key != '':
                 self.target.config[action] = key
+                print(f"[DEBUG] Setting {action} = {key}")
             else:
                 print(f" !  Action '{action}' was not bound to a key")
                 failures += 1
 
+        print(f"[DEBUG] Config before save: {self.target.config}")
         self.target.save_config()
+        print(f"[DEBUG] Saved to: {self.target.DIRECTORY}/{self.target.TARGET}")
         if failures == 0:
             print(' ~  Successfully saved all key bindings')
         else:

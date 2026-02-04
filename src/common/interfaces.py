@@ -39,9 +39,16 @@ class Configurable:
 
     def save_config(self):
         path = os.path.join(self.DIRECTORY, self.TARGET)
+        print(f"[DEBUG] save_config() called, path={path}")
+        print(f"[DEBUG] config to save: {self.config}")
         if not os.path.exists(self.DIRECTORY):
             os.makedirs(self.DIRECTORY)
         with open(path, 'wb') as file:
             pickle.dump(self.config, file)
             file.flush()
             os.fsync(file.fileno())  # Force write to disk (important for VMs)
+        print(f"[DEBUG] File written, verifying...")
+        # Verify it was saved
+        with open(path, 'rb') as file:
+            verify = pickle.load(file)
+            print(f"[DEBUG] Verification read: {verify}")
