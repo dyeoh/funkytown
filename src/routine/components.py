@@ -326,39 +326,48 @@ class Adjust(Command):
 
     def _micro_walk(self, direction, target_x):
         """
-        Perform a micro-adjustment walk using short taps for precision.
-        Uses tap-and-check approach to prevent overshooting.
+        Perform a smooth micro-adjustment walk with velocity-based predictive stopping.
+        Holds direction key smoothly but releases early based on movement speed.
         Includes edge detection to prevent walking off platforms.
         """
         threshold = settings.adjust_tolerance / math.sqrt(2)
         start_pos = config.player_pos
         start_y = config.player_pos[1]
         
-        # Calculate initial distance to target
-        initial_distance = abs(target_x - start_pos[0])
-        
         # Y-change threshold for falling detection
         fall_threshold = 0.015  # ~1.5% of screen height
         
-        # Tap duration based on distance - shorter taps for fine adjustments
-        # Longer initial tap, then progressively shorter taps as we get closer
-        max_taps = 10
-        tap_count = 0
+        # Velocity tracking for predictive stopping
+        last_x = start_pos[0]
+        last_time = time.time()
+        velocity = 0.0
         
-        while config.state_manager.state == BotState.ENABLED and tap_count < max_taps:
+        # Start smooth walk
+        key_down(direction)
+        time.sleep(0.02)  # Brief initial delay for input registration
+        
+        walk_start = time.time()
+        max_walk_time = 1.5  # Safety timeout
+        
+        while config.state_manager.state == BotState.ENABLED:
+            now = time.time()
+            
+            # Safety timeout
+            if now - walk_start > max_walk_time:
+                print(f"  [Adjust] Walk timeout")
+                break
+            
             current_pos = config.player_pos
-            d_x = target_x - current_pos[0]
+            current_x = current_pos[0]
+            d_x = target_x - current_x
             distance = abs(d_x)
             
-            # Check if we've reached target
-            if distance <= threshold:
-                break
-            
-            # Check direction - stop if we've passed the target
-            if direction == 'left' and d_x > 0:
-                break
-            if direction == 'right' and d_x < 0:
-                break
+            # Calculate velocity (units per second)
+            dt = now - last_time
+            if dt > 0.005:  # Avoid division by tiny numbers
+                velocity = abs(current_x - last_x) / dt
+                last_x = current_x
+                last_time = now
             
             # EDGE DETECTION: Stop if Y changed (falling)
             y_change = abs(current_pos[1] - start_y)
@@ -366,37 +375,32 @@ class Adjust(Command):
                 print(f"  [Adjust] Edge detected! Y changed by {y_change:.4f}")
                 break
             
-            # Calculate tap duration based on remaining distance
-            # Shorter taps when closer to target for precision
-            if distance > 0.08:
-                # Far away - longer tap
-                tap_duration = 0.06
-            elif distance > 0.04:
-                # Medium distance - medium tap
-                tap_duration = 0.04
-            elif distance > 0.02:
-                # Close - short tap
-                tap_duration = 0.025
-            else:
-                # Very close - micro tap
-                tap_duration = 0.015
+            # Check if we've passed the target
+            if direction == 'left' and d_x > threshold:
+                break
+            if direction == 'right' and d_x < -threshold:
+                break
             
-            # Perform the tap
-            key_down(direction)
-            time.sleep(tap_duration)
-            key_up(direction)
+            # PREDICTIVE STOPPING: Release early based on velocity
+            # Estimate how far we'll travel during the stopping time (~50ms momentum)
+            stopping_distance = velocity * 0.05
             
-            # Wait for position to update after tap
-            time.sleep(0.03)
-            tap_count += 1
+            # If we're close enough that momentum will carry us to target, stop now
+            if distance <= threshold + stopping_distance:
+                break
             
-            # Check for stall (didn't move)
-            if config.player_pos[0] == current_pos[0]:
-                # Didn't move - might be at edge or wall
-                time.sleep(0.02)
-                if config.player_pos[0] == current_pos[0]:
-                    print(f"  [Adjust] Stall at {current_pos[0]:.4f}")
-                    break
+            # Stall detection - if position hasn't changed
+            if current_x == start_pos[0] and now - walk_start > 0.15:
+                print(f"  [Adjust] Stall at {current_x:.4f}")
+                break
+            
+            # Fast polling for responsive control
+            time.sleep(0.008)
+        
+        key_up(direction)
+        
+        # Brief settle time
+        time.sleep(0.02)
         
         end_pos = config.player_pos
         distance_moved = abs(end_pos[0] - start_pos[0])
