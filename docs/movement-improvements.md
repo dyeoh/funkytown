@@ -1,11 +1,12 @@
 # Movement System Improvements
 
 **Date:** February 5, 2026  
+**Last Updated:** February 5, 2026  
 **Branch:** `feature/adaptive-timing`
 
 ## Overview
 
-This document describes the movement system improvements made to Auto Maple, including the centralized movement architecture, adaptive timing system, and various bug fixes.
+This document describes the movement system improvements made to Auto Maple, including the centralized movement architecture, adaptive timing system, pet management fixes, and various bug fixes.
 
 ---
 
@@ -16,8 +17,9 @@ This document describes the movement system improvements made to Auto Maple, inc
 3. [Hybrid Walking Algorithm](#3-hybrid-walking-algorithm)
 4. [Teleport Optimization](#4-teleport-optimization)
 5. [Stage Fright GUI Toggle](#5-stage-fright-gui-toggle)
-6. [Configuration System Fixes](#6-configuration-system-fixes)
-7. [Files Changed](#7-files-changed)
+6. [Pet Equipping Fix](#6-pet-equipping-fix)
+7. [Configuration System Fixes](#7-configuration-system-fixes)
+8. [Files Changed](#8-files-changed)
 
 ---
 
@@ -202,7 +204,46 @@ Stage fright only applies if **both** conditions are met:
 
 ---
 
-## 6. Configuration System Fixes
+## 6. Pet Equipping Fix
+
+### Problem
+When 4 twin coupons were present in the cash inventory, the pet equipping function clicked the wrong positions. It was clicking positions in the next horizontal grid instead of wrapping to the second row.
+
+**Expected Grid Layout:**
+```
+[0][1][2][3]   ← Row 0
+[4][5][6][7]   ← Row 1
+```
+
+With 4 twin coupons, pets are at positions 4, 5, 6 (second row), but the old code clicked positions to the right of position 3.
+
+### Root Cause
+The old calculation treated the inventory as a "grid of grids" with only horizontal movement:
+```python
+# OLD (incorrect)
+grid_num = slot_index // grid_width
+col_in_grid = slot_index % grid_width
+x_pos = base_x + (grid_num * (grid_width * col_spacing + grid_spacing)) + (col_in_grid * col_spacing)
+interception.move_to(x_pos, base_y)  # base_y never changed!
+```
+
+### Solution
+Changed to proper row/column calculation:
+```python
+# NEW (correct)
+row = slot_index // grid_width    # 0, 1, 2...
+col = slot_index % grid_width     # 0, 1, 2, 3
+x_pos = base_x + (col * col_spacing)
+y_pos = base_y + (row * row_spacing)
+interception.move_to(x_pos, y_pos)
+```
+
+### File Changed
+`src/modules/listener.py` - `equip_pets()` method
+
+---
+
+## 7. Configuration System Fixes
 
 ### Issue 1: Missing Config Keys
 **Problem:** Adding new settings caused crashes for existing users (empty string instead of default value).
@@ -233,7 +274,7 @@ with open(path, 'wb') as file:
 
 ---
 
-## 7. Files Changed
+## 8. Files Changed
 
 ### New Files
 | File | Description |
@@ -251,6 +292,7 @@ with open(path, 'wb') as file:
 | `src/routine/components.py` | Hybrid walking algorithm in `_micro_walk()` |
 | `src/gui/settings/automation.py` | Added Stage Fright toggle |
 | `src/modules/notifier.py` | Fixed config file collision |
+| `src/modules/listener.py` | Fixed pet equipping grid calculation |
 | `resources/command_books/*.py` | All 15 command books updated to use factories |
 
 ### Command Books Updated

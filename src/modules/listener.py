@@ -393,19 +393,21 @@ class Listener(Configurable):
             
             # Get twin coupons count to offset pet positions
             twin_coupons = int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
-            # Inventory is a "grid of grids" - each mini-grid is 4 columns
-            # There's spacing within a grid, and larger gap between grids
-            col_spacing = 50       # Spacing between slots within a 4-col grid
-            grid_spacing = 10      # Extra gap between each 4-col grid section
-            grid_width = 4         # 4 columns per mini-grid
+            # Inventory grid is 4 columns wide:
+            # [0][1][2][3]
+            # [4][5][6][7]
+            col_spacing = 50       # Spacing between slots horizontally
+            row_spacing = 50       # Spacing between rows vertically
+            grid_width = 4         # 4 columns per row
             base_x = target[0] - 548  # Offset from Cash tab to first slot
             base_y = target[1] + 75   # Offset from Cash tab to first item row
             for i in range(3):
                 slot_index = twin_coupons + i
-                grid_num = slot_index // grid_width    # Which 4-col grid (0, 1, 2...)
-                col_in_grid = slot_index % grid_width  # Column within that grid (0-3)
-                x_pos = base_x + (grid_num * (grid_width * col_spacing + grid_spacing)) + (col_in_grid * col_spacing)
-                interception.move_to(x_pos, base_y)
+                row = slot_index // grid_width         # Which row (0, 1, 2...)
+                col = slot_index % grid_width          # Which column (0-3)
+                x_pos = base_x + (col * col_spacing)
+                y_pos = base_y + (row * row_spacing)
+                interception.move_to(x_pos, y_pos)
                 interception.left_click(2)
                 time.sleep(2.3)
             time.sleep(1)

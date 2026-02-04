@@ -18,8 +18,10 @@ try:
     import tomllib
 except ImportError:
     import tomli as tomllib
+import pystray
+from PIL import Image
 from src.common import config, settings
-from src.gui import Menu, View, Edit, Settings
+from src.gui import Menu, View, Logs, Edit, Settings
 from src.gui.theme import Theme
 
 
@@ -124,6 +126,7 @@ class GUI:
 
         # Create individual tabs
         self.view = View(self.navigation)
+        self.logs = Logs(self.navigation)
         self.edit = Edit(self.navigation)
         self.settings = Settings(self.navigation)
 
@@ -199,7 +202,7 @@ class GUI:
         self.max_btn.bind('<Leave>', lambda e: self.max_btn.config(bg=Theme.COLORS['bg_secondary']))
         self.max_btn.bind('<Button-1>', self._toggle_maximize)
         
-        # Close button
+        # Close button (quits the application)
         self.close_btn = tk.Label(
             btn_frame, text='✕', width=4,
             bg=Theme.COLORS['bg_secondary'],
@@ -209,7 +212,10 @@ class GUI:
         self.close_btn.pack(side='left')
         self.close_btn.bind('<Enter>', lambda e: self.close_btn.config(bg=Theme.COLORS['error']))
         self.close_btn.bind('<Leave>', lambda e: self.close_btn.config(bg=Theme.COLORS['bg_secondary']))
-        self.close_btn.bind('<Button-1>', lambda e: self.root.destroy())
+        self.close_btn.bind('<Button-1>', lambda e: self._quit_application())
+        
+        # Setup system tray icon
+        self._setup_system_tray()
         
         # Make title bar draggable
         self.title_bar.bind('<Button-1>', self._start_drag)
@@ -253,6 +259,63 @@ class GUI:
         """Handle window restore from minimized state."""
         self.root.unbind('<Map>')
         self.root.overrideredirect(True)
+    
+    def _setup_system_tray(self):
+        """Setup the system tray icon and menu."""
+        # Create tray icon image
+        try:
+            self._tray_image = Image.open('assets/icon.png')
+        except Exception:
+            # Create a simple colored square if icon not found
+            self._tray_image = Image.new('RGB', (64, 64), color='#fe8019')
+        
+        # Create tray menu
+        menu = pystray.Menu(
+            pystray.MenuItem('Show', self._show_from_tray, default=True),
+            pystray.MenuItem('Quit', self._quit_from_tray)
+        )
+        
+        # Create tray icon
+        self._tray_icon = pystray.Icon(
+            'funkytown',
+            self._tray_image,
+            'funkytown',
+            menu
+        )
+        
+        # Start tray icon in a separate thread
+        tray_thread = threading.Thread(target=self._tray_icon.run, daemon=True)
+        tray_thread.start()
+    
+    def _hide_to_tray(self):
+        """Hide the window to system tray."""
+        self.root.withdraw()
+    
+    def _show_from_tray(self, icon=None, item=None):
+        """Show the window from system tray."""
+        self.root.after(0, self._restore_window)
+    
+    def _restore_window(self):
+        """Restore window visibility (called on main thread)."""
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+    
+    def _quit_from_tray(self, icon=None, item=None):
+        """Quit the application from system tray."""
+        self._tray_icon.stop()
+        self.root.after(0, self._quit_application)
+    
+    def _quit_application(self):
+        """Clean shutdown of the application."""
+        # Restore stdout/stderr before quitting
+        if hasattr(self, 'logs'):
+            self.logs.restore_streams()
+        # Stop the system tray icon
+        if hasattr(self, '_tray_icon'):
+            self._tray_icon.stop()
+        # Destroy the window
+        self.root.destroy()
     
     def _toggle_maximize(self, event):
         """Toggle between maximized and normal window state."""

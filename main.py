@@ -4,7 +4,16 @@
 import os
 import sys
 import time
+import ctypes
 from typing import List, Tuple
+
+# Hide console window on Windows (logs will show in GUI)
+if sys.platform == 'win32':
+    ctypes.windll.user32.ShowWindow(ctypes.windll.kernel32.GetConsoleWindow(), 0)
+
+# Set up early log capture before any other imports (captures startup messages for GUI)
+from src.gui.view.logs import setup_early_capture
+setup_early_capture()
 
 from src.common.timing import timing  # Initialize timing system early
 from src.modules.bot import Bot
@@ -129,10 +138,9 @@ while not bot.ready:
     time.sleep(poll_interval)
 print("[✓] Bot initialized")
 
+# Start capture but don't wait for it (it needs MapleStory window)
 capture.start()
-while not capture.ready:
-    time.sleep(poll_interval)
-print("[✓] Capture initialized")
+print("[~] Capture starting (waiting for MapleStory window...)")
 
 notifier.start()
 while not notifier.ready:
@@ -152,5 +160,18 @@ print('\n[~] Successfully initialized Auto Maple')
 print(f'[~] Performance profile: {timing.profile.value} (multiplier: {timing.multiplier:.2f})')
 print("=" * 50 + "\n")
 
+# Start GUI - this will allow user to see status while capture waits for MapleStory
+print("[~] Starting GUI...")
 gui = GUI()
+
+# Monitor capture ready status in background thread
+def wait_for_capture():
+    while not capture.ready:
+        time.sleep(poll_interval)
+    print("[✓] Capture initialized - MapleStory window found")
+
+import threading
+capture_thread = threading.Thread(target=wait_for_capture, daemon=True)
+capture_thread.start()
+
 gui.start()

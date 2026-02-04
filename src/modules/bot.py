@@ -126,6 +126,10 @@ class Bot(Configurable):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
         Uses adaptive timing for reliable interaction on all systems.
+        
+        Safety features:
+        - Verifies position after adjust to detect edge falls
+        - Re-attempts adjust if position drifted significantly
         :return:        None
         """
         move = self.command_book['move']
@@ -135,44 +139,136 @@ class Bot(Configurable):
         adaptive_sleep(0.3, min_time=0.2, max_time=0.6)
         
         adjust = self.command_book['adjust']
-        adjust(*self.rune_pos).execute()
+        
+        # Try adjust up to 3 times in case of edge issues
+        for attempt in range(3):
+            pre_adjust_pos = config.player_pos
+            adjust(*self.rune_pos).execute()
+            post_adjust_pos = config.player_pos
+            
+            # Check if we fell off an edge (Y change indicates fall)
+            y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
+            x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
+            y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
+            
+            if y_drift > 0.025:  # Y changed significantly - likely fell
+                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), moving back...")
+                move(*self.rune_pos).execute()
+                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+                continue
+            elif y_error > 0.03:  # Not on the right Y level
+                print(f"[Rune] Wrong Y level (error: {y_error:.3f}), moving back...")
+                move(*self.rune_pos).execute()
+                adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
+                continue
+            elif x_error > 0.015:  # X position still off
+                print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
+                continue
+            else:
+                print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
+                break  # Position looks good
+        
+        # Store position before interact
+        pre_interact_pos = config.player_pos
         
         # Adaptive wait before interact
-        adaptive_sleep(0.5, min_time=0.3, max_time=1.0)
+        adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
         
-        # Hold interact key longer on slower systems
-        interact_time = timing.get('key_down') * 5
-        interact_time = max(0.3, min(0.6, interact_time))
+        # Use shorter interact press to minimize movement risk
+        interact_time = timing.get('key_down') * 3
+        interact_time = max(0.15, min(0.3, interact_time))
         press(self.config['Interact'], 1, down_time=interact_time)
+        
+        # Brief wait then check if we drifted during interact
+        time.sleep(0.1)
+        post_interact_pos = config.player_pos
+        if post_interact_pos and pre_interact_pos:
+            y_drift = post_interact_pos[1] - pre_interact_pos[1]
+            if y_drift > 0.02:  # Fell during interact
+                print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
+                self.rune_active = False
+                return
 
         print('\nSolving rune:')
-        for _ in range(2):    # Try up to 2 times to solve the rune
+        empty_count = 0  # Track consecutive empty results
+        for attempt in range(3):    # Try up to 3 times to solve the rune
+            # Wait a bit for rune UI to fully render (longer on first attempt)
+            if attempt == 0:
+                adaptive_sleep(0.5, min_time=0.3, max_time=0.8)
+            else:
+                adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+            
+            # Check position before each solve attempt - abort if we fell
+            current_pos = config.player_pos
+            if current_pos and pre_interact_pos:
+                y_drift = current_pos[1] - pre_interact_pos[1]
+                if y_drift > 0.02:
+                    print(f'[Rune] ⚠ Fell while waiting (Y drift: {y_drift:.3f}), aborting')
+                    self.rune_active = False
+                    return
+            
             directions = asyncio.run(runesolver3())
-            print(directions)
-            if len(directions) == 4:
-                print('Solution found, entering result')
-                for arrow in directions:
-                    # Adaptive arrow key press timing
-                    arrow_time = timing.get('key_down') * 1.5
-                    press(arrow, 1, down_time=max(0.08, min(0.15, arrow_time)))
+            print(f'[Rune] Attempt {attempt + 1}: {directions}')
+            
+            # Track empty results - if we get 2 empties, rune UI probably never appeared
+            if len(directions) == 0:
+                empty_count += 1
+                if empty_count >= 2:
+                    print('[Rune] ⚠ No rune UI detected after 2 attempts, aborting')
+                    self.rune_active = False
+                    return
+                print(f'[Rune] ⚠ Empty result (no arrows detected) - retrying...')
+                continue
+            
+            # Must have exactly 4 directions - anything else is a false positive
+            if len(directions) != 4:
+                print(f'[Rune] ⚠ Got {len(directions)} directions, need exactly 4 - retrying...')
+                continue
+            
+            # Validate directions are actual arrow keys (prevent garbage input)
+            valid_arrows = {'up', 'down', 'left', 'right'}
+            if not all(d in valid_arrows for d in directions):
+                print(f'[Rune] ⚠ Invalid direction detected - retrying...')
+                continue
                 
-                # Wait for rune animation with adaptive timing
-                adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
-                
-                for _ in range(3):
-                    adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
-                    frame = config.capture.frame
-                    rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
-                                                    RUNE_BUFF_TEMPLATE,
-                                                    threshold=0.9)
-                    if rune_buff:
-                        rune_buff_pos = min(rune_buff, key=lambda p: p[0])
-                        target = (
-                            round(rune_buff_pos[0] + config.capture.window['left']),
-                            round(rune_buff_pos[1] + config.capture.window['top'] + 75)
-                        )
-                        interception.move_to(target)
-                break
+            print('[Rune] Solution found, entering result')
+            
+            # Store position before arrow presses to detect accidental movement
+            pre_solve_pos = config.player_pos
+            
+            for arrow in directions:
+                # Use very short taps - rune UI only needs a brief press
+                # Longer presses risk moving the character if UI isn't capturing input
+                press(arrow, 1, down_time=0.05)
+                # Small delay between arrows to prevent input buffering/acceleration
+                time.sleep(0.08)
+            
+            # Check if we accidentally moved (arrow keys moved character instead of solving)
+            post_solve_pos = config.player_pos
+            if post_solve_pos:
+                y_drift = abs(post_solve_pos[1] - pre_solve_pos[1])
+                x_drift = abs(post_solve_pos[0] - pre_solve_pos[0])
+                if y_drift > 0.03 or x_drift > 0.05:
+                    print(f'[Rune] ⚠ Detected movement during solve (X: {x_drift:.3f}, Y: {y_drift:.3f})')
+                    print('[Rune] Arrow keys may have moved character instead of solving rune')
+            
+            # Wait for rune animation with adaptive timing
+            adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
+            
+            for _ in range(3):
+                adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
+                frame = config.capture.frame
+                rune_buff = utils.multi_match(frame[:frame.shape[0] // 8, :],
+                                                RUNE_BUFF_TEMPLATE,
+                                                threshold=0.9)
+                if rune_buff:
+                    rune_buff_pos = min(rune_buff, key=lambda p: p[0])
+                    target = (
+                        round(rune_buff_pos[0] + config.capture.window['left']),
+                        round(rune_buff_pos[1] + config.capture.window['top'] + 75)
+                    )
+                    interception.move_to(target)
+            break
         self.rune_active = False
 
     def load_commands(self, file):
