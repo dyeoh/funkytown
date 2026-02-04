@@ -1,0 +1,303 @@
+# Movement System Improvements
+
+**Date:** February 5, 2026  
+**Branch:** `feature/adaptive-timing`
+
+## Overview
+
+This document describes the movement system improvements made to Auto Maple, including the centralized movement architecture, adaptive timing system, and various bug fixes.
+
+---
+
+## Table of Contents
+
+1. [Centralized Movement System](#1-centralized-movement-system)
+2. [Adaptive Timing System](#2-adaptive-timing-system)
+3. [Hybrid Walking Algorithm](#3-hybrid-walking-algorithm)
+4. [Teleport Optimization](#4-teleport-optimization)
+5. [Stage Fright GUI Toggle](#5-stage-fright-gui-toggle)
+6. [Configuration System Fixes](#6-configuration-system-fixes)
+7. [Files Changed](#7-files-changed)
+
+---
+
+## 1. Centralized Movement System
+
+### Problem
+Previously, each command book (kanna.py, bishop.py, nl.py, etc.) had its own copy of the `step()` function with duplicated logic for:
+- Distance-based walk/skill decisions
+- Teleport timing
+- Flash jump configuration
+- Stage fright randomization
+
+This made maintenance difficult and led to inconsistencies across classes.
+
+### Solution
+Created a centralized movement system in `src/common/movement.py` with factory functions:
+
+```python
+# Teleport classes (Kanna, Bishop, Lumi, Ice/Lightning)
+from src.common.movement import teleport_step_factory
+step = teleport_step_factory(Key.TELEPORT)
+
+# Flash jump classes (most other classes)
+from src.common.movement import flash_jump_step_factory
+step = flash_jump_step_factory(Key.FLASH_JUMP)
+
+# With custom vertical movement (Night Lord)
+def shadow_leap_up():
+    time.sleep(0.5)
+    press(Key.SHADOW_LEAP, 1)
+    time.sleep(0.5)
+
+step = flash_jump_step_factory(
+    Key.FLASH_JUMP,
+    custom_vertical_up=shadow_leap_up
+)
+```
+
+### Configuration Options
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `skill_distance` | 0.12 (teleport), 0.15 (flash jump) | How far the skill moves you (0-1 normalized) |
+| `walk_threshold` | 0.7 (teleport), 0.6 (flash jump) | Walk if distance < this × skill_distance |
+| `direction_hold` | 0.035 | How long to hold direction before skill |
+| `post_skill_delay` | 0.10 | Delay after skill for position update |
+| `teleport_presses` | 1 | Number of teleport key presses (Kanna uses 2) |
+| `flash_jump_gap` | 0.0 | Gap between flash jump presses (VM reliability) |
+| `stage_fright_enabled` | True (flash jump), False (teleport) | Random delays for anti-detection |
+
+### Class-Specific Configurations
+
+| Class | Configuration |
+|-------|--------------|
+| Kanna | `teleport_presses=2` |
+| Night Lord | `custom_vertical_up=shadow_leap` |
+| Paladin | `custom_vertical_up=upper_charge` |
+| Shadower | `flash_jump_gap=0.09` (VM-optimized) |
+| Hayato, Viper | `stage_fright_enabled=False` |
+
+---
+
+## 2. Adaptive Timing System
+
+### Problem
+Hardcoded timing values didn't work well across different systems (high-end PC vs VM vs low-end hardware).
+
+### Solution
+Created an adaptive timing system with performance profiles:
+
+```python
+from src.common.command_timing import t
+
+# Simple delays
+t.sleep_after_skill()      # After using a skill
+t.sleep_after_teleport()   # After teleporting
+t.sleep_fast()             # Quick delay (~50ms scaled)
+
+# Get timing values for press() calls
+delay = t.key_delay()      # Key press delay
+delay = t.skill_delay()    # Skill cast delay
+delay = t.buff_delay()     # Buff animation delay
+```
+
+### Performance Profiles
+
+| Profile | Multiplier | Use Case |
+|---------|------------|----------|
+| HIGH_END | 1.0× | Gaming PC, fast CPU |
+| MEDIUM | 1.5× | Average hardware |
+| LOW_END | 2.5× | Older hardware |
+| VM | 3.5× | Virtual machines |
+
+The system auto-detects the appropriate profile on startup.
+
+---
+
+## 3. Hybrid Walking Algorithm
+
+### Problem
+Two issues with the old walking system:
+1. **Stuttery movement**: Constant polling made walking look robotic
+2. **Overshooting at edges**: Walking past platform edges or runes
+
+### Solution
+Implemented a hybrid approach in `Adjust._micro_walk()`:
+
+```
+Phase 1 (70% of distance): Smooth hold
+├── Calculate estimated walk time from distance
+├── Hold direction key for that duration
+├── Release and update walk speed estimate
+└── Human-like smooth movement
+
+Phase 2 (final 30%): Precise polling
+├── Poll position every 30ms
+├── Stop when within threshold OR
+├── Stop if Y position changes (edge detection)
+└── Accurate final positioning
+```
+
+### Self-Calibrating Walk Speed
+The algorithm learns the actual walk speed over time:
+```python
+measured_speed = phase1_distance / estimated_time
+Adjust._walk_speed = Adjust._walk_speed * 0.8 + measured_speed * 0.2
+```
+
+---
+
+## 4. Teleport Optimization
+
+### Problem
+Teleport classes (Kanna, Bishop, etc.) were overshooting targets because direction keys were held too long before teleporting.
+
+### Solution
+Reduced direction hold time from 80ms+ to 35ms:
+
+```python
+# Before
+key_down(direction)
+time.sleep(0.08)  # Too long - character drifts
+press(Key.TELEPORT, 1)
+key_up(direction)
+
+# After
+key_down(direction)
+time.sleep(0.035)  # Minimal - just enough for registration
+press(Key.TELEPORT, 1, down_time=0.03, up_time=0.01)
+key_up(direction)
+time.sleep(0.10)
+```
+
+### Distance-Based Decision
+Added walk threshold to avoid overshooting on short distances:
+```python
+if distance < TELEPORT_DISTANCE * 0.7:
+    # Short distance: Walk instead of teleport
+    time.sleep(0.15)
+else:
+    # Long distance: Use teleport
+    _execute_teleport(direction)
+```
+
+---
+
+## 5. Stage Fright GUI Toggle
+
+### Feature
+Added a toggle in Settings → Automation to enable/disable stage fright (random delays for anti-detection).
+
+### Implementation
+- Checkbox: "Stage Fright (random delays)"
+- Default: **Disabled**
+- Persisted to `.settings/auto` config file
+- Updates `config.stage_fright` globally
+
+### How It Works
+Stage fright only applies if **both** conditions are met:
+1. Global `config.stage_fright` is enabled (GUI toggle)
+2. Per-class `stage_fright_enabled` is True in MovementConfig
+
+---
+
+## 6. Configuration System Fixes
+
+### Issue 1: Missing Config Keys
+**Problem:** Adding new settings caused crashes for existing users (empty string instead of default value).
+
+**Fix:** Use `DEFAULT_CONFIG[key]` as fallback:
+```python
+self.config = {
+    key: loaded.get(key, self.DEFAULT_CONFIG[key]) 
+    for key in self.DEFAULT_CONFIG
+}
+```
+
+### Issue 2: VM File Persistence
+**Problem:** Config changes weren't persisted on VMs due to buffered writes.
+
+**Fix:** Force sync to disk:
+```python
+with open(path, 'wb') as file:
+    pickle.dump(self.config, file)
+    file.flush()
+    os.fsync(file.fileno())  # Force write to disk
+```
+
+### Issue 3: Config File Collision
+**Problem:** Notifier was using `'controls'` as its config file, same as Listener. This caused Listener's keybindings to be overwritten on startup.
+
+**Fix:** Changed Notifier to use its own `'notifier'` config file.
+
+---
+
+## 7. Files Changed
+
+### New Files
+| File | Description |
+|------|-------------|
+| `src/common/movement.py` | Centralized movement system with factory functions |
+| `src/common/command_timing.py` | Adaptive timing helper for command books |
+| `resources/command_books/_template.py` | Template for creating new command books |
+| `docs/movement-improvements.md` | This documentation |
+
+### Modified Files
+| File | Changes |
+|------|---------|
+| `src/common/timing.py` | Added AdaptiveTiming class with performance profiles |
+| `src/common/interfaces.py` | Fixed config loading, added fsync for VMs |
+| `src/routine/components.py` | Hybrid walking algorithm in `_micro_walk()` |
+| `src/gui/settings/automation.py` | Added Stage Fright toggle |
+| `src/modules/notifier.py` | Fixed config file collision |
+| `resources/command_books/*.py` | All 15 command books updated to use factories |
+
+### Command Books Updated
+- **Teleport classes (4):** kanna, bishop, lumi, icelight
+- **Flash jump classes (11):** nl, pala, shadower, hayato, wh, da, db, viper, mech, xbow, len
+
+---
+
+## Usage Guide
+
+### Creating a New Command Book
+
+1. Copy `resources/command_books/_template.py`
+2. Rename to your class (e.g., `adele.py`)
+3. Update the `Key` class with your keybindings
+4. Choose the appropriate step function:
+   ```python
+   # Teleport class
+   step = teleport_step_factory(Key.TELEPORT)
+   
+   # Flash jump class
+   step = flash_jump_step_factory(Key.FLASH_JUMP)
+   ```
+5. Customize `Adjust`, `Buff`, and attack commands
+6. Add class-specific skills
+
+### Tuning Movement for Your Class
+
+If the default settings don't work well:
+```python
+step = flash_jump_step_factory(
+    Key.FLASH_JUMP,
+    skill_distance=0.18,      # Longer flash jump
+    walk_threshold=0.5,       # Walk more often
+    flash_jump_gap=0.08,      # Gap for VM reliability
+    stage_fright_enabled=False,  # Disable random delays
+)
+```
+
+---
+
+## Summary
+
+These improvements result in:
+- **~300 lines of duplicated code removed** from command books
+- **More human-like movement** with hybrid walking
+- **Better accuracy** at platform edges and runes
+- **Easier maintenance** with centralized movement logic
+- **Easier extensibility** with template and factory pattern
+- **Cross-platform reliability** with adaptive timing and VM fixes

@@ -1,6 +1,7 @@
 """The central program that ties all the modules together."""
 
 # Release trigger for pipeline
+import os
 import sys
 import time
 from typing import List, Tuple
@@ -12,6 +13,18 @@ from src.modules.notifier import Notifier
 from src.modules.listener import Listener
 from src.modules.ardent import ArdentManager
 from src.modules.gui import GUI
+
+
+#############################
+#     Settings Directory    #
+#############################
+SETTINGS_DIR = '.settings'
+
+def ensure_settings_directory():
+    """Ensure the .settings directory exists for storing user configurations."""
+    if not os.path.exists(SETTINGS_DIR):
+        os.makedirs(SETTINGS_DIR)
+        print(f"[✓] Created settings directory: {SETTINGS_DIR}")
 
 
 #############################
@@ -91,6 +104,9 @@ def print_health_status(success: bool, errors: List[str]):
 #       Main Startup        #
 #############################
 print_startup_banner()
+
+# Ensure settings directory exists before any module initialization
+ensure_settings_directory()
 
 # Run health checks
 print("\n[~] Running health checks...")
