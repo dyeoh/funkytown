@@ -21,7 +21,7 @@ except ImportError:
 import pystray
 from PIL import Image
 from src.common import config, settings
-from src.gui import Menu, View, Edit, Settings
+from src.gui import Menu, View, Logs, Edit, Settings
 from src.gui.theme import Theme
 
 
@@ -126,6 +126,7 @@ class GUI:
 
         # Create individual tabs
         self.view = View(self.navigation)
+        self.logs = Logs(self.navigation)
         self.edit = Edit(self.navigation)
         self.settings = Settings(self.navigation)
 
@@ -201,7 +202,7 @@ class GUI:
         self.max_btn.bind('<Leave>', lambda e: self.max_btn.config(bg=Theme.COLORS['bg_secondary']))
         self.max_btn.bind('<Button-1>', self._toggle_maximize)
         
-        # Close button (hides to system tray)
+        # Close button (quits the application)
         self.close_btn = tk.Label(
             btn_frame, text='✕', width=4,
             bg=Theme.COLORS['bg_secondary'],
@@ -211,7 +212,7 @@ class GUI:
         self.close_btn.pack(side='left')
         self.close_btn.bind('<Enter>', lambda e: self.close_btn.config(bg=Theme.COLORS['error']))
         self.close_btn.bind('<Leave>', lambda e: self.close_btn.config(bg=Theme.COLORS['bg_secondary']))
-        self.close_btn.bind('<Button-1>', lambda e: self._hide_to_tray())
+        self.close_btn.bind('<Button-1>', lambda e: self._quit_application())
         
         # Setup system tray icon
         self._setup_system_tray()
@@ -303,7 +304,18 @@ class GUI:
     def _quit_from_tray(self, icon=None, item=None):
         """Quit the application from system tray."""
         self._tray_icon.stop()
-        self.root.after(0, self.root.destroy)
+        self.root.after(0, self._quit_application)
+    
+    def _quit_application(self):
+        """Clean shutdown of the application."""
+        # Restore stdout/stderr before quitting
+        if hasattr(self, 'logs'):
+            self.logs.restore_streams()
+        # Stop the system tray icon
+        if hasattr(self, '_tray_icon'):
+            self._tray_icon.stop()
+        # Destroy the window
+        self.root.destroy()
     
     def _toggle_maximize(self, event):
         """Toggle between maximized and normal window state."""
