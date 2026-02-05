@@ -59,16 +59,13 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     # Check 2: Verify interception driver
     try:
         import interception
-        from src.common.vkeys import devices_configured
         # Test that we can get keyboard/mouse devices
         if interception.inputs.keyboard is None:
             errors.append("Interception keyboard device not found")
         if interception.inputs.mouse is None:
             errors.append("Interception mouse device not found")
-        if not devices_configured:
-            # Not a fatal error - just a warning
-            print("[!] Device IDs not configured - using defaults")
-            print("[!] Configure in Settings > Device Settings or set KDEVICE/MDEVICE in .env")
+        # Log auto-detected device IDs
+        print(f"[~] Using devices: keyboard={interception.inputs.keyboard}, mouse={interception.inputs.mouse}")
     except ImportError:
         errors.append("Interception module not installed")
     except Exception as e:
@@ -190,22 +187,5 @@ def background_health_check():
 
 health_thread = threading.Thread(target=background_health_check, daemon=True)
 health_thread.start()
-
-# Check if device configuration is needed and show popup
-def check_device_configuration():
-    """Show device configuration popup if devices aren't configured."""
-    time.sleep(0.3)  # Let GUI initialize first
-    from src.common.vkeys import devices_configured
-    if not devices_configured:
-        # Devices not configured - show popup after a brief delay
-        gui.root.after(100, lambda: show_device_setup_popup(gui.root))
-
-def show_device_setup_popup(root):
-    """Show a popup dialog for device configuration."""
-    from src.gui.settings.devices import DeviceSetupDialog
-    dialog = DeviceSetupDialog(root)
-
-device_check_thread = threading.Thread(target=check_device_configuration, daemon=True)
-device_check_thread.start()
 
 gui.start()

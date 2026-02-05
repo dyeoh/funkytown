@@ -53,127 +53,148 @@ gui.start()
 
 ---
 
-## 2. Device Configuration Popup
+## 2. Automatic Device Detection
 
 ### Problem Statement
 
 When device IDs aren't configured (no KDEVICE/MDEVICE in .env):
-- App silently uses defaults (keyboard=1, mouse=11)
-- No guidance for users whose devices have different IDs
+- App silently uses hardcoded defaults (keyboard=1, mouse=11)
+- No automatic detection of actual connected devices
 - Users discover issues only when inputs don't work
 
-**Expected:** Clear guidance on first run to detect and configure devices.
+**Expected:** Auto-detect devices on startup, with option to recalibrate if wrong.
 
 ### Solution
 
-**Modal popup dialog on startup if devices not configured.**
+**Automatic device detection by scanning for valid hardware IDs on startup.**
 
-The popup:
-1. Explains what device detection is and why it's needed
-2. Provides clear instructions for detecting keyboard and mouse
-3. Offers three options:
-   - **Auto-detect** (recommended): Click buttons to detect each device
-   - **Use Defaults**: Skip detection, use keyboard=1, mouse=11
-   - **Enter Manually**: Input known device IDs directly
+The detection:
+1. Scans keyboard devices (0-9) for first one with valid hardware ID
+2. Scans mouse devices (10-19) for first one with valid hardware ID
+3. Falls back to defaults if no valid devices found
+4. Priority: env vars > auto-detect > defaults
 
-### Dialog Flow
-
-```
-┌─────────────────────────────────────────────────┐
-│ ⚙️ Device Setup                                  │
-├─────────────────────────────────────────────────┤
-│ Auto Maple needs to detect your keyboard and    │
-│ mouse devices to send inputs through the        │
-│ Interception driver.                            │
-│                                                 │
-│ ┌─────────────────────────────────────────────┐ │
-│ │ ⌨️ Keyboard: Not detected                   │ │
-│ │ Click button, then press any key.           │ │
-│ │ [🔍 Detect Keyboard]                        │ │
-│ └─────────────────────────────────────────────┘ │
-│                                                 │
-│ ┌─────────────────────────────────────────────┐ │
-│ │ 🖱️ Mouse: Not detected                      │ │
-│ │ Click button, then click any mouse button.  │ │
-│ │ [🔍 Detect Mouse]                           │ │
-│ └─────────────────────────────────────────────┘ │
-│                                                 │
-│ [Use Defaults] [Enter Manually] [Save & Continue]│
-└─────────────────────────────────────────────────┘
-```
-
-### Implementation Details
-
-#### When Popup Appears
-
-Popup shows when:
-- `KDEVICE` and `MDEVICE` environment variables are not set
-- Device config file doesn't exist or has `configured: false`
+### Implementation
 
 ```python
-# main.py
-def check_device_configuration():
-    from src.common.vkeys import devices_configured
-    if not devices_configured:
-        gui.root.after(100, lambda: show_device_setup_popup(gui.root))
+# pyinterception/src/interception/inputs.py
+
+def auto_detect_devices() -> tuple[int, int]:
+    """Auto-detect keyboard and mouse device IDs."""
+    if not INTERCEPTION_INSTALLED:
+        return 1, 11
+    
+    detected_keyboard = None
+    detected_mouse = None
+    
+    # Find first keyboard with valid HWID (devices 0-9)
+    for device_id in range(10):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            detected_keyboard = device_id
+            break
+    
+    # Find first mouse with valid HWID (devices 10-19)
+    for device_id in range(10, 20):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            detected_mouse = device_id
+            break
+    
+    return (
+        detected_keyboard if detected_keyboard is not None else 1,
+        detected_mouse if detected_mouse is not None else 11
+    )
+
+def initialize_devices():
+    """Initialize device IDs on module load."""
+    global keyboard, mouse
+    
+    # Check environment first
+    env_keyboard = os.getenv('KDEVICE')
+    env_mouse = os.getenv('MDEVICE')
+    
+    if env_keyboard and env_mouse:
+        keyboard = int(env_keyboard)
+        mouse = int(env_mouse)
+        return
+    
+    # Auto-detect devices
+    keyboard, mouse = auto_detect_devices()
+
+# Run on import
+initialize_devices()
 ```
 
-#### Configuration Storage
+### Recalibration
 
-Device settings are stored in two places:
-1. **`.env` file**: `KDEVICE=1` and `MDEVICE=11`
-2. **`.settings/device_config.json`**: Extended config with mode
+If the wrong device was selected, users can recalibrate in Settings > Device Settings:
 
-```json
-{
-  "mode": "auto_detect",
-  "keyboard_id": 1,
-  "mouse_id": 11,
-  "configured": true
-}
-```
+1. Click "Recalibrate" next to keyboard/mouse
+2. Press any key (keyboard) or click (mouse) to detect
+3. Click "Save & Apply" to persist
 
-#### Recalibration
+### Benefits
 
-Users can recalibrate devices anytime via:
-- **Settings Tab → Device Settings → 🔄 Recalibrate** button
-
-This opens the same setup dialog for re-detection.
-
-### Usage
-
-#### First Run
-
-1. Application starts
-2. GUI appears immediately (health checks in background)
-3. Device Setup popup appears
-4. User clicks "Detect Keyboard" and presses a key
-5. User clicks "Detect Mouse" and clicks
-6. Click "Save & Continue"
-7. Done - settings saved for future sessions
-
-#### Subsequent Runs
-
-- Popup does not appear (devices already configured)
-- Settings loaded from `.env` file
-
-#### Recalibration
-
-1. Go to Settings tab
-2. Scroll to Device Settings panel
-3. Click "🔄 Recalibrate" button
-4. Follow detection steps
-5. Click "Save & Continue"
+| Metric | Before | After |
+|--------|--------|-------|
+| First-run setup | Manual popup required | Automatic |
+| User intervention | Always (first run) | Only if wrong device |
+| Detection method | User clicks buttons | Hardware ID scan |
 
 ---
 
-## Files Changed
+## 3. Configuration Storage
 
-| File | Change |
-|------|--------|
-| [main.py](../main.py) | Deferred health checks, device popup trigger |
-| [src/gui/settings/devices.py](../src/gui/settings/devices.py) | Added `DeviceSetupDialog`, `ManualDeviceEntryDialog`, recalibrate button |
-| [src/common/vkeys.py](../src/common/vkeys.py) | Device configuration flag |
+Device settings can be stored in two places:
+
+1. **`.env` file**: `KDEVICE=1` and `MDEVICE=11` (takes priority)
+2. **`.settings/device_config.json`**: Extended config
+
+```json
+{
+  "keyboard_id": 1,
+  "mouse_id": 11
+}
+```
+
+### Priority Order
+
+1. Environment variables (KDEVICE/MDEVICE)
+2. Auto-detected devices (hardware ID scan)
+3. Default values (keyboard=1, mouse=11)
+
+---
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| [main.py](../main.py) | Deferred health checks to background thread |
+| [pyinterception/src/interception/inputs.py](../pyinterception/src/interception/inputs.py) | Added `auto_detect_devices()`, `initialize_devices()` |
+| [src/gui/settings/devices.py](../src/gui/settings/devices.py) | Simplified `DeviceSettings` panel with recalibrate option |
+| [src/common/vkeys.py](../src/common/vkeys.py) | Added `reconfigure_devices()`, removed startup blocking |
+
+---
+
+## Testing
+
+### Verify Auto-Detection
+
+```python
+import interception
+print(f"Keyboard: {interception.inputs.keyboard}")
+print(f"Mouse: {interception.inputs.mouse}")
+```
+
+### Verify Recalibration
+
+1. Open application
+2. Go to Settings tab
+3. Click "Recalibrate" next to Keyboard
+4. Press a key
+5. Click "Save & Apply"
+6. Verify new value is applied
 
 ---
 

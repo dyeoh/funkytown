@@ -25,8 +25,81 @@ except Exception:
 MOUSE_BUTTON_DELAY = 0.03
 KEY_PRESS_DELAY = 0.025
 
+# Default device IDs (will be auto-detected or loaded from env)
 keyboard = 1
 mouse = 11
+
+
+def auto_detect_devices() -> tuple[int, int]:
+    """
+    Auto-detect keyboard and mouse device IDs by finding devices with valid hardware IDs.
+    
+    Keyboard devices are in range 0-9, mouse devices are in range 10-19.
+    Returns the first device in each range that has a valid hardware ID.
+    Falls back to defaults (1, 11) if detection fails.
+    
+    Returns:
+        Tuple of (keyboard_id, mouse_id)
+    """
+    if not INTERCEPTION_INSTALLED:
+        return 1, 11
+    
+    detected_keyboard = None
+    detected_mouse = None
+    
+    # Find first keyboard with valid HWID (devices 0-9)
+    for device_id in range(10):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            detected_keyboard = device_id
+            break
+    
+    # Find first mouse with valid HWID (devices 10-19)
+    for device_id in range(10, 20):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            detected_mouse = device_id
+            break
+    
+    # Fall back to defaults if not found
+    keyboard_id = detected_keyboard if detected_keyboard is not None else 1
+    mouse_id = detected_mouse if detected_mouse is not None else 11
+    
+    return keyboard_id, mouse_id
+
+
+def initialize_devices():
+    """
+    Initialize keyboard and mouse device IDs.
+    
+    Priority:
+    1. Use KDEVICE/MDEVICE from environment if set
+    2. Auto-detect devices by scanning for valid hardware IDs
+    3. Fall back to defaults (keyboard=1, mouse=11)
+    """
+    global keyboard, mouse
+    import os
+    
+    # Check environment first
+    env_keyboard = os.getenv('KDEVICE')
+    env_mouse = os.getenv('MDEVICE')
+    
+    if env_keyboard and env_mouse:
+        try:
+            keyboard = int(env_keyboard)
+            mouse = int(env_mouse)
+            print(f"[~] Using configured devices: keyboard={keyboard}, mouse={mouse}")
+            return
+        except ValueError:
+            pass
+    
+    # Auto-detect devices
+    keyboard, mouse = auto_detect_devices()
+    print(f"[~] Auto-detected devices: keyboard={keyboard}, mouse={mouse}")
+
+
+# Initialize devices on module load
+initialize_devices()
 
 
 def requires_driver(func):

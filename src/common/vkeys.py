@@ -11,53 +11,50 @@ import keyboard
 
 load_dotenv()
 
-# Default device IDs (common values, may not work for all systems)
-DEFAULT_KEYBOARD_DEVICE = 1
-DEFAULT_MOUSE_DEVICE = 11
 
-# Flag to track if devices are properly configured
-devices_configured = False
-
-def get_device_id(env_var, default_value):
+def reconfigure_devices(keyboard_id: int, mouse_id: int):
     """
-    Get device ID from environment variable or use default.
+    Reconfigure device IDs and save to .env file.
     
-    Does NOT block waiting for user input - uses defaults if env var not set.
-    Users can configure device IDs through the GUI Settings > Device Settings panel.
+    Call this from Settings to apply new device IDs.
     
     Args:
-        env_var: Environment variable name (KDEVICE or MDEVICE)
-        default_value: Default device ID to use if not configured
-        
-    Returns:
-        Device ID as integer
+        keyboard_id: New keyboard device ID
+        mouse_id: New mouse device ID
     """
-    value = os.getenv(env_var)
-    if value and value.isdigit():
-        return int(value)
-    print(f"[vkeys] {env_var} not configured, using default: {default_value}")
-    print(f"[vkeys] Configure in Settings > Device Settings or add {env_var}={default_value} to .env")
-    return default_value
+    interception.inputs.keyboard = keyboard_id
+    interception.inputs.mouse = mouse_id
+    
+    # Update .env file
+    _update_env_file('KDEVICE', str(keyboard_id))
+    _update_env_file('MDEVICE', str(mouse_id))
+    
+    print(f"[vkeys] Reconfigured devices: keyboard={keyboard_id}, mouse={mouse_id}")
 
-def configure_devices():
-    """
-    Configure interception device IDs.
-    
-    Call this to re-read device IDs from environment after they've been changed.
-    """
-    global devices_configured
-    kdevice = get_device_id("KDEVICE", DEFAULT_KEYBOARD_DEVICE)
-    mdevice = get_device_id("MDEVICE", DEFAULT_MOUSE_DEVICE)
-    
-    interception.inputs.keyboard = kdevice
-    interception.inputs.mouse = mdevice
-    
-    # Mark as configured if env vars were set
-    devices_configured = bool(os.getenv('KDEVICE')) and bool(os.getenv('MDEVICE'))
-    return kdevice, mdevice
 
-# Initialize devices on module load (non-blocking)
-kdevice, mdevice = configure_devices()
+def _update_env_file(key: str, value: str):
+    """Update or add a key-value pair in .env file."""
+    env_path = '.env'
+    lines = []
+    key_found = False
+    
+    if os.path.exists(env_path):
+        with open(env_path, 'r') as f:
+            lines = f.readlines()
+    
+    new_lines = []
+    for line in lines:
+        if line.strip().startswith(f'{key}='):
+            new_lines.append(f'{key}={value}\n')
+            key_found = True
+        else:
+            new_lines.append(line)
+    
+    if not key_found:
+        new_lines.append(f'{key}={value}\n')
+    
+    with open(env_path, 'w') as f:
+        f.writelines(new_lines)
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
 KEY_MAP = {
