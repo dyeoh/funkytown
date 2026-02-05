@@ -29,11 +29,11 @@ Every agent task must follow this 4-step process to maintain code quality and do
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
-│ 2. LIST SOLUTIONS & CHOOSE                              │
+│ 2. LIST SOLUTIONS & CHOOSE BEST                         │
 │    - Generate 2-4 possible approaches                    │
-│    - Pros/cons for each                                  │
-│    - Recommend best approach (if multiple options)       │
-│    - Get confirmation to proceed                         │
+│    - Evaluate: input lag, frame drops, CPU/memory        │
+│    - Pick objectively best solution (effort irrelevant)  │
+│    - Only prompt if solutions are equally viable         │
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
@@ -99,47 +99,91 @@ IMPACT: High - Mechanic class uncontrollably dashes during position adjustment
 
 ## Step 2: List Solutions & Choose
 
+### Evaluation Criteria (Priority Order)
+
+When evaluating solutions, prioritize these factors:
+
+1. **Input Lag** - Minimize delay between command and action
+2. **Frame Drops** - Avoid solutions that cause stuttering or dropped frames
+3. **Computational Resources** - Prefer lightweight solutions (CPU, memory)
+4. **Reliability** - Consistent behavior across different systems
+5. **Code Simplicity** - Prefer clean, maintainable implementations
+
+**Note:** Effort/complexity is NOT a deciding factor. Choose the objectively best solution regardless of implementation difficulty.
+
 ### For Each Solution, Provide
 
 1. **Approach Name** (concise title)
 2. **How It Works** (1-3 sentences)
-3. **Pros** (list 2-3 advantages)
-4. **Cons** (list 2-3 disadvantages)
-5. **Effort** (Trivial / Low / Medium / High)
+3. **Performance Impact**:
+   - Input lag: None / Low / Medium / High
+   - Frame impact: None / Low / Medium / High
+   - CPU/Memory: Minimal / Low / Medium / High
+4. **Pros** (list 2-3 advantages)
+5. **Cons** (list 2-3 disadvantages)
+
+### Decision Process
+
+```
+┌─────────────────────────────────────────┐
+│ 1. List all viable solutions            │
+├─────────────────────────────────────────┤
+│ 2. Evaluate each against criteria:      │
+│    - Input lag                          │
+│    - Frame drops                        │
+│    - Computational cost                 │
+│    - Reliability                        │
+├─────────────────────────────────────────┤
+│ 3. Is there a clear winner?             │
+│    YES → Proceed with best solution     │
+│    NO  → Prompt user to choose          │
+└─────────────────────────────────────────┘
+```
 
 ### Example
 
 ```
 SOLUTION A: Skip Walk Probes for Double-Tap Classes
 - Skip safety check and probe steps, use only continuous walk
+- Performance: Input lag: None | Frames: None | CPU: Minimal
 - Pros: Simple, minimal changes, preserves edge detection during main walk
 - Cons: Loses early edge detection from probes
-- Effort: Trivial
 
 SOLUTION B: Longer Direction Hold Time
 - Hold direction key longer before releasing, prevent double-tap recognition
+- Performance: Input lag: Medium | Frames: None | CPU: Minimal
 - Pros: Works for all classes, no code changes
-- Cons: Slower movement, may miss edges earlier
-- Effort: Low
+- Cons: Slower movement, adds artificial delay
 
-SOLUTION C: Use Different Input Method
-- Replace direction key presses with raw input simulation
-- Pros: Full control, flexible
-- Cons: Complex, risky for stability
-- Effort: High
+SOLUTION C: Hold Direction Continuously (Loop-Level Management)
+- Keep direction key held across entire adjustment phase, release only on direction change
+- Performance: Input lag: None | Frames: None | CPU: Minimal
+- Pros: Zero double-tap risk, smoothest movement, fewest key events
+- Cons: Requires refactoring key management to main loop
 
-RECOMMENDED: Solution A - simplest, preserves functionality
+BEST SOLUTION: C
+- Lowest input lag (no artificial delays)
+- No frame impact
+- Most efficient (fewest key events = least CPU)
+- Most reliable (impossible to trigger double-tap)
+
+→ PROCEEDING WITH SOLUTION C
 ```
 
-### Prompt to Choose
+### When to Prompt User
 
-When multiple options exist, **always ask** before implementing:
+Only ask for user input when:
+- Two or more solutions have **equivalent performance characteristics**
+- Trade-offs are subjective (e.g., memory vs CPU, both acceptable)
+- Solution affects user-facing behavior that requires preference
 
 ```
-Which solution would you like me to implement?
-A) Skip Walk Probes for Double-Tap Classes
-B) Longer Direction Hold Time
-C) Use Different Input Method
+Multiple solutions are equally viable:
+A) Memory-optimized approach (lower RAM, slightly higher CPU)
+B) CPU-optimized approach (lower CPU, slightly higher RAM)
+
+Both have: No input lag, no frame drops, acceptable resource usage.
+Which do you prefer?
 ```
 
 ---
