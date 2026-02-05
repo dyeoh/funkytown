@@ -30,6 +30,65 @@ keyboard = 1
 mouse = 11
 
 
+def auto_detect_devices_quick() -> tuple[int, int]:
+    """
+    Quick auto-detect using HWID scan only (non-blocking).
+    Used for initial startup - background detection refines later.
+    
+    Returns:
+        Tuple of (keyboard_id, mouse_id)
+    """
+    if not INTERCEPTION_INSTALLED:
+        return 1, 11
+    
+    # Quick HWID scan
+    detected_keyboard = _scan_for_device(0, 10)
+    detected_mouse = _scan_for_device(10, 20)
+    
+    return (detected_keyboard or 1, detected_mouse or 11)
+
+
+def start_background_input_detection():
+    """
+    Start background thread to detect devices from actual user input.
+    Updates global keyboard/mouse variables when real input is detected.
+    """
+    import threading
+    
+    def detect_loop():
+        global keyboard, mouse
+        
+        if not INTERCEPTION_INSTALLED:
+            return
+        
+        detected_keyboard = None
+        detected_mouse = None
+        
+        # Listen continuously until both detected or timeout
+        start_time = time.time()
+        timeout_sec = 30  # Max 30 seconds of background monitoring
+        
+        while time.time() - start_time < timeout_sec:
+            device = interception.wait(500)  # 500ms poll
+            if device == 0:
+                continue
+            
+            if interception.is_keyboard(device) and detected_keyboard is None:
+                detected_keyboard = device
+                keyboard = device
+                print(f"[~] Background: keyboard={device}")
+            elif interception.is_mouse(device) and detected_mouse is None:
+                detected_mouse = device
+                mouse = device
+                print(f"[~] Background: mouse={device}")
+            
+            if detected_keyboard is not None and detected_mouse is not None:
+                break
+    
+    thread = threading.Thread(target=detect_loop, daemon=True)
+    thread.start()
+
+
 def auto_detect_devices() -> tuple[int, int]:
     """
     Auto-detect keyboard and mouse device IDs.
@@ -163,7 +222,7 @@ def initialize_devices():
     
     Priority:
     1. Manual mode: Use saved values from .settings/device_config.json
-    2. Auto mode: Always run fresh input-based detection (no saved values used)
+    2. Auto mode: Quick HWID scan, then background input detection refines
     """
     global keyboard, mouse
     import os
@@ -187,18 +246,15 @@ def initialize_devices():
                 mouse = int(saved_mouse)
                 print(f"[~] Manual mode: keyboard={keyboard}, mouse={mouse}")
                 return
-            
-            # Auto mode: always run fresh detection
-            print("[~] Auto mode: running fresh detection...")
                 
         except Exception as e:
             print(f"[!] Config load error: {e}")
-    else:
-        print("[~] No config file, running auto-detection...")
     
-    # Auto-detect devices (input-based first, then HWID scan fallback)
-    keyboard, mouse = auto_detect_devices()
-    print(f"[~] Auto-detected devices: keyboard={keyboard}, mouse={mouse}")
+    # Auto mode: quick HWID scan for initial values (non-blocking)
+    keyboard, mouse = auto_detect_devices_quick()
+    
+    # Start background thread to detect from actual input (discrete, non-blocking)
+    start_background_input_detection()
 
 
 # Initialize devices on module load
