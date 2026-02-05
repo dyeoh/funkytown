@@ -349,7 +349,7 @@ with open(path, 'wb') as file:
 
 ---
 
-## 9. Files Changed
+## 10. Files Changed
 
 ### New Files
 | File | Description |
@@ -468,11 +468,45 @@ Classes with double-tap dash mechanics:
 
 ### Files Changed
 
-- `src/routine/components.py` - Modified `Move._new_direction()` method
+- `src/routine/components.py` - Modified `Move._new_direction()` and `Adjust` class
 
-### Related Fix
+### Adjust Class Fix
 
-The `Adjust` class also had a similar issue with its `_micro_walk()` method performing multiple quick direction taps. Added `_skip_walk_probes` flag (set to `True` in Mechanic's Adjust class) to use a single continuous walk instead.
+The `Adjust` class had a similar issue where `_micro_walk()` performed complete `key_down` → walk → `key_up` cycles. When called multiple times in succession for the same direction, this created a double-tap pattern:
+
+```
+First _micro_walk('left'):   key_down → walk → key_up
+Second _micro_walk('left'):  key_down → DASH TRIGGERED!
+```
+
+**Solution (Solution C):** Hold direction key continuously during entire X adjustment phase.
+
+Added direction key management at the `main()` loop level:
+- `_update_direction(new)`: Only press if direction changes, else keep held
+- `_release_direction()`: Release key when direction changes or adjust completes
+- `try/finally` block ensures key is always released
+
+```python
+def _update_direction(self, new_direction):
+    """Only change key state if direction changed."""
+    if self._held_direction != new_direction:
+        if self._held_direction:
+            key_up(self._held_direction)
+        if new_direction:
+            key_down(new_direction)
+        self._held_direction = new_direction
+
+def main(self):
+    try:
+        while ...:
+            # _micro_walk calls _update_direction internally
+            # Key stays held across multiple walks
+            ...
+    finally:
+        self._release_direction()  # Always cleanup
+```
+
+**Result:** Zero double-taps. Key is held continuously while walking in same direction.
 
 ---
 

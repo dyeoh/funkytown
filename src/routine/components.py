@@ -314,6 +314,7 @@ class Adjust(Command):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
+        self._held_direction = None  # Track currently held direction key
 
     def _wait_for_position_update(self, last_pos, timeout=None):
         """
@@ -340,6 +341,27 @@ class Adjust(Command):
     # Override to True in command books for classes with dash-on-double-tap (e.g., Mechanic)
     _skip_walk_probes = False
     
+    def _update_direction(self, new_direction):
+        """
+        Update held direction key. Only changes key state if direction changed.
+        Prevents double-tap dash triggers by keeping key held continuously.
+        
+        Args:
+            new_direction: 'left', 'right', or None to release
+        """
+        if self._held_direction != new_direction:
+            if self._held_direction:
+                key_up(self._held_direction)
+            if new_direction:
+                key_down(new_direction)
+            self._held_direction = new_direction
+    
+    def _release_direction(self):
+        """Release any held direction key."""
+        if self._held_direction:
+            key_up(self._held_direction)
+            self._held_direction = None
+    
     def _micro_walk(self, direction, target_x):
         """
         Smooth walking with real-time edge detection and momentum compensation.
@@ -363,6 +385,8 @@ class Adjust(Command):
         if self._skip_walk_probes:
             walk_start_x = start_x
             walk_start_y = start_y
+            # Ensure direction key is held (managed by main loop)
+            self._update_direction(direction)
         else:
             # ============================================================
             # SAFETY CHECK: Detect if we're already at platform edge
@@ -420,12 +444,12 @@ class Adjust(Command):
         # Be more conservative if we've hit edges before
         if Adjust._edge_hit_count > 0:
             max_distance = 0.02
-            remaining = abs(target_x - probe_x)
+            remaining = abs(target_x - walk_start_x)
             if remaining > max_distance:
                 if direction == 'left':
-                    target_x = probe_x - max_distance
+                    target_x = walk_start_x - max_distance
                 else:
-                    target_x = probe_x + max_distance
+                    target_x = walk_start_x + max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
         # Anticipation buffer for momentum - reduced to avoid overshooting into edges
@@ -435,7 +459,8 @@ class Adjust(Command):
         else:
             stop_target = target_x - ANTICIPATION
         
-        key_down(direction)
+        # Ensure direction key is held (managed continuously)
+        self._update_direction(direction)
         
         # Poll while walking
         max_iterations = 200
@@ -447,7 +472,8 @@ class Adjust(Command):
             
             # EDGE CHECK - same threshold as probe for consistency
             if current_y - walk_start_y > EDGE_Y_THRESHOLD:
-                key_up(direction)
+                # Release direction on edge hit
+                self._release_direction()
                 Adjust._edge_hit_count += 1
                 print(f"  ⚠ Edge detected! Y fell from {walk_start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
                 return True
@@ -460,7 +486,8 @@ class Adjust(Command):
                 if current_x >= stop_target:
                     break
         
-        key_up(direction)
+        # DON'T release key here - keep held for continuous movement
+        # Key will be released when direction changes or adjust completes
         time.sleep(0.012)
         
         end_x = config.player_pos[0]
@@ -506,82 +533,92 @@ class Adjust(Command):
         # Reset edge hit counter at start of adjust
         Adjust._edge_hit_count = 0
         
+        # Reset held direction
+        self._held_direction = None
+        
         # Wait for initial position to be accurate
         time.sleep(timing.get('input_registration'))
         
-        while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
-            d_x = self.target[0] - config.player_pos[0]
-            d_y = self.target[1] - config.player_pos[1]
-            
-            # PRIORITY 1: Always adjust X (horizontal) first before vertical
-            # This ensures we walk to the rune's X position before using rope/teleport
-            if abs(d_x) > threshold:
-                # Skip walk if we're already within a tight tolerance (within 0.01)
-                # This prevents unnecessary walks that might push off edges
-                if abs(d_x) < 0.010:
-                    print(f"  X position within tight tolerance ({abs(d_x):.4f} < 0.010), skipping walk to avoid edge")
-                else:
-                    direction = 'left' if d_x < 0 else 'right'
-                    hit_edge = self._micro_walk(direction, self.target[0])
-                    counter -= 1
-                    
-                    if hit_edge:
-                        edge_hits += 1
-                        # If we hit 3+ edges, abort - the target is likely unreachable from this direction
-                        if edge_hits >= 3:
-                            print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
-                            break
+        try:
+            while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
+                d_x = self.target[0] - config.player_pos[0]
+                d_y = self.target[1] - config.player_pos[1]
+                
+                # PRIORITY 1: Always adjust X (horizontal) first before vertical
+                # This ensures we walk to the rune's X position before using rope/teleport
+                if abs(d_x) > threshold:
+                    # Skip walk if we're already within a tight tolerance (within 0.01)
+                    # This prevents unnecessary walks that might push off edges
+                    if abs(d_x) < 0.010:
+                        print(f"  X position within tight tolerance ({abs(d_x):.4f} < 0.010), skipping walk to avoid edge")
                     else:
-                        edge_hits = 0  # Reset on successful walk
-            # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
-            elif abs(d_y) > threshold:
-                last_pos = config.player_pos
-                print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
-                if d_y < 0:
-                    self._move_up()
-                    # Adaptive wait for vertical movement
-                    self._wait_for_position_update(last_pos)
-                    adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
-                else:
-                    self._move_down()
-                    # Wait for position update with longer timeout for falling
-                    self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
-                    
-                    # CRITICAL: Wait for character to fully land on the platform
-                    # Check if Y position has stabilized (not still falling)
-                    stable_checks = 0
-                    for _ in range(10):  # Up to 10 checks
-                        prev_y = config.player_pos[1]
-                        time.sleep(0.05)
-                        curr_y = config.player_pos[1]
-                        if abs(curr_y - prev_y) < 0.002:  # Y stable
-                            stable_checks += 1
-                            if stable_checks >= 2:  # Stable for 2 consecutive checks
+                        direction = 'left' if d_x < 0 else 'right'
+                        hit_edge = self._micro_walk(direction, self.target[0])
+                        counter -= 1
+                        
+                        if hit_edge:
+                            edge_hits += 1
+                            # If we hit 3+ edges, abort - the target is likely unreachable from this direction
+                            if edge_hits >= 3:
+                                print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
                                 break
                         else:
-                            stable_checks = 0  # Reset if still moving
+                            edge_hits = 0  # Reset on successful walk
+                # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
+                elif abs(d_y) > threshold:
+                    # Release direction before vertical movement
+                    self._release_direction()
                     
-                    # Additional settle time after landing
-                    adaptive_sleep(0.15, min_time=0.1, max_time=0.3)
-                    
-                counter -= 1
-                print(f" → {config.player_pos[1]:.4f}")
-                
-                # After vertical movement, re-check X position
-                d_x = self.target[0] - config.player_pos[0]
-                if abs(d_x) > threshold and counter > 0:
-                    direction = 'left' if d_x < 0 else 'right'
-                    hit_edge = self._micro_walk(direction, self.target[0])
+                    last_pos = config.player_pos
+                    print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
+                    if d_y < 0:
+                        self._move_up()
+                        # Adaptive wait for vertical movement
+                        self._wait_for_position_update(last_pos)
+                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
+                    else:
+                        self._move_down()
+                        # Wait for position update with longer timeout for falling
+                        self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
+                        
+                        # CRITICAL: Wait for character to fully land on the platform
+                        # Check if Y position has stabilized (not still falling)
+                        stable_checks = 0
+                        for _ in range(10):  # Up to 10 checks
+                            prev_y = config.player_pos[1]
+                            time.sleep(0.05)
+                            curr_y = config.player_pos[1]
+                            if abs(curr_y - prev_y) < 0.002:  # Y stable
+                                stable_checks += 1
+                                if stable_checks >= 2:  # Stable for 2 consecutive checks
+                                    break
+                            else:
+                                stable_checks = 0  # Reset if still moving
+                        
+                        # Additional settle time after landing
+                        adaptive_sleep(0.15, min_time=0.1, max_time=0.3)
+                        
                     counter -= 1
-                    if hit_edge:
-                        edge_hits += 1
-            else:
-                # Both X and Y are within tolerance, we're done
-                break
-            
-            # Brief pause to let position update - adaptive
-            time.sleep(timing.get('position_update'))
-            error = utils.distance(config.player_pos, self.target)
+                    print(f" → {config.player_pos[1]:.4f}")
+                    
+                    # After vertical movement, re-check X position
+                    d_x = self.target[0] - config.player_pos[0]
+                    if abs(d_x) > threshold and counter > 0:
+                        direction = 'left' if d_x < 0 else 'right'
+                        hit_edge = self._micro_walk(direction, self.target[0])
+                        counter -= 1
+                        if hit_edge:
+                            edge_hits += 1
+                else:
+                    # Both X and Y are within tolerance, we're done
+                    break
+                
+                # Brief pause to let position update - adaptive
+                time.sleep(timing.get('position_update'))
+                error = utils.distance(config.player_pos, self.target)
+        finally:
+            # ALWAYS release direction key when adjust completes (success or error)
+            self._release_direction()
         
         final_error = utils.distance(config.player_pos, self.target)
         status = '✓' if final_error <= settings.adjust_tolerance else '✗'
