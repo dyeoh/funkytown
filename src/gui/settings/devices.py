@@ -2,8 +2,11 @@
 Device Settings Panel - Configure Interception Device IDs.
 
 This module provides a GUI panel for configuring keyboard and mouse
-device IDs used by the Interception driver. Devices are auto-detected
-on startup. Users can recalibrate if the wrong device was selected.
+device IDs used by the Interception driver. 
+
+Detection Modes:
+- Auto: Silently monitors input in background to detect active devices
+- Manual: User specifies device IDs directly
 """
 
 import os
@@ -18,6 +21,10 @@ from src.gui.theme import Theme
 # Device configuration file
 DEVICE_CONFIG_FILE = '.settings/device_config.json'
 
+# Detection modes
+MODE_AUTO = 'auto'
+MODE_MANUAL = 'manual'
+
 
 def load_device_config():
     """Load device configuration from file."""
@@ -27,7 +34,7 @@ def load_device_config():
                 return json.load(f)
     except Exception:
         pass
-    return {'keyboard_id': None, 'mouse_id': None}
+    return {'mode': MODE_AUTO, 'keyboard_id': None, 'mouse_id': None}
 
 
 def save_device_config(config):
@@ -37,29 +44,92 @@ def save_device_config(config):
         json.dump(config, f, indent=2)
 
 
+def start_background_detection():
+    """
+    Start silent background detection of keyboard and mouse devices.
+    
+    Monitors actual input events and logs which devices are being used.
+    Updates the config file when devices are detected.
+    """
+    def detect_loop():
+        try:
+            import interception
+            if not interception.INTERCEPTION_INSTALLED:
+                return
+            
+            config = load_device_config()
+            if config.get('mode') != MODE_AUTO:
+                return
+            
+            keyboard_detected = config.get('keyboard_id') is not None
+            mouse_detected = config.get('mouse_id') is not None
+            
+            # If both already detected, no need to monitor
+            if keyboard_detected and mouse_detected:
+                return
+            
+            print("[~] Starting background device detection...")
+            
+            # Monitor for input events
+            while True:
+                device = interception.interception.wait(1000)  # 1 second timeout
+                if device == 0:
+                    continue  # Timeout, check again
+                
+                config = load_device_config()
+                if config.get('mode') != MODE_AUTO:
+                    break  # Mode changed, stop monitoring
+                
+                # Check if it's a keyboard or mouse
+                if interception.interception.is_keyboard(device) and not keyboard_detected:
+                    config['keyboard_id'] = device
+                    save_device_config(config)
+                    interception.inputs.keyboard = device
+                    print(f"[~] Background detected keyboard: {device}")
+                    keyboard_detected = True
+                elif interception.interception.is_mouse(device) and not mouse_detected:
+                    config['mouse_id'] = device
+                    save_device_config(config)
+                    interception.inputs.mouse = device
+                    print(f"[~] Background detected mouse: {device}")
+                    mouse_detected = True
+                
+                # Stop if both detected
+                if keyboard_detected and mouse_detected:
+                    print("[✓] Background detection complete")
+                    break
+                    
+        except Exception as e:
+            print(f"[!] Background detection error: {e}")
+    
+    thread = threading.Thread(target=detect_loop, daemon=True)
+    thread.start()
+
+
 class DeviceSettings(LabelFrame):
     """
     Panel for configuring Interception device IDs.
     
-    Devices are auto-detected on startup. Users can:
-    - View current device IDs
-    - Manually change device IDs
-    - Recalibrate by detecting devices (press key / click mouse)
-    - Save settings to .env file
+    Supports two detection modes:
+    - Auto: Silently monitors input in background to detect active devices
+    - Manual: User specifies device IDs directly
     """
     
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Device Settings', **kwargs)
         
-        # Get current values from interception module (auto-detected)
+        # Load config
+        config = load_device_config()
+        self._mode = config.get('mode', MODE_AUTO)
+        
+        # Get current values from interception module
         try:
             import interception
-            self._keyboard_id = str(interception.inputs.keyboard)
-            self._mouse_id = str(interception.inputs.mouse)
+            self._keyboard_id = str(config.get('keyboard_id') or interception.inputs.keyboard)
+            self._mouse_id = str(config.get('mouse_id') or interception.inputs.mouse)
         except Exception:
-            # Fallback to defaults
-            self._keyboard_id = '1'
-            self._mouse_id = '11'
+            self._keyboard_id = str(config.get('keyboard_id') or '1')
+            self._mouse_id = str(config.get('mouse_id') or '11')
         
         self._detecting = False
         self._create_ui()
@@ -70,17 +140,64 @@ class DeviceSettings(LabelFrame):
         container = tk.Frame(self, bg=Theme.COLORS['bg_secondary'])
         container.pack(fill='x', padx=10, pady=10)
         
-        # Info label
-        info_label = tk.Label(
+        # Mode selection
+        mode_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
+        mode_frame.pack(fill='x', pady=(0, 10))
+        
+        tk.Label(
+            mode_frame,
+            text='Detection Mode:',
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            font=Theme.FONTS['default']
+        ).pack(side='left')
+        
+        self.mode_var = tk.StringVar(value=self._mode)
+        
+        auto_rb = tk.Radiobutton(
+            mode_frame,
+            text='Auto',
+            variable=self.mode_var,
+            value=MODE_AUTO,
+            command=self._on_mode_change,
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            selectcolor=Theme.COLORS['bg_tertiary'],
+            activebackground=Theme.COLORS['bg_secondary'],
+            activeforeground=Theme.COLORS['text'],
+            font=Theme.FONTS['small']
+        )
+        auto_rb.pack(side='left', padx=(10, 5))
+        
+        manual_rb = tk.Radiobutton(
+            mode_frame,
+            text='Manual',
+            variable=self.mode_var,
+            value=MODE_MANUAL,
+            command=self._on_mode_change,
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            selectcolor=Theme.COLORS['bg_tertiary'],
+            activebackground=Theme.COLORS['bg_secondary'],
+            activeforeground=Theme.COLORS['text'],
+            font=Theme.FONTS['small']
+        )
+        manual_rb.pack(side='left')
+        
+        # Info label (changes based on mode)
+        self.info_var = tk.StringVar()
+        self._update_info_text()
+        
+        self.info_label = tk.Label(
             container,
-            text='Devices are auto-detected on startup. Click "Recalibrate" if wrong device selected.',
+            textvariable=self.info_var,
             bg=Theme.COLORS['bg_secondary'],
             fg=Theme.COLORS['text_secondary'],
             font=Theme.FONTS['small'],
             wraplength=300,
             justify='left'
         )
-        info_label.pack(fill='x', pady=(0, 10))
+        self.info_label.pack(fill='x', pady=(0, 10))
         
         # Keyboard device row
         kb_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
@@ -197,6 +314,37 @@ class DeviceSettings(LabelFrame):
             font=Theme.FONTS['default']
         )
         save_btn.pack(side='right')
+        
+        # Update UI state based on mode
+        self._update_ui_state()
+    
+    def _update_info_text(self):
+        """Update info text based on current mode."""
+        if self.mode_var.get() == MODE_AUTO:
+            self.info_var.set('Auto mode: Devices detected silently in background by monitoring input.')
+        else:
+            self.info_var.set('Manual mode: Enter device IDs manually. Use Recalibrate to detect.')
+    
+    def _on_mode_change(self):
+        """Handle mode change."""
+        self._update_info_text()
+        self._update_ui_state()
+        
+        # If switching to auto mode, start background detection
+        if self.mode_var.get() == MODE_AUTO:
+            start_background_detection()
+    
+    def _update_ui_state(self):
+        """Update UI element states based on mode."""
+        mode = self.mode_var.get()
+        if mode == MODE_AUTO:
+            # In auto mode, entries are read-only (display only)
+            self.keyboard_entry.config(state='disabled')
+            self.mouse_entry.config(state='disabled')
+        else:
+            # In manual mode, entries are editable
+            self.keyboard_entry.config(state='normal')
+            self.mouse_entry.config(state='normal')
     
     def _check_driver_available(self) -> bool:
         """Check if Interception driver is available."""
@@ -266,6 +414,7 @@ class DeviceSettings(LabelFrame):
     
     def _save_settings(self):
         """Save device settings to config file and apply them."""
+        mode = self.mode_var.get()
         keyboard_id = self.keyboard_var.get().strip()
         mouse_id = self.mouse_var.get().strip()
         
@@ -277,8 +426,9 @@ class DeviceSettings(LabelFrame):
             messagebox.showerror('Invalid Input', 'Mouse ID must be a number')
             return
         
-        # Save device config
+        # Save device config with mode
         config = {
+            'mode': mode,
             'keyboard_id': int(keyboard_id) if keyboard_id else None,
             'mouse_id': int(mouse_id) if mouse_id else None
         }
@@ -292,7 +442,11 @@ class DeviceSettings(LabelFrame):
             if mouse_id:
                 interception.inputs.mouse = int(mouse_id)
             
-            self.status_var.set('Settings saved and applied!')
-            print(f'[✓] Device settings saved: keyboard={keyboard_id}, mouse={mouse_id}')
+            self.status_var.set(f'Settings saved ({mode} mode)!')
+            print(f'[✓] Device settings saved: mode={mode}, keyboard={keyboard_id}, mouse={mouse_id}')
+            
+            # Start background detection if in auto mode
+            if mode == MODE_AUTO:
+                start_background_detection()
         except Exception as e:
             self.status_var.set(f'Saved, but apply failed: {e}')

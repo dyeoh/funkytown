@@ -73,8 +73,8 @@ def initialize_devices():
     Initialize keyboard and mouse device IDs.
     
     Priority:
-    1. Load from .settings/device_config.json if exists
-    2. Auto-detect devices by scanning for valid hardware IDs
+    1. Load from .settings/device_config.json if exists and mode is 'manual'
+    2. For 'auto' mode: Use saved values if present, otherwise scan for hardware IDs
     3. Fall back to defaults (keyboard=1, mouse=11)
     """
     global keyboard, mouse
@@ -88,17 +88,29 @@ def initialize_devices():
         try:
             with open(config_file, 'r') as f:
                 config = json.load(f)
+            
+            mode = config.get('mode', 'auto')
             saved_keyboard = config.get('keyboard_id')
             saved_mouse = config.get('mouse_id')
+            
+            # If manual mode with saved values, use them directly
+            if mode == 'manual' and saved_keyboard is not None and saved_mouse is not None:
+                keyboard = int(saved_keyboard)
+                mouse = int(saved_mouse)
+                print(f"[~] Using manual config: keyboard={keyboard}, mouse={mouse}")
+                return
+            
+            # If auto mode with saved values, use them (background detection may update later)
             if saved_keyboard is not None and saved_mouse is not None:
                 keyboard = int(saved_keyboard)
                 mouse = int(saved_mouse)
                 print(f"[~] Using saved devices: keyboard={keyboard}, mouse={mouse}")
                 return
+                
         except Exception:
             pass
     
-    # Auto-detect devices
+    # Auto-detect devices by scanning hardware IDs
     keyboard, mouse = auto_detect_devices()
     print(f"[~] Auto-detected devices: keyboard={keyboard}, mouse={mouse}")
 
