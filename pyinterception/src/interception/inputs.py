@@ -177,40 +177,23 @@ def _scan_for_device(start: int, end: int) -> Optional[int]:
 
 def initialize_devices():
     """
-    Initialize keyboard and mouse device IDs.
-    
-    Priority:
-    1. Manual mode: Use saved values from .settings/device_config.json
-    2. Auto mode: Quick HWID scan for initial values
+    Initialize keyboard and mouse device IDs using HWID scan.
+    Simple auto-detection - finds first device with valid HWID in each range.
     """
     global keyboard, mouse
-    import os
-    import json
     
-    config_file = '.settings/device_config.json'
+    if not INTERCEPTION_INSTALLED:
+        print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
+        return
     
-    # Check config file for manual mode only
-    if os.path.exists(config_file):
-        try:
-            with open(config_file, 'r') as f:
-                config = json.load(f)
-            
-            mode = config.get('mode', 'auto')
-            saved_keyboard = config.get('keyboard_id')
-            saved_mouse = config.get('mouse_id')
-            
-            # If manual mode with saved values, use them directly (skip auto-detection)
-            if mode == 'manual' and saved_keyboard is not None and saved_mouse is not None:
-                keyboard = int(saved_keyboard)
-                mouse = int(saved_mouse)
-                print(f"[~] Manual mode: keyboard={keyboard}, mouse={mouse}")
-                return
-                
-        except Exception as e:
-            print(f"[!] Config load error: {e}")
+    # Scan for devices with valid HWIDs
+    detected_keyboard = _scan_for_device(0, 10)
+    detected_mouse = _scan_for_device(10, 20)
     
-    # Auto mode: quick HWID scan for initial values
-    keyboard, mouse = auto_detect_devices_quick()
+    keyboard = detected_keyboard if detected_keyboard is not None else 1
+    mouse = detected_mouse if detected_mouse is not None else 11
+    
+    print(f"[~] Devices: keyboard={keyboard}, mouse={mouse}")
 
 
 # Initialize devices on module load

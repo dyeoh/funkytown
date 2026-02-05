@@ -59,29 +59,12 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     # Check 2: Verify interception driver
     try:
         import interception
-        import os
-        import json
         
         # Test that we can get keyboard/mouse devices
         if interception.inputs.keyboard is None:
             errors.append("Interception keyboard device not found")
         if interception.inputs.mouse is None:
             errors.append("Interception mouse device not found")
-        
-        # Check the mode
-        config_file = '.settings/device_config.json'
-        mode = 'auto'
-        if os.path.exists(config_file):
-            try:
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                mode = config.get('mode', 'auto')
-            except Exception:
-                pass
-        
-        # Only log for manual mode (auto mode updates in background)
-        if mode == 'manual':
-            print(f"[~] Devices (manual): keyboard={interception.inputs.keyboard}, mouse={interception.inputs.mouse}")
     except ImportError:
         errors.append("Interception module not installed")
     except Exception as e:
