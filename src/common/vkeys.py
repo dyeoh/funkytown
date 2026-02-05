@@ -14,7 +14,7 @@ load_dotenv()
 
 def reconfigure_devices(keyboard_id: int, mouse_id: int):
     """
-    Reconfigure device IDs and save to .env file.
+    Reconfigure device IDs and save to .settings/device_config.json.
     
     Call this from Settings to apply new device IDs.
     
@@ -22,39 +22,19 @@ def reconfigure_devices(keyboard_id: int, mouse_id: int):
         keyboard_id: New keyboard device ID
         mouse_id: New mouse device ID
     """
+    import json
+    
     interception.inputs.keyboard = keyboard_id
     interception.inputs.mouse = mouse_id
     
-    # Update .env file
-    _update_env_file('KDEVICE', str(keyboard_id))
-    _update_env_file('MDEVICE', str(mouse_id))
+    # Save to config file
+    config_file = '.settings/device_config.json'
+    os.makedirs(os.path.dirname(config_file), exist_ok=True)
+    config = {'keyboard_id': keyboard_id, 'mouse_id': mouse_id}
+    with open(config_file, 'w') as f:
+        json.dump(config, f, indent=2)
     
     print(f"[vkeys] Reconfigured devices: keyboard={keyboard_id}, mouse={mouse_id}")
-
-
-def _update_env_file(key: str, value: str):
-    """Update or add a key-value pair in .env file."""
-    env_path = '.env'
-    lines = []
-    key_found = False
-    
-    if os.path.exists(env_path):
-        with open(env_path, 'r') as f:
-            lines = f.readlines()
-    
-    new_lines = []
-    for line in lines:
-        if line.strip().startswith(f'{key}='):
-            new_lines.append(f'{key}={value}\n')
-            key_found = True
-        else:
-            new_lines.append(line)
-    
-    if not key_found:
-        new_lines.append(f'{key}={value}\n')
-    
-    with open(env_path, 'w') as f:
-        f.writelines(new_lines)
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
 KEY_MAP = {

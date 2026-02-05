@@ -57,7 +57,7 @@ gui.start()
 
 ### Problem Statement
 
-When device IDs aren't configured (no KDEVICE/MDEVICE in .env):
+When device IDs aren't configured:
 - App silently uses hardcoded defaults (keyboard=1, mouse=11)
 - No automatic detection of actual connected devices
 - Users discover issues only when inputs don't work
@@ -109,15 +109,23 @@ def auto_detect_devices() -> tuple[int, int]:
 def initialize_devices():
     """Initialize device IDs on module load."""
     global keyboard, mouse
+    import json
     
-    # Check environment first
-    env_keyboard = os.getenv('KDEVICE')
-    env_mouse = os.getenv('MDEVICE')
+    config_file = '.settings/device_config.json'
     
-    if env_keyboard and env_mouse:
-        keyboard = int(env_keyboard)
-        mouse = int(env_mouse)
-        return
+    # Load from config file if exists
+    if os.path.exists(config_file):
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            saved_keyboard = config.get('keyboard_id')
+            saved_mouse = config.get('mouse_id')
+            if saved_keyboard is not None and saved_mouse is not None:
+                keyboard = int(saved_keyboard)
+                mouse = int(saved_mouse)
+                return
+        except Exception:
+            pass
     
     # Auto-detect devices
     keyboard, mouse = auto_detect_devices()
@@ -146,10 +154,7 @@ If the wrong device was selected, users can recalibrate in Settings > Device Set
 
 ## 3. Configuration Storage
 
-Device settings can be stored in two places:
-
-1. **`.env` file**: `KDEVICE=1` and `MDEVICE=11` (takes priority)
-2. **`.settings/device_config.json`**: Extended config
+Device settings are stored in `.settings/device_config.json`:
 
 ```json
 {
@@ -160,7 +165,7 @@ Device settings can be stored in two places:
 
 ### Priority Order
 
-1. Environment variables (KDEVICE/MDEVICE)
+1. Saved config (`.settings/device_config.json`)
 2. Auto-detected devices (hardware ID scan)
 3. Default values (keyboard=1, mouse=11)
 

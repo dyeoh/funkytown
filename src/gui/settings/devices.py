@@ -57,8 +57,9 @@ class DeviceSettings(LabelFrame):
             self._keyboard_id = str(interception.inputs.keyboard)
             self._mouse_id = str(interception.inputs.mouse)
         except Exception:
-            self._keyboard_id = os.getenv('KDEVICE', '1')
-            self._mouse_id = os.getenv('MDEVICE', '11')
+            # Fallback to defaults
+            self._keyboard_id = '1'
+            self._mouse_id = '11'
         
         self._detecting = False
         self._create_ui()
@@ -264,7 +265,7 @@ class DeviceSettings(LabelFrame):
         thread.start()
     
     def _save_settings(self):
-        """Save device settings to .env file and apply them."""
+        """Save device settings to config file and apply them."""
         keyboard_id = self.keyboard_var.get().strip()
         mouse_id = self.mouse_var.get().strip()
         
@@ -275,9 +276,6 @@ class DeviceSettings(LabelFrame):
         if mouse_id and not mouse_id.isdigit():
             messagebox.showerror('Invalid Input', 'Mouse ID must be a number')
             return
-        
-        # Update .env file
-        self._update_env_file(keyboard_id, mouse_id)
         
         # Save device config
         config = {
@@ -291,41 +289,10 @@ class DeviceSettings(LabelFrame):
             import interception
             if keyboard_id:
                 interception.inputs.keyboard = int(keyboard_id)
-                os.environ['KDEVICE'] = keyboard_id
             if mouse_id:
                 interception.inputs.mouse = int(mouse_id)
-                os.environ['MDEVICE'] = mouse_id
             
             self.status_var.set('Settings saved and applied!')
             print(f'[✓] Device settings saved: keyboard={keyboard_id}, mouse={mouse_id}')
         except Exception as e:
             self.status_var.set(f'Saved, but apply failed: {e}')
-    
-    def _update_env_file(self, keyboard_id, mouse_id):
-        """Update .env file with device IDs."""
-        env_path = '.env'
-        env_lines = []
-        
-        if os.path.exists(env_path):
-            with open(env_path, 'r') as f:
-                env_lines = f.readlines()
-        
-        # Update or add KDEVICE and MDEVICE
-        kdevice_found = False
-        mdevice_found = False
-        
-        for i, line in enumerate(env_lines):
-            if line.startswith('KDEVICE='):
-                env_lines[i] = f'KDEVICE={keyboard_id}\n'
-                kdevice_found = True
-            elif line.startswith('MDEVICE='):
-                env_lines[i] = f'MDEVICE={mouse_id}\n'
-                mdevice_found = True
-        
-        if not kdevice_found and keyboard_id:
-            env_lines.append(f'KDEVICE={keyboard_id}\n')
-        if not mdevice_found and mouse_id:
-            env_lines.append(f'MDEVICE={mouse_id}\n')
-        
-        with open(env_path, 'w') as f:
-            f.writelines(env_lines)

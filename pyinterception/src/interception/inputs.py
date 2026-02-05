@@ -73,24 +73,29 @@ def initialize_devices():
     Initialize keyboard and mouse device IDs.
     
     Priority:
-    1. Use KDEVICE/MDEVICE from environment if set
+    1. Load from .settings/device_config.json if exists
     2. Auto-detect devices by scanning for valid hardware IDs
     3. Fall back to defaults (keyboard=1, mouse=11)
     """
     global keyboard, mouse
     import os
+    import json
     
-    # Check environment first
-    env_keyboard = os.getenv('KDEVICE')
-    env_mouse = os.getenv('MDEVICE')
+    config_file = '.settings/device_config.json'
     
-    if env_keyboard and env_mouse:
+    # Check config file first
+    if os.path.exists(config_file):
         try:
-            keyboard = int(env_keyboard)
-            mouse = int(env_mouse)
-            print(f"[~] Using configured devices: keyboard={keyboard}, mouse={mouse}")
-            return
-        except ValueError:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            saved_keyboard = config.get('keyboard_id')
+            saved_mouse = config.get('mouse_id')
+            if saved_keyboard is not None and saved_mouse is not None:
+                keyboard = int(saved_keyboard)
+                mouse = int(saved_mouse)
+                print(f"[~] Using saved devices: keyboard={keyboard}, mouse={mouse}")
+                return
+        except Exception:
             pass
     
     # Auto-detect devices
