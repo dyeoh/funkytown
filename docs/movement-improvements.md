@@ -573,20 +573,30 @@ rope_with_monitoring(
 
 1. **Active Position Monitoring**: Polls player Y position at 50ms intervals
 2. **Early Cancellation**: Cancels rope when target Y reached
-3. **Landing Detection**: Requires 2 consecutive "stopped" readings to avoid false positives
+3. **Landing Detection**: Requires minimum movement + 2 consecutive "stopped" readings
 4. **Configurable Cancel Key**: Use jump, teleport, or any skill to cancel
 5. **Safety Timeout**: Prevents infinite loops if position detection fails
 
 ### Landing Detection
 
-The landing detection requires 2 consecutive polls showing no Y movement to prevent false positives. This fixes a bug where the first poll after `min_start_delay` would immediately trigger "stopped" (since `current_y == prev_y` on first check):
+Landing detection has two safeguards:
+
+1. **Minimum Movement Required**: Character must have moved at least 0.01 Y units from start before stopped detection activates. This prevents false "stopped" when rope skill didn't activate (cooldown, animation lock).
+
+2. **Consecutive Stopped Readings**: Requires 2 consecutive polls showing no Y movement.
 
 ```python
+start_y = cfg.player_pos[1]
+MIN_MOVEMENT_REQUIRED = 0.01
 stopped_count = 0
 STOPPED_REQUIRED = 2
 
 while time.time() - start_time < max_rope_time:
-    if abs(current_y - prev_y) < stopped_threshold:
+    current_y = cfg.player_pos[1]
+    
+    # Only check stopped if we've actually moved from start
+    has_moved = abs(current_y - start_y) >= MIN_MOVEMENT_REQUIRED
+    if has_moved and abs(current_y - prev_y) < stopped_threshold:
         stopped_count += 1
         if stopped_count >= STOPPED_REQUIRED:
             return True  # Actually landed

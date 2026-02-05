@@ -193,6 +193,11 @@ def rope_with_monitoring(
     from src.common import config as cfg
     
     start_time = time.time()
+    start_y = cfg.player_pos[1]  # Record initial Y before rope starts
+    
+    # Minimum movement required before stopped detection can trigger
+    # Prevents false "stopped" when rope skill didn't activate (cooldown, animation lock)
+    MIN_MOVEMENT_REQUIRED = 0.01
     
     # Wait minimum time for rope to start moving
     time.sleep(min_start_delay)
@@ -214,8 +219,10 @@ def rope_with_monitoring(
             return True
         
         # Check if we've stopped moving (landed on a platform)
-        # Require consecutive stopped readings to avoid false positives
-        if abs(current_y - prev_y) < stopped_threshold:
+        # Only check stopped if we've actually moved from start position
+        # This prevents false "stopped" when rope never activated
+        has_moved = abs(current_y - start_y) >= MIN_MOVEMENT_REQUIRED
+        if has_moved and abs(current_y - prev_y) < stopped_threshold:
             stopped_count += 1
             if stopped_count >= STOPPED_REQUIRED:
                 # We've landed on a platform
