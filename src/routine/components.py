@@ -535,8 +535,12 @@ class Adjust(Command):
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
         edge_hits = 0  # Track consecutive edge hits
+        tight_tolerance_warned = False  # Only warn once about tight tolerance
         
-        print(f"[Adjust] Target: {self.target}, Current: {config.player_pos}, Error: {error:.4f}")
+        # Format positions nicely: (0.451, 0.135)
+        target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
+        current_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
+        print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {error:.4f}")
         
         # Reset edge hit counter at start of adjust
         Adjust._edge_hit_count = 0
@@ -558,8 +562,11 @@ class Adjust(Command):
                     # Skip walk if we're already within a tight tolerance (within 0.01)
                     # This prevents unnecessary walks that might push off edges
                     if abs(d_x) < 0.010:
-                        print(f"  X position within tight tolerance ({abs(d_x):.4f} < 0.010), skipping walk to avoid edge")
+                        if not tight_tolerance_warned:
+                            print(f"  X within tight tolerance ({abs(d_x):.4f} < 0.010), waiting for Y")
+                            tight_tolerance_warned = True
                     else:
+                        tight_tolerance_warned = False  # Reset if we walk again
                         direction = 'left' if d_x < 0 else 'right'
                         hit_edge = self._micro_walk(direction, self.target[0])
                         counter -= 1
@@ -578,7 +585,7 @@ class Adjust(Command):
                     self._release_direction()
                     
                     last_pos = config.player_pos
-                    print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
+                    print(f"  Move {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
                     if d_y < 0:
                         self._move_up(target_y=self.target[1])
                         # Adaptive wait for vertical movement
@@ -630,7 +637,8 @@ class Adjust(Command):
         
         final_error = utils.distance(config.player_pos, self.target)
         status = '✓' if final_error <= settings.adjust_tolerance else '✗'
-        print(f"[Adjust] {status} Final: {config.player_pos}, Error: {final_error:.4f}, Steps: {self.max_steps - counter}/{self.max_steps}")
+        final_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
+        print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, Steps: {self.max_steps - counter}/{self.max_steps}")
 
 
 def step(direction, target):

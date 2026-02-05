@@ -611,6 +611,27 @@ Rope Connect can be cancelled by:
 2. **Teleport** - For mage classes that prefer teleport
 3. **Press skill key again** - Alternative method
 
+### Post-Cancel Landing Wait
+
+After cancelling rope with jump, the character still has upward velocity. The utility waits for Y position to stabilize before returning:
+
+```python
+def _wait_for_landing():
+    """Wait for character to land after rope cancel."""
+    stable_count = 0
+    STABLE_REQUIRED = 2
+    MAX_LAND_TIME = 0.5  # Safety timeout
+    
+    while time.time() - land_start < MAX_LAND_TIME:
+        time.sleep(poll_interval)
+        if abs(land_curr_y - land_prev_y) < stopped_threshold:
+            stable_count += 1
+            if stable_count >= STABLE_REQUIRED:
+                return  # Landed
+```
+
+This prevents the common issue where walk attempts immediately after rope show `moved 0.0000` because the character is still airborne.
+
 ### Implementation
 
 The base `Adjust._move_up()` method signature was updated to accept `target_y`:

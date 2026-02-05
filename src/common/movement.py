@@ -207,6 +207,25 @@ def rope_with_monitoring(
     stopped_count = 0  # Require consecutive stopped readings
     STOPPED_REQUIRED = 2  # Must be stopped for 2 consecutive polls
     
+    def _wait_for_landing():
+        """Wait for character to land after rope cancel (Y stabilization)."""
+        stable_count = 0
+        STABLE_REQUIRED = 2
+        MAX_LAND_TIME = 0.5  # Maximum time to wait for landing
+        land_start = time.time()
+        land_prev_y = cfg.player_pos[1]
+        
+        while time.time() - land_start < MAX_LAND_TIME:
+            time.sleep(poll_interval)
+            land_curr_y = cfg.player_pos[1]
+            if abs(land_curr_y - land_prev_y) < stopped_threshold:
+                stable_count += 1
+                if stable_count >= STABLE_REQUIRED:
+                    return  # Landed
+            else:
+                stable_count = 0
+            land_prev_y = land_curr_y
+    
     while time.time() - start_time < max_rope_time:
         current_y = cfg.player_pos[1]
         
@@ -215,7 +234,7 @@ def rope_with_monitoring(
         if current_y <= target_y + reach_tolerance:
             # Cancel rope by pressing cancel key
             press(cancel_key, 1, down_time=0.05)
-            time.sleep(settle_time)
+            _wait_for_landing()  # Wait for momentum to settle
             return True
         
         # Check if we've stopped moving (landed on a platform)
