@@ -521,52 +521,50 @@ Rope Connect (Rope Lift) in Adjust always runs full duration regardless of verti
 - Wasted time waiting for full animation
 - Imprecise vertical positioning
 
-### Solution: Active Position Monitoring
+### Solution: Reusable Utility Function
 
-Modified `_move_up(target_y)` to receive the target Y position and actively monitor player position during rope ascent:
+Created `rope_with_monitoring()` in `src/common/movement.py` that encapsulates active position monitoring:
 
 ```python
-def _move_up(self, target_y=None):
-    """
-    Use Rope Connect with active position monitoring.
-    Cancels rope early when target Y is reached.
-    """
-    # Start rope
-    press(Key.ROPE, 1, down_time=0.05)
-    
-    if target_y is None:
-        t.sleep_after_rope()
-        return
-    
-    # Active monitoring
-    MAX_ROPE_TIME = 2.0
-    REACH_TOLERANCE = 0.015
-    start_time = time.time()
-    
-    time.sleep(0.15)  # Wait for rope to start
-    
-    while time.time() - start_time < MAX_ROPE_TIME:
-        current_y = config.player_pos[1]
-        
-        # Cancel when target reached (lower Y = higher position)
-        if current_y <= target_y + REACH_TOLERANCE:
-            press(Key.JUMP, 1, down_time=0.05)  # Cancel rope
-            time.sleep(0.1)
-            return
-        
-        # Check if stopped moving
-        time.sleep(0.03)
-        if abs(config.player_pos[1] - current_y) < 0.002:
-            time.sleep(0.1)
-            return
+from src.common.movement import rope_with_monitoring
+
+class Adjust(BaseAdjust):
+    def _move_up(self, target_y=None):
+        """Use Rope Connect with active position monitoring."""
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
 ```
+
+### Utility Function API
+
+```python
+rope_with_monitoring(
+    rope_key,                 # Key to press for rope skill
+    target_y=None,            # Target Y position (None = full duration)
+    cancel_key='space',       # Key to cancel rope (jump by default)
+    max_rope_time=2.0,        # Safety timeout
+    reach_tolerance=0.015,    # How close before cancelling
+    poll_interval=0.05,       # Position check frequency
+    min_start_delay=0.15,     # Delay before monitoring starts
+    stopped_threshold=0.002,  # Movement threshold for landing detection
+    settle_time=0.1,          # Wait after reaching target/landing
+    fallback_sleep=None       # Sleep when target_y is None
+)
+```
+
+### Features
+
+1. **Active Position Monitoring**: Polls player Y position at 50ms intervals
+2. **Early Cancellation**: Cancels rope when target Y reached
+3. **Landing Detection**: Detects when player stops moving (landed on platform)
+4. **Configurable Cancel Key**: Use jump, teleport, or any skill to cancel
+5. **Safety Timeout**: Prevents infinite loops if position detection fails
 
 ### Cancellation Methods
 
 Rope Connect can be cancelled by:
-1. **Press skill key again** - Most reliable
-2. **Jump** - Quick cancellation
-3. **Double Jump/Flash Jump** - Allows horizontal movement after
+1. **Jump** (default) - Quick cancellation, recommended
+2. **Teleport** - For mage classes that prefer teleport
+3. **Press skill key again** - Alternative method
 
 ### Implementation
 
@@ -577,16 +575,27 @@ def _move_up(self, target_y=None):
     """Move upward with optional early cancellation."""
 ```
 
-Command books can now:
-- Use simple fixed-duration rope (backward compatible)
-- Implement active monitoring for precision (see mech.py)
-- Use teleport for mage classes (unaffected)
+All rope-using command books now use the utility:
+- Simple one-line implementation
+- Consistent behavior across all classes
+- Easy to customize with parameters if needed
 
 ### Files Changed
 
+- `src/common/movement.py` - Added `rope_with_monitoring()` utility function
 - `src/routine/components.py` - Updated `_move_up()` signature and call site
-- `resources/command_books/mech.py` - Added active rope monitoring
-- `resources/command_books/_template.py` - Updated with example
+- `resources/command_books/_template.py` - Updated with utility usage
+- `resources/command_books/mech.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/db.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/nl.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/hayato.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/xbow.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/wh.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/shadower.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/pala.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/da.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/len.py` - Uses `rope_with_monitoring()`
+- `resources/command_books/viper.py` - Uses `rope_with_monitoring()`
 
 ---
 
@@ -600,3 +609,5 @@ These improvements result in:
 - **Easier maintenance** with centralized movement logic
 - **Easier extensibility** with template and factory pattern
 - **Cross-platform reliability** with adaptive timing and VM fixes
+- **Precise vertical movement** with `rope_with_monitoring()` utility
+- **Consistent rope behavior** across all 11 rope-using classes

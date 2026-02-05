@@ -20,7 +20,7 @@ Timing helper usage:
 import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -83,10 +83,9 @@ class Adjust(BaseAdjust):
         key_up(Key.WAB)
         super().main()
 
-    def _move_up(self):
-        """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
-        t.sleep_after_rope()
+    def _move_up(self, target_y=None):
+        """Use Rope Connect with active position monitoring."""
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
 
     def _move_down(self):
         """Drop down through platform."""

@@ -30,7 +30,7 @@ import time
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
 from src.common.command_timing import t
-from src.common.movement import teleport_step_factory, flash_jump_step_factory
+from src.common.movement import teleport_step_factory, flash_jump_step_factory, rope_with_monitoring
 from src.routine.components import Command, Adjust as BaseAdjust
 
 
@@ -109,18 +109,17 @@ class Adjust(BaseAdjust):
         Args:
             target_y: Target Y position. Use this to cancel rope early when reached.
         
-        Option 1: Simple rope (fixed duration)
-        Option 2: Active monitoring with early cancel (recommended for precision)
+        Option 1: Active rope monitoring (recommended - use rope_with_monitoring utility)
+        Option 2: Simple rope (fixed duration, no early cancel)
         Option 3: Teleport for mage classes
         """
-        # Option 1: Simple rope (fixed duration)
-        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
-        t.sleep_after_rope()
+        # Option 1: Active rope monitoring (RECOMMENDED)
+        # Monitors position and cancels early when target is reached
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
         
-        # Option 2: Active rope monitoring (see mech.py for full example)
-        # - Start rope with single press
-        # - Poll position until target_y is reached
-        # - Cancel by pressing jump or rope again
+        # Option 2: Simple rope (fixed duration - uncomment if needed)
+        # press(Key.ROPE, 2, down_time=t.key_hold(1.0))
+        # t.sleep_after_rope()
         
         # Option 3: Use teleport (uncomment if teleport class)
         # Teleport('up').main()

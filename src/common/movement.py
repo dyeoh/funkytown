@@ -119,6 +119,111 @@ def _should_walk(distance: float, config: MovementConfig) -> bool:
     return distance < threshold
 
 
+# =============================================================================
+# ROPE CONNECT WITH ACTIVE MONITORING
+# =============================================================================
+
+def rope_with_monitoring(
+    rope_key: str,
+    target_y: float = None,
+    cancel_key: str = 'space',
+    max_rope_time: float = 2.0,
+    reach_tolerance: float = 0.015,
+    poll_interval: float = 0.05,
+    min_start_delay: float = 0.15,
+    stopped_threshold: float = 0.002,
+    settle_time: float = 0.1,
+    fallback_sleep: float = None
+) -> bool:
+    """
+    Use Rope Connect with active position monitoring for precise vertical movement.
+    
+    Monitors player Y position during rope ascent and cancels early when target
+    is reached OR when player stops moving (landed on platform).
+    
+    Args:
+        rope_key: Key to press for rope skill (e.g., Key.ROPE)
+        target_y: Target Y position (normalized 0-1). If None, uses fallback_sleep.
+        cancel_key: Key to press to cancel rope (default: 'space' for jump)
+        max_rope_time: Maximum time to wait for rope (safety timeout)
+        reach_tolerance: How close to target before cancelling (lower Y = higher)
+        poll_interval: How often to check position (seconds)
+        min_start_delay: Minimum delay before checking position (let rope start)
+        stopped_threshold: Y movement threshold to detect "stopped moving"
+        settle_time: Time to wait after reaching target/landing
+        fallback_sleep: Sleep duration when target_y is None. If None, uses
+                       adaptive timing via t.sleep_after_rope()
+    
+    Returns:
+        True if rope was cancelled early/landed, False if timed out or no target
+    
+    Usage:
+        from src.common.movement import rope_with_monitoring
+        
+        class Adjust(BaseAdjust):
+            def _move_up(self, target_y=None):
+                rope_with_monitoring(Key.ROPE, target_y)
+        
+        # With custom cancel key (e.g., teleport to cancel):
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.TELEPORT)
+        
+        # With custom timing:
+        rope_with_monitoring(Key.ROPE, target_y, max_rope_time=3.0, poll_interval=0.03)
+    
+    Notes:
+        - In MapleStory, lower Y values = higher position on screen
+        - Jump is the most reliable cancel method for most classes
+        - Some classes may prefer teleport or another skill to cancel
+        - Stopped detection catches landing on intermediate platforms
+    """
+    from src.common.command_timing import TimingManager
+    t = TimingManager()
+    
+    # Start rope
+    press(rope_key, 1, down_time=0.05)
+    
+    if target_y is None:
+        # No target specified, use fallback sleep
+        if fallback_sleep is not None:
+            time.sleep(fallback_sleep)
+        else:
+            t.sleep_after_rope()
+        return False
+    
+    # Record start position for comparison
+    from src.common import config as cfg
+    
+    start_time = time.time()
+    
+    # Wait minimum time for rope to start moving
+    time.sleep(min_start_delay)
+    
+    # Monitor position
+    prev_y = cfg.player_pos[1]
+    while time.time() - start_time < max_rope_time:
+        current_y = cfg.player_pos[1]
+        
+        # Check if we've reached or passed the target Y
+        # In MapleStory, lower Y = higher position
+        if current_y <= target_y + reach_tolerance:
+            # Cancel rope by pressing cancel key
+            press(cancel_key, 1, down_time=0.05)
+            time.sleep(settle_time)
+            return True
+        
+        # Check if we've stopped moving (landed on a platform)
+        if abs(current_y - prev_y) < stopped_threshold:
+            # We've landed on a platform
+            time.sleep(settle_time)
+            return True
+        
+        prev_y = current_y
+        time.sleep(poll_interval)
+    
+    # Timeout - rope completed without reaching target
+    return False
+
+
 def _apply_stage_fright(movement_config: MovementConfig) -> None:
     """Apply random delay for anti-detection if enabled globally and in config."""
     # Check both global setting (GUI toggle) and per-class setting

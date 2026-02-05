@@ -19,7 +19,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
 import cv2
 from src.routine.components import Command, Adjust as BaseAdjust
@@ -75,10 +75,9 @@ step = flash_jump_step_factory(Key.FLASH_JUMP, stage_fright_enabled=False)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
 
-    def _move_up(self):
-        """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=t.buff_delay())
-        t.sleep_after_buff()
+    def _move_up(self, target_y=None):
+        """Use Rope Connect with active position monitoring."""
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
 
     def _move_down(self):
         """Drop down through platform."""
