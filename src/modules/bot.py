@@ -183,7 +183,7 @@ class Bot(Configurable):
         post_interact_pos = config.player_pos
         if post_interact_pos and pre_interact_pos:
             y_drift = post_interact_pos[1] - pre_interact_pos[1]
-            if y_drift > 0.02:  # Fell during interact
+            if y_drift > 0.05:  # Fell during interact (5% of screen = actual fall)
                 print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
                 self.rune_active = False
                 return
@@ -201,7 +201,7 @@ class Bot(Configurable):
             current_pos = config.player_pos
             if current_pos and pre_interact_pos:
                 y_drift = current_pos[1] - pre_interact_pos[1]
-                if y_drift > 0.02:
+                if y_drift > 0.05:  # 5% Y drift = actual fall
                     print(f'[Rune] ⚠ Fell while waiting (Y drift: {y_drift:.3f}), aborting')
                     self.rune_active = False
                     return
