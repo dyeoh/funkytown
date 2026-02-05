@@ -20,7 +20,8 @@ This document describes the movement system improvements made to Auto Maple, inc
 6. [Pet Equipping Fix](#6-pet-equipping-fix)
 7. [Rune Landing Fix](#7-rune-landing-fix)
 8. [Configuration System Fixes](#8-configuration-system-fixes)
-9. [Files Changed](#9-files-changed)
+9. [Double-Tap Dash Prevention](#9-double-tap-dash-prevention)
+10. [Files Changed](#10-files-changed)
 
 ---
 
@@ -405,6 +406,73 @@ step = flash_jump_step_factory(
     stage_fright_enabled=False,  # Disable random delays
 )
 ```
+
+---
+
+## 9. Double-Tap Dash Prevention
+
+### Problem Statement
+
+Classes with double-tap dash abilities (e.g., Mechanic) unintentionally trigger dash during normal movement. The Move class's `_new_direction()` method was calling `key_down()` on every iteration, even when the direction hadn't changed. This caused multiple key-down events without corresponding key-ups, which the game interpreted as a double-tap.
+
+### Root Cause
+
+```python
+# OLD CODE - caused double-tap
+def _new_direction(self, new):
+    key_down(new)  # Always pressed, even if same direction!
+    if self.prev_direction and self.prev_direction != new:
+        key_up(self.prev_direction)
+    self.prev_direction = new
+```
+
+When moving left twice in a row:
+1. First iteration: `key_down('left')` - key pressed
+2. Second iteration: `key_down('left')` - **pressed again while still held!**
+3. End of loop: `key_up('left')` - only released once
+
+Result: Two down events, one up event = game sees double-tap = dash triggered.
+
+### Solution
+
+Modified `_new_direction()` to only press when direction actually changes:
+
+```python
+# NEW CODE - prevents double-tap
+def _new_direction(self, new):
+    """
+    Update direction key state. Only presses new key if direction changed.
+    Prevents double-tap dash triggers for classes like Mechanic.
+    """
+    if self.prev_direction != new:
+        if self.prev_direction:
+            key_up(self.prev_direction)
+        key_down(new)
+        self.prev_direction = new
+```
+
+### Behavior
+
+| Transition | Action | Result |
+|------------|--------|--------|
+| `'' → 'left'` | Press left | Key down |
+| `'left' → 'left'` | **Nothing** | Key stays held |
+| `'left' → 'right'` | Release left, press right | Clean direction change |
+| `'right' → ''` (end) | Release right | Key up |
+
+### Affected Classes
+
+Classes with double-tap dash mechanics:
+- **Mechanic** - Direction double-tap triggers dash
+- Other classes with similar mechanics
+
+### Files Changed
+
+- `src/routine/components.py` - Modified `Move._new_direction()` method
+
+### Related Fix
+
+The `Adjust` class also had a similar issue with its `_micro_walk()` method performing multiple quick direction taps. Added `_skip_walk_probes` flag (set to `True` in Mechanic's Adjust class) to use a single continuous walk instead.
 
 ---
 

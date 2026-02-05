@@ -238,10 +238,15 @@ class Move(Command):
         self.prev_direction = ''
 
     def _new_direction(self, new):
-        key_down(new)
-        if self.prev_direction and self.prev_direction != new:
-            key_up(self.prev_direction)
-        self.prev_direction = new
+        """
+        Update direction key state. Only presses new key if direction changed.
+        Prevents double-tap dash triggers for classes like Mechanic.
+        """
+        if self.prev_direction != new:
+            if self.prev_direction:
+                key_up(self.prev_direction)
+            key_down(new)
+            self.prev_direction = new
 
     def main(self):
         counter = self.max_steps
