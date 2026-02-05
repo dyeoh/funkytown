@@ -44,67 +44,6 @@ def save_device_config(config):
         json.dump(config, f, indent=2)
 
 
-def start_background_detection():
-    """
-    Start silent background detection of keyboard and mouse devices.
-    
-    Monitors actual input events and logs which devices are being used.
-    Updates the config file when devices are detected.
-    """
-    def detect_loop():
-        try:
-            import interception
-            if not interception.INTERCEPTION_INSTALLED:
-                return
-            
-            config = load_device_config()
-            if config.get('mode') != MODE_AUTO:
-                return
-            
-            keyboard_detected = config.get('keyboard_id') is not None
-            mouse_detected = config.get('mouse_id') is not None
-            
-            # If both already detected, no need to monitor
-            if keyboard_detected and mouse_detected:
-                return
-            
-            print("[~] Starting background device detection...")
-            
-            # Monitor for input events
-            while True:
-                device = interception.interception.wait(1000)  # 1 second timeout
-                if device == 0:
-                    continue  # Timeout, check again
-                
-                config = load_device_config()
-                if config.get('mode') != MODE_AUTO:
-                    break  # Mode changed, stop monitoring
-                
-                # Check if it's a keyboard or mouse
-                if interception.interception.is_keyboard(device) and not keyboard_detected:
-                    config['keyboard_id'] = device
-                    save_device_config(config)
-                    interception.inputs.keyboard = device
-                    print(f"[~] Background detected keyboard: {device}")
-                    keyboard_detected = True
-                elif interception.interception.is_mouse(device) and not mouse_detected:
-                    config['mouse_id'] = device
-                    save_device_config(config)
-                    interception.inputs.mouse = device
-                    print(f"[~] Background detected mouse: {device}")
-                    mouse_detected = True
-                
-                # Stop if both detected
-                if keyboard_detected and mouse_detected:
-                    print("[✓] Background detection complete")
-                    break
-                    
-        except Exception as e:
-            print(f"[!] Background detection error: {e}")
-    
-    thread = threading.Thread(target=detect_loop, daemon=True)
-    thread.start()
-
 
 class DeviceSettings(LabelFrame):
     """
@@ -345,10 +284,6 @@ class DeviceSettings(LabelFrame):
         """Handle mode change."""
         self._update_info_text()
         self._update_ui_state()
-        
-        # If switching to auto mode, start background detection
-        if self.mode_var.get() == MODE_AUTO:
-            start_background_detection()
     
     def _update_ui_state(self):
         """Update UI element states based on mode."""
@@ -493,9 +428,5 @@ class DeviceSettings(LabelFrame):
             
             self.status_var.set(f'Settings saved ({mode} mode)!')
             print(f'[✓] Device settings saved: mode={mode}, keyboard={keyboard_id}, mouse={mouse_id}')
-            
-            # Start background detection if in auto mode
-            if mode == MODE_AUTO:
-                start_background_detection()
         except Exception as e:
             self.status_var.set(f'Saved, but apply failed: {e}')
