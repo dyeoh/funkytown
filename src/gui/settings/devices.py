@@ -296,7 +296,7 @@ class DeviceSettings(LabelFrame):
         )
         self.status_label.pack(fill='x')
         
-        # Save button
+        # Button frame
         btn_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
         btn_frame.pack(fill='x', pady=(5, 0))
         
@@ -314,6 +314,22 @@ class DeviceSettings(LabelFrame):
             font=Theme.FONTS['default']
         )
         save_btn.pack(side='right')
+        
+        # Save as Manual button (only shown in Auto mode)
+        self.save_manual_btn = tk.Button(
+            btn_frame,
+            text='Save as Manual',
+            command=self._save_as_manual,
+            bg=Theme.COLORS['bg_tertiary'],
+            fg=Theme.COLORS['text'],
+            activebackground=Theme.COLORS['accent'],
+            activeforeground=Theme.COLORS['text'],
+            borderwidth=0,
+            padx=10,
+            pady=5,
+            font=Theme.FONTS['small']
+        )
+        self.save_manual_btn.pack(side='right', padx=(0, 10))
         
         # Update UI state based on mode
         self._update_ui_state()
@@ -341,10 +357,43 @@ class DeviceSettings(LabelFrame):
             # In auto mode, entries are read-only (display only)
             self.keyboard_entry.config(state='disabled')
             self.mouse_entry.config(state='disabled')
+            # Show "Save as Manual" button
+            self.save_manual_btn.pack(side='right', padx=(0, 10))
         else:
             # In manual mode, entries are editable
             self.keyboard_entry.config(state='normal')
             self.mouse_entry.config(state='normal')
+            # Hide "Save as Manual" button
+            self.save_manual_btn.pack_forget()
+    
+    def _save_as_manual(self):
+        """Save current auto-detected values as manual mode settings."""
+        # Get current values
+        keyboard_id = self.keyboard_var.get()
+        mouse_id = self.mouse_var.get()
+        
+        try:
+            kb_id = int(keyboard_id)
+            m_id = int(mouse_id)
+        except ValueError:
+            messagebox.showerror('Error', 'Cannot save: Invalid device ID values')
+            return
+        
+        # Save config with manual mode
+        config = {
+            'mode': MODE_MANUAL,
+            'keyboard_id': kb_id,
+            'mouse_id': m_id
+        }
+        save_device_config(config)
+        
+        # Switch UI to manual mode
+        self.mode_var.set(MODE_MANUAL)
+        self._update_info_text()
+        self._update_ui_state()
+        
+        self.status_var.set(f'Saved as manual: KB={kb_id}, Mouse={m_id}')
+        messagebox.showinfo('Success', 'Current settings saved as manual mode values')
     
     def _check_driver_available(self) -> bool:
         """Check if Interception driver is available."""
