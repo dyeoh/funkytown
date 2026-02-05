@@ -2,14 +2,38 @@
 Device Settings Panel - Configure Interception Device IDs.
 
 Simple panel showing current device IDs with recalibration option.
-Devices are auto-detected via HWID scan at startup.
+Devices are auto-detected via HWID scan at startup, but saved
+recalibrated values are preferred if available.
 """
 
+import os
+import json
 import tkinter as tk
 from tkinter import messagebox
 import threading
 from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
+
+
+DEVICE_CONFIG_FILE = '.settings/devices.json'
+
+
+def load_saved_devices():
+    """Load previously saved device IDs."""
+    try:
+        if os.path.exists(DEVICE_CONFIG_FILE):
+            with open(DEVICE_CONFIG_FILE, 'r') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
+
+
+def save_devices(keyboard_id: int, mouse_id: int):
+    """Save device IDs for next startup."""
+    os.makedirs(os.path.dirname(DEVICE_CONFIG_FILE), exist_ok=True)
+    with open(DEVICE_CONFIG_FILE, 'w') as f:
+        json.dump({'keyboard_id': keyboard_id, 'mouse_id': mouse_id}, f)
 
 
 class DeviceSettings(LabelFrame):
@@ -185,6 +209,8 @@ class DeviceSettings(LabelFrame):
                 self.keyboard_var.set(str(device_id))
                 self.status_var.set(f'Keyboard set to device {device_id}')
                 print(f'[✓] Keyboard recalibrated: {device_id}')
+                # Save for next startup
+                save_devices(device_id, interception.inputs.mouse)
             except Exception as e:
                 self.status_var.set(f'Detection failed: {e}')
             finally:
@@ -214,6 +240,8 @@ class DeviceSettings(LabelFrame):
                 self.mouse_var.set(str(device_id))
                 self.status_var.set(f'Mouse set to device {device_id}')
                 print(f'[✓] Mouse recalibrated: {device_id}')
+                # Save for next startup
+                save_devices(interception.inputs.keyboard, device_id)
             except Exception as e:
                 self.status_var.set(f'Detection failed: {e}')
             finally:

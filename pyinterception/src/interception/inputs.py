@@ -177,10 +177,33 @@ def _scan_for_device(start: int, end: int) -> Optional[int]:
 
 def initialize_devices():
     """
-    Initialize keyboard and mouse device IDs using HWID scan.
-    Simple auto-detection - finds first device with valid HWID in each range.
+    Initialize keyboard and mouse device IDs.
+    
+    Priority:
+    1. Load saved values from .settings/devices.json (from previous recalibration)
+    2. HWID scan for devices
+    3. Default to 1, 11
     """
     global keyboard, mouse
+    import os
+    import json
+    
+    config_file = '.settings/devices.json'
+    
+    # Check for saved values from previous recalibration
+    if os.path.exists(config_file):
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            saved_keyboard = config.get('keyboard_id')
+            saved_mouse = config.get('mouse_id')
+            if saved_keyboard is not None and saved_mouse is not None:
+                keyboard = int(saved_keyboard)
+                mouse = int(saved_mouse)
+                print(f"[~] Devices (saved): keyboard={keyboard}, mouse={mouse}")
+                return
+        except Exception:
+            pass
     
     if not INTERCEPTION_INSTALLED:
         print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
@@ -193,7 +216,7 @@ def initialize_devices():
     keyboard = detected_keyboard if detected_keyboard is not None else 1
     mouse = detected_mouse if detected_mouse is not None else 11
     
-    print(f"[~] Devices: keyboard={keyboard}, mouse={mouse}")
+    print(f"[~] Devices (HWID scan): keyboard={keyboard}, mouse={mouse}")
 
 
 # Initialize devices on module load
