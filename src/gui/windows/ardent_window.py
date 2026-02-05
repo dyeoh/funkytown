@@ -25,7 +25,6 @@ from src.gui.windows import (
     DetectionResult,
     CursorSafety
 )
-from src.modules.notifier import wait_black_screen
 
 
 # Templates for Ardent window detection
@@ -210,6 +209,8 @@ class ArdentWindow(WindowInterface, Configurable):
             timeout = max(8, min(20, timeout))
         
         print(f"[{self.name}] Waiting for black screen to clear...")
+        # Lazy import to avoid circular dependency
+        from src.modules.notifier import wait_black_screen
         if not wait_black_screen(timeout=timeout):
             print(f"[{self.name}] Black screen clear timeout")
             return False
