@@ -297,6 +297,63 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None):
             interception.right_click(1)
         time.sleep(actual_post)
 
+
+def smooth_click(position, button='left', speed='fast', duration=None):
+    """
+    Simulate a smooth, human-like mouse movement and click at POSITION.
+    Uses Bézier curves and easing for natural-looking cursor movement.
+    Only works when Auto Maple is disabled.
+    
+    :param position:    The (x, y) position at which to click.
+    :param button:      Either the left or right mouse button.
+    :param speed:       'fast' (0.08-0.25s), 'normal' (0.15-0.8s), or 'slow' (0.4-1.0s)
+    :param duration:    Explicit duration in seconds (overrides speed preset if set)
+    :return:            None
+    """
+    if button not in ['left', 'right']:
+        print(f"'{button}' is not a valid mouse button.")
+        return
+    
+    from src.common.smooth_cursor import (
+        smooth_move_to,
+        FAST_CONFIG, DEFAULT_CONFIG, PRECISE_CONFIG
+    )
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, FAST_CONFIG)
+    
+    # Smooth move to position
+    smooth_move_to(position[0], position[1], config=config, duration=duration)
+    
+    # Small delay before click (human reaction time)
+    time.sleep(timing.get('input_registration'))
+    
+    # Perform click
+    if button == 'left':
+        interception.left_click(1)
+    else:
+        interception.right_click(1)
+
+
+@utils.run_if_enabled
+def smooth_click_enabled(position, button='left', speed='normal', duration=None):
+    """
+    Same as smooth_click but only works when bot is enabled.
+    Uses human-like cursor movement with Bézier curves.
+    
+    :param position:    The (x, y) position at which to click.
+    :param button:      Either the left or right mouse button.
+    :param speed:       'fast', 'normal', or 'slow'
+    :param duration:    Explicit duration in seconds
+    :return:            None
+    """
+    smooth_click(position, button, speed, duration)
+
+
 def check_held_keys():
     """Check what keys are currently held down."""
     held_keys = []

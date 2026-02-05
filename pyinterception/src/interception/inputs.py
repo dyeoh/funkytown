@@ -63,6 +63,116 @@ def mouse_position() -> tuple[int, int]:
     return _utils.get_cursor_pos()
 
 
+# ============================================================================
+# Smooth Movement Functions (Human-like cursor movement)
+# ============================================================================
+
+@requires_driver
+def smooth_move_to(
+    x: int | tuple[int, int],
+    y: Optional[int] = None,
+    duration: Optional[float] = None,
+    speed: str = 'normal'
+) -> None:
+    """
+    Move cursor smoothly to target position with human-like movement.
+    
+    Uses Bézier curves and easing for natural-looking cursor movement.
+    Duration is randomized within a range based on distance if not specified.
+    
+    Parameters
+    ----------
+    x : int | tuple[int, int]
+        Target X coordinate, or (x, y) tuple
+    y : Optional[int]
+        Target Y coordinate (if x is not a tuple)
+    duration : Optional[float]
+        Movement duration in seconds (0.15-0.8 if None, based on distance)
+    speed : str
+        'fast' (0.08-0.25s), 'normal' (0.15-0.8s), or 'slow' (0.4-1.0s)
+    
+    Example
+    -------
+    >>> smooth_move_to(500, 300)  # Normal speed
+    >>> smooth_move_to((500, 300), speed='fast')  # Quick movement
+    """
+    from src.common.smooth_cursor import (
+        smooth_move_to as _smooth_move,
+        DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG
+    )
+    
+    x, y = _utils.normalize(x, y)
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, DEFAULT_CONFIG)
+    
+    _smooth_move(x, y, config=config, duration=duration, move_func=move_to)
+
+
+@requires_driver
+def smooth_click(
+    x: int | tuple[int, int],
+    y: Optional[int] = None,
+    button: MouseButton = "left",
+    duration: Optional[float] = None,
+    speed: str = 'fast'
+) -> None:
+    """
+    Move smoothly to position then click.
+    
+    Combines smooth movement with a click for natural UI interaction.
+    Uses faster default speed than smooth_move_to.
+    
+    Parameters
+    ----------
+    x : int | tuple[int, int]
+        Target X coordinate, or (x, y) tuple
+    y : Optional[int]
+        Target Y coordinate (if x is not a tuple)
+    button : MouseButton
+        Button to click ('left', 'right', 'middle')
+    duration : Optional[float]
+        Movement duration in seconds
+    speed : str
+        'fast', 'normal', or 'slow'
+    """
+    from src.common.smooth_cursor import (
+        DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG
+    )
+    
+    x, y = _utils.normalize(x, y)
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, FAST_CONFIG)
+    
+    # Import the smooth click function
+    from src.common.smooth_cursor import smooth_click as _smooth_click
+    
+    # Use our move_to and click functions
+    def do_click():
+        if button == "left":
+            left_click(1)
+        elif button == "right":
+            right_click(1)
+        else:
+            mouse_down(button)
+            mouse_up(button)
+    
+    # Move smoothly then click
+    from src.common.smooth_cursor import smooth_move_to as _smooth_move
+    _smooth_move(x, y, config=config, duration=duration, move_func=move_to)
+    time.sleep(0.02)
+    do_click()
+
+
 @requires_driver
 def click(
     x: Optional[int | tuple[int, int]] = None,
