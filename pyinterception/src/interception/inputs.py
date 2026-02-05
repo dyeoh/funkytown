@@ -32,11 +32,14 @@ mouse = 11
 
 def auto_detect_devices() -> tuple[int, int]:
     """
-    Auto-detect keyboard and mouse device IDs by finding devices with valid hardware IDs.
+    Auto-detect keyboard and mouse device IDs.
+    
+    Priority:
+    1. Detect from actual user input (monitors for real keypresses/mouse movements)
+    2. Fall back to first device with valid hardware ID in each range
+    3. Fall back to defaults (1, 11) if all else fails
     
     Keyboard devices are in range 0-9, mouse devices are in range 10-19.
-    Returns the first device in each range that has a valid hardware ID.
-    Falls back to defaults (1, 11) if detection fails.
     
     Returns:
         Tuple of (keyboard_id, mouse_id)
@@ -44,28 +47,90 @@ def auto_detect_devices() -> tuple[int, int]:
     if not INTERCEPTION_INSTALLED:
         return 1, 11
     
-    detected_keyboard = None
-    detected_mouse = None
+    # First try to detect from actual input with short timeout
+    detected_keyboard, detected_mouse = _detect_from_input(timeout_ms=2000)
     
-    # Find first keyboard with valid HWID (devices 0-9)
-    for device_id in range(10):
-        hwid = interception.get_HWID(device_id)
-        if hwid:
-            detected_keyboard = device_id
-            break
+    # If input detection didn't find devices, fall back to HWID scanning
+    if detected_keyboard is None:
+        detected_keyboard = _scan_for_device(0, 10)  # Keyboard range
+        if detected_keyboard is not None:
+            print(f"[~] Keyboard from HWID scan: {detected_keyboard}")
     
-    # Find first mouse with valid HWID (devices 10-19)
-    for device_id in range(10, 20):
-        hwid = interception.get_HWID(device_id)
-        if hwid:
-            detected_mouse = device_id
-            break
+    if detected_mouse is None:
+        detected_mouse = _scan_for_device(10, 20)  # Mouse range
+        if detected_mouse is not None:
+            print(f"[~] Mouse from HWID scan: {detected_mouse}")
     
-    # Fall back to defaults if not found
+    # Final fallback to defaults
     keyboard_id = detected_keyboard if detected_keyboard is not None else 1
     mouse_id = detected_mouse if detected_mouse is not None else 11
     
     return keyboard_id, mouse_id
+
+
+def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[int]]:
+    """
+    Detect devices by monitoring actual user input.
+    
+    Listens for keyboard and mouse input events to identify which devices
+    the user is actively using.
+    
+    Args:
+        timeout_ms: Maximum time to wait for input in milliseconds
+    
+    Returns:
+        Tuple of (keyboard_id or None, mouse_id or None)
+    """
+    if not INTERCEPTION_INSTALLED:
+        return None, None
+    
+    detected_keyboard = None
+    detected_mouse = None
+    
+    start_time = time.time()
+    timeout_sec = timeout_ms / 1000
+    
+    while time.time() - start_time < timeout_sec:
+        # Short wait to check for input
+        device = interception.wait(100)  # 100ms poll
+        if device == 0:
+            continue  # Timeout, keep waiting
+        
+        # Check if it's a keyboard or mouse
+        if interception.is_keyboard(device) and detected_keyboard is None:
+            detected_keyboard = device
+            print(f"[~] Keyboard detected from input: {device}")
+        elif interception.is_mouse(device) and detected_mouse is None:
+            detected_mouse = device
+            print(f"[~] Mouse detected from input: {device}")
+        
+        # Stop if both detected
+        if detected_keyboard is not None and detected_mouse is not None:
+            break
+    
+    return detected_keyboard, detected_mouse
+
+
+def _scan_for_device(start: int, end: int) -> Optional[int]:
+    """
+    Scan for first device with valid hardware ID in given range.
+    
+    Args:
+        start: Start of device ID range (inclusive)
+        end: End of device ID range (exclusive)
+    
+    Returns:
+        Device ID if found, None otherwise
+    """
+    if not INTERCEPTION_INSTALLED:
+        return None
+    
+    for device_id in range(start, end):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            return device_id
+    
+    return None
 
 
 def initialize_devices():
