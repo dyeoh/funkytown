@@ -197,14 +197,9 @@ class Bot(Configurable):
             else:
                 adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
             
-            # Check position before each solve attempt - abort if we fell
-            current_pos = config.player_pos
-            if current_pos and pre_interact_pos:
-                y_drift = current_pos[1] - pre_interact_pos[1]
-                if y_drift > 0.05:  # 5% Y drift = actual fall
-                    print(f'[Rune] ⚠ Fell while waiting (Y drift: {y_drift:.3f}), aborting')
-                    self.rune_active = False
-                    return
+            # Note: We don't check Y drift during solving anymore.
+            # If we got here, interact was successful and rune UI should be showing.
+            # Checking Y drift caused false aborts on edge platforms after teleport.
             
             directions = asyncio.run(runesolver3())
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
