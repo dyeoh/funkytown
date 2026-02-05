@@ -345,17 +345,37 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Edge detection threshold
-        EDGE_Y_THRESHOLD = 0.025
+        # Edge detection threshold - sensitive enough to catch platform edges
+        # but not so sensitive it triggers on normal position updates
+        EDGE_Y_THRESHOLD = 0.020
+        
+        # ============================================================
+        # SAFETY CHECK: Detect if we're already at platform edge
+        # Do a very gentle probe before committing to longer walk
+        # ============================================================
+        safety_check_ok = True
+        key_down(direction)
+        time.sleep(0.010)  # Minimal movement
+        key_up(direction)
+        time.sleep(0.015)
+        
+        safety_probe_x = config.player_pos[0]
+        safety_probe_y = config.player_pos[1]
+        
+        # If even a tiny movement causes a drop, we're at an edge - abort
+        if safety_probe_y - start_y > EDGE_Y_THRESHOLD * 0.5:  # Very sensitive check
+            Adjust._edge_hit_count += 1
+            print(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_probe_y:.4f}")
+            return True
         
         # ============================================================
         # PROBE STEP: Test for immediate edges before full walk
         # This catches edges that are right next to us
         # ============================================================
         key_down(direction)
-        time.sleep(0.015)  # Very short tap - just enough to start moving
+        time.sleep(0.025)  # Slightly longer probe to detect edges more reliably
         key_up(direction)
-        time.sleep(0.020)  # Wait for position to update
+        time.sleep(0.025)  # Wait for position to stabilize
         
         probe_x = config.player_pos[0]
         probe_y = config.player_pos[1]
@@ -392,8 +412,8 @@ class Adjust(Command):
                     target_x = probe_x + max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Anticipation buffer for momentum
-        ANTICIPATION = 0.003
+        # Anticipation buffer for momentum - reduced to avoid overshooting into edges
+        ANTICIPATION = 0.001
         if direction == 'left':
             stop_target = target_x + ANTICIPATION
         else:
@@ -409,7 +429,7 @@ class Adjust(Command):
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
             
-            # EDGE CHECK
+            # EDGE CHECK - same threshold as probe for consistency
             if current_y - walk_start_y > EDGE_Y_THRESHOLD:
                 key_up(direction)
                 Adjust._edge_hit_count += 1
@@ -480,19 +500,23 @@ class Adjust(Command):
             # PRIORITY 1: Always adjust X (horizontal) first before vertical
             # This ensures we walk to the rune's X position before using rope/teleport
             if abs(d_x) > threshold:
-                direction = 'left' if d_x < 0 else 'right'
-                hit_edge = self._micro_walk(direction, self.target[0])
-                counter -= 1
-                
-                if hit_edge:
-                    edge_hits += 1
-                    # If we hit 3+ edges, abort - the target is likely unreachable from this direction
-                    if edge_hits >= 3:
-                        print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
-                        break
+                # Skip walk if we're already within a tight tolerance (within 0.01)
+                # This prevents unnecessary walks that might push off edges
+                if abs(d_x) < 0.010:
+                    print(f"  X position within tight tolerance ({abs(d_x):.4f} < 0.010), skipping walk to avoid edge")
                 else:
-                    edge_hits = 0  # Reset on successful walk
+                    direction = 'left' if d_x < 0 else 'right'
+                    hit_edge = self._micro_walk(direction, self.target[0])
+                    counter -= 1
                     
+                    if hit_edge:
+                        edge_hits += 1
+                        # If we hit 3+ edges, abort - the target is likely unreachable from this direction
+                        if edge_hits >= 3:
+                            print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
+                            break
+                    else:
+                        edge_hits = 0  # Reset on successful walk
             # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
             elif abs(d_y) > threshold:
                 last_pos = config.player_pos

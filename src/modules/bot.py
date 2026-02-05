@@ -174,10 +174,9 @@ class Bot(Configurable):
         # Adaptive wait before interact
         adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
         
-        # Use shorter interact press to minimize movement risk
-        interact_time = timing.get('key_down') * 3
-        interact_time = max(0.15, min(0.3, interact_time))
-        press(self.config['Interact'], 1, down_time=interact_time)
+        # Use very short interact press to minimize movement risk on edge platforms
+        # Quick tap is better than holding down for edge cases
+        press(self.config['Interact'], 2, down_time=0.05)
         
         # Brief wait then check if we drifted during interact
         time.sleep(0.1)
