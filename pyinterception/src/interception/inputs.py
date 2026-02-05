@@ -163,7 +163,7 @@ def initialize_devices():
     
     Priority:
     1. Manual mode: Use saved values from .settings/device_config.json
-    2. Auto mode: Always run input-based detection, with HWID scan as fallback
+    2. Auto mode: Always run fresh input-based detection (no saved values used)
     """
     global keyboard, mouse
     import os
@@ -171,7 +171,7 @@ def initialize_devices():
     
     config_file = '.settings/device_config.json'
     
-    # Check config file first
+    # Check config file for manual mode only
     if os.path.exists(config_file):
         try:
             with open(config_file, 'r') as f:
@@ -188,8 +188,8 @@ def initialize_devices():
                 print(f"[~] Manual mode: keyboard={keyboard}, mouse={mouse}")
                 return
             
-            # Auto mode: always run detection
-            print("[~] Auto mode: starting input-based detection...")
+            # Auto mode: always run fresh detection
+            print("[~] Auto mode: running fresh detection...")
                 
         except Exception as e:
             print(f"[!] Config load error: {e}")
@@ -199,15 +199,6 @@ def initialize_devices():
     # Auto-detect devices (input-based first, then HWID scan fallback)
     keyboard, mouse = auto_detect_devices()
     print(f"[~] Auto-detected devices: keyboard={keyboard}, mouse={mouse}")
-    
-    # Save detected values to config
-    try:
-        os.makedirs(os.path.dirname(config_file), exist_ok=True)
-        config = {'mode': 'auto', 'keyboard_id': keyboard, 'mouse_id': mouse}
-        with open(config_file, 'w') as f:
-            json.dump(config, f, indent=2)
-    except Exception:
-        pass
 
 
 # Initialize devices on module load
