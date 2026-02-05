@@ -45,21 +45,38 @@ def auto_detect_devices() -> tuple[int, int]:
         Tuple of (keyboard_id, mouse_id)
     """
     if not INTERCEPTION_INSTALLED:
+        print("[!] Interception not installed, using defaults")
         return 1, 11
+    
+    print("[~] Running input-based detection (2s timeout)...")
     
     # First try to detect from actual input with short timeout
     detected_keyboard, detected_mouse = _detect_from_input(timeout_ms=2000)
+    
+    if detected_keyboard is not None:
+        print(f"[✓] Keyboard from input: {detected_keyboard}")
+    else:
+        print("[~] No keyboard input detected, falling back to HWID scan...")
+    
+    if detected_mouse is not None:
+        print(f"[✓] Mouse from input: {detected_mouse}")
+    else:
+        print("[~] No mouse input detected, falling back to HWID scan...")
     
     # If input detection didn't find devices, fall back to HWID scanning
     if detected_keyboard is None:
         detected_keyboard = _scan_for_device(0, 10)  # Keyboard range
         if detected_keyboard is not None:
             print(f"[~] Keyboard from HWID scan: {detected_keyboard}")
+        else:
+            print("[!] No keyboard found in HWID scan")
     
     if detected_mouse is None:
         detected_mouse = _scan_for_device(10, 20)  # Mouse range
         if detected_mouse is not None:
             print(f"[~] Mouse from HWID scan: {detected_mouse}")
+        else:
+            print("[!] No mouse found in HWID scan")
     
     # Final fallback to defaults
     keyboard_id = detected_keyboard if detected_keyboard is not None else 1
@@ -82,6 +99,7 @@ def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[
         Tuple of (keyboard_id or None, mouse_id or None)
     """
     if not INTERCEPTION_INSTALLED:
+        print("[!] _detect_from_input: Interception not installed")
         return None, None
     
     detected_keyboard = None
@@ -89,6 +107,8 @@ def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[
     
     start_time = time.time()
     timeout_sec = timeout_ms / 1000
+    
+    print(f"[~] Listening for input events ({timeout_sec}s)...")
     
     while time.time() - start_time < timeout_sec:
         # Short wait to check for input
@@ -99,14 +119,18 @@ def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[
         # Check if it's a keyboard or mouse
         if interception.is_keyboard(device) and detected_keyboard is None:
             detected_keyboard = device
-            print(f"[~] Keyboard detected from input: {device}")
+            print(f"[~] Input event: keyboard device {device}")
         elif interception.is_mouse(device) and detected_mouse is None:
             detected_mouse = device
-            print(f"[~] Mouse detected from input: {device}")
+            print(f"[~] Input event: mouse device {device}")
         
         # Stop if both detected
         if detected_keyboard is not None and detected_mouse is not None:
+            print("[~] Both devices detected from input")
             break
+    
+    elapsed = time.time() - start_time
+    print(f"[~] Input detection finished ({elapsed:.1f}s)")
     
     return detected_keyboard, detected_mouse
 
@@ -138,9 +162,8 @@ def initialize_devices():
     Initialize keyboard and mouse device IDs.
     
     Priority:
-    1. Load from .settings/device_config.json if exists and mode is 'manual'
-    2. For 'auto' mode: Use saved values if present, otherwise scan for hardware IDs
-    3. Fall back to defaults (keyboard=1, mouse=11)
+    1. Manual mode: Use saved values from .settings/device_config.json
+    2. Auto mode: Always run input-based detection, with HWID scan as fallback
     """
     global keyboard, mouse
     import os
@@ -158,26 +181,33 @@ def initialize_devices():
             saved_keyboard = config.get('keyboard_id')
             saved_mouse = config.get('mouse_id')
             
-            # If manual mode with saved values, use them directly
+            # If manual mode with saved values, use them directly (skip auto-detection)
             if mode == 'manual' and saved_keyboard is not None and saved_mouse is not None:
                 keyboard = int(saved_keyboard)
                 mouse = int(saved_mouse)
-                print(f"[~] Using manual config: keyboard={keyboard}, mouse={mouse}")
+                print(f"[~] Manual mode: keyboard={keyboard}, mouse={mouse}")
                 return
             
-            # If auto mode with saved values, use them (background detection may update later)
-            if saved_keyboard is not None and saved_mouse is not None:
-                keyboard = int(saved_keyboard)
-                mouse = int(saved_mouse)
-                print(f"[~] Using saved devices: keyboard={keyboard}, mouse={mouse}")
-                return
+            # Auto mode: always run detection
+            print("[~] Auto mode: starting input-based detection...")
                 
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[!] Config load error: {e}")
+    else:
+        print("[~] No config file, running auto-detection...")
     
-    # Auto-detect devices by scanning hardware IDs
+    # Auto-detect devices (input-based first, then HWID scan fallback)
     keyboard, mouse = auto_detect_devices()
     print(f"[~] Auto-detected devices: keyboard={keyboard}, mouse={mouse}")
+    
+    # Save detected values to config
+    try:
+        os.makedirs(os.path.dirname(config_file), exist_ok=True)
+        config = {'mode': 'auto', 'keyboard_id': keyboard, 'mouse_id': mouse}
+        with open(config_file, 'w') as f:
+            json.dump(config, f, indent=2)
+    except Exception:
+        pass
 
 
 # Initialize devices on module load
