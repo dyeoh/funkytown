@@ -21,6 +21,8 @@ This document describes the movement system improvements made to Auto Maple, inc
 7. [Rune Landing Fix](#7-rune-landing-fix)
 8. [Configuration System Fixes](#8-configuration-system-fixes)
 9. [Double-Tap Dash Prevention](#9-double-tap-dash-prevention)
+   - 9.1 [Continuous Direction Hold](#91-continuous-direction-hold-solution-c)
+   - 9.2 [Rope Connect Optimization](#92-rope-connect-optimization)
 10. [Files Changed](#10-files-changed)
 
 ---
@@ -507,6 +509,84 @@ def main(self):
 ```
 
 **Result:** Zero double-taps. Key is held continuously while walking in same direction.
+
+---
+
+## 9.2 Rope Connect Optimization
+
+### Problem Statement
+
+Rope Connect (Rope Lift) in Adjust always runs full duration regardless of vertical distance, causing:
+- Overshooting when target platform is close
+- Wasted time waiting for full animation
+- Imprecise vertical positioning
+
+### Solution: Active Position Monitoring
+
+Modified `_move_up(target_y)` to receive the target Y position and actively monitor player position during rope ascent:
+
+```python
+def _move_up(self, target_y=None):
+    """
+    Use Rope Connect with active position monitoring.
+    Cancels rope early when target Y is reached.
+    """
+    # Start rope
+    press(Key.ROPE, 1, down_time=0.05)
+    
+    if target_y is None:
+        t.sleep_after_rope()
+        return
+    
+    # Active monitoring
+    MAX_ROPE_TIME = 2.0
+    REACH_TOLERANCE = 0.015
+    start_time = time.time()
+    
+    time.sleep(0.15)  # Wait for rope to start
+    
+    while time.time() - start_time < MAX_ROPE_TIME:
+        current_y = config.player_pos[1]
+        
+        # Cancel when target reached (lower Y = higher position)
+        if current_y <= target_y + REACH_TOLERANCE:
+            press(Key.JUMP, 1, down_time=0.05)  # Cancel rope
+            time.sleep(0.1)
+            return
+        
+        # Check if stopped moving
+        time.sleep(0.03)
+        if abs(config.player_pos[1] - current_y) < 0.002:
+            time.sleep(0.1)
+            return
+```
+
+### Cancellation Methods
+
+Rope Connect can be cancelled by:
+1. **Press skill key again** - Most reliable
+2. **Jump** - Quick cancellation
+3. **Double Jump/Flash Jump** - Allows horizontal movement after
+
+### Implementation
+
+The base `Adjust._move_up()` method signature was updated to accept `target_y`:
+
+```python
+def _move_up(self, target_y=None):
+    """Move upward with optional early cancellation."""
+```
+
+Command books can now:
+- Use simple fixed-duration rope (backward compatible)
+- Implement active monitoring for precision (see mech.py)
+- Use teleport for mage classes (unaffected)
+
+### Files Changed
+
+- `src/routine/components.py` - Updated `_move_up()` signature and call site
+- `resources/command_books/mech.py` - Added active rope monitoring
+- `resources/command_books/_template.py` - Updated with example
 
 ---
 

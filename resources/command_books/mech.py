@@ -83,10 +83,64 @@ class Adjust(BaseAdjust):
     # Skip walk probes to prevent triggering double-tap dash
     _skip_walk_probes = True
 
-    def _move_up(self):
-        """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
-        t.sleep_after_rope()
+    def _move_up(self, target_y=None):
+        """
+        Use Rope Connect to move upward with active position monitoring.
+        Cancels rope early by pressing again when target Y is reached.
+        
+        Args:
+            target_y: Target Y position (normalized 0-1). If None, uses full rope duration.
+        """
+        # Start rope
+        press(Key.ROPE, 1, down_time=0.05)
+        
+        if target_y is None:
+            # No target specified, just wait for full rope animation
+            t.sleep_after_rope()
+            return
+        
+        # Active position monitoring
+        # Poll position and cancel when we reach or pass target
+        # Lower Y values = higher on screen (MapleStory coordinate system)
+        start_y = config.player_pos[1]
+        distance = abs(start_y - target_y)
+        
+        # Short distance threshold - if very close, cancel quickly
+        SHORT_THRESHOLD = 0.03
+        
+        # Maximum time to wait for rope (safety timeout)
+        MAX_ROPE_TIME = 2.0
+        
+        # Tolerance for reaching target (slightly before to account for momentum)
+        REACH_TOLERANCE = 0.015
+        
+        start_time = time.time()
+        
+        # Wait a minimum time for rope to start moving
+        time.sleep(0.15)
+        
+        # Monitor position
+        while time.time() - start_time < MAX_ROPE_TIME:
+            current_y = config.player_pos[1]
+            
+            # Check if we've reached or passed the target Y
+            # In MapleStory, lower Y = higher position
+            if current_y <= target_y + REACH_TOLERANCE:
+                # Cancel rope by pressing again or jumping
+                press(Key.JUMP, 1, down_time=0.05)
+                time.sleep(0.1)  # Brief settle time
+                return
+            
+            # Check if we've stopped moving (reached a platform)
+            time.sleep(0.03)
+            new_y = config.player_pos[1]
+            if abs(new_y - current_y) < 0.002:  # Stopped moving
+                # We've landed on a platform
+                time.sleep(0.1)
+                return
+        
+        # Timeout - rope finished naturally
+        time.sleep(0.1)
 
     def _move_down(self):
         """Drop down through platform."""

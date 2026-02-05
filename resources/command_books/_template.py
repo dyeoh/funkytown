@@ -102,13 +102,27 @@ class Adjust(BaseAdjust):
     Override _move_up and _move_down for class-specific vertical movement.
     """
 
-    def _move_up(self):
-        """Move upward - customize for your class."""
-        # Option 1: Use rope
+    def _move_up(self, target_y=None):
+        """
+        Move upward - customize for your class.
+        
+        Args:
+            target_y: Target Y position. Use this to cancel rope early when reached.
+        
+        Option 1: Simple rope (fixed duration)
+        Option 2: Active monitoring with early cancel (recommended for precision)
+        Option 3: Teleport for mage classes
+        """
+        # Option 1: Simple rope (fixed duration)
         press(Key.ROPE, 2, down_time=t.key_hold(1.0))
         t.sleep_after_rope()
         
-        # Option 2: Use teleport (uncomment if teleport class)
+        # Option 2: Active rope monitoring (see mech.py for full example)
+        # - Start rope with single press
+        # - Poll position until target_y is reached
+        # - Cancel by pressing jump or rope again
+        
+        # Option 3: Use teleport (uncomment if teleport class)
         # Teleport('up').main()
 
     def _move_down(self):

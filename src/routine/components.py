@@ -498,10 +498,15 @@ class Adjust(Command):
         Adjust._edge_hit_count = max(0, Adjust._edge_hit_count - 1)
         return False
 
-    def _move_up(self):
+    def _move_up(self, target_y=None):
         """
         Move upward. Override in command book for class-specific movement.
-        Default: down-jump (does nothing useful, should be overridden)
+        
+        Args:
+            target_y: Target Y position (normalized 0-1). Use this to cancel
+                     rope/teleport early when target is reached.
+        
+        Default implementation just jumps (should be overridden).
         """
         press('space', 1)
         adaptive_sleep(0.3, min_time=0.2, max_time=0.8)
@@ -572,7 +577,7 @@ class Adjust(Command):
                     last_pos = config.player_pos
                     print(f"  Teleport {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}", end='')
                     if d_y < 0:
-                        self._move_up()
+                        self._move_up(target_y=self.target[1])
                         # Adaptive wait for vertical movement
                         self._wait_for_position_update(last_pos)
                         adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
