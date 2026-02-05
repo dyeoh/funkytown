@@ -69,8 +69,13 @@ step = teleport_step_factory(Key.TELEPORT)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Teleport for vertical movement."""
 
-    def _move_up(self):
-        """Use Teleport to move upward."""
+    def _move_up(self, target_y=None):
+        """
+        Use Teleport to move upward.
+        
+        Args:
+            target_y: Target Y position (unused for teleport - instant movement)
+        """
         Teleport('up').main()
 
     def _move_down(self):
