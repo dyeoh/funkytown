@@ -199,6 +199,9 @@ def rope_with_monitoring(
     
     # Monitor position
     prev_y = cfg.player_pos[1]
+    stopped_count = 0  # Require consecutive stopped readings
+    STOPPED_REQUIRED = 2  # Must be stopped for 2 consecutive polls
+    
     while time.time() - start_time < max_rope_time:
         current_y = cfg.player_pos[1]
         
@@ -211,10 +214,15 @@ def rope_with_monitoring(
             return True
         
         # Check if we've stopped moving (landed on a platform)
+        # Require consecutive stopped readings to avoid false positives
         if abs(current_y - prev_y) < stopped_threshold:
-            # We've landed on a platform
-            time.sleep(settle_time)
-            return True
+            stopped_count += 1
+            if stopped_count >= STOPPED_REQUIRED:
+                # We've landed on a platform
+                time.sleep(settle_time)
+                return True
+        else:
+            stopped_count = 0  # Reset if we're moving
         
         prev_y = current_y
         time.sleep(poll_interval)

@@ -510,6 +510,24 @@ def main(self):
 
 **Result:** Zero double-taps. Key is held continuously while walking in same direction.
 
+### Edge-Hit Delay
+
+When an edge is detected during walking, the direction key is released. If the main loop immediately starts another walk in the same direction, this creates a quick release→press pattern that can trigger double-tap dash.
+
+**Solution:** Added 0.15s delay after edge-hit release to prevent rapid re-pressing:
+
+```python
+if current_y - walk_start_y > EDGE_Y_THRESHOLD:
+    self._release_direction()
+    # Delay after edge-hit release to prevent rapid re-press triggering dash
+    time.sleep(0.15)
+    return True
+```
+
+### Anticipation Buffer
+
+Increased the anticipation buffer from 0.001 to 0.005 to stop walking earlier before the target, reducing momentum-triggered overshoots that can cause direction changes and potential dash triggers.
+
 ---
 
 ## 9.2 Rope Connect Optimization
@@ -555,9 +573,26 @@ rope_with_monitoring(
 
 1. **Active Position Monitoring**: Polls player Y position at 50ms intervals
 2. **Early Cancellation**: Cancels rope when target Y reached
-3. **Landing Detection**: Detects when player stops moving (landed on platform)
+3. **Landing Detection**: Requires 2 consecutive "stopped" readings to avoid false positives
 4. **Configurable Cancel Key**: Use jump, teleport, or any skill to cancel
 5. **Safety Timeout**: Prevents infinite loops if position detection fails
+
+### Landing Detection
+
+The landing detection requires 2 consecutive polls showing no Y movement to prevent false positives. This fixes a bug where the first poll after `min_start_delay` would immediately trigger "stopped" (since `current_y == prev_y` on first check):
+
+```python
+stopped_count = 0
+STOPPED_REQUIRED = 2
+
+while time.time() - start_time < max_rope_time:
+    if abs(current_y - prev_y) < stopped_threshold:
+        stopped_count += 1
+        if stopped_count >= STOPPED_REQUIRED:
+            return True  # Actually landed
+    else:
+        stopped_count = 0  # Reset if moving
+```
 
 ### Cancellation Methods
 

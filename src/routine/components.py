@@ -452,8 +452,9 @@ class Adjust(Command):
                     target_x = walk_start_x + max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Anticipation buffer for momentum - reduced to avoid overshooting into edges
-        ANTICIPATION = 0.001
+        # Anticipation buffer for momentum - increased to give more stopping margin
+        # This helps prevent overshooting which can trigger dash on direction change
+        ANTICIPATION = 0.005
         if direction == 'left':
             stop_target = target_x + ANTICIPATION
         else:
@@ -476,6 +477,8 @@ class Adjust(Command):
                 self._release_direction()
                 Adjust._edge_hit_count += 1
                 print(f"  ⚠ Edge detected! Y fell from {walk_start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
+                # Delay after edge-hit release to prevent rapid re-press triggering dash
+                time.sleep(0.15)
                 return True
             
             # POSITION CHECK
