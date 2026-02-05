@@ -176,8 +176,7 @@ def rope_with_monitoring(
         - Some classes may prefer teleport or another skill to cancel
         - Stopped detection catches landing on intermediate platforms
     """
-    from src.common.command_timing import TimingManager
-    t = TimingManager()
+    from src.common.command_timing import t
     
     # Start rope
     press(rope_key, 1, down_time=0.05)
