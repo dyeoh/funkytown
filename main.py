@@ -118,10 +118,8 @@ print_startup_banner()
 # Ensure settings directory exists before any module initialization
 ensure_settings_directory()
 
-# Run health checks
-print("\n[~] Running health checks...")
-health_ok, health_errors = run_health_checks()
-print_health_status(health_ok, health_errors)
+# Skip health checks at startup - they will run in background after GUI loads
+# This ensures the GUI appears immediately for better UX
 
 # Initialize modules
 bot = Bot()
@@ -176,5 +174,38 @@ def wait_for_capture():
 import threading
 capture_thread = threading.Thread(target=wait_for_capture, daemon=True)
 capture_thread.start()
+
+# Run health checks in background after GUI is ready
+def background_health_check():
+    """Run health checks in background after GUI loads."""
+    time.sleep(0.5)  # Let GUI fully initialize
+    print("\n[~] Running health checks in background...")
+    health_ok, health_errors = run_health_checks()
+    if health_ok:
+        print("[✓] Health checks passed")
+    else:
+        print("[✗] Health check issues:")
+        for error in health_errors:
+            print(f"    - {error}")
+
+health_thread = threading.Thread(target=background_health_check, daemon=True)
+health_thread.start()
+
+# Check if device configuration is needed and show popup
+def check_device_configuration():
+    """Show device configuration popup if devices aren't configured."""
+    time.sleep(0.3)  # Let GUI initialize first
+    from src.common.vkeys import devices_configured
+    if not devices_configured:
+        # Devices not configured - show popup after a brief delay
+        gui.root.after(100, lambda: show_device_setup_popup(gui.root))
+
+def show_device_setup_popup(root):
+    """Show a popup dialog for device configuration."""
+    from src.gui.settings.devices import DeviceSetupDialog
+    dialog = DeviceSetupDialog(root)
+
+device_check_thread = threading.Thread(target=check_device_configuration, daemon=True)
+device_check_thread.start()
 
 gui.start()
