@@ -331,11 +331,16 @@ class Adjust(Command):
     # Track edge hits for smarter recovery
     _edge_hit_count = 0
     
+    # Skip safety/probe steps to avoid triggering double-tap dash mechanics
+    # Override to True in command books for classes with dash-on-double-tap (e.g., Mechanic)
+    _skip_walk_probes = False
+    
     def _micro_walk(self, direction, target_x):
         """
         Smooth walking with real-time edge detection and momentum compensation.
         
         Uses a probe step first to detect immediate edges before committing.
+        For classes with double-tap dash, set _skip_walk_probes = True to skip probes.
         
         Returns:
             True if edge was hit (fell off), False if reached target normally
@@ -349,57 +354,63 @@ class Adjust(Command):
         # but not so sensitive it triggers on normal position updates
         EDGE_Y_THRESHOLD = 0.020
         
-        # ============================================================
-        # SAFETY CHECK: Detect if we're already at platform edge
-        # Do a very gentle probe before committing to longer walk
-        # ============================================================
-        safety_check_ok = True
-        key_down(direction)
-        time.sleep(0.010)  # Minimal movement
-        key_up(direction)
-        time.sleep(0.015)
-        
-        safety_probe_x = config.player_pos[0]
-        safety_probe_y = config.player_pos[1]
-        
-        # If even a tiny movement causes a drop, we're at an edge - abort
-        if safety_probe_y - start_y > EDGE_Y_THRESHOLD * 0.5:  # Very sensitive check
-            Adjust._edge_hit_count += 1
-            print(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_probe_y:.4f}")
-            return True
-        
-        # ============================================================
-        # PROBE STEP: Test for immediate edges before full walk
-        # This catches edges that are right next to us
-        # ============================================================
-        key_down(direction)
-        time.sleep(0.025)  # Slightly longer probe to detect edges more reliably
-        key_up(direction)
-        time.sleep(0.025)  # Wait for position to stabilize
-        
-        probe_x = config.player_pos[0]
-        probe_y = config.player_pos[1]
-        
-        # Check if we fell during probe
-        if probe_y - start_y > EDGE_Y_THRESHOLD:
-            Adjust._edge_hit_count += 1
-            print(f"  ⚠ Edge detected in probe! Y fell from {start_y:.4f} to {probe_y:.4f} (hit #{Adjust._edge_hit_count})")
-            return True
-        
-        # Check if probe already reached target
-        if direction == 'left' and probe_x <= target_x:
-            print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
-            return False
-        if direction == 'right' and probe_x >= target_x:
-            print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
-            return False
+        # For classes with double-tap dash, skip probes and go directly to continuous walk
+        if self._skip_walk_probes:
+            walk_start_x = start_x
+            walk_start_y = start_y
+        else:
+            # ============================================================
+            # SAFETY CHECK: Detect if we're already at platform edge
+            # Do a very gentle probe before committing to longer walk
+            # ============================================================
+            safety_check_ok = True
+            key_down(direction)
+            time.sleep(0.010)  # Minimal movement
+            key_up(direction)
+            time.sleep(0.015)
+            
+            safety_probe_x = config.player_pos[0]
+            safety_probe_y = config.player_pos[1]
+            
+            # If even a tiny movement causes a drop, we're at an edge - abort
+            if safety_probe_y - start_y > EDGE_Y_THRESHOLD * 0.5:  # Very sensitive check
+                Adjust._edge_hit_count += 1
+                print(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_probe_y:.4f}")
+                return True
+            
+            # ============================================================
+            # PROBE STEP: Test for immediate edges before full walk
+            # This catches edges that are right next to us
+            # ============================================================
+            key_down(direction)
+            time.sleep(0.025)  # Slightly longer probe to detect edges more reliably
+            key_up(direction)
+            time.sleep(0.025)  # Wait for position to stabilize
+            
+            probe_x = config.player_pos[0]
+            probe_y = config.player_pos[1]
+            
+            # Check if we fell during probe
+            if probe_y - start_y > EDGE_Y_THRESHOLD:
+                Adjust._edge_hit_count += 1
+                print(f"  ⚠ Edge detected in probe! Y fell from {start_y:.4f} to {probe_y:.4f} (hit #{Adjust._edge_hit_count})")
+                return True
+            
+            # Check if probe already reached target
+            if direction == 'left' and probe_x <= target_x:
+                print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
+                return False
+            if direction == 'right' and probe_x >= target_x:
+                print(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
+                return False
+            
+            # Update start position after probe for main walk
+            walk_start_x = probe_x
+            walk_start_y = probe_y
         
         # ============================================================
         # MAIN WALK: Continue toward target
         # ============================================================
-        # Update start position after probe
-        walk_start_x = probe_x
-        walk_start_y = probe_y
         
         # Be more conservative if we've hit edges before
         if Adjust._edge_hit_count > 0:

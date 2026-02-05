@@ -1,0 +1,496 @@
+# Agents Workflow Guide
+
+This document defines a strict workflow for working with agents to ensure consistent problem-solving, documentation, and code quality across the Funkytown project.
+
+---
+
+## Table of Contents
+
+- [Workflow Overview](#workflow-overview)
+- [Step 1: Identify Problem](#step-1-identify-problem)
+- [Step 2: List Solutions & Choose](#step-2-list-solutions--choose)
+- [Step 3: Update Documentation](#step-3-update-documentation)
+- [Step 4: Create Commit](#step-4-create-commit)
+- [Documentation Organization](#documentation-organization)
+- [Commit Guidelines](#commit-guidelines)
+
+---
+
+## Workflow Overview
+
+Every agent task must follow this 4-step process to maintain code quality and documentation consistency:
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ 1. IDENTIFY PROBLEM                                     │
+│    - Describe current behavior (bug) or feature gap      │
+│    - Provide context and evidence (logs, code refs)      │
+│    - State expected behavior or requirement              │
+└──────────────┬──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│ 2. LIST SOLUTIONS & CHOOSE                              │
+│    - Generate 2-4 possible approaches                    │
+│    - Pros/cons for each                                  │
+│    - Recommend best approach (if multiple options)       │
+│    - Get confirmation to proceed                         │
+└──────────────┬──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│ 3. UPDATE DOCUMENTATION                                 │
+│    - Create or update relevant doc in /docs/             │
+│    - Keep consistent format (Problem, Solution, Usage)   │
+│    - Regroup docs if structure needs reorganization      │
+│    - Reference problem statement and solution            │
+└──────────────┬──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│ 4. CREATE COMMIT                                        │
+│    - Use commitizen: cz commit                           │
+│    - Type: feat (feature) or fix (bug fix)               │
+│    - Include affected file/module                        │
+│    - Reference problem and solution briefly              │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Step 1: Identify Problem
+
+### Required Information
+
+When identifying a problem, provide:
+
+1. **Problem Statement** (1-2 sentences)
+   - What is broken or missing?
+   - What is the current behavior?
+
+2. **Context** (code references, logs, screenshots)
+   - File paths affected: `src/module/file.py`
+   - Line numbers: `line 154-160`
+   - Error messages or unexpected output
+   - Reproduction steps if applicable
+
+3. **Expected Behavior** (1-2 sentences)
+   - What should happen instead?
+   - What is the desired outcome?
+
+4. **Impact** (optional but helpful)
+   - Severity: Critical / High / Medium / Low
+   - Affected classes or features
+   - User-facing vs. internal
+
+### Example
+
+```
+PROBLEM: The Adjust class is triggering double-tap dash for Mechanic
+
+CONTEXT:
+- File: src/routine/components.py, lines 334-460 (_micro_walk method)
+- File: resources/command_books/mech.py, lines 191-201 (Dash class)
+- The _micro_walk method performs: safety_check → probe step → main walk
+- Each tap is detected as a separate direction key press
+
+EXPECTED: Adjust should only walk in a single direction without triggering dash
+IMPACT: High - Mechanic class uncontrollably dashes during position adjustment
+```
+
+---
+
+## Step 2: List Solutions & Choose
+
+### For Each Solution, Provide
+
+1. **Approach Name** (concise title)
+2. **How It Works** (1-3 sentences)
+3. **Pros** (list 2-3 advantages)
+4. **Cons** (list 2-3 disadvantages)
+5. **Effort** (Trivial / Low / Medium / High)
+
+### Example
+
+```
+SOLUTION A: Skip Walk Probes for Double-Tap Classes
+- Skip safety check and probe steps, use only continuous walk
+- Pros: Simple, minimal changes, preserves edge detection during main walk
+- Cons: Loses early edge detection from probes
+- Effort: Trivial
+
+SOLUTION B: Longer Direction Hold Time
+- Hold direction key longer before releasing, prevent double-tap recognition
+- Pros: Works for all classes, no code changes
+- Cons: Slower movement, may miss edges earlier
+- Effort: Low
+
+SOLUTION C: Use Different Input Method
+- Replace direction key presses with raw input simulation
+- Pros: Full control, flexible
+- Cons: Complex, risky for stability
+- Effort: High
+
+RECOMMENDED: Solution A - simplest, preserves functionality
+```
+
+### Prompt to Choose
+
+When multiple options exist, **always ask** before implementing:
+
+```
+Which solution would you like me to implement?
+A) Skip Walk Probes for Double-Tap Classes
+B) Longer Direction Hold Time
+C) Use Different Input Method
+```
+
+---
+
+## Step 3: Update Documentation
+
+### Types of Docs to Update
+
+1. **Problem/Solution Doc** (in `/docs/`) if it's a system-level change
+   - Create new doc if no existing topic covers it
+   - Example: `docs/double-tap-dash-prevention.md`
+
+2. **Code Documentation** (docstrings in relevant files)
+   - Update method/class docstrings to explain behavior
+   - Reference the solution approach
+
+3. **README.md** or relevant guide
+   - If it affects user-facing features
+   - Add to Table of Contents if creating new doc
+
+### Documentation Format Template
+
+```markdown
+# [Problem Title]
+
+## Problem Statement
+
+[1-2 sentence description of the issue]
+
+## Context
+
+- Affected files: `src/path/file.py`
+- Related classes/functions: ClassName, function_name()
+- Severity: [Critical/High/Medium/Low]
+
+## Root Cause
+
+[Explain why the problem occurs]
+
+## Solution
+
+### Approach
+
+[How the solution works, what changed]
+
+### Implementation
+
+[File changes and code examples]
+
+### Usage
+
+[How to use/configure the solution]
+
+## Testing
+
+[How to verify the fix works]
+
+## Related Issues
+
+- Issue/PR reference
+- Related docs
+```
+
+### Renaming & Regrouping
+
+If docs need reorganization:
+- Check if existing topics can be merged or split
+- Keep file naming consistent (`kebab-case.md`)
+- Update Table of Contents and cross-references
+- Example: If docs cover "movement" broadly, could split into:
+  - `movement-system.md` (overview)
+  - `adaptive-timing.md` (timing details)
+  - `double-tap-prevention.md` (class-specific avoidance)
+
+---
+
+## Step 4: Create Commit
+
+### Using Commitizen
+
+Install if needed:
+```bash
+pip install commitizen
+# or npm install -g commitizen
+```
+
+Create a commit:
+```bash
+cz commit
+```
+
+Follow the interactive prompts:
+
+1. **Type**: Select `feat` (feature) or `fix` (bug fix)
+   - `feat`: New functionality or improvement
+   - `fix`: Bug fix or correction
+
+2. **Scope** (optional): Which component?
+   - Examples: `adjust`, `mech`, `movement`, `timing`
+   - Leave blank if affects multiple components
+
+3. **Subject** (50 chars max): What changed?
+   - Start with verb: Add, Fix, Update, Improve
+   - Reference the problem briefly
+   - Example: "prevent double-tap dash during adjust"
+
+4. **Body** (optional but recommended):
+   - Explain what changed and why
+   - Reference the doc or problem statement
+   - Example:
+     ```
+     Added _skip_walk_probes flag to Adjust class to skip safety
+     check and probe steps for classes with double-tap dash mechanics.
+     
+     This prevents Mechanic (and similar classes) from triggering
+     dash ability during position adjustment.
+     
+     Closes: #15
+     ```
+
+5. **Breaking Changes?**: Usually `no`
+
+### Commit Examples
+
+#### Example A: Bug Fix
+```bash
+$ cz commit
+Type [feat|fix]: fix
+Scope (optional): [adjust]: adjust
+Subject: prevent double-tap dash triggering during micro-walk
+Body: Added _skip_walk_probes class attribute to allow skipping probe
+steps. Mechanic now sets this to True to avoid double-tap detection.
+Breaking: n
+```
+
+Result:
+```
+fix(adjust): prevent double-tap dash triggering during micro-walk
+
+Added _skip_walk_probes class attribute to allow skipping probe
+steps. Mechanic now sets this to True to avoid double-tap detection.
+```
+
+#### Example B: Feature Addition
+```bash
+$ cz commit
+Type [feat|fix]: feat
+Scope (optional): [timing]: timing
+Subject: add performance profile detection for low-end systems
+Body: Implemented auto-detection of system performance profile based
+on benchmark tests. Automatically scales adaptive timings accordingly.
+Breaking: n
+```
+
+Result:
+```
+feat(timing): add performance profile detection for low-end systems
+
+Implemented auto-detection of system performance profile based
+on benchmark tests. Automatically scales adaptive timings accordingly.
+```
+
+### Best Practices
+
+- **Atomic commits**: One logical change per commit
+- **Descriptive messages**: Future developers should understand the "why"
+- **Reference docs**: If committing code that updates docs, do it in same commit
+- **Test before commit**: Ensure changes work and don't break other tests
+- **Link issues**: Use `Closes: #123` in body if fixing a GitHub issue
+
+---
+
+## Documentation Organization
+
+### Current Structure
+
+```
+docs/
+├── performance-optimizations.md     # System-level optimizations
+├── gui-theme-updates.md             # GUI styling and theming
+├── menu-window-interface.md         # GUI components
+├── movement-improvements.md         # Movement system enhancements
+```
+
+### Guidelines for New Docs
+
+1. **Name**: Use descriptive, kebab-case names (`feature-description.md`)
+
+2. **Placement**: 
+   - System-level changes: `/docs/`
+   - Class-specific: Comment in command book or link from overview doc
+   - Internal modules: Consider inline docstrings first, then doc if complex
+
+3. **Cross-Reference**: 
+   - Link related docs
+   - Update main README Table of Contents
+   - Reference from code docstrings
+
+4. **Sections to Include**:
+   - Problem Statement (what was wrong)
+   - Solution (what changed)
+   - Implementation (code examples)
+   - Usage (how to use it)
+   - Related Issues/PRs
+
+### Reorganization Priority
+
+Review docs quarterly to:
+- Consolidate overlapping topics
+- Split overly long documents (>500 lines)
+- Improve clarity and navigation
+- Ensure examples are up-to-date
+
+---
+
+## Commit Guidelines
+
+### Commit Types (Commitizen Standard)
+
+| Type | Use When | Example |
+|------|----------|---------|
+| `feat` | Adding new functionality | "feat: add voice support for rune callouts" |
+| `fix` | Fixing a bug | "fix: prevent dash triggering during adjust" |
+| `docs` | Documentation changes only | "docs: update movement system guide" |
+| `style` | Code style (no logic change) | "style: format timing module" |
+| `refactor` | Restructuring code | "refactor: consolidate movement factories" |
+| `perf` | Performance improvements | "perf: optimize template matching" |
+| `test` | Adding/updating tests | "test: add adjust edge detection tests" |
+| `ci` | CI/CD changes | "ci: add pre-commit hooks" |
+
+### Scope Guidelines
+
+Scopes should be specific modules or features:
+
+```
+- adjust         (Adjust class in components)
+- movement       (Movement system and factories)
+- mech, bishop, etc. (Class-specific changes)
+- gui            (GUI enhancements)
+- timing         (Adaptive timing system)
+- detection      (CV and detection)
+```
+
+### Subject Line Rules
+
+1. **Keep it short**: 50 characters maximum
+2. **Use imperative mood**: "add", "fix", "update" (not "added", "fixes", "updates")
+3. **No period at end**: "add feature", not "add feature."
+4. **Reference what changed**: "adjust", "mechanic", not just "bug"
+
+❌ **Bad**:
+```
+Fix mechanic bug
+updates the code
+fixed the issue where adjust was broken
+```
+
+✅ **Good**:
+```
+fix(adjust): prevent double-tap dash in mechanic
+feat(movement): add teleport skip for short distances
+docs: update timing configuration guide
+```
+
+### Full Commit Structure
+
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+**Example Full Commit**:
+```
+fix(adjust): prevent double-tap dash triggering micro-walk
+
+Added _skip_walk_probes flag to Adjust class to skip safety check
+and probe steps. Classes with double-tap dash mechanics (Mechanic)
+now set this to True to avoid unwanted dash triggering.
+
+The probe steps were causing multiple direction key taps, which
+triggered the double-tap dash ability. A single continuous walk
+achieves the same edge detection while avoiding the problem.
+
+Tested with Mechanic on various platforms. Edge detection still works
+during the main continuous walk phase.
+
+Closes: #42
+Related-to: performance-optimizations.md
+```
+
+---
+
+## Checklist for Agent Tasks
+
+Before marking a task complete, verify:
+
+- [ ] **Problem identified** - Clear problem statement with context
+- [ ] **Solution chosen** - Selected approach documented and confirmed
+- [ ] **Code implemented** - Changes follow project style and patterns
+- [ ] **Docs updated** - New/updated doc in `/docs/` with problem + solution
+- [ ] **Docs organized** - Related docs reviewed for consolidation/improvement
+- [ ] **Commit created** - Used `cz commit` with type, scope, and referential subject
+- [ ] **Tested** - Changes verified to work as intended
+- [ ] **No breaking changes** - Or documented explicitly if breaking
+
+---
+
+## Example: Complete Workflow
+
+### Problem Identified
+```
+Mechanic class dashes uncontrollably during Adjust position fine-tuning due to
+multiple direction taps triggering double-tap dash ability.
+```
+
+### Solutions Listed
+```
+A) Skip probes for double-tap classes
+B) Use longer key holds
+C) Implement custom input method
+→ CHOOSE: A (simplest, most effective)
+```
+
+### Doc Updated
+Created `docs/double-tap-dash-prevention.md` explaining:
+- Root cause: probe steps trigger dash
+- Solution: _skip_walk_probes flag
+- Implementation: set to True in Mechanic Adjust class
+- Usage: other classes can use same pattern
+
+### Commit Created
+```bash
+$ cz commit
+# Type: fix
+# Scope: adjust
+# Subject: prevent double-tap dash triggering during micro-walk
+# Body: [explanation as above]
+
+$ git log --oneline -1
+# fix(adjust): prevent double-tap dash triggering during micro-walk
+```
+
+---
+
+## Questions?
+
+Refer to:
+- **Conventional Commits**: https://www.conventionalcommits.org/
+- **Commitizen CLI**: https://commitizen-tools.github.io/commitizen/
+- **Project README**: [README.md](README.md)
+- **Individual Docs**: See `/docs/` folder for specific system documentation
