@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from src.routine.routine import Routine
     from src.routine.layout import Layout
     from src.modules.bot import Bot
-    from src.modules.ardent import ArdentManager
+    from src.gui.windows.ardent_window import ArdentWindow
     from src.modules.capture import Capture
     from src.modules.listener import Listener
     from src.modules.gui import GUI
@@ -51,7 +51,7 @@ layout: Optional['Layout'] = None
 bot: Optional['Bot'] = None
 
 # Shares the ardent manager
-ardent: Optional['ArdentManager'] = None
+ardent: Optional['ArdentWindow'] = None
 
 # Shares the video capture loop
 capture: Optional['Capture'] = None

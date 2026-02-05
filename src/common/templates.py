@@ -71,7 +71,7 @@ def load_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]
 #############################
 # UI Templates
 REVIVE_TEMPLATE = load_template('revive_template.png')
-ARDENT_TEMPLATE = load_template('ardent.png')
+ARDENT_TEMPLATE = load_template('ui/game/window/ardent/ardent.png')
 TOWN_MENU_EXPAND = load_template('town_menu_expand.png')
 EXPOSED_TEMPLATE = load_template('exposed.png')
 WORLD_MAP_ICON = load_template('world_map_icon.png')

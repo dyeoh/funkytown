@@ -1,4 +1,26 @@
-"""A module for handling Ardentmill visits and related functionality."""
+"""A module for handling Ardentmill visits and related functionality.
+
+DEPRECATED: This module is deprecated. Use src.gui.windows.ArdentWindow instead.
+
+Migration:
+    # Old usage:
+    from src.modules.ardent import ArdentManager
+    ardent = ArdentManager()
+    ardent.visit_ardent()
+    
+    # New usage:
+    from src.gui.windows import ardent_window
+    ardent_window.visit_ardent()
+
+See docs/menu-window-interface.md for full documentation.
+"""
+
+import warnings
+warnings.warn(
+    "src.modules.ardent is deprecated. Use src.gui.windows.ArdentWindow instead.",
+    DeprecationWarning,
+    stacklevel=2
+)
 
 import time
 import cv2
@@ -15,9 +37,9 @@ from src.modules.notifier import wait_black_screen
 
 
 # Ardent-related templates (using centralized loader)
-ARDENT_OKAY = load_template('ardent-okay.png')
-ARDENT = load_template('ardent.png')
-MENU_ICON = load_template('menu_icon.png')
+ARDENT_OKAY = load_template('ui/game/window/ardent/ardent-okay.png')
+ARDENT = load_template('ui/game/window/ardent/ardent.png')
+MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 
 class ArdentManager(Configurable):

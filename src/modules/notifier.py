@@ -23,6 +23,7 @@ import numpy as np
 import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
+from src.gui.windows import ardent_window as ardent_win
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -110,13 +111,9 @@ class Notifier(Configurable):
                     print("You are dead. Attempting to revive.")
                     config.state_manager.set_state(BotState.REVIVING)
                     
-                    # Close any open windows (including ardent window) if they exist
+                    # Close any open windows (including ardent window) using the window interface
                     release_all_keys()
-                    # Only press ESC if ardent window is actually open to avoid opening menu
-                    ardent_window = utils.multi_match(config.capture.frame, ARDENT_TEMPLATE, threshold=thresholds.ARDENT_BUTTON)
-                    if ardent_window:
-                        press('esc', 2, down_time=0.2)
-                        time.sleep(0.3)
+                    ardent_win.ensure_closed()
                     
                     # Wait for revive template to completely disappear
                     while len(revive) > 0:

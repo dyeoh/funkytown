@@ -7,7 +7,7 @@ from src.modules.enter_pin import enter_pin
 from src.common import config, utils
 from src.common.vkeys import operational_click, operational_press
 
-MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
+MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
 MENU_CHANGE_CHARACTER = cv2.imread('assets/menu_change_character.png', 0)
 CHARACTER_SWITCH_HEADER = cv2.imread('assets/character_switch_header.png', 0)
 PASSWORD_HEADER = cv2.imread('assets/password_header.png', 0)

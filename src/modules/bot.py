@@ -36,7 +36,7 @@ user32.SetProcessDPIAware()
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
-MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
+MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
 
@@ -91,7 +91,7 @@ class Bot(Configurable):
                 # Check if ardent should run before continuing routine
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
-                if auto_ardent and config.ardent and config.ardent.should_visit_ardent():
+                if auto_ardent and config.ardent and config.ardent.should_visit():
                     print("[Bot] Pausing routine for ardent visit")
                     config.ardent.visit_ardent()
                     print("[Bot] Resuming routine after ardent visit")
