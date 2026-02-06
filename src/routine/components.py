@@ -592,6 +592,7 @@ class Adjust(Command):
                     
                     if hit_edge:
                         edge_hits += 1
+                        y_settled = False  # We fell off - need to re-settle Y position
                         if edge_hits >= 3:
                             self._log(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
                             break
@@ -642,6 +643,7 @@ class Adjust(Command):
                         counter -= 1
                         if hit_edge:
                             edge_hits += 1
+                            y_settled = False  # We fell off - need to re-settle Y position
                 else:
                     # X is within tolerance and either:
                     # - Y is within tolerance, or

@@ -397,6 +397,37 @@ if moved_correct_direction and new_d_y <= self._PLATFORM_Y_TOLERANCE:
 | Rope lands at 0.195, target 0.188 | Try to move up → already up → stuck | Accept 0.195, done |
 | Rope lands at 0.25, target 0.188 | Try to move up (|0.062| > 0.025) | Try to move up (correct) |
 
+### Y Oscillation After Edge Hit (February 6, 2026)
+
+#### Problem
+After successfully settling Y (`y_settled = True`), if the character hit an edge during subsequent X adjustment, they would fall off the platform but `y_settled` remained `True`. This prevented the Adjust loop from re-settling Y, causing the character to bounce between platforms.
+
+**Pattern:**
+1. Walk → fall off edge (Y changes)
+2. Jump back up → `y_settled = True`
+3. Walk again → fall off edge again
+4. Loop skips vertical adjustment because `y_settled = True`
+5. Character stuck at wrong Y, oscillating
+
+#### Solution
+Reset `y_settled = False` whenever an edge is hit (falling detected):
+
+```python
+# In main X adjustment
+if hit_edge:
+    edge_hits += 1
+    y_settled = False  # We fell off - need to re-settle Y position
+    if edge_hits >= 3:
+        ...
+
+# After vertical movement X adjustment
+if hit_edge:
+    edge_hits += 1
+    y_settled = False  # We fell off - need to re-settle Y position
+```
+
+This ensures that after falling off a platform edge, the Adjust logic will correctly attempt to re-settle the Y position on the next iteration.
+
 ---
 
 ## 12. Files Changed
