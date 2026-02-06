@@ -28,6 +28,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 11. [Platform Y Tolerance](#11-platform-y-tolerance)
 12. [Zero-Movement Deadlock & Rune Positioning Fixes](#12-zero-movement-deadlock--rune-positioning-fixes)
 13. [Velocity-Based Predictive Walking & Y Movement Threshold](#13-velocity-based-predictive-walking--y-movement-threshold)
+14. [Rope Monitoring Improvements for Short Platform Gaps](#14-rope-monitoring-improvements-for-short-platform-gaps)
 
 ---
 
@@ -1167,6 +1168,68 @@ if error > 0.05:  # Only retry if completely wrong
 
 ---
 
+## 14. Rope Monitoring Improvements for Short Platform Gaps
+
+### Problem
+
+`rope_with_monitoring()` was prematurely cancelling rope for platforms with small Y gaps (~0.09). The stopped detection was too sensitive:
+
+1. **False `has_moved` from jitter**: `abs()` counted any 0.01+ movement as "has moved", including downward jitter when going UP. A tiny Y drop (0.229→0.241 = +0.012) triggered `has_moved`, then immediately the character stabilized → stopped detection fired.
+2. **Too few stable polls required**: Only 2 consecutive stable polls (100ms at 50ms intervals) were needed to declare "stopped", which was too aggressive for short rope distances.
+3. **No minimum elapsed time**: Stopped detection could fire immediately after the 0.15s start delay — before the rope had time to climb.
+4. **No target verification**: Stopped detection returned True regardless of whether the character was near the target, accepting intermediate stops.
+5. **Poll rate too slow**: 50ms polls couldn't reliably catch the cancel window for fast short-distance rope traversals, leading to overshoot.
+
+### Root Cause (from logs)
+
+| Log Pattern | Y Start | Y End | Target | Issue |
+|-------------|---------|-------|--------|-------|
+| `Move ↑: 0.2289 → 0.2410` | 0.229 | 0.241 | 0.139 | Downward jitter falsely triggered stopped detection |
+| `Move ↑: 0.2289 → 0.2048` | 0.229 | 0.205 | 0.139 | Premature stop — rope barely climbed |
+| `Move ↑: 0.2289 → 0.0723` | 0.229 | 0.072 | 0.139 | Overshoot — cancel fired too late |
+| `Move ↑: 0.2289 → 0.0904` | 0.229 | 0.090 | 0.139 | Overshoot — poll rate too slow |
+
+### Solution
+
+Five changes to `rope_with_monitoring()` in `src/common/movement.py`:
+
+#### Fix A: Direction-aware `has_moved`
+Instead of `abs(current_y - start_y) >= 0.01`, only count movement in the correct direction:
+```python
+if going_up:
+    has_moved = (start_y - current_y) >= MIN_MOVEMENT_REQUIRED  # Must move UP
+else:
+    has_moved = (current_y - start_y) >= MIN_MOVEMENT_REQUIRED  # Must move DOWN
+```
+This eliminates false positives from downward jitter when attempting to climb.
+
+#### Fix B: Higher `MIN_MOVEMENT_REQUIRED`
+Increased from 0.01 to 0.02. The character must have meaningfully moved in the correct direction before stopped detection considers firing.
+
+#### Fix C: Minimum elapsed time before stopped detection
+```python
+min_stopped_time = min_start_delay + max(0.10, y_distance * 2.0)
+```
+For a 0.09 gap: `0.15 + max(0.10, 0.18) = 0.33s` minimum before stopped detection can fire. Previously it could fire at 0.25s.
+
+#### Fix D: Target verification after stopped detection
+When stopped detection fires, verify the character is actually near the target (`abs(current_y - target_y) <= 0.035`). If stopped far from target, return False to let Adjust retry.
+
+#### Fix E: Adaptive polling and reach tolerance for short distances
+For Y gaps < 0.12:
+- Poll interval: 25ms (was 50ms) — 2× more frequent checks to catch the cancel window
+- Reach tolerance: `max(0.015, distance * 0.25)` — wider cancel window to compensate for fast traversal
+
+Also increased `STOPPED_REQUIRED` from 2 to 3 (need 3 consecutive stable polls).
+
+### Files Changed
+
+| File | Changes |
+|------|---------|
+| `src/common/movement.py` | Direction-aware movement check, min elapsed time, target verification, adaptive polling/tolerance |
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1184,3 +1247,4 @@ These improvements result in:
 - **Velocity-based predictive walking** that adapts to actual character speed
 - **Reduced unnecessary rope** with higher Y movement threshold
 - **Simplified rune solving** — Adjust handles all positioning, no duplicate checks
+- **Reliable short-distance rope** with direction-aware stopped detection and adaptive polling

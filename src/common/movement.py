@@ -234,8 +234,25 @@ def rope_with_monitoring(
     start_time = time.time()
     start_y = config.player_pos[1]
     
-    # Minimum movement required before stopped detection can trigger
-    MIN_MOVEMENT_REQUIRED = 0.01
+    # Determine direction: going_up means target_y < start_y (lower Y = higher on screen)
+    going_up = target_y < start_y
+    y_distance = abs(target_y - start_y)
+    
+    # --- Adaptive parameters for short vs long distances ---
+    # Short platform gaps (< 0.12) need faster polling to catch the target window
+    # and longer minimum time before stopped detection can fire
+    if y_distance < 0.12:
+        poll_interval = min(poll_interval, 0.025)
+        # Widen cancel window slightly to compensate for fast rope traversal
+        reach_tolerance = max(reach_tolerance, y_distance * 0.25)
+    
+    # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
+    # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops
+    MIN_MOVEMENT_REQUIRED = 0.02
+    
+    # Minimum elapsed time before stopped detection is allowed
+    # Scales with distance: short distances need more time to ensure rope completes
+    min_stopped_time = min_start_delay + max(0.10, y_distance * 2.0)
     
     # Wait minimum time for rope to start moving
     time.sleep(min_start_delay)
@@ -243,24 +260,48 @@ def rope_with_monitoring(
     # Monitor position
     prev_y = config.player_pos[1]
     stopped_count = 0
-    STOPPED_REQUIRED = 2
+    STOPPED_REQUIRED = 3  # Require 3 consecutive stable polls (was 2)
+    
+    # Platform tolerance for verifying stopped position is near target
+    NEAR_TARGET_TOLERANCE = 0.035
     
     while time.time() - start_time < max_rope_time:
         current_y = config.player_pos[1]
+        elapsed = time.time() - start_time
         
-        # Check if we've reached or passed the target Y (lower Y = higher position)
-        if current_y <= target_y + reach_tolerance:
+        # Check if we've reached or passed the target Y
+        if going_up:
+            reached = current_y <= target_y + reach_tolerance
+        else:
+            reached = current_y >= target_y - reach_tolerance
+        
+        if reached:
             press(cancel_key, 1, down_time=0.05)
             _wait_for_y_stable(poll_interval, stopped_threshold, 2, 0.5, settle_time)
             return True
         
-        # Check if we've stopped moving (landed on a platform)
-        has_moved = abs(current_y - start_y) >= MIN_MOVEMENT_REQUIRED
-        if has_moved and abs(current_y - prev_y) < stopped_threshold:
+        # Direction-aware movement check: only count movement in the CORRECT direction
+        # This prevents downward jitter (e.g., +0.012) from falsely triggering has_moved
+        # when the rope is supposed to go UP
+        if going_up:
+            has_moved = (start_y - current_y) >= MIN_MOVEMENT_REQUIRED
+        else:
+            has_moved = (current_y - start_y) >= MIN_MOVEMENT_REQUIRED
+        
+        # Stopped detection: only after minimum time AND after meaningful correct movement
+        if has_moved and elapsed >= min_stopped_time and abs(current_y - prev_y) < stopped_threshold:
             stopped_count += 1
             if stopped_count >= STOPPED_REQUIRED:
-                time.sleep(settle_time)
-                return True
+                # Verify we actually landed near the target platform
+                # If not, the character stopped on an intermediate surface — don't accept
+                if abs(current_y - target_y) <= NEAR_TARGET_TOLERANCE:
+                    time.sleep(settle_time)
+                    return True
+                else:
+                    # Stopped but NOT near target — rope failed to reach destination
+                    # Stop monitoring; let the Adjust loop handle retry
+                    time.sleep(settle_time)
+                    return False
         else:
             stopped_count = 0
         

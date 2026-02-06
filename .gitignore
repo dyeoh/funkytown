@@ -6,6 +6,9 @@
 # Auto Maple settings (user-specific config files)
 .settings/
 
+# Test run logs
+logs/
+
 # User-specific files
 *.suo
 *.user

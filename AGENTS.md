@@ -13,6 +13,7 @@ This document defines a strict workflow for working with agents to ensure consis
 - [Step 4: Create Commit](#step-4-create-commit)
 - [Documentation Organization](#documentation-organization)
 - [Commit Guidelines](#commit-guidelines)
+- [Live Test & Monitor](#live-test--monitor)
 
 ---
 
@@ -564,6 +565,103 @@ $ cz commit
 $ git log --oneline -1
 # fix(adjust): prevent double-tap dash triggering during micro-walk
 ```
+
+---
+
+## Live Test & Monitor
+
+### Overview
+
+The bot writes all console output (stdout/stderr) to `logs/session.log` with timestamps. This enables agents to monitor bot behavior in real-time during test runs without interfering with the GUI or game window.
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ 1. USER starts bot normally (python main.py)            │
+│ 2. Bot auto-creates logs/session.log (line-buffered)    │
+│ 3. AGENT reads logs/session.log to monitor behavior     │
+│ 4. USER triggers the scenario (e.g. enable routine)     │
+│ 5. AGENT analyzes logs, proposes fixes                  │
+│ 6. USER stops bot → AGENT applies fix → repeat          │
+└─────────────────────────────────────────────────────────┘
+```
+
+### How It Works
+
+All `print()` output is automatically mirrored to `logs/session.log` via the log capture system in `src/gui/view/logs.py`:
+
+- **EarlyLogCapture** — captures startup prints before GUI loads
+- **TextRedirector** — captures all prints after GUI loads
+- Both write to the log file with `[HH:MM:SS.mmm]` timestamps
+- Log file is **line-buffered** (flushes every line) for real-time reading
+- Log file is **overwritten** each session (not appended)
+- `logs/` directory is in `.gitignore`
+
+### Log Format
+
+```
+[14:32:01.123] [~] Started main bot loop
+[14:32:01.456] [Adjust] Target: (0.500, 0.300), Current: (0.512, 0.298), Error: 0.0124
+[14:32:01.789] [Adjust] ✓ Final: (0.501, 0.300), Error: 0.0010, Steps: 3/15
+[14:32:02.100] [Rune] Target position: (0.500, 0.300)
+```
+
+### Agent Monitoring Workflow
+
+#### Reading Recent Logs
+
+```bash
+# Read last 50 lines
+Get-Content logs/session.log -Tail 50
+
+# Live tail (continuous monitoring)
+Get-Content logs/session.log -Wait -Tail 20
+
+# Search for specific events
+Select-String -Path logs/session.log -Pattern "\[Adjust\]"
+Select-String -Path logs/session.log -Pattern "\[Rune\]"
+```
+
+#### What to Look For
+
+| Pattern | Indicates |
+|---------|-----------|
+| `[Adjust]` repeated many times | Oscillation or stuck position |
+| `Error:` not decreasing | Walk overshoot or wrong direction |
+| `[Rune] ⚠` | Rune solving issues |
+| `Steps: 15/15` | Hit max steps (didn't converge) |
+| Large gap in timestamps | Freeze or blocking call |
+| `velocity:` values | Predictive stop behavior (with debug) |
+
+#### Debug Mode
+
+Enable **Debug Adjust** checkbox in the GUI Logs tab to get detailed per-step output:
+
+```
+[Adjust] Step 5: pos=(0.512, 0.300) d_x=-0.012 d_y=0.000 priority=1
+[Adjust] Walk RIGHT for 0.012, velocity: 0.45/s, predicted_stop: 0.501
+```
+
+### Test Run Checklist
+
+Before a test run:
+
+- [ ] Ensure `logs/` directory exists (auto-created on startup)
+- [ ] Note which character/class is being tested
+- [ ] Enable Debug Adjust if detailed movement logs needed
+- [ ] Have the specific scenario ready (rune location, map, etc.)
+
+During monitoring:
+
+- [ ] Watch for oscillation patterns (alternating LEFT/RIGHT in logs)
+- [ ] Check error convergence (Error values should decrease)
+- [ ] Monitor step counts (high = slow convergence)
+- [ ] Note any `⚠` warnings in rune solving
+
+After test run:
+
+- [ ] Copy relevant log sections for analysis
+- [ ] Reference specific timestamps and patterns in problem reports
+- [ ] Compare against documented thresholds in `/docs/movement-improvements.md`
 
 ---
 

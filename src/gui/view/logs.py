@@ -40,6 +40,33 @@ def _save_debug_settings(settings: dict) -> None:
 _early_log_buffer = []
 _original_stdout = None
 _original_stderr = None
+_log_file = None
+
+
+def _open_log_file():
+    """Open log file for writing. Creates logs/ directory if needed."""
+    global _log_file
+    try:
+        log_dir = os.path.join(os.getcwd(), 'logs')
+        os.makedirs(log_dir, exist_ok=True)
+        _log_file = open(
+            os.path.join(log_dir, 'session.log'), 'w',
+            encoding='utf-8', buffering=1  # line-buffered
+        )
+    except Exception:
+        _log_file = None
+
+
+def _write_to_log_file(text):
+    """Write text to the log file if open."""
+    if _log_file and text and text.strip():
+        try:
+            from datetime import datetime
+            timestamp = datetime.now().strftime('%H:%M:%S.%f')[:-3]
+            for line in text.rstrip('\n').split('\n'):
+                _log_file.write(f"[{timestamp}] {line}\n")
+        except Exception:
+            pass
 
 
 class EarlyLogCapture:
@@ -47,6 +74,7 @@ class EarlyLogCapture:
     Captures logs before the GUI is ready.
     
     Stores all output in a buffer that can be flushed to the GUI later.
+    Also mirrors all output to logs/session.log for external monitoring.
     """
     
     def __init__(self, tag='stdout', original_stream=None):
@@ -56,6 +84,7 @@ class EarlyLogCapture:
     def write(self, text):
         if text:
             _early_log_buffer.append((self.tag, text))
+            _write_to_log_file(text)
             if self.original_stream:
                 self.original_stream.write(text)
     
@@ -69,6 +98,7 @@ def setup_early_capture():
     global _original_stdout, _original_stderr
     _original_stdout = sys.stdout
     _original_stderr = sys.stderr
+    _open_log_file()
     sys.stdout = EarlyLogCapture('stdout', _original_stdout)
     sys.stderr = EarlyLogCapture('stderr', _original_stderr)
 
@@ -97,6 +127,8 @@ class TextRedirector:
         if text:
             # Schedule GUI update on main thread
             self.text_widget.after(0, self._append_text, text)
+            # Mirror to log file
+            _write_to_log_file(text)
             # Also write to original stream if available
             if self.original_stream:
                 self.original_stream.write(text)
