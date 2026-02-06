@@ -202,45 +202,44 @@ class Bot(Configurable):
                 print(f"[Rune] ⚠ Y unstable (drift {y_drift:.4f}), trying again...")
                 continue
         
-        if not position_ok:
-            print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
-        
         # Ensure all direction keys are released to prevent falls on edge platforms
         release_all_keys()
         
-        # Wait for character to fully settle after teleport/movement before interacting
-        adaptive_sleep(0.3, min_time=0.2, max_time=0.4)
+        if position_ok:
+            # Position was verified - interact immediately with minimal delay
+            # Don't wait long on edge platforms as character can drift
+            print(f"[Rune] Position verified, interacting immediately...")
+            time.sleep(uniform(0.05, 0.10))  # Brief settle only
+        else:
+            # Position uncertain - do full stability check
+            print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
+            adaptive_sleep(0.3, min_time=0.2, max_time=0.4)
+            
+            # Position stability check - verify character hasn't drifted during settle
+            pre_interact_pos = config.player_pos
+            print(f"[Rune] Pre-interact position: ({pre_interact_pos[0]:.3f}, {pre_interact_pos[1]:.3f})")
+            
+            for stability_check in range(3):
+                time.sleep(0.1)  # Brief wait between checks
+                current_pos = config.player_pos
+                if current_pos and pre_interact_pos:
+                    y_drift = abs(current_pos[1] - pre_interact_pos[1])
+                    x_drift = abs(current_pos[0] - pre_interact_pos[0])
+                    
+                    if y_drift > 0.010 or x_drift > 0.010:
+                        # Character drifted significantly - try to re-adjust
+                        print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
+                        adjust(*self.rune_pos).execute()
+                        release_all_keys()
+                        adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+                        pre_interact_pos = config.player_pos
+                    else:
+                        print(f"[Rune] ✓ Position stable, proceeding to interact")
+                        break
         
-        # Position stability check - verify character hasn't drifted during settle
-        # On edge platforms, characters can slowly slide off
-        pre_interact_pos = config.player_pos
-        print(f"[Rune] Pre-interact position: ({pre_interact_pos[0]:.3f}, {pre_interact_pos[1]:.3f})")
-        
-        for stability_check in range(3):
-            time.sleep(0.1)  # Brief wait between checks
-            current_pos = config.player_pos
-            if current_pos and pre_interact_pos:
-                y_drift = abs(current_pos[1] - pre_interact_pos[1])
-                x_drift = abs(current_pos[0] - pre_interact_pos[0])
-                
-                if y_drift > 0.010 or x_drift > 0.010:
-                    # Character drifted significantly - try to re-adjust
-                    print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
-                    adjust(*self.rune_pos).execute()
-                    release_all_keys()
-                    adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
-                    pre_interact_pos = config.player_pos
-                else:
-                    # Position is stable (minimal drift) - proceed
-                    print(f"[Rune] ✓ Position stable, proceeding to interact")
-                    break
-        
-        # Final position check before interact
+        # Final position before interact
         final_pos = config.player_pos
-        final_y_err = abs(final_pos[1] - self.rune_pos[1])
-        final_x_err = abs(final_pos[0] - self.rune_pos[0])
-        print(f"[Rune] Final position: ({final_pos[0]:.3f}, {final_pos[1]:.3f}) | "
-              f"X_err: {final_x_err:.4f}, Y_err: {final_y_err:.4f}")
+        print(f"[Rune] Interacting at: ({final_pos[0]:.3f}, {final_pos[1]:.3f})")
         
         # Use proper interact timing - too short fails to register on edges
         # Human-like variance prevents detection
