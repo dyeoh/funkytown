@@ -15,6 +15,7 @@ import json
 import asyncio
 import ctypes
 from ctypes import wintypes
+from random import uniform, gauss
 
 from src.modules.notifier import wait_black_screen
 from src.common import config, utils
@@ -231,11 +232,14 @@ class Bot(Configurable):
             pre_solve_pos = config.player_pos
             
             for arrow in directions:
-                # Use very short taps - rune UI only needs a brief press
-                # Longer presses risk moving the character if UI isn't capturing input
-                press(arrow, 1, down_time=0.05)
-                # Small delay between arrows to prevent input buffering/acceleration
-                time.sleep(0.08)
+                # Human-like timing: use gaussian distribution for natural variance
+                # Base down_time of 0.08-0.15s with variance to avoid detection
+                down_time = max(0.06, gauss(0.11, 0.025))
+                press(arrow, 1, down_time=down_time)
+                # Variable delay between arrows (0.12-0.28s range, gaussian centered at 0.18s)
+                # Humans have natural pauses between keypresses
+                inter_key_delay = max(0.10, gauss(0.18, 0.04))
+                time.sleep(inter_key_delay)
             
             # Check if we accidentally moved (arrow keys moved character instead of solving)
             post_solve_pos = config.player_pos

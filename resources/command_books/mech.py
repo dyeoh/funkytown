@@ -111,49 +111,49 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            press('h', 2, down_time=0.2)
-            time.sleep(0.5)
-            press(Key.GROUND_ZERO, 2, down_time=0.2)
+            press('h', 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.4, 0.6))
+            press(Key.GROUND_ZERO, 2, down_time=t.buff_delay())
             self.cd360_buff_time = time.time()
-            time.sleep(6)
+            time.sleep(utils.rand_float(5.5, 6.5))
             self.pre_buff_enabled = False
 
         now = time.time()
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            time.sleep(0.2)
+            t.sleep_normal()
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.7)
+                press(potion, 1, down_time=t.key_hold(0.2))
+                time.sleep(utils.rand_float(0.5, 0.8))
             self.wealth = time.time()
 
         if self.cd80_buff_time == 0 or now - self.cd80_buff_time \
             > 80:
-            press(Key.HEX, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.HEX, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.6, 1.0))
             self.cd80_buff_time = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.ROLL_DICE, 2, down_time=0.4)
-            # press(Key.SPIDER_EYE, 2, down_time=0.4)
-            # press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(1)
+            press(Key.ROLL_DICE, 2, down_time=t.buff_delay())
+            # press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
+            # press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.8, 1.2))
             self.cd250_buff_time = now
 
         if self.cd180_buff_time == 0 or now - self.cd180_buff_time \
             > 180:
-            press(Key.MECHA_CARRIER, 2, down_time=0.4)
-            press(Key.MFL, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.MECHA_CARRIER, 2, down_time=t.buff_delay())
+            press(Key.MFL, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.6, 1.0))
             self.cd180_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
             > 360:
-            press(Key.GROUND_ZERO, 2, down_time=0.4)
-            time.sleep(6)
+            press(Key.GROUND_ZERO, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(5.5, 6.5))
             self.cd360_buff_time = now
         
       
@@ -170,12 +170,12 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.2)
-        press(Key.FLASH_JUMP, 1)
+        time.sleep(utils.rand_float(0.15, 0.25))
+        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12))
         if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12))
         else:
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12))
         key_up(self.direction)
 
 
@@ -184,8 +184,8 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=0.4)
-        time.sleep(1)
+        press(Key.ROPE, 1, down_time=t.key_hold(0.4))
+        time.sleep(utils.rand_float(0.8, 1.2))
 
 class Dash(Command):
 
@@ -196,9 +196,9 @@ class Dash(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        press(self.direction, 1)
-        press(self.direction, 1)
-        time.sleep(0.1)
+        press(self.direction, 1, down_time=t.key_delay())
+        press(self.direction, 1, down_time=t.key_delay())
+        time.sleep(utils.rand_float(0.08, 0.14))
 
 class RockAndShopTopAdjust(Command):
     def __init__(self, x, y):
@@ -211,27 +211,27 @@ class RockAndShopTopAdjust(Command):
         now = time.time()
         if self.cd_time == 0 or now - self.cd_time \
             > 70:
-            time.sleep(0.2)
+            t.sleep_normal()
             Adjust(self.x, self.y).main()
-            time.sleep(0.2)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
+            t.sleep_normal()
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             key_down('down')
-            time.sleep(0.1)
-            press(Key.JUMP, 1, down_time=0.3)
+            time.sleep(utils.rand_float(0.08, 0.14))
+            press(Key.JUMP, 1, down_time=t.key_hold(0.3))
             key_up('down')
-            time.sleep(0.4)
-            press('left', 1)
-            press('left', 1)
-            time.sleep(0.3)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
-            time.sleep(0.4)
-            press('right', 1)
-            press('right', 1)
-            time.sleep(0.4)
-            press('right', 1)
-            press('right', 1)
-            time.sleep(0.4)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press('left', 1, down_time=t.key_delay())
+            press('left', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.2, 0.4))
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press('right', 1, down_time=t.key_delay())
+            press('right', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press('right', 1, down_time=t.key_delay())
+            press('right', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 
 
@@ -246,30 +246,30 @@ class RockAndShopDoubleTopAdjust(Command):
         now = time.time()
         if self.cd_time == 0 or now - self.cd_time \
             > 70:
-            time.sleep(0.2)
+            t.sleep_normal()
             Adjust(self.x, self.y).main()
-            time.sleep(0.2)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
+            t.sleep_normal()
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             key_down('down')
-            time.sleep(0.2)
-            press(Key.JUMP, 1, down_time=0.5)
-            time.sleep(0.8)
-            press(Key.JUMP, 1, down_time=0.5)
-            time.sleep(0.8)
+            time.sleep(utils.rand_float(0.15, 0.25))
+            press(Key.JUMP, 1, down_time=t.key_hold(0.5))
+            time.sleep(utils.rand_float(0.6, 1.0))
+            press(Key.JUMP, 1, down_time=t.key_hold(0.5))
+            time.sleep(utils.rand_float(0.6, 1.0))
             key_up('down')
-            time.sleep(0.4)
-            press('left', 1)
-            press('left', 1)
-            time.sleep(0.3)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
-            time.sleep(0.5)
-            press('right', 1)
-            press('right', 1)
-            time.sleep(0.4)
-            press('right', 1)
-            press('right', 1)
-            time.sleep(0.4)
-            press(Key.ROCK_N_SHOCK, 2, down_time=0.2)
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press('left', 1, down_time=t.key_delay())
+            press('left', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.2, 0.4))
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(0.4, 0.6))
+            press('right', 1, down_time=t.key_delay())
+            press('right', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press('right', 1, down_time=t.key_delay())
+            press('right', 1, down_time=t.key_delay())
+            time.sleep(utils.rand_float(0.3, 0.5))
+            press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 
 class RM7(Command):
@@ -286,7 +286,7 @@ class RM7(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 70:
-            press(Key.RM7, 2, down_time=0.2)
+            press(Key.RM7, 2, down_time=t.skill_delay())
             self.cd = now
 
 class BotsNTots(Command):
@@ -303,7 +303,7 @@ class BotsNTots(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 70:
-            press(Key.BOTS_N_TOTS, 2, down_time=0.2)
+            press(Key.BOTS_N_TOTS, 2, down_time=t.skill_delay())
             self.cd = now
 
 class JumpSplashF(Command):
@@ -316,13 +316,13 @@ class JumpSplashF(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2)
-        press(Key.SPLASH_F, 1)
-        time.sleep(0.1)
-        press(Key.HOMING_MISSILE, 1)
+        time.sleep(utils.rand_float(0.08, 0.14))
+        press(Key.FLASH_JUMP, 2, down_time=utils.rand_float(0.08, 0.12))
+        press(Key.SPLASH_F, 1, down_time=t.skill_delay())
+        time.sleep(utils.rand_float(0.08, 0.14))
+        press(Key.HOMING_MISSILE, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(0.4)
+        time.sleep(utils.rand_float(0.3, 0.5))
 
 class SplashF(Command):
 
@@ -334,9 +334,9 @@ class SplashF(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.SPLASH_F, 1, down_time=0.35)
-        press(Key.HOMING_MISSILE, 1, down_time=0.25)
+        time.sleep(utils.rand_float(0.08, 0.14))
+        press(Key.SPLASH_F, 1, down_time=t.key_hold(0.35))
+        press(Key.HOMING_MISSILE, 1, down_time=t.key_hold(0.25))
         key_up(self.direction)
 
 class ErdaShower(Command):
@@ -353,7 +353,7 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -370,7 +370,7 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 25:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
             self.cd = now
 
 class MicroMissiles(Command):
@@ -387,7 +387,7 @@ class MicroMissiles(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 25:
-            press(Key.MICRO_MISSILES, 2, down_time=0.2)
+            press(Key.MICRO_MISSILES, 2, down_time=t.skill_delay())
             self.cd = now
 
 class Infantry(Command):
@@ -398,14 +398,14 @@ class Infantry(Command):
              """
 
     def main(self):
-        press(Key.LINE_INFANTRY, 2, down_time=0.1)
-        time.sleep(0.7)
+        press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
+        time.sleep(utils.rand_float(0.5, 0.8))
 
 class PressUp(Command):
     """Uses 'Up' once."""
 
     def main(self):
-        press('up', 2, down_time = 0.3)
+        press('up', 2, down_time=t.key_hold(0.3))
 
 
 class JumpDown(Command):
@@ -413,7 +413,7 @@ class JumpDown(Command):
 
     def main(self):
         key_down('down')
-        time.sleep(0.2)
-        press(Key.JUMP, 1, down_time=0.4)
+        time.sleep(utils.rand_float(0.15, 0.25))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.4))
         key_up('down')
-        time.sleep(0.4)
+        time.sleep(utils.rand_float(0.3, 0.5))

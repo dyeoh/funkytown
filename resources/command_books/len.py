@@ -95,25 +95,25 @@ class Buff(Command):
         now = time.time()
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.LOST_SOUL, 2, down_time=0.3)
-            press(Key.LOST_SOUL, 2, down_time=0.3)
+            press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
+            press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
             self.cd_lost_soul = time.time()
-            time.sleep(5)
+            time.sleep(utils.rand_float(4.8, 5.2))
             potions = [Key.WEALTH_POTION, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.3)
-                time.sleep(0.6)
+                press(potion, 1, down_time=t.buff_delay())
+                time.sleep(utils.rand_float(0.5, 0.7))
             self.wealth = time.time()
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
             key_up(Key.PLUM_BLOSSOM)
-            press(Key.SEQUENCE, 1, down_time=0.3)
-            time.sleep(0.3)
+            press(Key.SEQUENCE, 1, down_time=t.buff_delay())
+            t.sleep_normal()
             self.cd120_buff_time = now
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.ARACHNID, 2, down_time=0.5)
-            time.sleep(0.3)
+            press(Key.ARACHNID, 2, down_time=t.key_hold(0.5))
+            t.sleep_normal()
             self.cd250_buff_time = now
 
 
@@ -126,14 +126,14 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 1)
+        time.sleep(utils.rand_float(0.08, 0.12))
+        press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         else:
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(0.5)
+        time.sleep(utils.rand_float(0.4, 0.6))
 
 
 class KeyDownPB(Command):
@@ -165,8 +165,8 @@ class ArtfulBlade(Command):
         now = time.time()
         if self.cd10_summon_time == 0 or now - self.cd10_summon_time \
             > 10:
-            press(Key.ARTFUL_BLADE, 2, down_time=0.2)
-            time.sleep(0.3)
+            press(Key.ARTFUL_BLADE, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd10_summon_time = now
 
 class ErdaShower(Command):
@@ -178,8 +178,8 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            time.sleep(0.3)
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -191,7 +191,7 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 0:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
             self.cd = now
 
 
@@ -200,23 +200,23 @@ class LongRope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=1)
-        time.sleep(1.5)
+        press(Key.ROPE, 1, down_time=t.key_hold(1.0))
+        time.sleep(utils.rand_float(1.4, 1.6))
 
 class ShortRope(Command):
 
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 4, down_time=0.2)
-        time.sleep(1.2)
+        press(Key.ROPE, 4, down_time=t.skill_delay())
+        time.sleep(utils.rand_float(1.1, 1.3))
 
 class JumpDown(Command):
     """Uses 'Up' once."""
 
     def main(self):
         key_down('down')
-        time.sleep(0.2)
-        press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.3)
+        t.sleep_fast()
+        press(Key.JUMP, 2, down_time=t.skill_delay())
+        t.sleep_normal()
         key_up('down')	

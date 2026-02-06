@@ -107,8 +107,8 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            press(Key.TACHYON_SLASH, 1, down_time=0.4)
-            time.sleep(4.5)
+            press(Key.TACHYON_SLASH, 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(4.3, 4.7))
             self.tachyon = time.time()
             self.pre_buff_enabled = False
 
@@ -116,50 +116,50 @@ class Buff(Command):
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.TACHYON_SLASH, 1, down_time=0.4)
-            time.sleep(5.5)
+            press(Key.TACHYON_SLASH, 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(5.3, 5.7))
             self.tachyon = time.time()
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.6)
+                press(potion, 1, down_time=t.skill_delay())
+                time.sleep(utils.rand_float(0.5, 0.7))
             self.wealth = now
 
         if self.falcon == 0 or now - self.falcon \
             > 8:
-            press(Key.FALCONS_HONOR, 2, down_time=0.2)
-            time.sleep(1)
+            press(Key.FALCONS_HONOR, 2, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(0.9, 1.1))
             self.falcon = now
 
         if self.tachyon == 0 or now - self.tachyon \
             > 10:
             if(auto_tachyon_enabled == True):
-                press(Key.TACHYON_SLASH, 2, down_time=0.2)
-                time.sleep(0.7)
+                press(Key.TACHYON_SLASH, 2, down_time=t.skill_delay())
+                time.sleep(utils.rand_float(0.6, 0.8))
             self.tachyon = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            press(Key.SENGOKU_ALLY, 2, down_time=0.3)
-            press(Key.SUMMERS_RAIN, 1, down_time=0.3)
-            time.sleep(1)
+            press(Key.SENGOKU_ALLY, 2, down_time=t.buff_delay())
+            press(Key.SUMMERS_RAIN, 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.9, 1.1))
             self.cd120_buff_time = now
         
         if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
             > 140:
-            press(Key.AURA_WEAPON, 1, down_time=0.3)
-            time.sleep(0.7)
+            press(Key.AURA_WEAPON, 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.6, 0.8))
             self.cdaura_weapon = now
         
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
-            press(Key.GOD_OF_BLADES, 1, down_time=0.3)
-            time.sleep(0.7)
+            press(Key.GOD_OF_BLADES, 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.6, 0.8))
             self.cd90_buff_time = now
 
         if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time \
             > 10 * 60:
-            press('d', 1, down_time=0.3)
+            press('d', 1, down_time=t.buff_delay())
             self.cd10min_buff_time = now
         
       
@@ -176,12 +176,12 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.2)
-        press(Key.FLASH_JUMP, 1)
+        t.sleep_slow()
+        press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         else:
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         key_up(self.direction)
 
 
@@ -190,16 +190,16 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 4, down_time=0.25)
-        time.sleep(1)
+        press(Key.ROPE, 4, down_time=t.key_hold(0.25))
+        time.sleep(utils.rand_float(0.9, 1.1))
 
 class LongRope(Command):
 
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=1)
-        time.sleep(1)
+        press(Key.ROPE, 1, down_time=t.key_hold(1.0))
+        time.sleep(utils.rand_float(0.9, 1.1))
 
 class JumpRaiSanrenzan(Command):
 
@@ -212,12 +212,12 @@ class JumpRaiSanrenzan(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2)
-        time.sleep(0.1)
-        press(Key.RAI_SANRENZAN, self.attacks)
+        t.sleep_normal()
+        press(Key.FLASH_JUMP, 2, down_time=t.skill_delay())
+        t.sleep_normal()
+        press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(0.5)
+        t.sleep_after_skill()
 
 class RaiSanrenzan(Command):
 
@@ -230,10 +230,10 @@ class RaiSanrenzan(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.RAI_SANRENZAN, self.attacks)
+        t.sleep_normal()
+        press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(0.3)
+        t.sleep_after_skill()
 
 
 class HyoruGetsuken(Command):
@@ -246,10 +246,10 @@ class HyoruGetsuken(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.HYORU_GETSUKEN, 1, down_time=0.35)
+        t.sleep_normal()
+        press(Key.HYORU_GETSUKEN, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(0.1)
+        t.sleep_fast()
 
 class TachyonSlash(Command):
 
@@ -262,10 +262,10 @@ class TachyonSlash(Command):
     def main(self):
         if(auto_tachyon_enabled == False):
                 key_down(self.direction)
-                time.sleep(0.1)
-                press(Key.TACHYON_SLASH, 1, down_time=0.35)
+                t.sleep_normal()
+                press(Key.TACHYON_SLASH, 1, down_time=t.skill_delay())
                 key_up(self.direction)
-                time.sleep(0.1)
+                t.sleep_fast()
         
         
 
@@ -283,7 +283,7 @@ class Susanoo(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 120:
-            press(Key.SUSANOO, 2, down_time=0.2)
+            press(Key.SUSANOO, 2, down_time=t.skill_delay())
             self.cd = now
 
 class SengokuAlly(Command):
@@ -300,7 +300,7 @@ class SengokuAlly(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 120:
-            press(Key.SENGOKU_ALLY, 2, down_time=0.2)
+            press(Key.SENGOKU_ALLY, 2, down_time=t.skill_delay())
             self.cd = now
 
 class ErdaShower(Command):
@@ -312,8 +312,8 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            time.sleep(0.3)
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_after_skill()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -325,22 +325,22 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 0:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
-            time.sleep(0.3)
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+            t.sleep_after_skill()
             self.cd = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
 
     def main(self):
-        press('up', 1, down_time = 0.5)
+        press('up', 1, down_time=t.key_hold(0.5))
 
 class JumpDown(Command):
     """Uses 'Up' once."""
 
     def main(self):
         key_down('down')
-        time.sleep(0.2)
-        press(Key.JUMP, 2, down_time = 0.3) 	
-        time.sleep(0.3)
+        t.sleep_slow()
+        press(Key.JUMP, 2, down_time=t.key_hold(0.3))
+        t.sleep_after_skill()
         key_up('down')	
