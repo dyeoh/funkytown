@@ -125,6 +125,7 @@ class Listener(Configurable):
 
     @staticmethod
     def reload_routine():
+        config.capture.force_recalibrate = True
         Listener.recalibrate_minimap()
 
         config.routine.load(config.routine.path)
