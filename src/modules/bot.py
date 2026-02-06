@@ -133,6 +133,10 @@ class Bot(Configurable):
         - Re-attempts adjust if position drifted significantly
         :return:        None
         """
+        # Enable detailed adjust logging during rune solving
+        original_debug = getattr(config, 'debug_adjust', False)
+        config.debug_adjust = True
+        
         move = self.command_book['move']
         move(*self.rune_pos).execute()
         
@@ -142,9 +146,10 @@ class Bot(Configurable):
         adjust = self.command_book['adjust']
         
         # Tolerances for position verification
-        # Y tolerance is tight because even 0.006 can mean different platform levels
+        # Rune positions may be recorded slightly off actual platform height
+        # Y difference of 0.006 (rune at 0.180, platform at 0.186) is acceptable
         X_TOLERANCE = 0.010  # ~1% screen width
-        Y_TOLERANCE = 0.005  # ~0.5% screen height (platforms are thin)
+        Y_TOLERANCE = 0.008  # ~0.8% screen height (allow for rune marker offset)
         FALL_THRESHOLD = 0.020  # If Y changes by this during adjust, likely fell
         
         print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
@@ -166,23 +171,36 @@ class Bot(Configurable):
             print(f"[Rune] Post-adjust: ({post_adjust_pos[0]:.3f}, {post_adjust_pos[1]:.3f}) | "
                   f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Y_drift: {y_drift:.4f}")
             
-            if y_drift > FALL_THRESHOLD:  # Y changed significantly - likely fell
+            # Check for actual fall (significant Y change during adjust)
+            if y_drift > FALL_THRESHOLD:
                 print(f"[Rune] ⚠ Fall detected (Y_drift > {FALL_THRESHOLD}), moving back to rune...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
                 continue
-            elif y_error > Y_TOLERANCE:  # Not on the right Y level (wrong platform)
-                print(f"[Rune] ⚠ Wrong platform level (Y_err {y_error:.4f} > {Y_TOLERANCE}), moving back...")
-                move(*self.rune_pos).execute()
-                adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
-                continue
-            elif x_error > X_TOLERANCE:  # X position still off
+            
+            # Check X position
+            if x_error > X_TOLERANCE:
                 print(f"[Rune] ⚠ X still off ({x_error:.4f} > {X_TOLERANCE}), re-adjusting...")
-                continue
+                continue  # Just re-adjust, don't move() which could make it worse
+            
+            # X is good - check Y
+            # If no Y drift (stable platform), accept wider Y tolerance for rune marker offset
+            if y_drift < 0.005:  # Stable (no fall during adjust)
+                # Rune markers can be recorded slightly off platform height
+                # Accept up to 0.010 Y error if position is otherwise stable
+                if y_error <= 0.010:
+                    print(f"[Rune] ✓ Position OK - X correct, Y within rune marker tolerance")
+                    position_ok = True
+                    break
+                else:
+                    # Y is significantly off but no fall - try teleport to correct level
+                    print(f"[Rune] ⚠ Y off by {y_error:.4f} (stable), trying vertical adjust...")
+                    # Don't move() - just continue to next attempt which will try Y adjustment
+                    continue
             else:
-                print(f"[Rune] ✓ Position OK - on correct platform")
-                position_ok = True
-                break  # Position looks good
+                # Y drifted but not a full fall - position may be unstable
+                print(f"[Rune] ⚠ Y unstable (drift {y_drift:.4f}), trying again...")
+                continue
         
         if not position_ok:
             print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
@@ -204,23 +222,16 @@ class Bot(Configurable):
             if current_pos and pre_interact_pos:
                 y_drift = abs(current_pos[1] - pre_interact_pos[1])
                 x_drift = abs(current_pos[0] - pre_interact_pos[0])
-                y_error = abs(current_pos[1] - self.rune_pos[1])
                 
-                if y_drift > 0.008 or x_drift > 0.008:
-                    # Character drifted - try to re-adjust
+                if y_drift > 0.010 or x_drift > 0.010:
+                    # Character drifted significantly - try to re-adjust
                     print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
                     adjust(*self.rune_pos).execute()
                     release_all_keys()
                     adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
                     pre_interact_pos = config.player_pos
-                elif y_error > Y_TOLERANCE:
-                    # Still not on correct platform
-                    print(f"[Rune] ⚠ Still wrong platform (Y_err: {y_error:.4f}), re-adjusting...")
-                    adjust(*self.rune_pos).execute()
-                    release_all_keys()
-                    adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
-                    pre_interact_pos = config.player_pos
                 else:
+                    # Position is stable (minimal drift) - proceed
                     print(f"[Rune] ✓ Position stable, proceeding to interact")
                     break
         
@@ -328,6 +339,9 @@ class Bot(Configurable):
                     )
                     interception.move_to(target)
             break
+        
+        # Restore original debug setting
+        config.debug_adjust = original_debug
         self.rune_active = False
 
     def load_commands(self, file):

@@ -599,6 +599,11 @@ class Adjust(Command):
                 # This prevents the pattern: walk→fall→walk→fall→walk→fall→abort
                 y_recovery_needed = edge_hits > 0 and abs(d_y) > threshold and x_direction == edge_fall_direction
                 
+                # Detailed decision logging
+                self._log(f"  Step {self.max_steps - counter + 1}: pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}), "
+                          f"d_x={d_x:.4f}, d_y={d_y:.4f}, x_needs={x_needs_adjust}, y_settled={y_settled}, "
+                          f"edge_hits={edge_hits}, y_recovery={y_recovery_needed}")
+                
                 # PRIORITY 1: Recover Y position after falling off an edge in current direction
                 # This takes precedence over X adjustment to break the fall loop
                 if y_recovery_needed and not y_settled:
