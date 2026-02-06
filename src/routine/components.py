@@ -576,6 +576,9 @@ class Adjust(Command):
         # Wait for initial position to be accurate
         time.sleep(timing.get('input_registration'))
         
+        # Track which direction caused edge falls (to avoid repeating same mistake)
+        edge_fall_direction = None
+        
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
                 d_x = self.target[0] - config.player_pos[0]
@@ -583,22 +586,66 @@ class Adjust(Command):
                 
                 # Decide if X needs adjustment (use tight tolerance to avoid micro-corrections)
                 x_needs_adjust = abs(d_x) > 0.010  # Use tight tolerance
+                x_direction = 'left' if d_x < 0 else 'right'
                 
-                # PRIORITY 1: Adjust X (horizontal) first before vertical
-                if x_needs_adjust:
-                    direction = 'left' if d_x < 0 else 'right'
+                # After falling off an edge, we need to recover Y before trying same direction again
+                # This prevents the pattern: walk→fall→walk→fall→walk→fall→abort
+                y_recovery_needed = edge_hits > 0 and abs(d_y) > threshold and x_direction == edge_fall_direction
+                
+                # PRIORITY 1: Recover Y position after falling off an edge in current direction
+                # This takes precedence over X adjustment to break the fall loop
+                if y_recovery_needed and not y_settled:
+                    self._log(f"  ↻ Y recovery needed (fell {edge_fall_direction}, d_y={d_y:.4f})")
+                    # Release direction before vertical movement
+                    self._release_direction()
+                    
+                    last_pos = config.player_pos
+                    last_y = last_pos[1]
+                    intended_direction = 'up' if d_y < 0 else 'down'
+                    self._log(f"  Move {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}")
+                    
+                    if d_y < 0:
+                        self._move_up(target_y=self.target[1])
+                        self._wait_for_position_update(last_pos)
+                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
+                    else:
+                        self._move_down()
+                        self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
+                        self._wait_for_y_stable()
+                        
+                    counter -= 1
+                    new_y = config.player_pos[1]
+                    self._log(f"    → {new_y:.4f}")
+                    
+                    # Check if recovery succeeded
+                    moved_correct_direction = (intended_direction == 'up' and new_y < last_y) or \
+                                               (intended_direction == 'down' and new_y > last_y)
+                    new_d_y = abs(self.target[1] - new_y)
+                    
+                    if moved_correct_direction and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+                        self._log(f"  ✓ Y recovered (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
+                        y_settled = True
+                        edge_fall_direction = None  # Clear fall direction after successful recovery
+                        edge_hits = max(0, edge_hits - 1)  # Reduce edge hit count after recovery
+                
+                # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
+                elif x_needs_adjust:
+                    direction = x_direction
                     hit_edge = self._micro_walk(direction, self.target[0])
                     counter -= 1
                     
                     if hit_edge:
                         edge_hits += 1
                         y_settled = False  # We fell off - need to re-settle Y position
+                        edge_fall_direction = direction  # Remember which direction caused the fall
                         if edge_hits >= 3:
                             self._log(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
                             break
                     else:
                         edge_hits = 0  # Reset on successful walk
-                # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
+                        edge_fall_direction = None  # Clear fall direction
+                        
+                # PRIORITY 3: Normal Y adjustment when X is already within tolerance
                 # Skip if Y was already accepted after a previous vertical move
                 elif abs(d_y) > threshold and not y_settled:
                     # Release direction before vertical movement
@@ -644,6 +691,9 @@ class Adjust(Command):
                         if hit_edge:
                             edge_hits += 1
                             y_settled = False  # We fell off - need to re-settle Y position
+                            edge_fall_direction = direction  # Remember which direction caused the fall
+                        else:
+                            edge_fall_direction = None  # Clear on success
                 else:
                     # X is within tolerance and either:
                     # - Y is within tolerance, or

@@ -428,6 +428,45 @@ if hit_edge:
 
 This ensures that after falling off a platform edge, the Adjust logic will correctly attempt to re-settle the Y position on the next iteration.
 
+### Y Recovery Priority After Edge Falls (February 6, 2026)
+
+#### Problem
+Even with `y_settled` being reset after edge hits, the Adjust loop would still try walking in the same direction on the next iteration (because X adjustment had priority), causing repeated falls:
+
+**Pattern:**
+1. Walk left to reach X=0.312 → falls off edge
+2. `edge_hits = 1`, `y_settled = False`
+3. Next iteration: `x_needs_adjust` still true → walk left again
+4. Falls off again → `edge_hits = 2`
+5. Walk left again → falls → `edge_hits = 3` → ABORT
+
+The character kept falling off the same edge because X adjustment always had priority over Y recovery.
+
+#### Solution
+Track which direction caused the fall and prioritize Y recovery before attempting X adjustment in that direction again:
+
+```python
+# Track which direction caused edge falls
+edge_fall_direction = None
+
+# After falling off an edge, prioritize Y recovery before trying same direction again
+y_recovery_needed = edge_hits > 0 and abs(d_y) > threshold and x_direction == edge_fall_direction
+
+# PRIORITY 1: Y recovery when we've fallen in the current X direction
+if y_recovery_needed and not y_settled:
+    # Do vertical movement to get back on platform
+    ...
+    edge_fall_direction = None  # Clear after successful recovery
+    edge_hits = max(0, edge_hits - 1)  # Reduce edge count
+
+# PRIORITY 2: X adjustment (only when not recovering from a fall)
+elif x_needs_adjust:
+    if hit_edge:
+        edge_fall_direction = direction  # Remember which direction caused the fall
+```
+
+This breaks the fall loop by ensuring we recover Y position before attempting to walk in the same direction again.
+
 ---
 
 ## 12. Files Changed
