@@ -172,6 +172,9 @@ class Bot(Configurable):
         # Store position before interact
         pre_interact_pos = config.player_pos
         
+        # Ensure all direction keys are released to prevent falls on edge platforms
+        release_all_keys()
+        
         # Wait for character to fully settle after teleport/movement before interacting
         # Longer wait helps ensure stable position on edge platforms
         adaptive_sleep(0.4, min_time=0.3, max_time=0.6)
@@ -187,9 +190,8 @@ class Bot(Configurable):
         if post_interact_pos and pre_interact_pos:
             y_drift = post_interact_pos[1] - pre_interact_pos[1]
             if y_drift > 0.05:  # Fell during interact (5% of screen = actual fall)
-                print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
-                self.rune_active = False
-                return
+                # Just warn - still try to solve if rune UI appeared before falling
+                print(f'[Rune] ⚠ Possible fall during interact (Y drift: {y_drift:.3f}), still attempting solve...')
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
