@@ -48,6 +48,7 @@ from typing import Callable, Optional, Any
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
 from src.common.command_timing import t  # Adaptive timing helper
+from src.common.timing import timing  # Performance profile timing
 
 
 class MovementType(Enum):
