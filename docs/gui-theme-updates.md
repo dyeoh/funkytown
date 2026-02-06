@@ -287,7 +287,7 @@ Restructured startup sequence so the GUI opens immediately:
 Added a Device Settings panel in the Settings tab to recalibrate Interception driver device IDs if the auto-detected devices are incorrect.
 
 ### Problem Solved
-Previously, if device detection failed or selected the wrong device, users had no way to reconfigure without manually editing files. This caused input issues on systems with multiple keyboards/mice.
+Previously, if device detection failed or selected the wrong device, users had no way to reconfigure without manually editing files. This caused input issues on systems with multiple keyboards/mice or when switching between main PC and VM.
 
 ### Solution
 - **Auto-Detection**: Devices are automatically detected on startup by scanning hardware IDs
@@ -295,7 +295,11 @@ Previously, if device detection failed or selected the wrong device, users had n
   - View current device IDs (auto-detected)
   - Manually enter device IDs
   - Click "Recalibrate" to detect devices by pressing a key or clicking
-  - Save settings to `.settings/device_config.json`
+  - Save settings to `.settings/devices.json`
+- **Freeze Settings**: Lock device IDs to skip auto-detection on restart:
+  - Enable "Freeze Settings" checkbox after successful calibration
+  - Frozen settings persist across restarts
+  - Use "Reset to Auto-Detect" to clear frozen settings (useful for VMs)
 
 ### Location
 Settings Tab → Scroll down → Device Settings panel
@@ -303,26 +307,35 @@ Settings Tab → Scroll down → Device Settings panel
 ### Features
 | Feature | Description |
 |---------|-------------|
-| Keyboard ID field | Shows/edit numeric device ID for keyboard |
-| Mouse ID field | Shows/edit numeric device ID for mouse |
+| Keyboard ID field | Shows numeric device ID for keyboard |
+| Mouse ID field | Shows numeric device ID for mouse |
 | Recalibrate buttons | Detect device by pressing key/clicking |
-| Save & Apply | Saves to config file and applies immediately |
+| Freeze Settings checkbox | Lock current IDs and skip auto-detect on restart |
+| Reset to Auto-Detect | Clear saved settings and re-enable auto-detection |
 | Status display | Shows detection progress and results |
+
+### Use Cases
+| Scenario | Recommended Setting |
+|----------|---------------------|
+| Main PC (stable devices) | Calibrate once, then Freeze |
+| Virtual Machine | Keep unfrozen (auto-detect) |
+| Multi-keyboard setup | Calibrate specific device, then Freeze |
+| Switching between PC/VM | Use Reset to clear before switching |
 
 ### Implementation
 ```python
 # inputs.py - Auto-detect devices on startup
 def initialize_devices():
     """Initialize device IDs on module load."""
-    config_file = '.settings/device_config.json'
+    config_file = '.settings/devices.json'
     
-    # Load from config file if exists
+    # Check for frozen settings first
     if os.path.exists(config_file):
-        with open(config_file, 'r') as f:
-            config = json.load(f)
-        if config.get('keyboard_id') and config.get('mouse_id'):
+        config = json.load(open(config_file))
+        if config.get('frozen') and config.get('keyboard_id'):
             keyboard = config['keyboard_id']
             mouse = config['mouse_id']
+            print(f"[✓] Devices (frozen): keyboard={keyboard}, mouse={mouse}")
             return
     
     # Auto-detect devices by scanning hardware IDs
@@ -330,11 +343,12 @@ def initialize_devices():
 ```
 
 ### Configuration Storage
-Device settings are saved to `.settings/device_config.json`:
+Device settings are saved to `.settings/devices.json`:
 ```json
 {
   "keyboard_id": 1,
-  "mouse_id": 11
+  "mouse_id": 11,
+  "frozen": true
 }
 ```
 

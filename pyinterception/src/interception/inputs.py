@@ -180,7 +180,7 @@ def initialize_devices():
     Initialize keyboard and mouse device IDs.
     
     Priority:
-    1. Load saved values from .settings/devices.json (from previous recalibration)
+    1. If frozen=True in config, use saved values (skip auto-detect)
     2. HWID scan for devices
     3. Default to 1, 11
     """
@@ -197,10 +197,13 @@ def initialize_devices():
                 config = json.load(f)
             saved_keyboard = config.get('keyboard_id')
             saved_mouse = config.get('mouse_id')
-            if saved_keyboard is not None and saved_mouse is not None:
+            is_frozen = config.get('frozen', False)
+            
+            # If frozen, use saved values and skip auto-detect
+            if is_frozen and saved_keyboard is not None and saved_mouse is not None:
                 keyboard = int(saved_keyboard)
                 mouse = int(saved_mouse)
-                print(f"[~] Devices (saved): keyboard={keyboard}, mouse={mouse}")
+                print(f"[✓] Devices (frozen): keyboard={keyboard}, mouse={mouse}")
                 return
         except Exception:
             pass

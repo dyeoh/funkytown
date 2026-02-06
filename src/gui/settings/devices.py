@@ -29,11 +29,28 @@ def load_saved_devices():
     return {}
 
 
-def save_devices(keyboard_id: int, mouse_id: int):
+def save_devices(keyboard_id: int, mouse_id: int, frozen: bool = None):
     """Save device IDs for next startup."""
     os.makedirs(os.path.dirname(DEVICE_CONFIG_FILE), exist_ok=True)
+    # Preserve existing frozen state if not specified
+    existing = load_saved_devices()
+    if frozen is None:
+        frozen = existing.get('frozen', False)
     with open(DEVICE_CONFIG_FILE, 'w') as f:
-        json.dump({'keyboard_id': keyboard_id, 'mouse_id': mouse_id}, f)
+        json.dump({'keyboard_id': keyboard_id, 'mouse_id': mouse_id, 'frozen': frozen}, f)
+
+
+def is_frozen() -> bool:
+    """Check if device settings are frozen."""
+    return load_saved_devices().get('frozen', False)
+
+
+def set_frozen(frozen: bool):
+    """Set frozen state without changing device IDs."""
+    existing = load_saved_devices()
+    keyboard_id = existing.get('keyboard_id', 1)
+    mouse_id = existing.get('mouse_id', 11)
+    save_devices(keyboard_id, mouse_id, frozen=frozen)
 
 
 class DeviceSettings(LabelFrame):
@@ -175,7 +192,54 @@ class DeviceSettings(LabelFrame):
             fg=Theme.COLORS['text_secondary'],
             font=Theme.FONTS['small']
         )
-        self.status_label.pack(fill='x')
+        self.status_label.pack(fill='x', pady=(0, 10))
+        
+        # Freeze checkbox frame
+        freeze_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
+        freeze_frame.pack(fill='x', pady=(0, 5))
+        
+        self._frozen_var = tk.BooleanVar(value=is_frozen())
+        freeze_cb = tk.Checkbutton(
+            freeze_frame,
+            text='Freeze Settings',
+            variable=self._frozen_var,
+            command=self._toggle_freeze,
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            activebackground=Theme.COLORS['bg_secondary'],
+            activeforeground=Theme.COLORS['text'],
+            selectcolor=Theme.COLORS['bg_tertiary'],
+            font=Theme.FONTS['default']
+        )
+        freeze_cb.pack(side='left')
+        
+        # Reset to auto-detect button
+        self.reset_btn = tk.Button(
+            freeze_frame,
+            text='Reset to Auto-Detect',
+            command=self._reset_to_auto,
+            bg=Theme.COLORS['bg_tertiary'],
+            fg=Theme.COLORS['text'],
+            activebackground=Theme.COLORS['accent'],
+            activeforeground=Theme.COLORS['text'],
+            borderwidth=0,
+            padx=8,
+            pady=2,
+            font=Theme.FONTS['small']
+        )
+        self.reset_btn.pack(side='right')
+        
+        # Freeze description
+        freeze_desc = tk.Label(
+            container,
+            text='Freeze: Skip auto-detect, always use saved IDs. Uncheck to re-enable auto-detect.',
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text_secondary'],
+            font=Theme.FONTS['small'],
+            wraplength=300,
+            justify='left'
+        )
+        freeze_desc.pack(fill='x')
     
     def _check_driver_available(self) -> bool:
         """Check if Interception driver is available."""
@@ -250,3 +314,25 @@ class DeviceSettings(LabelFrame):
         
         thread = threading.Thread(target=detect, daemon=True)
         thread.start()
+    
+    def _toggle_freeze(self):
+        """Toggle frozen state for device settings."""
+        frozen = self._frozen_var.get()
+        set_frozen(frozen)
+        if frozen:
+            self.status_var.set('Settings frozen - will use saved IDs on restart')
+            print('[✓] Device settings frozen')
+        else:
+            self.status_var.set('Settings unfrozen - will auto-detect on restart')
+            print('[~] Device settings unfrozen (auto-detect enabled)')
+    
+    def _reset_to_auto(self):
+        """Reset to auto-detect mode by removing saved config."""
+        try:
+            if os.path.exists(DEVICE_CONFIG_FILE):
+                os.remove(DEVICE_CONFIG_FILE)
+            self._frozen_var.set(False)
+            self.status_var.set('Reset complete - will auto-detect on next restart')
+            print('[~] Device settings reset to auto-detect')
+        except Exception as e:
+            self.status_var.set(f'Reset failed: {e}')
