@@ -258,14 +258,16 @@ def rope_with_monitoring(
     if poll_interval is None:
         poll_interval = timing.get('position_update')  # ~0.03 at 1x, ~0.075 at 2.5x
     if min_start_delay is None:
-        min_start_delay = timing.get('input_registration') * 3  # ~0.15 at 1x, ~0.375 at 2.5x
+        # Keep start delay short - rope monitoring must begin quickly
+        # Long delays cause the rope to complete before checks even start
+        min_start_delay = timing.get('input_registration') * 2  # ~0.10 at 1x, ~0.25 at 2.5x
     if settle_time is None:
-        settle_time = timing.get('input_registration') * 3  # ~0.15 at 1x, ~0.375 at 2.5x
+        settle_time = timing.get('input_registration') * 2  # ~0.10 at 1x, ~0.25 at 2.5x
     
-    # Scale reach tolerance for VMs - widen the cancel window
-    # On slow systems, we need to cancel earlier to account for input delay
+    # Scale reach tolerance for VMs - widen the cancel window significantly
+    # On slow systems, input to cancel takes time, so cancel much earlier
     if timing.multiplier >= 1.5:
-        reach_tolerance = reach_tolerance * min(2.0, timing.multiplier)  # 0.015 -> 0.0375 at 2.5x
+        reach_tolerance = reach_tolerance * min(3.0, timing.multiplier * 1.5)  # 0.015 -> 0.056 at 2.5x
     
     # Start rope
     press(rope_key, 1, down_time=0.05)
