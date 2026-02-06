@@ -505,7 +505,8 @@ class Adjust(Command):
         
         # Poll while walking with velocity-based predictive stopping
         _VELOCITY_WINDOW = 8        # Sample window for velocity estimation (40ms)
-        _DECEL_TIME = 0.008         # Deceleration time after key release (reduced since we release immediately)
+        _DECEL_TIME = 0.012         # Deceleration time after key release (tuned for slight undershoot)
+        _STOP_MARGIN = 0.003        # Stop slightly before target to allow fine correction
         _STUCK_CHECK_INTERVAL = 50  # Check for stuck every 50 polls (250ms)
         _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
         
@@ -535,6 +536,7 @@ class Adjust(Command):
             
             # Velocity-based predictive stop: estimate where character will
             # end up after key release using measured velocity and decel time
+            # Add safety margin to stop slightly before target (fine correction can adjust)
             should_stop = False
             if len(velocity_samples) >= 3:
                 dt = velocity_samples[-1][0] - velocity_samples[0][0]
@@ -542,8 +544,11 @@ class Adjust(Command):
                 if dt > 0.001:
                     velocity = dx / dt  # units/sec (signed: negative=left, positive=right)
                     predicted_stop = current_x + velocity * _DECEL_TIME
-                    should_stop = (direction == 'left' and predicted_stop <= target_x) or \
-                                  (direction == 'right' and predicted_stop >= target_x)
+                    # Apply margin: stop before target to allow correction walk if needed
+                    if direction == 'left':
+                        should_stop = predicted_stop <= target_x + _STOP_MARGIN
+                    else:
+                        should_stop = predicted_stop >= target_x - _STOP_MARGIN
             else:
                 # Not enough velocity data yet - use simple position check
                 should_stop = (direction == 'left' and current_x <= target_x) or \
