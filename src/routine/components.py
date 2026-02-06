@@ -676,7 +676,8 @@ class Adjust(Command):
                 
                 # X adjustment threshold: stricter when Y also needs adjustment
                 # This ensures X is precisely positioned BEFORE rope (reduces post-rope X correction)
-                x_threshold = settings.adjust_tolerance * 0.5 if y_needs_adjust else settings.adjust_tolerance
+                # Use 0.75× tolerance (was 0.5×) to avoid oscillation on systems with discrete movement
+                x_threshold = settings.adjust_tolerance * 0.75 if y_needs_adjust else settings.adjust_tolerance
                 x_needs_adjust = abs(d_x) > x_threshold
                 x_direction = 'left' if d_x < 0 else 'right'
                 
@@ -748,8 +749,16 @@ class Adjust(Command):
                         if abs(d_x) < settings.adjust_tolerance * 2:
                             direction_reversals += 1
                             if direction_reversals >= 2:
-                                self._log(f"  ⊘ Oscillation detected ({direction_reversals} reversals), accepting position (error {abs(d_x):.4f})")
-                                break
+                                self._log(f"  ⊘ Oscillation detected ({direction_reversals} reversals), accepting X position (error {abs(d_x):.4f})")
+                                # If Y still needs adjustment, proceed to rope instead of breaking
+                                if y_needs_adjust:
+                                    self._log(f"  → Proceeding to Y adjustment despite X oscillation")
+                                    x_needs_adjust = False  # Force Y adjustment on next iteration
+                                    direction_reversals = 0
+                                    last_walk_direction = None
+                                    continue
+                                else:
+                                    break
                             else:
                                 self._log(f"  → Correction walk allowed (reversal {direction_reversals}/2, error {abs(d_x):.4f})")
                     else:
