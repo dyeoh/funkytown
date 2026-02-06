@@ -29,7 +29,8 @@ This document describes the movement system improvements made to Auto Maple, inc
 12. [Zero-Movement Deadlock & Rune Positioning Fixes](#12-zero-movement-deadlock--rune-positioning-fixes)
 13. [Velocity-Based Predictive Walking & Y Movement Threshold](#13-velocity-based-predictive-walking--y-movement-threshold)
 14. [Character Stabilization & Manual Rope Removal](#14-character-stabilization--manual-rope-removal)
-14. [Rope Monitoring Improvements for Short Platform Gaps](#14-rope-monitoring-improvements-for-short-platform-gaps)
+15. [Rope Monitoring Improvements for Short Platform Gaps](#15-rope-monitoring-improvements-for-short-platform-gaps)
+16. [Precision Walking & Overshoot Prevention](#16-precision-walking--overshoot-prevention)
 
 ---
 
@@ -1304,6 +1305,89 @@ For creating new routines, the pattern is:
 
 ---
 
+## 16. Precision Walking & Overshoot Prevention
+
+### Problem
+
+Session logs revealed systematic overshoot during position adjustment:
+
+1. **Key not released on stop**: When velocity prediction triggered `should_stop`, the walk loop would `break` but the direction key stayed held. The 12ms post-loop sleep caused continued movement, resulting in ~0.006 overshoot per walk (1 minimap pixel).
+
+2. **False oscillation detection**: The oscillation check triggered on the FIRST direction reversal when error < 0.010. Since typical overshoot was ~0.006, nearly every walk triggered oscillation on the very next step, preventing fine correction.
+
+3. **Rune positioning failure**: The combined effect meant character would stop ~0.017-0.019 away from target (3 pixels), causing rune solver to fail on first attempt due to being out of interact range.
+
+### Root Cause Analysis
+
+From session.log analysis:
+```
+[Adjust] Walk left: 0.2651 → 0.2289 (overshoot 0.0060)
+[Adjust] ⊘ Oscillation detected, accepting position (error 0.0060 < 0.0100)
+[Adjust] ✗ Final: (0.229, 0.337), Error: 0.0190
+```
+
+The position DRIFTED 0.012 AFTER the walk "stopped" because the key was still held. The velocity prediction's `predicted_stop` calculation was undermined by the key staying down.
+
+### Solution
+
+#### A. Immediate Key Release on Stop
+
+Release direction key BEFORE breaking out of the walk loop:
+
+```python
+if should_stop:
+    # Release key immediately to stop momentum - prevents overshoot
+    # Direction reversal doesn't trigger dash, so releasing is safe
+    self._release_direction()
+    break
+```
+
+User confirmed that "dash only triggers when the same directional key is pressed in quick succession" — meaning direction REVERSAL (left→right) is safe, so we can release the key freely.
+
+#### B. Allow Correction Walks
+
+Changed oscillation detection to require 2+ consecutive reversals before triggering exit:
+
+```python
+if last_walk_direction is not None and direction != last_walk_direction:
+    if abs(d_x) < settings.adjust_tolerance * 2:
+        direction_reversals += 1
+        if direction_reversals >= 2:
+            self._log(f"  ⊘ Oscillation detected ({direction_reversals} reversals)")
+            break
+        else:
+            self._log(f"  → Correction walk allowed (reversal {direction_reversals}/2)")
+else:
+    direction_reversals = 0  # Reset if not a reversal
+```
+
+This allows the character to walk back 1 pixel to correct overshoots — since direction reversal doesn't trigger dash, it's safe.
+
+#### C. Tuned Timing Parameters
+
+- Reduced `_DECEL_TIME` from 0.018 to 0.008 (key now releases immediately, so actual deceleration is shorter)
+- Reduced post-loop sleep from 0.012 to 0.008 (key already released, just need position update)
+
+### Expected Behavior
+
+**Before**: 
+- Walk overshoots by ~0.006
+- Oscillation triggers on first reversal
+- Final error: ~0.017-0.019 (3 pixels from target)
+- Rune fails on first attempt
+
+**After**:
+- Key releases on stop, minimal momentum overshoot
+- One correction walk allowed if needed
+- Final error: ≤0.005 (within tolerance)
+- Rune succeeds on first attempt
+
+### Files Changed
+
+- `src/routine/components.py` — key release on stop, oscillation reversal counting, timing tuning
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1324,3 +1408,4 @@ These improvements result in:
 - **Reliable short-distance rope** with direction-aware stopped detection and adaptive polling
 - **Character stabilization** before Adjust reads position (prevents mid-air reads)
 - **Unified rope system** — all rope transitions handled by `rope_with_monitoring()` via Adjust, manual rope commands removed
+- **Precision walking** — immediate key release prevents overshoot, correction walks allowed

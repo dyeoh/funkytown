@@ -505,7 +505,7 @@ class Adjust(Command):
         
         # Poll while walking with velocity-based predictive stopping
         _VELOCITY_WINDOW = 8        # Sample window for velocity estimation (40ms)
-        _DECEL_TIME = 0.018         # Estimated stopping time after key release (seconds)
+        _DECEL_TIME = 0.008         # Deceleration time after key release (reduced since we release immediately)
         _STUCK_CHECK_INTERVAL = 50  # Check for stuck every 50 polls (250ms)
         _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
         
@@ -549,6 +549,9 @@ class Adjust(Command):
                 should_stop = (direction == 'left' and current_x <= target_x) or \
                               (direction == 'right' and current_x >= target_x)
             if should_stop:
+                # Release key immediately to stop momentum - prevents overshoot
+                # Direction reversal doesn't trigger dash, so releasing is safe
+                self._release_direction()
                 break
             
             # Zero-movement detection: if character hasn't moved after 250ms, try re-tap
@@ -569,7 +572,8 @@ class Adjust(Command):
                         self._log(f"  ✗ Still stuck after re-tap, aborting walk")
                         break
         
-        time.sleep(0.012)
+        # Brief pause for position to update (key already released on should_stop)
+        time.sleep(0.008)
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
@@ -643,6 +647,7 @@ class Adjust(Command):
         
         # Track previous walk direction to detect oscillation
         last_walk_direction = None
+        direction_reversals = 0  # Count consecutive reversals at low error
         
         # Track consecutive stuck walks to break out of deadlocks
         consecutive_stuck = 0
@@ -717,12 +722,19 @@ class Adjust(Command):
                 elif x_needs_adjust:
                     direction = x_direction
                     
-                    # Oscillation detection: if about to reverse direction and error is acceptable, stop
-                    # This prevents left→right→left oscillation when minimum step > remaining distance
+                    # Oscillation detection: allow one correction walk after overshoot
+                    # Direction reversal doesn't trigger dash, so correction is safe
+                    # Only abort after 2+ reversals at low error (true oscillation)
                     if last_walk_direction is not None and direction != last_walk_direction:
                         if abs(d_x) < settings.adjust_tolerance * 2:
-                            self._log(f"  ⊘ Oscillation detected, accepting position (error {abs(d_x):.4f} < {settings.adjust_tolerance * 2:.4f})")
-                            break
+                            direction_reversals += 1
+                            if direction_reversals >= 2:
+                                self._log(f"  ⊘ Oscillation detected ({direction_reversals} reversals), accepting position (error {abs(d_x):.4f})")
+                                break
+                            else:
+                                self._log(f"  → Correction walk allowed (reversal {direction_reversals}/2, error {abs(d_x):.4f})")
+                    else:
+                        direction_reversals = 0  # Reset if not a reversal
                     
                     walk_result = self._micro_walk(direction, self.target[0])
                     counter -= 1
