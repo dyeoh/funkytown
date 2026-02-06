@@ -556,29 +556,23 @@ class Adjust(Command):
                 d_x = self.target[0] - config.player_pos[0]
                 d_y = self.target[1] - config.player_pos[1]
                 
-                # PRIORITY 1: Always adjust X (horizontal) first before vertical
-                # This ensures we walk to the rune's X position before using rope/teleport
-                if abs(d_x) > threshold:
-                    # Skip walk if we're already within a tight tolerance (within 0.01)
-                    # This prevents unnecessary walks that might push off edges
-                    if abs(d_x) < 0.010:
-                        if not tight_tolerance_warned:
-                            print(f"  X within tight tolerance ({abs(d_x):.4f} < 0.010), waiting for Y")
-                            tight_tolerance_warned = True
+                # Decide if X needs adjustment (use tight tolerance to avoid micro-corrections)
+                x_needs_adjust = abs(d_x) > 0.010  # Use tight tolerance
+                
+                # PRIORITY 1: Adjust X (horizontal) first before vertical
+                if x_needs_adjust:
+                    tight_tolerance_warned = False
+                    direction = 'left' if d_x < 0 else 'right'
+                    hit_edge = self._micro_walk(direction, self.target[0])
+                    counter -= 1
+                    
+                    if hit_edge:
+                        edge_hits += 1
+                        if edge_hits >= 3:
+                            print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
+                            break
                     else:
-                        tight_tolerance_warned = False  # Reset if we walk again
-                        direction = 'left' if d_x < 0 else 'right'
-                        hit_edge = self._micro_walk(direction, self.target[0])
-                        counter -= 1
-                        
-                        if hit_edge:
-                            edge_hits += 1
-                            # If we hit 3+ edges, abort - the target is likely unreachable from this direction
-                            if edge_hits >= 3:
-                                print(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
-                                break
-                        else:
-                            edge_hits = 0  # Reset on successful walk
+                        edge_hits = 0  # Reset on successful walk
                 # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
                 elif abs(d_y) > threshold:
                     # Release direction before vertical movement
