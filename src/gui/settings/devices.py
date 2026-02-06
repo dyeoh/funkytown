@@ -48,8 +48,15 @@ def is_frozen() -> bool:
 def set_frozen(frozen: bool):
     """Set frozen state without changing device IDs."""
     existing = load_saved_devices()
-    keyboard_id = existing.get('keyboard_id', 1)
-    mouse_id = existing.get('mouse_id', 11)
+    # When freezing, prefer current interception device IDs over stale/default values
+    try:
+        import interception
+        keyboard_id = interception.inputs.keyboard
+        mouse_id = interception.inputs.mouse
+    except Exception:
+        # Fallback to existing saved or defaults if interception unavailable
+        keyboard_id = existing.get('keyboard_id', 1)
+        mouse_id = existing.get('mouse_id', 11)
     save_devices(keyboard_id, mouse_id, frozen=frozen)
 
 
