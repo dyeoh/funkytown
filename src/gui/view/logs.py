@@ -5,12 +5,35 @@ This tab displays all Python print statements and logging output
 in a scrollable text area within the GUI instead of a separate terminal.
 """
 
+import os
+import json
 import sys
 import tkinter as tk
 from tkinter import ttk
 from src.gui.interfaces import Tab, LabelFrame
 from src.gui.theme import Theme
 from src.common import config
+
+
+DEBUG_SETTINGS_FILE = '.settings/debug.json'
+
+
+def _load_debug_settings() -> dict:
+    """Load saved debug settings from disk."""
+    try:
+        if os.path.exists(DEBUG_SETTINGS_FILE):
+            with open(DEBUG_SETTINGS_FILE, 'r') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
+
+
+def _save_debug_settings(settings: dict) -> None:
+    """Save debug settings to disk."""
+    os.makedirs(os.path.dirname(DEBUG_SETTINGS_FILE), exist_ok=True)
+    with open(DEBUG_SETTINGS_FILE, 'w') as f:
+        json.dump(settings, f)
 
 
 # Global buffer to capture early logs before GUI is ready
@@ -169,6 +192,10 @@ class Logs(Tab):
         btn_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
         btn_frame.grid(row=1, column=0, sticky='ew', padx=5, pady=(0, 5))
         
+        # Load saved debug state
+        saved = _load_debug_settings()
+        config.debug_adjust = saved.get('debug_adjust', False)
+        
         # Debug checkbox (left side)
         self._debug_var = tk.BooleanVar(value=config.debug_adjust)
         debug_cb = tk.Checkbutton(
@@ -237,8 +264,9 @@ class Logs(Tab):
         self.log_text.config(state='disabled')
     
     def _toggle_debug(self):
-        """Toggle debug_adjust flag in config."""
+        """Toggle debug_adjust flag in config and save preference."""
         config.debug_adjust = self._debug_var.get()
+        _save_debug_settings({'debug_adjust': config.debug_adjust})
         status = 'enabled' if config.debug_adjust else 'disabled'
         print(f"[Debug] Adjust debug logging {status}")
     
