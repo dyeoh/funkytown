@@ -31,6 +31,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 14. [Character Stabilization & Manual Rope Removal](#14-character-stabilization--manual-rope-removal)
 15. [Rope Monitoring Improvements for Short Platform Gaps](#15-rope-monitoring-improvements-for-short-platform-gaps)
 16. [Precision Walking & Overshoot Prevention](#16-precision-walking--overshoot-prevention)
+17. [Flash Jump Braking & Rope Cancel Fix](#17-flash-jump-braking--rope-cancel-fix)
 
 ---
 
@@ -1365,8 +1366,9 @@ This allows the character to walk back 1 pixel to correct overshoots — since d
 
 #### C. Tuned Timing Parameters
 
-- Reduced `_DECEL_TIME` from 0.018 to 0.008 (key now releases immediately, so actual deceleration is shorter)
-- Reduced post-loop sleep from 0.012 to 0.008 (key already released, just need position update)
+- Added `_STOP_MARGIN = 0.003` to stop slightly before target (allows correction if needed)
+- Increased `_DECEL_TIME` to 0.012 for better momentum prediction
+- Reduced post-loop sleep from 0.012 to 0.008 (key already released)
 
 ### Expected Behavior
 
@@ -1385,6 +1387,80 @@ This allows the character to walk back 1 pixel to correct overshoots — since d
 ### Files Changed
 
 - `src/routine/components.py` — key release on stop, oscillation reversal counting, timing tuning
+
+---
+
+## 17. Flash Jump Braking & Rope Cancel Fix
+
+### Problem
+
+Two issues caused characters to fall off platform edges:
+
+1. **Flash jump momentum**: After flash jumping near a platform edge, the character would slide off due to residual momentum before Adjust could correct position.
+
+2. **Rope cancel triggering flash jump**: Using `Key.JUMP` (space) to cancel rope would trigger a flash jump on landing, propelling the character off narrow platforms.
+
+### Solution
+
+#### A. Flash Jump Braking
+
+Added `brake_after_flash` option to `MovementConfig` that holds the opposite direction key briefly after flash jumping to decelerate mid-air:
+
+```python
+@dataclass
+class MovementConfig:
+    # Flash jump-specific
+    brake_after_flash: bool = True      # Hold opposite direction after flash
+    brake_duration: float = 0.12        # How long to hold brake (seconds)
+```
+
+Implementation in `_flash_jump_step()`:
+```python
+# After flash jump presses
+if movement_config.brake_after_flash:
+    opposite = 'right' if direction == 'left' else 'left'
+    key_down(opposite)
+    time.sleep(movement_config.brake_duration)
+    key_up(opposite)
+```
+
+The brake is applied while still in the air, which counters momentum before landing.
+
+#### B. Rope Cancel Key Fix
+
+Changed rope cancel from `Key.JUMP` to `Key.ROPE` in all 12 command books:
+
+```python
+# Before (triggered flash jump on landing)
+rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
+
+# After (clean cancel, no movement triggered)
+rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.ROPE)
+```
+
+Pressing the rope key again cleanly cancels the rope without triggering any movement abilities.
+
+#### C. Increased Walk Threshold
+
+Raised `walk_threshold` from 0.6 to 0.75 for flash jump classes, meaning the character walks for distances up to ~0.11 instead of ~0.09. This reduces flash jump usage for medium distances where walking is safer near platform edges.
+
+### Configuration
+
+Default in `FLASH_JUMP_CONFIG`:
+```python
+FLASH_JUMP_CONFIG = MovementConfig(
+    skill_distance=0.15,
+    walk_threshold=0.75,        # Walk more often near edges
+    brake_after_flash=True,
+    brake_duration=0.12,
+    ...
+)
+```
+
+### Files Changed
+
+- `src/common/movement.py` — brake after flash, walk threshold tuning
+- 12 command books — rope cancel key changed to `Key.ROPE`
 
 ---
 
@@ -1409,3 +1485,6 @@ These improvements result in:
 - **Character stabilization** before Adjust reads position (prevents mid-air reads)
 - **Unified rope system** — all rope transitions handled by `rope_with_monitoring()` via Adjust, manual rope commands removed
 - **Precision walking** — immediate key release prevents overshoot, correction walks allowed
+- **Flash jump braking** — holds opposite direction mid-air to prevent sliding off platform edges
+- **Safe rope cancellation** — uses rope key instead of jump to avoid triggering flash jump
+
