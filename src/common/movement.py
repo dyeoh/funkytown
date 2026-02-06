@@ -132,7 +132,7 @@ def rope_with_monitoring(
     poll_interval: float = 0.05,
     min_start_delay: float = 0.15,
     stopped_threshold: float = 0.002,
-    settle_time: float = 0.1,
+    settle_time: float = 0.15,
     fallback_sleep: float = None
 ) -> bool:
     """
@@ -221,10 +221,14 @@ def rope_with_monitoring(
             if abs(land_curr_y - land_prev_y) < stopped_threshold:
                 stable_count += 1
                 if stable_count >= STABLE_REQUIRED:
+                    # Wait settle time after detecting stable landing
+                    time.sleep(settle_time)
                     return  # Landed
             else:
                 stable_count = 0
             land_prev_y = land_curr_y
+        # Timeout waiting for landing - wait settle time anyway
+        time.sleep(settle_time)
     
     while time.time() - start_time < max_rope_time:
         current_y = cfg.player_pos[1]
@@ -254,6 +258,8 @@ def rope_with_monitoring(
         time.sleep(poll_interval)
     
     # Timeout - rope completed without reaching target
+    # Still wait settle time to ensure stable before next action
+    time.sleep(settle_time)
     return False
 
 
