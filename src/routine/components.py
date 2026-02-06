@@ -366,7 +366,11 @@ class Adjust(Command):
         """
         Smooth walking with real-time edge detection and momentum compensation.
         
-        Uses a probe step first to detect immediate edges before committing.
+        Uses distance-based behavior:
+        - Long distance (>0.06): Fast continuous walk, skip probes for speed
+        - Medium distance (0.03-0.06): Standard walk with probes
+        - Short distance (<0.03): Fine-tuning with small cautious steps
+        
         For classes with double-tap dash, set _skip_walk_probes = True to skip probes.
         
         Returns:
@@ -377,16 +381,25 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
+        # Distance thresholds for walk behavior
+        LONG_DISTANCE = 0.06    # Skip probes, walk fast
+        SHORT_DISTANCE = 0.03   # Fine-tune with small steps
+        
         # Edge detection threshold - sensitive enough to catch platform edges
         # but not so sensitive it triggers on normal position updates
         EDGE_Y_THRESHOLD = 0.020
         
         # For classes with double-tap dash, skip probes and go directly to continuous walk
-        if self._skip_walk_probes:
+        # Also skip probes for long distances - faster movement, will probe when closer
+        skip_probes = self._skip_walk_probes or distance > LONG_DISTANCE
+        
+        if skip_probes:
             walk_start_x = start_x
             walk_start_y = start_y
             # Ensure direction key is held (managed by main loop)
             self._update_direction(direction)
+            if distance > LONG_DISTANCE and not self._skip_walk_probes:
+                pass  # Silent fast walk for long distances
         else:
             # ============================================================
             # SAFETY CHECK: Detect if we're already at platform edge
@@ -441,10 +454,13 @@ class Adjust(Command):
         # MAIN WALK: Continue toward target
         # ============================================================
         
+        remaining = abs(target_x - walk_start_x)
+        
         # Be more conservative if we've hit edges before
+        # Scale cautious limit based on distance - allows faster movement for longer distances
         if Adjust._edge_hit_count > 0:
-            max_distance = 0.02
-            remaining = abs(target_x - walk_start_x)
+            # Base cautious limit scales with remaining distance (min 0.025, max 0.06)
+            max_distance = min(0.06, max(0.025, remaining * 0.5))
             if remaining > max_distance:
                 if direction == 'left':
                     target_x = walk_start_x - max_distance
@@ -452,9 +468,16 @@ class Adjust(Command):
                     target_x = walk_start_x + max_distance
                 print(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Anticipation buffer for momentum - increased to give more stopping margin
-        # This helps prevent overshooting which can trigger dash on direction change
-        ANTICIPATION = 0.005
+        # Anticipation buffer scales with distance:
+        # - Long distance: larger buffer (0.010) for safe stopping
+        # - Short distance: smaller buffer (0.003) for precision
+        if remaining > LONG_DISTANCE:
+            ANTICIPATION = 0.010
+        elif remaining > SHORT_DISTANCE:
+            ANTICIPATION = 0.005
+        else:
+            ANTICIPATION = 0.003
+            
         if direction == 'left':
             stop_target = target_x + ANTICIPATION
         else:

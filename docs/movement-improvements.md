@@ -1,7 +1,7 @@
 # Movement System Improvements
 
 **Date:** February 5, 2026  
-**Last Updated:** February 5, 2026  
+**Last Updated:** February 6, 2026  
 **Branch:** `feature/adaptive-timing`
 
 ## Overview
@@ -24,7 +24,8 @@ This document describes the movement system improvements made to Auto Maple, inc
    - 9.1 [Continuous Direction Hold](#91-continuous-direction-hold-solution-c)
    - 9.2 [Rope Connect Optimization](#92-rope-connect-optimization)
    - 9.3 [Tight Tolerance Deadlock Fix](#93-tight-tolerance-deadlock-fix)
-10. [Files Changed](#10-files-changed)
+10. [Distance-Based Smooth Movement](#10-distance-based-smooth-movement)
+11. [Files Changed](#11-files-changed)
 
 ---
 
@@ -352,7 +353,7 @@ with open(path, 'wb') as file:
 
 ---
 
-## 10. Files Changed
+## 11. Files Changed
 
 ### New Files
 | File | Description |
@@ -732,11 +733,83 @@ Removed unused `tight_tolerance_warned` variable that was left over from the ori
 
 ---
 
+## 10. Distance-Based Smooth Movement
+
+### Problem
+
+The Adjust class was stuttering during position adjustment because:
+1. It used fixed-size small steps regardless of distance to target
+2. After edge hits, cautious mode limited walks to 0.020 (very small)
+3. No distance-based scaling - far targets took many tiny steps
+
+Example of stuttering behavior:
+```
+[Adjust] Target: (0.161, 0.409), Current: (0.145, 0.280)
+  ⚠ Edge detected! Y fell from 0.2742 to 0.3011 (hit #1)
+  (Cautious mode: limiting walk to 0.020)  ← Tiny steps!
+  (Cautious mode: limiting walk to 0.020)
+  Walk right: 0.043 → 0.064 (moved 0.021)
+  Walk right: 0.064 → 0.086 (moved 0.021)
+  ... 8 steps for a 0.12 distance
+```
+
+### Solution
+
+Implemented distance-based walk behavior in `Adjust._micro_walk()`:
+
+| Distance | Behavior | Anticipation | Probes |
+|----------|----------|--------------|--------|
+| Long (>0.06) | Fast continuous walk | 0.010 | Skipped |
+| Medium (0.03-0.06) | Standard walk | 0.005 | Active |
+| Short (<0.03) | Fine-tune precision | 0.003 | Active |
+
+### Key Changes
+
+**1. Skip probes for long distances:**
+```python
+# Skip probes for fast movement on long distances
+skip_probes = self._skip_walk_probes or distance > LONG_DISTANCE
+```
+
+**2. Scaled cautious mode:**
+```python
+# Scale cautious limit with distance (min 0.025, max 0.06)
+max_distance = min(0.06, max(0.025, remaining * 0.5))
+```
+
+Old: Fixed 0.020 limit → Stuttering  
+New: Scales 0.025-0.06 based on remaining distance → Smoother
+
+**3. Distance-based anticipation buffer:**
+```python
+if remaining > LONG_DISTANCE:
+    ANTICIPATION = 0.010  # Safe stopping margin
+elif remaining > SHORT_DISTANCE:
+    ANTICIPATION = 0.005  # Standard
+else:
+    ANTICIPATION = 0.003  # Precision
+```
+
+### Behavior Comparison
+
+| Scenario | OLD Behavior | NEW Behavior |
+|----------|--------------|---------------|
+| 0.12 distance | 8 steps × 0.02 | 2 steps × 0.06 |
+| Edge hit + 0.08 remaining | 4 steps × 0.02 | 2 steps × 0.04 |
+| Fine-tune 0.02 | 1 step (probed) | 1 step (probed) |
+
+### Files Changed
+
+- `src/routine/components.py` - Distance-based behavior in `_micro_walk()`
+
+---
+
 ## Summary
 
 These improvements result in:
 - **~300 lines of duplicated code removed** from command books
 - **More human-like movement** with hybrid walking
+- **Smoother distance-based adjustment** with scaled walk behavior
 - **Better accuracy** at platform edges and runes
 - **Reliable rune landing** with stabilization checks
 - **Easier maintenance** with centralized movement logic
