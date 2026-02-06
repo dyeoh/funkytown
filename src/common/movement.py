@@ -292,8 +292,11 @@ def _teleport_step(direction: str, target: tuple, skill_key: str, movement_confi
     # HORIZONTAL MOVEMENT
     if direction in ['left', 'right']:
         if _should_walk(abs(d_x), movement_config):
-            # Short distance - just walk
+            # Short distance - walk by holding direction key
+            key_down(direction)
             time.sleep(movement_config.walk_delay)
+            key_up(direction)
+            time.sleep(0.05)  # Brief settle time
         else:
             # Use teleport
             key_down(direction)
@@ -354,8 +357,11 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
     # HORIZONTAL MOVEMENT
     if direction in ['left', 'right']:
         if _should_walk(abs(d_x), movement_config):
-            # Short distance - just walk
+            # Short distance - walk by holding direction key
+            key_down(direction)
             time.sleep(movement_config.walk_delay)
+            key_up(direction)
+            time.sleep(0.05)  # Brief settle time
         else:
             # Apply stage fright randomization
             _apply_stage_fright(movement_config)
@@ -458,7 +464,11 @@ def create_step_function(
             _flash_jump_step(direction, target, skill_key, jump_key, movement_config)
         elif movement_type == MovementType.ROPE_ONLY:
             # Just walk - no horizontal skill
-            time.sleep(movement_config.walk_delay)
+            if direction in ['left', 'right']:
+                key_down(direction)
+                time.sleep(movement_config.walk_delay)
+                key_up(direction)
+                time.sleep(0.05)
     
     return step
 
