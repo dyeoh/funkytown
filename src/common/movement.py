@@ -204,10 +204,10 @@ def rope_with_monitoring(
     cancel_key: str = 'space',
     max_rope_time: float = 2.0,
     reach_tolerance: float = 0.015,
-    poll_interval: float = 0.05,
-    min_start_delay: float = 0.15,
+    poll_interval: float = None,
+    min_start_delay: float = None,
     stopped_threshold: float = 0.002,
-    settle_time: float = 0.15,
+    settle_time: float = None,
     fallback_sleep: float = None
 ) -> bool:
     """
@@ -222,10 +222,10 @@ def rope_with_monitoring(
         cancel_key: Key to press to cancel rope (default: 'space' for jump)
         max_rope_time: Maximum time to wait for rope (safety timeout)
         reach_tolerance: How close to target before cancelling (lower Y = higher)
-        poll_interval: How often to check position (seconds)
-        min_start_delay: Minimum delay before checking position (let rope start)
+        poll_interval: How often to check position (adaptive if None)
+        min_start_delay: Minimum delay before checking position (adaptive if None)
         stopped_threshold: Y movement threshold to detect "stopped moving"
-        settle_time: Time to wait after reaching target/landing
+        settle_time: Time to wait after reaching target/landing (adaptive if None)
         fallback_sleep: Sleep duration when target_y is None. If None, uses
                        adaptive timing via t.sleep_after_rope()
     
@@ -250,7 +250,22 @@ def rope_with_monitoring(
         - Jump is the most reliable cancel method for most classes
         - Some classes may prefer teleport or another skill to cancel
         - Stopped detection catches landing on intermediate platforms
+        - All timing parameters scale with performance profile for VM compatibility
     """
+    # Adaptive defaults based on timing profile
+    # On VMs, we need to widen the cancel window since input is delayed
+    if poll_interval is None:
+        poll_interval = timing.get('position_update')  # ~0.03 at 1x, ~0.075 at 2.5x
+    if min_start_delay is None:
+        min_start_delay = timing.get('input_registration') * 3  # ~0.15 at 1x, ~0.375 at 2.5x
+    if settle_time is None:
+        settle_time = timing.get('input_registration') * 3  # ~0.15 at 1x, ~0.375 at 2.5x
+    
+    # Scale reach tolerance for VMs - widen the cancel window
+    # On slow systems, we need to cancel earlier to account for input delay
+    if timing.multiplier >= 1.5:
+        reach_tolerance = reach_tolerance * min(2.0, timing.multiplier)  # 0.015 -> 0.0375 at 2.5x
+    
     # Start rope
     press(rope_key, 1, down_time=0.05)
     
@@ -272,8 +287,9 @@ def rope_with_monitoring(
     # --- Adaptive parameters for short vs long distances ---
     # Short platform gaps (< 0.12) need faster polling to catch the target window
     # and longer minimum time before stopped detection can fire
+    base_fast_poll = timing.get('position_update') * 0.8  # ~0.024 at 1x, ~0.06 at 2.5x
     if y_distance < 0.12:
-        poll_interval = min(poll_interval, 0.025)
+        poll_interval = min(poll_interval, base_fast_poll)
         # Widen cancel window slightly to compensate for fast rope traversal
         reach_tolerance = max(reach_tolerance, y_distance * 0.25)
     
@@ -283,7 +299,7 @@ def rope_with_monitoring(
     
     # Minimum elapsed time before stopped detection is allowed
     # Scales with distance: short distances need more time to ensure rope completes
-    min_stopped_time = min_start_delay + max(0.10, y_distance * 2.0)
+    min_stopped_time = min_start_delay + max(0.10 * timing.multiplier, y_distance * 2.0)
     
     # Wait minimum time for rope to start moving
     time.sleep(min_start_delay)
@@ -294,7 +310,8 @@ def rope_with_monitoring(
     STOPPED_REQUIRED = 3  # Require 3 consecutive stable polls (was 2)
     
     # Platform tolerance for verifying stopped position is near target
-    NEAR_TARGET_TOLERANCE = 0.035
+    # Scale with timing multiplier for VM compatibility
+    NEAR_TARGET_TOLERANCE = 0.035 * min(2.0, timing.multiplier) if timing.multiplier >= 1.5 else 0.035
     
     while time.time() - start_time < max_rope_time:
         current_y = config.player_pos[1]
