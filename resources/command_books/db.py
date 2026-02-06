@@ -236,9 +236,8 @@ class SolJanus(Command):
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+        if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
+            press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
             t.sleep_normal()
             self.cd = now
 

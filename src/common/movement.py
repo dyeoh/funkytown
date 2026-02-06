@@ -291,28 +291,32 @@ def rope_with_monitoring(
     base_fast_poll = timing.get('position_update') * 0.5  # ~0.015 at 1x, ~0.0225 at 1.5x
     
     # TIME-BASED EARLY CANCEL: For short ropes, position polling may be too slow/stale
-    # Rope travels ~0.4-0.6 units/sec. Use time-based cancel as backup.
-    ROPE_SPEED = 0.5  # Approximate rope speed in units/sec
+    # Rope travels ~0.6 units/sec. Use time-based cancel as backup.
+    # On VMs, input lag means key release takes longer to register, so cancel EARLIER.
+    ROPE_SPEED = 0.6  # Approximate rope speed in units/sec (slightly fast estimate)
     time_based_cancel = None
     
     if y_distance < 0.08:
         # VERY SHORT rope (<0.08): Position polling often misses the window
         # Calculate when to cancel based on estimated rope speed
-        # Cancel when ~50% of distance covered to account for momentum after cancel
+        # Cancel early to account for momentum + input lag after cancel
+        # DIVIDE by multiplier: VMs need earlier cancel to compensate for key release lag
         estimated_rope_time = y_distance / ROPE_SPEED
-        time_based_cancel = estimated_rope_time * 0.5 * timing.multiplier  # ~0.06s for 0.06 distance at 1.5x
+        cancel_pct = 0.35 / timing.multiplier  # ~23% at 1.5x (very aggressive)
+        time_based_cancel = estimated_rope_time * cancel_pct
         
         poll_interval = min(poll_interval, base_fast_poll)
         reach_tolerance = max(reach_tolerance, y_distance * 0.7)  # 70% window
-        min_start_delay = 0.02 + timing.multiplier * 0.005  # ~0.0275s at 1.5x (very fast start)
+        min_start_delay = 0.015 + timing.multiplier * 0.003  # ~0.02s at 1.5x (minimal delay)
     elif y_distance < 0.12:
         # SHORT rope: Still need fast response
         estimated_rope_time = y_distance / ROPE_SPEED
-        time_based_cancel = estimated_rope_time * 0.6 * timing.multiplier
+        cancel_pct = 0.45 / timing.multiplier  # ~30% at 1.5x
+        time_based_cancel = estimated_rope_time * cancel_pct
         
         poll_interval = min(poll_interval, base_fast_poll)
         reach_tolerance = max(reach_tolerance, y_distance * 0.5)
-        min_start_delay = min(min_start_delay, 0.03 + timing.multiplier * 0.01)  # ~0.045s at 1.5x
+        min_start_delay = min(min_start_delay, 0.02 + timing.multiplier * 0.005)  # ~0.0275s at 1.5x
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
     # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops
