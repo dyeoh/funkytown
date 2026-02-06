@@ -1,7 +1,9 @@
 @echo off
 REM Auto Maple - VM Mode
-REM Use this script when running in a virtual machine for better input timing
+REM Use low_end profile with custom multiplier for VM
+REM Adjust TIMING_MULTIPLIER as needed: 1.5=medium, 2.0=balanced, 2.5=slow, 3.5=very slow
 
-set PERFORMANCE_PROFILE=vm
-echo [*] Running with VM performance profile (3.5x timing multiplier)
+set PERFORMANCE_PROFILE=low_end
+set TIMING_MULTIPLIER=2.0
+echo [*] Running with custom timing multiplier: 2.0x
 python main.py

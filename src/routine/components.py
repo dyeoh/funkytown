@@ -360,20 +360,24 @@ class Adjust(Command):
             time.sleep(poll_interval)
         return False
 
-    def _wait_for_y_stable(self, max_checks: int = 10, poll_interval: float = 0.05, 
+    def _wait_for_y_stable(self, max_checks: int = 10, poll_interval: float = None, 
                            threshold: float = 0.002, required_stable: int = 2) -> bool:
         """
         Wait for Y position to stabilize (character has landed).
         
         Args:
             max_checks: Maximum number of position checks
-            poll_interval: Time between checks (seconds)
+            poll_interval: Time between checks (seconds), defaults to adaptive timing
             threshold: Y movement threshold to consider "stable"
             required_stable: Number of consecutive stable checks required
         
         Returns:
             True if stable, False if timed out still moving
         """
+        # Scale poll interval with timing multiplier for VMs
+        if poll_interval is None:
+            poll_interval = timing.get('position_update') * 1.5  # ~0.05 at 1x, ~0.125 at 2.5x
+        
         stable_count = 0
         for _ in range(max_checks):
             prev_y = config.player_pos[1]
@@ -382,8 +386,8 @@ class Adjust(Command):
             if abs(curr_y - prev_y) < threshold:
                 stable_count += 1
                 if stable_count >= required_stable:
-                    # Settled - add brief settle time
-                    adaptive_sleep(0.15, min_time=0.1, max_time=0.3)
+                    # Settled - add brief settle time scaled to timing
+                    adaptive_sleep(timing.get('input_registration') * 2, min_time=0.1, max_time=0.4)
                     return True
             else:
                 stable_count = 0
@@ -608,7 +612,7 @@ class Adjust(Command):
         Default implementation just jumps (should be overridden).
         """
         press('space', 1)
-        adaptive_sleep(0.3, min_time=0.2, max_time=0.8)
+        adaptive_sleep(0.3, min_time=0.2, max_time=1.0)
 
     def _move_down(self):
         """
@@ -624,7 +628,8 @@ class Adjust(Command):
         key_up('down')
         # Wait for the jump animation to complete and character to land
         # This is critical - too short and we'll jump again before landing
-        adaptive_sleep(0.5, min_time=0.35, max_time=0.8)
+        # Scale with timing multiplier: 0.5s at 1x, 1.25s at 2.5x
+        adaptive_sleep(0.5, min_time=0.35, max_time=1.5)
 
     def main(self):
         counter = self.max_steps

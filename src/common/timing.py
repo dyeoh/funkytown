@@ -73,8 +73,13 @@ class AdaptiveTiming:
             return
         
         self._initialized = True
+        self._custom_multiplier = None  # Set by _get_initial_profile if env var exists
         self._profile = self._get_initial_profile()
-        self._multiplier = self.PROFILE_MULTIPLIERS.get(self._profile, 1.5)
+        # Use custom multiplier if set, otherwise use profile default
+        if self._custom_multiplier is not None:
+            self._multiplier = self._custom_multiplier
+        else:
+            self._multiplier = self.PROFILE_MULTIPLIERS.get(self._profile, 1.5)
         
         # CPU throttling mode (reduces resource usage)
         self._low_power_mode = os.getenv('LOW_POWER_MODE', 'false').lower() == 'true'
@@ -93,6 +98,17 @@ class AdaptiveTiming:
     def _get_initial_profile(self) -> PerformanceProfile:
         """Determine initial performance profile from environment or auto-detect."""
         env_profile = os.getenv('PERFORMANCE_PROFILE', 'auto').lower()
+        
+        # Check for custom multiplier override
+        custom_mult = os.getenv('TIMING_MULTIPLIER')
+        if custom_mult:
+            try:
+                self._custom_multiplier = float(custom_mult)
+                print(f"[Timing] Custom multiplier override: {self._custom_multiplier}")
+            except ValueError:
+                self._custom_multiplier = None
+        else:
+            self._custom_multiplier = None
         
         if env_profile == 'auto':
             return self._auto_detect_profile()
