@@ -254,20 +254,19 @@ def rope_with_monitoring(
         - All timing parameters scale with performance profile for VM compatibility
     """
     # Adaptive defaults based on timing profile
-    # On VMs, we need to widen the cancel window since input is delayed
+    # Keep these relatively tight - excessive delays cause oscillation
     if poll_interval is None:
-        poll_interval = timing.get('position_update')  # ~0.03 at 1x, ~0.075 at 2.5x
+        poll_interval = timing.get('position_update')  # ~0.03 at 1x, ~0.045 at 1.5x
     if min_start_delay is None:
-        # Keep start delay short - rope monitoring must begin quickly
-        # Long delays cause the rope to complete before checks even start
-        min_start_delay = timing.get('input_registration') * 2  # ~0.10 at 1x, ~0.25 at 2.5x
+        # Start delay should be short to catch fast ropes
+        min_start_delay = 0.10 + (timing.multiplier - 1.0) * 0.05  # 0.10 at 1x, 0.125 at 1.5x
     if settle_time is None:
-        settle_time = timing.get('input_registration') * 2  # ~0.10 at 1x, ~0.25 at 2.5x
+        settle_time = 0.10 + (timing.multiplier - 1.0) * 0.05  # 0.10 at 1x, 0.125 at 1.5x
     
-    # Scale reach tolerance for VMs - widen the cancel window significantly
-    # On slow systems, input to cancel takes time, so cancel much earlier
+    # Scale reach tolerance slightly for slower systems
+    # Don't over-scale or rope won't reach target platform
     if timing.multiplier >= 1.5:
-        reach_tolerance = reach_tolerance * min(3.0, timing.multiplier * 1.5)  # 0.015 -> 0.056 at 2.5x
+        reach_tolerance = reach_tolerance * min(1.5, timing.multiplier)  # 0.015 -> 0.0225 at 1.5x
     
     # Start rope
     press(rope_key, 1, down_time=0.05)
