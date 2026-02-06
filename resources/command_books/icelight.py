@@ -16,7 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import teleport_step_factory, teleport
+from src.common.movement import teleport_step_factory
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -161,7 +161,21 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        teleport(self.direction, Key.TELEPORT, Key.JUMP, jump=self.jump)
+        x, y = config.player_pos
+        # Handle jump for platform dropping
+        if self.jump and self.direction == 'down':
+            press(Key.JUMP, 3, down_time=0.1)
+        elif self.jump:
+            press(Key.JUMP, 1)
+        # Use step factory for teleport
+        if self.direction == 'left':
+            step('left', (x - 0.5, y))
+        elif self.direction == 'right':
+            step('right', (x + 0.5, y))
+        elif self.direction == 'up':
+            step('up', (x, y - 0.5))
+        else:
+            step('down', (x, y + 0.5))
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 

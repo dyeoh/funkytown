@@ -20,7 +20,7 @@ Timing helper usage:
 import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -168,7 +168,10 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        flash_jump(self.direction, Key.FLASH_JUMP)
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        key_up(self.direction)
 
 
 class Teleport(Command):

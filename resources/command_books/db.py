@@ -19,7 +19,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -139,7 +139,10 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        flash_jump(self.direction, Key.FLASH_JUMP)
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        key_up(self.direction)
 
 
 class JumpBladeFury(Command):
@@ -152,10 +155,7 @@ class JumpBladeFury(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(utils.rand_float(0.1, 0.2))
-        # Flash jump with gap between presses for reliability
-        press(Key.FLASH_JUMP, 1)
-        time.sleep(0.09)
-        press(Key.FLASH_JUMP, 1)
+        do_flash_jump(Key.FLASH_JUMP)
         press(Key.BLADE_FURY, 2, down_time=t.skill_delay())
         key_up(self.direction)
         time.sleep(utils.rand_float(0.45, 0.55))

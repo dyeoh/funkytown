@@ -78,37 +78,51 @@ step = flash_jump_step_factory(
 | `walk_threshold` | 0.7 (teleport), 0.6 (flash jump) | Walk if distance < this × skill_distance |
 | `direction_hold` | 0.035 | How long to hold direction before skill |
 | `post_skill_delay` | 0.10 | Delay after skill for position update |
-| `teleport_presses` | 1 | Number of teleport key presses (Kanna uses 2) |
-| `flash_jump_gap` | 0.0 | Gap between flash jump presses (VM reliability) |
+| `teleport_presses` | 1 | Number of teleport key presses |
+| `flash_jump_gap` | 0.09 | Gap between flash jump presses for reliable registration |
 | `stage_fright_enabled` | True (flash jump), False (teleport) | Random delays for anti-detection |
 
 ### Class-Specific Configurations
 
 | Class | Configuration |
 |-------|--------------|
-| Kanna | `teleport_presses=2` |
 | Night Lord | `custom_vertical_up=shadow_leap` |
-| Paladin | `custom_vertical_up=upper_charge`, `flash_jump_gap=0.09` |
-| Shadower | `flash_jump_gap=0.09` (VM-optimized) |
+| Paladin | `custom_vertical_up=upper_charge` |
 | Hayato, Viper | `stage_fright_enabled=False` |
 
-### Standalone Movement Helpers
+### FlashJump & Teleport Commands
 
-For routine Command classes (FlashJump, Teleport), use the standalone helper functions instead of duplicating key press logic:
+**FlashJump Command** — Use `do_flash_jump()` helper directly. This is for explicit flash jump commands and jump attacks:
 
 ```python
-from src.common.movement import flash_jump, teleport
+from src.common.movement import do_flash_jump
 
-# FlashJump Command - uses centralized flash_jump helper
+# FlashJump Command - uses do_flash_jump helper
 class FlashJump(Command):
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
     
     def main(self):
-        flash_jump(self.direction, Key.FLASH_JUMP)
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        key_up(self.direction)
 
-# Teleport Command - uses centralized teleport helper
+# Jump attack - flash jump then attack in air
+class JumpAttack(Command):
+    def main(self):
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        press(Key.ATTACK, 1)
+        key_up(self.direction)
+```
+
+**Teleport Command** — Use `step()` with a far target. The step factory handles direction and timing:
+
+```python
+# Teleport Command - uses step factory with far target
 class Teleport(Command):
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -116,13 +130,28 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
     
     def main(self):
-        teleport(self.direction, Key.TELEPORT, Key.JUMP, jump=self.jump)
+        x, y = config.player_pos
+        # Handle jump for platform dropping
+        if self.jump and self.direction == 'down':
+            press(Key.JUMP, 3, down_time=0.1)
+        elif self.jump:
+            press(Key.JUMP, 1)
+        # Use step factory for teleport (far target ensures skill, not walk)
+        if self.direction == 'left':
+            step('left', (x - 0.5, y))
+        elif self.direction == 'right':
+            step('right', (x + 0.5, y))
+        elif self.direction == 'up':
+            step('up', (x, y - 0.5))
+        else:
+            step('down', (x, y + 0.5))
 ```
 
-| Function | Parameters | Description |
-|----------|------------|-------------|
-| `flash_jump(direction, key, gap=0.09, brake=True)` | direction, flash_jump_key, gap, brake, stage_fright | Performs flash jump with reliable timing |
-| `teleport(direction, key, jump_key, jump=False, presses=1)` | direction, teleport_key, jump_key, jump, presses | Performs teleport with direction handling |
+**Summary:**
+| Use Case | Function | Purpose |
+|----------|----------|---------|
+| `step()` | Adjust movement system | Decides walk vs skill based on distance |
+| `do_flash_jump()` | FlashJump Command, jump attacks | Explicit flash jump with reliable timing |
 
 ---
 

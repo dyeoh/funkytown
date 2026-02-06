@@ -16,7 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 import random
 from src.routine.components import Command, Adjust as BaseAdjust
@@ -147,7 +147,10 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        flash_jump(self.direction, Key.FLASH_JUMP)
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        key_up(self.direction)
 
 class DiagShadowAssault(Command):
     """
@@ -231,11 +234,7 @@ class FlashJumpCruelStab(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(utils.rand_float(0.10, 0.15))
-        
-        # Split flash jump into two separate presses for VM reliability
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.06, 0.10))
-        time.sleep(utils.rand_float(0.08, 0.14))
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.08, 0.12), up_time=utils.rand_float(0.20, 0.28))
+        do_flash_jump(Key.FLASH_JUMP)
         key_up(self.direction)
         t.sleep_fast()
 

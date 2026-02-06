@@ -19,7 +19,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 import cv2
 from src.routine.components import Command, Adjust as BaseAdjust
@@ -168,7 +168,10 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        flash_jump(self.direction, Key.FLASH_JUMP)
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(Key.FLASH_JUMP)
+        key_up(self.direction)
 
 
 class Arachnid(Command):
@@ -207,10 +210,7 @@ class JumpHookBomber(Command):
     def main(self):
         key_down(self.direction)
         t.sleep_fast()
-        # Flash jump with gap between presses for reliability
-        press(Key.FLASH_JUMP, 1)
-        time.sleep(0.09)
-        press(Key.FLASH_JUMP, 1)
+        do_flash_jump(Key.FLASH_JUMP)
         press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
         t.sleep_normal()
