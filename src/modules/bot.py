@@ -141,33 +141,51 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
-        # Try adjust up to 3 times in case of edge issues
-        for attempt in range(3):
+        # Tolerances for position verification
+        # Y tolerance is tight because even 0.006 can mean different platform levels
+        X_TOLERANCE = 0.010  # ~1% screen width
+        Y_TOLERANCE = 0.005  # ~0.5% screen height (platforms are thin)
+        FALL_THRESHOLD = 0.020  # If Y changes by this during adjust, likely fell
+        
+        print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
+        
+        # Try adjust up to 5 times in case of edge issues
+        position_ok = False
+        for attempt in range(5):
             pre_adjust_pos = config.player_pos
+            print(f"[Rune] Attempt {attempt+1}/5 - Pre-adjust: ({pre_adjust_pos[0]:.3f}, {pre_adjust_pos[1]:.3f})")
+            
             adjust(*self.rune_pos).execute()
             post_adjust_pos = config.player_pos
             
-            # Check if we fell off an edge (Y change indicates fall)
+            # Calculate errors
             y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
             x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
             y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
             
-            if y_drift > 0.025:  # Y changed significantly - likely fell
-                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), moving back...")
+            print(f"[Rune] Post-adjust: ({post_adjust_pos[0]:.3f}, {post_adjust_pos[1]:.3f}) | "
+                  f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Y_drift: {y_drift:.4f}")
+            
+            if y_drift > FALL_THRESHOLD:  # Y changed significantly - likely fell
+                print(f"[Rune] ⚠ Fall detected (Y_drift > {FALL_THRESHOLD}), moving back to rune...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
                 continue
-            elif y_error > 0.03:  # Not on the right Y level
-                print(f"[Rune] Wrong Y level (error: {y_error:.3f}), moving back...")
+            elif y_error > Y_TOLERANCE:  # Not on the right Y level (wrong platform)
+                print(f"[Rune] ⚠ Wrong platform level (Y_err {y_error:.4f} > {Y_TOLERANCE}), moving back...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
                 continue
-            elif x_error > 0.015:  # X position still off
-                print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
+            elif x_error > X_TOLERANCE:  # X position still off
+                print(f"[Rune] ⚠ X still off ({x_error:.4f} > {X_TOLERANCE}), re-adjusting...")
                 continue
             else:
-                print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
+                print(f"[Rune] ✓ Position OK - on correct platform")
+                position_ok = True
                 break  # Position looks good
+        
+        if not position_ok:
+            print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
         
         # Ensure all direction keys are released to prevent falls on edge platforms
         release_all_keys()
@@ -178,22 +196,40 @@ class Bot(Configurable):
         # Position stability check - verify character hasn't drifted during settle
         # On edge platforms, characters can slowly slide off
         pre_interact_pos = config.player_pos
+        print(f"[Rune] Pre-interact position: ({pre_interact_pos[0]:.3f}, {pre_interact_pos[1]:.3f})")
+        
         for stability_check in range(3):
             time.sleep(0.1)  # Brief wait between checks
             current_pos = config.player_pos
             if current_pos and pre_interact_pos:
                 y_drift = abs(current_pos[1] - pre_interact_pos[1])
                 x_drift = abs(current_pos[0] - pre_interact_pos[0])
-                if y_drift > 0.02 or x_drift > 0.02:
+                y_error = abs(current_pos[1] - self.rune_pos[1])
+                
+                if y_drift > 0.008 or x_drift > 0.008:
                     # Character drifted - try to re-adjust
-                    print(f"[Rune] ⚠ Position unstable (X drift: {x_drift:.3f}, Y drift: {y_drift:.3f}), re-adjusting...")
+                    print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
+                    adjust(*self.rune_pos).execute()
+                    release_all_keys()
+                    adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+                    pre_interact_pos = config.player_pos
+                elif y_error > Y_TOLERANCE:
+                    # Still not on correct platform
+                    print(f"[Rune] ⚠ Still wrong platform (Y_err: {y_error:.4f}), re-adjusting...")
                     adjust(*self.rune_pos).execute()
                     release_all_keys()
                     adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
                     pre_interact_pos = config.player_pos
                 else:
-                    # Position is stable
+                    print(f"[Rune] ✓ Position stable, proceeding to interact")
                     break
+        
+        # Final position check before interact
+        final_pos = config.player_pos
+        final_y_err = abs(final_pos[1] - self.rune_pos[1])
+        final_x_err = abs(final_pos[0] - self.rune_pos[0])
+        print(f"[Rune] Final position: ({final_pos[0]:.3f}, {final_pos[1]:.3f}) | "
+              f"X_err: {final_x_err:.4f}, Y_err: {final_y_err:.4f}")
         
         # Use proper interact timing - too short fails to register on edges
         # Human-like variance prevents detection
@@ -203,11 +239,16 @@ class Bot(Configurable):
         # Wait for rune activation animation to start
         time.sleep(uniform(0.15, 0.25))
         post_interact_pos = config.player_pos
-        if post_interact_pos and pre_interact_pos:
-            y_drift = post_interact_pos[1] - pre_interact_pos[1]
-            if y_drift > 0.05:  # Fell during interact (5% of screen = actual fall)
-                # Just warn - still try to solve if rune UI appeared before falling
-                print(f'[Rune] ⚠ Possible fall during interact (Y drift: {y_drift:.3f}), still attempting solve...')
+        if post_interact_pos and final_pos:
+            y_drift = abs(post_interact_pos[1] - final_pos[1])
+            x_drift = abs(post_interact_pos[0] - final_pos[0])
+            if y_drift > 0.03 or x_drift > 0.03:  # Significant movement after interact
+                print(f"[Rune] ⚠ Position changed after interact: ({post_interact_pos[0]:.3f}, {post_interact_pos[1]:.3f}) | "
+                      f"Drift X: {x_drift:.4f}, Y: {y_drift:.4f}")
+                if y_drift > 0.05:  # Fell during interact
+                    print(f"[Rune] ⚠ Likely fell during interact, still attempting solve...")
+            else:
+                print(f"[Rune] ✓ Position stable after interact")
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
