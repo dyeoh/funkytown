@@ -25,7 +25,8 @@ This document describes the movement system improvements made to Auto Maple, inc
    - 9.2 [Rope Connect Optimization](#92-rope-connect-optimization)
    - 9.3 [Tight Tolerance Deadlock Fix](#93-tight-tolerance-deadlock-fix)
 10. [Distance-Based Smooth Movement](#10-distance-based-smooth-movement)
-11. [Files Changed](#11-files-changed)
+11. [Platform Y Tolerance](#11-platform-y-tolerance)
+12. [Files Changed](#12-files-changed)
 
 ---
 
@@ -353,7 +354,52 @@ with open(path, 'wb') as file:
 
 ---
 
-## 11. Files Changed
+## 11. Platform Y Tolerance
+
+### Problem
+After a successful rope up/down, the character lands at the platform's fixed Y position which may not exactly match the target Y. The Adjust logic then tries to "fine-tune" Y by moving in the opposite direction, which drops the character off the platform causing oscillation.
+
+**Example from logs:**
+```
+Target: (0.774, 0.188)
+Move ↑: 0.2634 → 0.1667  ← SUCCESS! Landed on upper platform
+Move ↓: 0.1667 → 0.2634  ← Tried to fine-tune, fell off!
+Move ↑: 0.2634 → 0.1667  ← Oscillating...
+```
+
+### Root Cause
+- Target Y = 0.188
+- After rope up: Current Y = 0.1667
+- d_y = 0.188 - 0.1667 = 0.0213 (positive, meaning "need to go down")
+- Move down drops character back to lower platform
+- Repeat forever
+
+### Solution
+After a successful vertical move in the correct direction, if we're within `_PLATFORM_Y_TOLERANCE` (0.025) of target, accept the position and mark Y as "settled". No more vertical adjustments will be attempted.
+
+```python
+# Class-level constant
+_PLATFORM_Y_TOLERANCE = 0.025  # Accept Y within this range after rope
+
+# In main() loop
+y_settled = False  # Track if Y has been accepted
+
+# After vertical move succeeds:
+if moved_correct_direction and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+    self._log(f"✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
+    y_settled = True  # No more vertical adjustments
+```
+
+### Behavior
+| Scenario | Before | After |
+|----------|--------|-------|
+| Rope lands at 0.1667, target 0.188 | Try to move down → fall → oscillate | Accept 0.1667, done |
+| Rope lands at 0.195, target 0.188 | Try to move up → already up → stuck | Accept 0.195, done |
+| Rope lands at 0.25, target 0.188 | Try to move up (|0.062| > 0.025) | Try to move up (correct) |
+
+---
+
+## 12. Files Changed
 
 ### New Files
 | File | Description |

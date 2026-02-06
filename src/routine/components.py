@@ -320,6 +320,7 @@ class Adjust(Command):
     _SHORT_DISTANCE = 0.03          # Fine-tune with small steps
     _EDGE_Y_THRESHOLD = 0.020       # Y change threshold for edge detection
     _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe (half of normal)
+    _PLATFORM_Y_TOLERANCE = 0.025   # Accept Y within this range after rope (platforms have fixed heights)
     
     # Track edge hits for smarter recovery (class-level)
     _edge_hit_count = 0
@@ -559,6 +560,7 @@ class Adjust(Command):
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / self._SQRT2
         edge_hits = 0  # Track consecutive edge hits
+        y_settled = False  # Track if Y has been accepted (prevents oscillation)
         
         # Log start (always shown - useful summary)
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
@@ -596,12 +598,16 @@ class Adjust(Command):
                     else:
                         edge_hits = 0  # Reset on successful walk
                 # PRIORITY 2: Only adjust Y (vertical) when X is already within tolerance
-                elif abs(d_y) > threshold:
+                # Skip if Y was already accepted after a previous vertical move
+                elif abs(d_y) > threshold and not y_settled:
                     # Release direction before vertical movement
                     self._release_direction()
                     
                     last_pos = config.player_pos
+                    last_y = last_pos[1]
+                    intended_direction = 'up' if d_y < 0 else 'down'
                     self._log(f"  Move {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}")
+                    
                     if d_y < 0:
                         self._move_up(target_y=self.target[1])
                         self._wait_for_position_update(last_pos)
@@ -614,7 +620,19 @@ class Adjust(Command):
                         self._wait_for_y_stable()
                         
                     counter -= 1
-                    self._log(f"    → {config.player_pos[1]:.4f}")
+                    new_y = config.player_pos[1]
+                    self._log(f"    → {new_y:.4f}")
+                    
+                    # Check if we moved in the intended direction
+                    # If we're now within platform tolerance of target, accept it
+                    # This prevents oscillation when platforms don't land exactly at target Y
+                    moved_correct_direction = (intended_direction == 'up' and new_y < last_y) or \
+                                               (intended_direction == 'down' and new_y > last_y)
+                    new_d_y = abs(self.target[1] - new_y)
+                    
+                    if moved_correct_direction and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+                        self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
+                        y_settled = True  # Mark Y as done - no more vertical adjustments
                     
                     # After vertical movement, re-check X position
                     d_x = self.target[0] - config.player_pos[0]
@@ -625,7 +643,9 @@ class Adjust(Command):
                         if hit_edge:
                             edge_hits += 1
                 else:
-                    # Both X and Y are within tolerance, we're done
+                    # X is within tolerance and either:
+                    # - Y is within tolerance, or
+                    # - Y was already accepted (y_settled) after a successful rope
                     break
                 
                 # Brief pause to let position update - adaptive
