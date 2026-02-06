@@ -157,14 +157,6 @@ class FlashJump(Command):
         key_up(self.direction)
 
 
-class Rope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.buff_delay())
-        time.sleep(utils.rand_float(0.9, 1.1))
-
 class Dash(Command):
 
     """Uses 'Dash' once."""

@@ -9,8 +9,7 @@
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.807, y=0.343, frequency=1, skip=False, adjust=True
     ErdaShower, direction=down, jump=False
-    Rope
-*, x=0.807, y=0.229, frequency=1, skip=False, adjust=False
+*, x=0.807, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus, jump=False
     Walk, direction=left, duration=1.2
 *, x=0.687, y=0.229, frequency=1, skip=False, adjust=True
@@ -23,8 +22,7 @@
 *, x=0.205, y=0.229, frequency=1, skip=False, adjust=False
     DarkFlare, direction=right
 *, x=0.18, y=0.229, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.151, y=0.139, frequency=1, skip=False, adjust=False
+*, x=0.151, y=0.139, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.6
 *, x=0.11, y=0.139, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=right, cs_direction=None

@@ -155,14 +155,6 @@ class FlashJump(Command):
         key_up(self.direction)
 
 
-class Rope(Command):
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(0.7))
-        time.sleep(1)  # Wait for rope animation
-
-
 class ShadowLeap(Command):
     """Uses 'Shadow Leap' once."""
 

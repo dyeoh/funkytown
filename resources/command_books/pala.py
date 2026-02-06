@@ -253,22 +253,6 @@ class SolJanus(Command):
             self.cd = now
 
 
-class LongRope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(1))
-        time.sleep(utils.rand_float(1.3, 1.7))
-
-class ShortRope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 4, down_time=t.skill_delay())
-        time.sleep(utils.rand_float(1.0, 1.4))
-
 class JumpDown(Command):
     """Uses 'Up' once."""
 

@@ -28,6 +28,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 11. [Platform Y Tolerance](#11-platform-y-tolerance)
 12. [Zero-Movement Deadlock & Rune Positioning Fixes](#12-zero-movement-deadlock--rune-positioning-fixes)
 13. [Velocity-Based Predictive Walking & Y Movement Threshold](#13-velocity-based-predictive-walking--y-movement-threshold)
+14. [Character Stabilization & Manual Rope Removal](#14-character-stabilization--manual-rope-removal)
 14. [Rope Monitoring Improvements for Short Platform Gaps](#14-rope-monitoring-improvements-for-short-platform-gaps)
 
 ---
@@ -1230,6 +1231,79 @@ Also increased `STOPPED_REQUIRED` from 2 to 3 (need 3 consecutive stable polls).
 
 ---
 
+## 14. Character Stabilization & Manual Rope Removal
+
+### Problem
+
+Two related issues were causing movement failures:
+
+1. **Mid-air position reads**: Adjust started reading `config.player_pos` immediately upon entry, often while the character was still airborne from a previous FlashJump, JumpDown, or rope. This caused the initial error calculation to be wrong, leading to incorrect movement decisions.
+
+2. **Dual rope systems**: Manual `Rope`, `ShortRope`, and `LongRope` commands in routines used fire-and-forget `press()` + fixed `time.sleep()` with no position monitoring. Meanwhile, `Adjust._move_up()` already had `rope_with_monitoring()` which actively tracks Y position and cancels early when the target platform is reached. The manual commands caused rope overshooting, premature ending, and wrong-platform landings.
+
+### Root Cause
+
+- **Stabilization**: No wait-for-landing at the start of `Adjust.main()` or after `_move_up()` calls. The only delay was `time.sleep(timing.get('input_registration'))` (~15ms), far too short for landing stabilization.
+
+- **Manual rope**: 11 command books defined `Rope`/`ShortRope`/`LongRope` classes with hardcoded sleep durations (0.8–1.7s). These couldn't adapt to different platform heights and had no position feedback. 35 routine CSV files used these commands for platform transitions.
+
+### Solution
+
+#### A. Character Stabilization (components.py)
+
+Added `_wait_for_y_stable()` calls in three places:
+
+1. **At Adjust.main() entry** — waits for Y position to stabilize before the first position read. Uses quick parameters (6 checks × 40ms interval, 3-unit threshold, 2 consecutive stable reads required).
+
+2. **After _move_up() in Y recovery** — replaced `adaptive_sleep(0.15)` with `_wait_for_y_stable()` to ensure the character has fully landed after rope before proceeding.
+
+3. **After _move_up() in normal Y adjustment** — same replacement, ensuring rope landing is confirmed by position stability rather than arbitrary sleep.
+
+#### B. Remove Manual Rope Commands
+
+**Command books** (11 files): Removed `Rope`, `ShortRope`, and `LongRope` class definitions from: len, pala, wh, xbow, viper, shadower, nl, mech, hayato, db, da. All command books retain their `Adjust._move_up()` method which uses `rope_with_monitoring()`.
+
+**Routines** (26 files, ~30 rope lines removed): For each rope usage:
+- Removed the `Rope`/`ShortRope`/`LongRope` command line
+- Removed any post-rope `Wait` lines (were waiting for rope animation)
+- Changed the following point's `adjust=False` to `adjust=True` so Adjust handles the vertical transition via `rope_with_monitoring()`
+
+### Before vs After
+
+**Before** (routine pattern):
+```csv
+*, x=0.795, y=0.343, adjust=True    ← adjust to lower platform
+    SolJanus
+    ShortRope                        ← fire-and-forget rope (fixed 1.1-1.3s sleep)
+*, x=0.795, y=0.229, adjust=False   ← assume we arrived (no verification)
+```
+
+**After** (routine pattern):
+```csv
+*, x=0.795, y=0.343, adjust=True    ← adjust to lower platform
+    SolJanus
+*, x=0.795, y=0.229, adjust=True    ← Adjust handles rope via rope_with_monitoring()
+```
+
+### Usage
+
+No configuration changes needed. All command books automatically use `rope_with_monitoring()` through their `Adjust._move_up()` method. Routines no longer need manual rope commands — simply set `adjust=True` on any point that requires vertical movement.
+
+For creating new routines, the pattern is:
+```csv
+*, x=0.500, y=0.343, adjust=True    ← lower platform (adjust positions here)
+    SomeSkill                         ← skills execute after positioning
+*, x=0.500, y=0.229, adjust=True    ← upper platform (Adjust handles rope up)
+```
+
+### Files Changed
+
+- `src/routine/components.py` — stabilization in Adjust.main()
+- 11 command books — removed Rope/ShortRope/LongRope classes
+- 26 routine CSV files — removed rope commands, set adjust=True
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1248,3 +1322,5 @@ These improvements result in:
 - **Reduced unnecessary rope** with higher Y movement threshold
 - **Simplified rune solving** — Adjust handles all positioning, no duplicate checks
 - **Reliable short-distance rope** with direction-aware stopped detection and adaptive polling
+- **Character stabilization** before Adjust reads position (prevents mid-air reads)
+- **Unified rope system** — all rope transitions handled by `rope_with_monitoring()` via Adjust, manual rope commands removed

@@ -151,14 +151,6 @@ class FlashJump(Command):
         t.sleep_normal()
 
 
-class Rope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(0.4))
-        time.sleep(utils.rand_float(0.9, 1.1))
-
 class JumpBladeFury(Command):
 
     """Uses 'JumpBladeFury' once."""

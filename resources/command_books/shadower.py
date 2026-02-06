@@ -70,19 +70,6 @@ step = flash_jump_step_factory(
     vertical_tolerance_mult=1.9,   # Higher tolerance for vertical
 )
 
-class Rope(Command):
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 2, down_time=t.key_hold(0.7), up_time=t.key_delay())
-
-
-class LongRope(Command):
-    """Uses 'Rope' with longer hold for higher climb."""
-
-    def main(self):
-        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
-
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""

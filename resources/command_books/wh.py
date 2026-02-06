@@ -228,14 +228,6 @@ class Teleport(Command):
             config.layout.add(*config.player_pos)
 
 
-class Rope(Command):
-
-    """Uses 'Storm' once."""
-
-    def main(self):
-        press(Key.ROPE, 2, down_time=t.key_hold(0.8))
-        # time.sleep(0.5)
-
 class AHU(Command):
 
     """Uses 'Storm' once."""

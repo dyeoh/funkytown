@@ -97,7 +97,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | Doc | Covers |
 |-----|--------|
 | `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
-| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning |
+| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
 | `gui-theme-updates.md` | GUI styling and theming |
@@ -399,7 +399,7 @@ on benchmark tests. Automatically scales adaptive timings accordingly.
 docs/
 ├── gui-theme-updates.md             # GUI styling and theming
 ├── menu-window-interface.md         # Menu/window GUI components
-├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection, rune positioning
+├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal
 ├── performance-optimizations.md     # CV pipeline, frame capture, template matching, rune solving
 ├── smooth-cursor-movement.md        # Cursor interpolation and smoothing
 ├── startup-optimizations.md         # Init sequence, device setup, freeze prevention

@@ -32,7 +32,6 @@
 *, x=0.31, y=0.176, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.7
     Walk, direction=right, duration=0.7
-    Rope
 *, x=0.27, y=0.065, frequency=1, skip=False, adjust=True
     JumpHookBomber, direction=right
 *, x=0.433, y=0.065, frequency=1, skip=False, adjust=False

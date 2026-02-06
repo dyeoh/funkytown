@@ -13,8 +13,7 @@
     ErdaShower
     Walk, direction=right, duration=0.3
 *, x=0.69, y=0.244, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.701, y=0.091, frequency=1, skip=False, adjust=False
+*, x=0.701, y=0.091, frequency=1, skip=False, adjust=True
     Walk, direction=right, duration=0.3
 *, x=0.756, y=0.091, frequency=1, skip=False, adjust=True
     JumpDown

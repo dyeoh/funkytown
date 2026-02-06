@@ -179,14 +179,6 @@ class FlashJump(Command):
         key_up(self.direction)
 
 
-class Rope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(1.0))
-        t.sleep_normal()
-
 class Arachnid(Command):
     def __init__(self):
         super().__init__(locals())

@@ -185,22 +185,6 @@ class FlashJump(Command):
         key_up(self.direction)
 
 
-class Rope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 4, down_time=t.key_hold(0.25))
-        time.sleep(utils.rand_float(0.9, 1.1))
-
-class LongRope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(1.0))
-        time.sleep(utils.rand_float(0.9, 1.1))
-
 class JumpRaiSanrenzan(Command):
 
     """Uses 'SplashF' once."""

@@ -634,8 +634,9 @@ class Adjust(Command):
         # Reset held direction
         self._held_direction = None
         
-        # Wait for initial position to be accurate
-        time.sleep(timing.get('input_registration'))
+        # Wait for character to land/stabilize before reading position
+        # Prevents mid-air position reads from previous movement actions
+        self._wait_for_y_stable(max_checks=6, poll_interval=0.04, threshold=0.003, required_stable=2)
         
         # Track which direction caused edge falls (to avoid repeating same mistake)
         edge_fall_direction = None
@@ -690,7 +691,7 @@ class Adjust(Command):
                     if d_y < 0:
                         self._move_up(target_y=self.target[1])
                         self._wait_for_position_update(last_pos)
-                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
+                        self._wait_for_y_stable()
                     else:
                         self._move_down()
                         self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
@@ -762,12 +763,10 @@ class Adjust(Command):
                     if d_y < 0:
                         self._move_up(target_y=self.target[1])
                         self._wait_for_position_update(last_pos)
-                        adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
+                        self._wait_for_y_stable()
                     else:
                         self._move_down()
                         self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
-                        
-                        # Wait for character to fully land (Y stabilization)
                         self._wait_for_y_stable()
                         
                     counter -= 1

@@ -10,8 +10,7 @@
 *, x=0.738, y=0.249, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.4
 *, x=0.68, y=0.249, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.679, y=0.190, frequency=1, skip=False, adjust=False
+*, x=0.679, y=0.190, frequency=1, skip=False, adjust=True
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
     SolJanus
@@ -39,8 +38,7 @@
 *, x=0.304, y=0.190, frequency=1, skip=False, adjust=False
     ErdaShower
 *, x=0.278, y=0.190, frequency=1, skip=False, adjust=True
-    LongRope
-*, x=0.278, y=0.080, frequency=1, skip=False, adjust=False
+*, x=0.278, y=0.080, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=right, attacks=3
 *, x=0.401, y=0.080, frequency=1, skip=False, adjust=False
     JumpRaiSanrenzan, direction=right, attacks=3
