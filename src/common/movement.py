@@ -287,14 +287,23 @@ def rope_with_monitoring(
     y_distance = abs(target_y - start_y)
     
     # --- Adaptive parameters for short vs long distances ---
-    # Short platform gaps (< 0.12) need faster polling to catch the target window
-    base_fast_poll = timing.get('position_update') * 0.8  # ~0.024 at 1x, ~0.036 at 1.5x
-    if y_distance < 0.12:
+    # Short platform gaps need faster polling and much earlier cancellation
+    base_fast_poll = timing.get('position_update') * 0.6  # ~0.018 at 1x, ~0.027 at 1.5x
+    
+    if y_distance < 0.08:
+        # VERY SHORT rope (<0.08): Must start monitoring almost immediately
+        # Rope travels ~0.5 units/sec, so 0.06 distance = 0.12s rope time
+        # Need to catch it within first 0.05-0.08s
         poll_interval = min(poll_interval, base_fast_poll)
-        # Widen cancel window for short distances - cancel earlier
-        reach_tolerance = max(reach_tolerance, y_distance * 0.35)
-        # CRITICAL: Short ropes complete fast - reduce start delay significantly
-        min_start_delay = min(min_start_delay, 0.05 + timing.multiplier * 0.02)  # ~0.08s at 1.5x
+        # Widen cancel window significantly - cancel when 60% of way there
+        reach_tolerance = max(reach_tolerance, y_distance * 0.6)
+        # Start monitoring after just 0.03-0.05s
+        min_start_delay = 0.03 + timing.multiplier * 0.01  # ~0.045s at 1.5x
+    elif y_distance < 0.12:
+        # SHORT rope: Start monitoring quickly
+        poll_interval = min(poll_interval, base_fast_poll)
+        reach_tolerance = max(reach_tolerance, y_distance * 0.4)
+        min_start_delay = min(min_start_delay, 0.05 + timing.multiplier * 0.015)  # ~0.07s at 1.5x
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
     # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops

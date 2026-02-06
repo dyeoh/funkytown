@@ -509,9 +509,9 @@ class Adjust(Command):
         
         # Poll while walking with velocity-based predictive stopping
         # Scale stuck check for VM/slow systems using timing multiplier
-        _VELOCITY_WINDOW = 8        # Sample window for velocity estimation (40ms)
-        _DECEL_TIME = 0.012         # Deceleration time after key release (tuned for slight undershoot)
-        _STOP_MARGIN = 0.003        # Stop slightly before target to allow fine correction
+        _VELOCITY_WINDOW = max(8, int(8 * timing.multiplier))  # More samples for VM (40ms at 1x, 60ms at 1.5x)
+        _DECEL_TIME = 0.012 * timing.multiplier    # Deceleration time scales with input lag (12ms at 1x, 18ms at 1.5x)
+        _STOP_MARGIN = 0.003 * timing.multiplier   # Larger margin on slow systems
         _BASE_STUCK_INTERVAL = 50   # Base: check every 50 polls (250ms)
         _STUCK_CHECK_INTERVAL = int(_BASE_STUCK_INTERVAL * max(1.0, timing.multiplier))  # Scale for VM
         _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
