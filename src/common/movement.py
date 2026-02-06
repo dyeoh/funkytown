@@ -80,7 +80,7 @@ class MovementConfig:
     flash_jump_gap: float = 0.0         # Gap between flash jump presses (0 = single press call)
     jump_before_flash: bool = False     # Press jump before flash jump
     brake_after_flash: bool = True      # Hold opposite direction after flash to decelerate
-    brake_duration: float = 0.08        # How long to hold brake direction (seconds)
+    brake_duration: float = 0.12        # How long to hold brake direction (seconds)
     
     # Vertical movement
     vertical_tolerance_mult: float = 1.5  # Multiplier for move_tolerance on Y axis
@@ -108,7 +108,7 @@ TELEPORT_CONFIG = MovementConfig(
 
 FLASH_JUMP_CONFIG = MovementConfig(
     skill_distance=0.15,
-    walk_threshold=0.6,
+    walk_threshold=0.75,             # Walk more often (up to 0.11 distance) to avoid edge overshoots
     direction_hold=0.035,
     post_skill_delay=0.10,
     flash_jump_presses=2,
