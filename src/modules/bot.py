@@ -172,15 +172,17 @@ class Bot(Configurable):
         # Store position before interact
         pre_interact_pos = config.player_pos
         
-        # Adaptive wait before interact
-        adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+        # Wait for character to fully settle after teleport/movement before interacting
+        # Longer wait helps ensure stable position on edge platforms
+        adaptive_sleep(0.4, min_time=0.3, max_time=0.6)
         
-        # Use very short interact press to minimize movement risk on edge platforms
-        # Quick tap is better than holding down for edge cases
-        press(self.config['Interact'], 2, down_time=0.05)
+        # Use proper interact timing - too short fails to register on edges
+        # Human-like variance prevents detection
+        interact_down = uniform(0.08, 0.12)
+        press(self.config['Interact'], 2, down_time=interact_down)
         
-        # Brief wait then check if we drifted during interact
-        time.sleep(0.1)
+        # Wait for rune activation animation to start
+        time.sleep(uniform(0.15, 0.25))
         post_interact_pos = config.player_pos
         if post_interact_pos and pre_interact_pos:
             y_drift = post_interact_pos[1] - pre_interact_pos[1]
