@@ -79,6 +79,8 @@ class MovementConfig:
     flash_jump_presses: int = 2         # Number of times to press flash jump key
     flash_jump_gap: float = 0.0         # Gap between flash jump presses (0 = single press call)
     jump_before_flash: bool = False     # Press jump before flash jump
+    brake_after_flash: bool = True      # Hold opposite direction after flash to decelerate
+    brake_duration: float = 0.08        # How long to hold brake direction (seconds)
     
     # Vertical movement
     vertical_tolerance_mult: float = 1.5  # Multiplier for move_tolerance on Y axis
@@ -431,6 +433,14 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
             else:
                 # Single press call (standard)
                 press(skill_key, movement_config.flash_jump_presses)
+            
+            # Brake by holding opposite direction to decelerate
+            # This prevents sliding off platform edges after landing
+            if movement_config.brake_after_flash:
+                opposite = 'right' if direction == 'left' else 'left'
+                key_down(opposite)
+                time.sleep(movement_config.brake_duration)
+                key_up(opposite)
             
             time.sleep(movement_config.post_skill_delay)
     
