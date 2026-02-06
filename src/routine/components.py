@@ -565,6 +565,8 @@ class Adjust(Command):
         threshold = settings.adjust_tolerance / self._SQRT2
         edge_hits = 0  # Track consecutive edge hits
         y_settled = False  # Track if Y has been accepted (prevents oscillation)
+        y_recovery_attempts = 0  # Track Y recovery attempts to prevent infinite oscillation
+        _MAX_Y_RECOVERY_ATTEMPTS = 2  # Maximum Y recovery attempts before accepting position
         
         # Log start (always shown - useful summary)
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
@@ -602,6 +604,16 @@ class Adjust(Command):
                 # PRIORITY 1: Recover Y position after falling off an edge in current direction
                 # This takes precedence over X adjustment to break the fall loop
                 if y_recovery_needed and not y_settled:
+                    y_recovery_attempts += 1
+                    
+                    # If we've tried Y recovery too many times, accept current position and continue
+                    if y_recovery_attempts > _MAX_Y_RECOVERY_ATTEMPTS:
+                        self._log(f"  ⚠ Y recovery limit reached ({y_recovery_attempts} attempts), accepting current Y")
+                        y_settled = True
+                        edge_fall_direction = None
+                        edge_hits = 0
+                        continue
+                    
                     self._log(f"  ↻ Y recovery needed (fell {edge_fall_direction}, d_y={d_y:.4f})")
                     # Release direction before vertical movement
                     self._release_direction()
@@ -634,6 +646,7 @@ class Adjust(Command):
                         y_settled = True
                         edge_fall_direction = None  # Clear fall direction after successful recovery
                         edge_hits = max(0, edge_hits - 1)  # Reduce edge hit count after recovery
+                        y_recovery_attempts = 0  # Reset counter on successful recovery
                 
                 # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
                 elif x_needs_adjust:
@@ -660,6 +673,7 @@ class Adjust(Command):
                     else:
                         edge_hits = 0  # Reset on successful walk
                         edge_fall_direction = None  # Clear fall direction
+                        y_recovery_attempts = 0  # Reset Y recovery counter on success
                         
                 # PRIORITY 3: Normal Y adjustment when X is already within tolerance
                 # Skip if Y was already accepted after a previous vertical move
@@ -699,8 +713,10 @@ class Adjust(Command):
                         y_settled = True  # Mark Y as done - no more vertical adjustments
                     
                     # After vertical movement, re-check X position
+                    # Skip X re-adjustment if within 2× tolerance to prevent falls on narrow platforms
                     d_x = self.target[0] - config.player_pos[0]
-                    if abs(d_x) > threshold and counter > 0:
+                    post_rope_x_threshold = settings.adjust_tolerance * 2
+                    if abs(d_x) > post_rope_x_threshold and counter > 0:
                         direction = 'left' if d_x < 0 else 'right'
                         hit_edge = self._micro_walk(direction, self.target[0])
                         counter -= 1
@@ -710,6 +726,9 @@ class Adjust(Command):
                             edge_fall_direction = direction  # Remember which direction caused the fall
                         else:
                             edge_fall_direction = None  # Clear on success
+                    elif abs(d_x) > threshold:
+                        # Small X error but within 2× tolerance - accept to avoid edge falls
+                        self._log(f"  ⊘ Skipping post-rope X adjust (error {abs(d_x):.4f} < 2×tolerance)")
                 else:
                     # X is within tolerance and either:
                     # - Y is within tolerance, or
