@@ -1,8 +1,8 @@
 @echo off
 REM Auto Maple - VM Mode
-REM Use medium profile for VM - balanced between speed and reliability
-REM Adjust TIMING_MULTIPLIER as needed: 1.0=fast, 1.25=slight margin, 1.5=medium
+REM Profiles: high_end (1.0x), medium (1.5x), low_end (2.5x), vm (3.5x)
+REM Use high_end for powerful VMs, medium for average VMs
 
-set PERFORMANCE_PROFILE=medium
-echo [*] Running with medium profile (1.5x timing multiplier)
+set PERFORMANCE_PROFILE=high_end
+echo [*] Running with high_end profile (1.0x timing multiplier)
 python main.py
