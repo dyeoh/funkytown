@@ -20,7 +20,7 @@ Timing helper usage:
 import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -145,14 +145,7 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        else:
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        key_up(self.direction)
+        flash_jump(self.direction, Key.FLASH_JUMP)
 
 
 class ShadowLeap(Command):

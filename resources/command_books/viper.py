@@ -19,7 +19,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
 import time
 import cv2
 from src.routine.components import Command, Adjust as BaseAdjust
@@ -161,7 +161,6 @@ class Buff(Command):
 
 
 class FlashJump(Command):
-
     """Performs a flash jump in the given direction."""
 
     def __init__(self, direction):
@@ -169,14 +168,7 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        key_down(self.direction)
-        time.sleep(utils.rand_float(0.15, 0.25))
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
-        if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
-        else:
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
-        key_up(self.direction)
+        flash_jump(self.direction, Key.FLASH_JUMP)
 
 
 class Arachnid(Command):
@@ -206,8 +198,7 @@ class CrestOfSolar(Command):
             self.cd = now
 
 class JumpHookBomber(Command):
-
-    """Uses jump 'HookBomber' once."""
+    """Performs a flash jump followed by Hook Bomber attack."""
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -216,7 +207,10 @@ class JumpHookBomber(Command):
     def main(self):
         key_down(self.direction)
         t.sleep_fast()
-        press(Key.FLASH_JUMP, 2, down_time=t.skill_delay())
+        # Flash jump with gap between presses for reliability
+        press(Key.FLASH_JUMP, 1)
+        time.sleep(0.09)
+        press(Key.FLASH_JUMP, 1)
         press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
         t.sleep_normal()

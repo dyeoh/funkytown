@@ -16,7 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import teleport_step_factory
+from src.common.movement import teleport_step_factory, teleport
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -182,90 +182,18 @@ class SolJanus(Command):
 class Teleport(Command):
     """
     Teleports in a given direction with optimized timing.
-    
-    Accounts for:
-    - Input lag: Direction must register before teleport executes
-    - Frame drops: Longer waits on slower systems (adaptive)
-    - Directional drift: Character moves slightly while holding direction
-    - Post-teleport momentum: Brief slide after teleport lands
-    
-    Teleport distance is fixed by the game, but landing position can vary
-    based on how direction keys are handled.
+    Uses centralized teleport helper with Kanna-specific press counts.
     """
-    
-    # Learned teleport characteristics - calibrated over time
-    _horizontal_drift = 0.01  # How much character drifts while direction held
-    
+
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        num_presses = 3
-        start_pos = config.player_pos
-        
-        # Minimal initial delay - just enough for state to settle
-        t.sleep_instant()
-        
-        if self.direction in ['up', 'down']:
-            num_presses = 2
-        
-        # === HORIZONTAL TELEPORT (left/right) ===
-        if self.direction in ['left', 'right']:
-            # Brief direction tap to set facing - minimal hold to reduce drift
-            # The game registers direction almost instantly, long holds just add drift
-            key_down(self.direction)
-            time.sleep(utils.rand_float(0.03, 0.05))  # Human-like variance
-            
-            # Optional jump (for platforms)
-            if self.jump:
-                press(Key.JUMP, 1, down_time=utils.rand_float(0.025, 0.04))
-                t.sleep_instant()
-            
-            # Execute teleport while direction held
-            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
-            
-            # Release direction IMMEDIATELY after teleport input
-            # This minimizes post-teleport drift
-            key_up(self.direction)
-            
-            # Wait for teleport animation to complete
-            time.sleep(utils.rand_float(0.10, 0.15))
-        
-        # === VERTICAL TELEPORT (up) ===
-        elif self.direction == 'up':
-            # For up teleport, jump first then hold up
-            if self.jump:
-                press(Key.JUMP, 1, down_time=utils.rand_float(0.025, 0.04))
-                t.sleep_instant()
-            
-            # Hold up and teleport
-            key_down('up')
-            time.sleep(utils.rand_float(0.03, 0.05))
-            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
-            key_up('up')
-            
-            time.sleep(utils.rand_float(0.10, 0.15))
-        
-        # === DOWN TELEPORT (drop) ===
-        elif self.direction == 'down':
-            key_down('down')
-            time.sleep(utils.rand_float(0.03, 0.05))
-            
-            if self.jump:
-                # Down-jump to drop through platform
-                press(Key.JUMP, 3, down_time=utils.rand_float(0.04, 0.06))
-            
-            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
-            key_up('down')
-            
-            time.sleep(utils.rand_float(0.10, 0.15))
-        
-        # Brief settle time for position to update
-        t.sleep_instant()
-        
-        # Track teleport for layout recording
+        # Kanna uses 3 presses for horizontal, 2 for vertical
+        presses = 3 if self.direction in ['left', 'right'] else 2
+        teleport(self.direction, Key.TELEPORT, Key.JUMP, jump=self.jump, presses=presses)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 

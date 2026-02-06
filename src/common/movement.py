@@ -624,3 +624,118 @@ def flash_jump_step_factory(
         custom_vertical_up=custom_vertical_up,
         custom_vertical_down=custom_vertical_down
     )
+
+
+# =============================================================================
+# STANDALONE MOVEMENT COMMANDS
+# =============================================================================
+# These are for use in routine Command classes (FlashJump, Teleport)
+# The step factory is for pathfinding; these are for explicit directional movement.
+
+def flash_jump(direction: str, flash_jump_key: str, gap: float = 0.09, 
+               brake: bool = True, stage_fright: bool = True) -> None:
+    """
+    Perform a flash jump in the given direction.
+    
+    Use this in FlashJump Command classes instead of duplicating key press logic.
+    Uses the same timing as the step factory for consistency.
+    
+    Args:
+        direction: 'left', 'right', 'up', or 'down'
+        flash_jump_key: Key to press for flash jump
+        gap: Gap between flash jump presses for reliability (default: 0.09)
+        brake: Whether to hold opposite direction after jump to stop momentum
+        stage_fright: Whether to apply anti-detection randomization
+    
+    Example:
+        from src.common.movement import flash_jump
+        
+        class FlashJump(Command):
+            def __init__(self, direction):
+                super().__init__(locals())
+                self.direction = settings.validate_arrows(direction)
+            
+            def main(self):
+                flash_jump(self.direction, Key.FLASH_JUMP)
+    """
+    # Apply stage fright randomization
+    if stage_fright and config.stage_fright:
+        if utils.bernoulli(0.75):
+            time.sleep(utils.rand_float(0.075, 0.10))
+    
+    # Hold direction before flash jump
+    key_down(direction)
+    time.sleep(0.035)  # Direction hold time
+    
+    # Flash jump with gap between presses for reliability
+    press(flash_jump_key, 1)
+    time.sleep(gap)
+    press(flash_jump_key, 1)
+    
+    key_up(direction)
+    
+    # Brake by holding opposite direction to decelerate (prevents sliding)
+    if brake and direction in ['left', 'right']:
+        opposite = 'right' if direction == 'left' else 'left'
+        key_down(opposite)
+        time.sleep(0.12)
+        key_up(opposite)
+    
+    time.sleep(0.10)  # Post skill delay
+
+
+def teleport(direction: str, teleport_key: str, jump_key: str = 'space',
+             jump: bool = False, presses: int = 1) -> None:
+    """
+    Teleport in the given direction.
+    
+    Use this in Teleport Command classes instead of duplicating key press logic.
+    
+    Args:
+        direction: 'left', 'right', 'up', or 'down'
+        teleport_key: Key to press for teleport
+        jump_key: Key for jump (used for jump+teleport combos)
+        jump: Whether to jump before teleporting
+        presses: Number of teleport key presses (Kanna uses 2)
+    
+    Example:
+        from src.common.movement import teleport
+        
+        class Teleport(Command):
+            def __init__(self, direction, jump='False'):
+                super().__init__(locals())
+                self.direction = settings.validate_arrows(direction)
+                self.jump = settings.validate_boolean(jump)
+            
+            def main(self):
+                teleport(self.direction, Key.TELEPORT, jump=self.jump)
+    """
+    time.sleep(0.02)  # Initial stabilization
+    
+    # For up/down, use 2 presses minimum unless specified
+    actual_presses = presses
+    if presses == 1 and direction in ['up', 'down']:
+        actual_presses = 2
+    
+    # Hold direction before teleport (except 'up' which is held after jump)
+    if direction != 'up':
+        key_down(direction)
+        time.sleep(0.035)  # Direction delay
+    
+    # Optional jump for platform interaction
+    if jump:
+        if direction == 'down':
+            press(jump_key, 3, down_time=0.1)
+        else:
+            press(jump_key, 1)
+    
+    # 'Up' direction is held after jump
+    if direction == 'up':
+        key_down(direction)
+        time.sleep(0.035)
+    
+    # Execute teleport
+    press(teleport_key, actual_presses)
+    key_up(direction)
+    
+    time.sleep(0.10)  # Post skill delay

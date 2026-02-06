@@ -16,7 +16,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import teleport_step_factory
+from src.common.movement import teleport_step_factory, teleport
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -179,38 +179,7 @@ class Teleport(Command):
         self.jump = settings.validate_boolean(jump)
 
     def main(self):
-        num_presses = 1
-        dir_delay = t.direction_delay()  # Adaptive delay
-        
-        t.sleep_fast()  # Initial stabilization
-        
-        if self.direction in ['up', 'down']:
-            num_presses = 2
-        
-        # Hold direction before teleport (except 'up')
-        if self.direction != 'up':
-            key_down(self.direction)
-            time.sleep(dir_delay)
-        
-        # Optional jump for platform interaction
-        if self.jump:
-            if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=t.key_hold(0.1))
-            else:
-                press(Key.JUMP, 1)
-        
-        # 'Up' direction is held after jump
-        if self.direction == 'up':
-            key_down(self.direction)
-            time.sleep(dir_delay)
-        
-        # Execute teleport
-        press(Key.TELEPORT, num_presses)
-        key_up(self.direction)
-        
-        # Wait for teleport to complete
-        t.sleep_after_teleport()
-        
+        teleport(self.direction, Key.TELEPORT, Key.JUMP, jump=self.jump)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 

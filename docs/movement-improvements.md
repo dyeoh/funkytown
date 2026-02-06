@@ -92,6 +92,38 @@ step = flash_jump_step_factory(
 | Shadower | `flash_jump_gap=0.09` (VM-optimized) |
 | Hayato, Viper | `stage_fright_enabled=False` |
 
+### Standalone Movement Helpers
+
+For routine Command classes (FlashJump, Teleport), use the standalone helper functions instead of duplicating key press logic:
+
+```python
+from src.common.movement import flash_jump, teleport
+
+# FlashJump Command - uses centralized flash_jump helper
+class FlashJump(Command):
+    def __init__(self, direction):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+    
+    def main(self):
+        flash_jump(self.direction, Key.FLASH_JUMP)
+
+# Teleport Command - uses centralized teleport helper
+class Teleport(Command):
+    def __init__(self, direction, jump='False'):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+        self.jump = settings.validate_boolean(jump)
+    
+    def main(self):
+        teleport(self.direction, Key.TELEPORT, Key.JUMP, jump=self.jump)
+```
+
+| Function | Parameters | Description |
+|----------|------------|-------------|
+| `flash_jump(direction, key, gap=0.09, brake=True)` | direction, flash_jump_key, gap, brake, stage_fright | Performs flash jump with reliable timing |
+| `teleport(direction, key, jump_key, jump=False, presses=1)` | direction, teleport_key, jump_key, jump, presses | Performs teleport with direction handling |
+
 ---
 
 ## 2. Adaptive Timing System

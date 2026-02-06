@@ -19,7 +19,7 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring
+from src.common.movement import flash_jump_step_factory, flash_jump, rope_with_monitoring
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
@@ -176,7 +176,6 @@ class Buff(Command):
 
 
 class FlashJump(Command):
-
     """Performs a flash jump in the given direction."""
 
     def __init__(self, direction):
@@ -184,19 +183,11 @@ class FlashJump(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
-        if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
-        else:
-            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
-        key_up(self.direction)
+        flash_jump(self.direction, Key.FLASH_JUMP)
 
 
 class JumpMoonlightSlash(Command):
-
-    """Uses 'SplashF' once."""
+    """Performs a flash jump followed by Moonlight Slash attack."""
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -205,7 +196,10 @@ class JumpMoonlightSlash(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(utils.rand_float(0.12, 0.18))
-        press(Key.FLASH_JUMP, 2, down_time=t.skill_delay())
+        # Flash jump with gap between presses for reliability
+        press(Key.FLASH_JUMP, 1)
+        time.sleep(0.09)
+        press(Key.FLASH_JUMP, 1)
         t.sleep_fast()
         press(Key.MOONLIGHT_SLASH, 1, down_time=t.skill_delay())
         key_up(self.direction)
