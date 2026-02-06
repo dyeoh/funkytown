@@ -671,8 +671,13 @@ class Adjust(Command):
                 d_x = self.target[0] - config.player_pos[0]
                 d_y = self.target[1] - config.player_pos[1]
                 
-                # Decide if X needs adjustment - use adjust_tolerance for consistency
-                x_needs_adjust = abs(d_x) > settings.adjust_tolerance
+                # Check if Y needs adjustment (used to determine X strictness)
+                y_needs_adjust = abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled
+                
+                # X adjustment threshold: stricter when Y also needs adjustment
+                # This ensures X is precisely positioned BEFORE rope (reduces post-rope X correction)
+                x_threshold = settings.adjust_tolerance * 0.5 if y_needs_adjust else settings.adjust_tolerance
+                x_needs_adjust = abs(d_x) > x_threshold
                 x_direction = 'left' if d_x < 0 else 'right'
                 
                 # After falling off an edge, we need to recover Y before trying same direction again
@@ -732,6 +737,7 @@ class Adjust(Command):
                         y_recovery_attempts = 0  # Reset counter on successful recovery
                 
                 # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
+                # X is adjusted MORE strictly before allowing Y movement
                 elif x_needs_adjust:
                     direction = x_direction
                     
