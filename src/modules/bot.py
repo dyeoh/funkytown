@@ -161,6 +161,7 @@ class Bot(Configurable):
             print(f"[Rune] Attempt {attempt+1}/5 - Pre-adjust: ({pre_adjust_pos[0]:.3f}, {pre_adjust_pos[1]:.3f})")
             
             adjust(*self.rune_pos).execute()
+            time.sleep(0.05)  # Brief settle for position to update after adjust
             post_adjust_pos = config.player_pos
             
             # Calculate errors

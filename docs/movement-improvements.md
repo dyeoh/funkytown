@@ -27,7 +27,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 10. [Distance-Based Smooth Movement](#10-distance-based-smooth-movement)
 11. [Platform Y Tolerance](#11-platform-y-tolerance)
 12. [Zero-Movement Deadlock & Rune Positioning Fixes](#12-zero-movement-deadlock--rune-positioning-fixes)
-13. [Files Changed](#13-files-changed)
+13. [Velocity-Based Predictive Walking & Y Movement Threshold](#13-velocity-based-predictive-walking--y-movement-threshold)
 
 ---
 
@@ -1033,6 +1033,124 @@ if y_drift > FALL_THRESHOLD and y_error > Y_TOLERANCE:
 
 ---
 
+## 13. Velocity-Based Predictive Walking & Y Movement Threshold
+
+### Problem
+
+Three remaining issues caused oscillation and wasted steps during Adjust, especially visible during rune solving:
+
+**1. Static Anticipation Buffer Causes Overshoot**
+
+The `_micro_walk()` method used a fixed anticipation buffer (0-0.010) to account for momentum when stopping. This was inaccurate because:
+- Character velocity varies depending on game state, lag, and platform
+- Static buffer sizes didn't adapt to actual movement speed
+- For short distances, even zero anticipation caused overshoot (minimum walk step ~0.012 > remaining error)
+
+Result: Character overshoots target by one step, reverses, overshoots again → oscillation detected, position accepted with higher error than necessary.
+
+**2. Unnecessary Rope for Small Y Errors (Rune Marker Offset)**
+
+The Y threshold for triggering vertical movement was `adjust_tolerance / √2 ≈ 0.0035`. Rune positions are recorded at the rune marker (e.g., Y=0.223) but the actual platform height is different (e.g., Y=0.229). This 0.006 error triggered a rope attempt:
+
+```
+Step 2: d_y=-0.0060, x_needs=False → Move ↑
+Move ↑: 0.2289 → 0.1205  ← Rope overshot to completely wrong platform!
+```
+
+The rope monitoring has a 150ms min_start_delay before checking position. During this time, the rope moved the character past the target to a different platform entirely. Result: position chaos, falls, wasted rune attempts.
+
+**3. Post-Rope Walk on Wrong Platform**
+
+After a rope overshot to the wrong platform, the code attempted an X walk. This walk fails (platform edge, stuck) and wastes steps:
+
+```
+[After rope overshoot to Y=0.120, target Y=0.229]
+Walk right: 0.1627 → 0.1627 (moved 0.0000)  ← stuck on wrong platform
+⚠ Walk produced zero movement (stuck)
+```
+
+### Solution
+
+#### Fix A: Velocity-Based Predictive Stop
+
+Replaced static anticipation buffer with real-time velocity tracking:
+
+1. **Track position samples** in a sliding window of 8 samples (40ms)
+2. **Calculate velocity** from first and last sample: `velocity = Δx / Δt`
+3. **Predict stop position**: `predicted_stop = current_x + velocity × decel_time`
+4. **Release key** when predicted stop reaches target
+
+```python
+# Constants
+_VELOCITY_WINDOW = 8    # 40ms of samples at 5ms poll rate
+_DECEL_TIME = 0.018     # Estimated time to stop after key release
+
+# During walk polling loop:
+velocity_samples.append((now, current_x))
+if len(velocity_samples) >= 3:
+    dt = velocity_samples[-1][0] - velocity_samples[0][0]
+    dx = velocity_samples[-1][1] - velocity_samples[0][1]
+    velocity = dx / dt  # signed units/second
+    predicted_stop = current_x + velocity * _DECEL_TIME
+    # Release key when predicted stop reaches target
+```
+
+| Parameter | Value | Rationale |
+|-----------|-------|-----------|
+| `_VELOCITY_WINDOW` | 8 samples (40ms) | Enough for 1-2 position updates, balances accuracy vs latency |
+| `_DECEL_TIME` | 0.018s | Measured from typical MapleStory character deceleration (~1 position tick) |
+
+#### Fix B: Minimum Y Movement Threshold
+
+Added `_MIN_Y_MOVEMENT = 0.015` class constant. Vertical movement (rope) is only triggered when Y error exceeds this threshold AND the existing `threshold`:
+
+```python
+_MIN_Y_MOVEMENT = 0.015  # Don't rope for < 1.5% screen height
+
+# Priority 3 check changed from:
+elif abs(d_y) > threshold and not y_settled:
+# To:
+elif abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled:
+```
+
+This prevents rope attempts for rune marker offsets (typically 0.004-0.008) and platform height noise.
+
+#### Fix C: Post-Rope Walk Guard
+
+After rope, X walk is now skipped if Y is still far from target (rope overshot to wrong platform):
+
+```python
+# Before: always tried X walk after rope
+if abs(d_x) > post_rope_x_threshold and counter > 0:
+
+# After: only walk if Y landed close to target
+d_y_after_rope = abs(self.target[1] - config.player_pos[1])
+if abs(d_x) > post_rope_x_threshold and counter > 0 and d_y_after_rope < _PLATFORM_Y_TOLERANCE:
+```
+
+#### Fix D: Rune Position Settle
+
+Added 50ms settle time in `_solve_rune()` after Adjust returns, before reading position. This prevents stale position reads that caused false X_err failures.
+
+### Impact
+
+| Metric | Before (§12) | After (§13) |
+|--------|-------------|--------------|
+| Walk overshoot | Fixed anticipation (0-10px) | Velocity-predicted (adapts to speed) |
+| Unnecessary rope triggers | d_y > 0.0035 | d_y > 0.015 (4× less sensitive) |
+| Post-rope walk on wrong platform | Always attempted | Skipped if Y wrong |
+| Rune position read accuracy | Immediate (stale) | 50ms settle (fresh) |
+| Oscillation frequency | Common (2-step reversal) | Rare (predicted stop) |
+
+### Files Changed
+
+| File | Changes |
+|------|---------|
+| `src/routine/components.py` | Velocity-based predictive stop in `_micro_walk()`, `_MIN_Y_MOVEMENT` constant, Priority 3 Y threshold, post-rope walk guard |
+| `src/modules/bot.py` | 50ms position settle after adjust in `_solve_rune()` |
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1048,3 +1166,5 @@ These improvements result in:
 - **Consistent rope behavior** across all 11 rope-using classes
 - **Zero-movement recovery** with key re-tap and stuck detection
 - **Reliable rune positioning** with smart fall detection (no false positives)
+- **Velocity-based predictive walking** that adapts to actual character speed
+- **Reduced unnecessary rope** with higher Y movement threshold

@@ -321,6 +321,7 @@ class Adjust(Command):
     _EDGE_Y_THRESHOLD = 0.020       # Y change threshold for edge detection
     _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe (half of normal)
     _PLATFORM_Y_TOLERANCE = 0.025   # Accept Y within this range after rope (platforms have fixed heights)
+    _MIN_Y_MOVEMENT = 0.015           # Minimum Y error before triggering vertical movement (avoids rope for rune marker offsets)
     
     # Track edge hits for smarter recovery (class-level)
     _edge_hit_count = 0
@@ -500,32 +501,29 @@ class Adjust(Command):
                 target_x = walk_start_x + (-max_distance if direction == 'left' else max_distance)
                 self._log(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
-        # Anticipation buffer scales with distance
-        # For very short distances, use minimal/zero anticipation for precision
-        if remaining > self._LONG_DISTANCE:
-            anticipation = 0.010
-        elif remaining > self._SHORT_DISTANCE:
-            anticipation = 0.005
-        elif remaining > 0.015:
-            anticipation = 0.002
-        else:
-            anticipation = 0.0  # Zero anticipation for micro-adjustments
-        
-        stop_target = target_x + anticipation if direction == 'left' else target_x - anticipation
-        
         self._update_direction(direction)
         
-        # Poll while walking with zero-movement detection
+        # Poll while walking with velocity-based predictive stopping
+        _VELOCITY_WINDOW = 8        # Sample window for velocity estimation (40ms)
+        _DECEL_TIME = 0.018         # Estimated stopping time after key release (seconds)
         _STUCK_CHECK_INTERVAL = 50  # Check for stuck every 50 polls (250ms)
         _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
+        
+        velocity_samples = []       # (timestamp, x_position) for velocity calculation
         poll_start_x = config.player_pos[0]
         retapped = False
         
         for i in range(200):
             time.sleep(0.005)
             
+            now = time.time()
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
+            
+            # Track position samples for velocity estimation
+            velocity_samples.append((now, current_x))
+            if len(velocity_samples) > _VELOCITY_WINDOW:
+                velocity_samples.pop(0)
             
             # Edge detection
             if current_y - walk_start_y > self._EDGE_Y_THRESHOLD:
@@ -535,9 +533,22 @@ class Adjust(Command):
                 time.sleep(0.15)
                 return self._WALK_EDGE
             
-            # Position check - reached target
-            if (direction == 'left' and current_x <= stop_target) or \
-               (direction == 'right' and current_x >= stop_target):
+            # Velocity-based predictive stop: estimate where character will
+            # end up after key release using measured velocity and decel time
+            should_stop = False
+            if len(velocity_samples) >= 3:
+                dt = velocity_samples[-1][0] - velocity_samples[0][0]
+                dx = velocity_samples[-1][1] - velocity_samples[0][1]
+                if dt > 0.001:
+                    velocity = dx / dt  # units/sec (signed: negative=left, positive=right)
+                    predicted_stop = current_x + velocity * _DECEL_TIME
+                    should_stop = (direction == 'left' and predicted_stop <= target_x) or \
+                                  (direction == 'right' and predicted_stop >= target_x)
+            else:
+                # Not enough velocity data yet - use simple position check
+                should_stop = (direction == 'left' and current_x <= target_x) or \
+                              (direction == 'right' and current_x >= target_x)
+            if should_stop:
                 break
             
             # Zero-movement detection: if character hasn't moved after 250ms, try re-tap
@@ -737,7 +748,9 @@ class Adjust(Command):
                         
                 # PRIORITY 3: Normal Y adjustment when X is already within tolerance
                 # Skip if Y was already accepted after a previous vertical move
-                elif abs(d_y) > threshold and not y_settled:
+                # Use higher threshold for Y since vertical movement (rope) is discrete
+                # and small Y errors are usually just platform/rune marker offsets
+                elif abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled:
                     # Release direction before vertical movement
                     self._release_direction()
                     
@@ -774,9 +787,11 @@ class Adjust(Command):
                     
                     # After vertical movement, re-check X position
                     # Skip X re-adjustment if within 2× tolerance to prevent falls on narrow platforms
+                    # Also skip if Y is still far from target (rope overshot to wrong platform)
                     d_x = self.target[0] - config.player_pos[0]
+                    d_y_after_rope = abs(self.target[1] - config.player_pos[1])
                     post_rope_x_threshold = settings.adjust_tolerance * 2
-                    if abs(d_x) > post_rope_x_threshold and counter > 0:
+                    if abs(d_x) > post_rope_x_threshold and counter > 0 and d_y_after_rope < self._PLATFORM_Y_TOLERANCE:
                         direction = 'left' if d_x < 0 else 'right'
                         walk_result = self._micro_walk(direction, self.target[0])
                         counter -= 1
