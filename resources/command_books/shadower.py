@@ -61,9 +61,11 @@ class Key:
 # =============================================================================
 # Shadower uses VM-optimized flash jump with gap between presses for reliability.
 # flash_jump_gap=0.09 creates separate presses instead of a single multi-press.
+# walk_threshold=0.8 means walk if distance < 0.08 (8% of screen width)
 step = flash_jump_step_factory(
     Key.FLASH_JUMP,
-    skill_distance=0.10,           # Lower threshold for more responsive walking
+    skill_distance=0.10,           # Flash jump distance
+    walk_threshold=0.8,            # Walk if dist < 0.08 (more generous walking)
     flash_jump_gap=0.09,           # Gap between presses (VM-optimized)
     vertical_tolerance_mult=1.9,   # Higher tolerance for vertical
 )
