@@ -169,15 +169,31 @@ class Bot(Configurable):
                 print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
                 break  # Position looks good
         
-        # Store position before interact
-        pre_interact_pos = config.player_pos
-        
         # Ensure all direction keys are released to prevent falls on edge platforms
         release_all_keys()
         
         # Wait for character to fully settle after teleport/movement before interacting
-        # Longer wait helps ensure stable position on edge platforms
-        adaptive_sleep(0.4, min_time=0.3, max_time=0.6)
+        adaptive_sleep(0.3, min_time=0.2, max_time=0.4)
+        
+        # Position stability check - verify character hasn't drifted during settle
+        # On edge platforms, characters can slowly slide off
+        pre_interact_pos = config.player_pos
+        for stability_check in range(3):
+            time.sleep(0.1)  # Brief wait between checks
+            current_pos = config.player_pos
+            if current_pos and pre_interact_pos:
+                y_drift = abs(current_pos[1] - pre_interact_pos[1])
+                x_drift = abs(current_pos[0] - pre_interact_pos[0])
+                if y_drift > 0.02 or x_drift > 0.02:
+                    # Character drifted - try to re-adjust
+                    print(f"[Rune] ⚠ Position unstable (X drift: {x_drift:.3f}, Y drift: {y_drift:.3f}), re-adjusting...")
+                    adjust(*self.rune_pos).execute()
+                    release_all_keys()
+                    adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+                    pre_interact_pos = config.player_pos
+                else:
+                    # Position is stable
+                    break
         
         # Use proper interact timing - too short fails to register on edges
         # Human-like variance prevents detection
