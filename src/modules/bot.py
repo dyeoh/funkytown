@@ -126,11 +126,10 @@ class Bot(Configurable):
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
-        Uses adaptive timing for reliable interaction on all systems.
         
-        Safety features:
-        - Verifies position after adjust to detect edge falls
-        - Re-attempts adjust if position drifted significantly
+        Positioning is fully handled by Adjust (edge detection, oscillation,
+        Y tolerance, velocity-based stopping). This method just orchestrates:
+        move → adjust → interact → solve.
         :return:        None
         """
         # Enable detailed adjust logging during rune solving
@@ -145,109 +144,36 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
-        # Tolerances for position verification
-        # Rune positions may be recorded slightly off actual platform height
-        # Y difference of 0.006 (rune at 0.180, platform at 0.186) is acceptable
-        X_TOLERANCE = 0.010  # ~1% screen width
-        Y_TOLERANCE = 0.008  # ~0.8% screen height (allow for rune marker offset)
-        FALL_THRESHOLD = 0.020  # If Y changes by this during adjust, likely fell
-        
         print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
         
-        # Try adjust up to 5 times in case of edge issues
-        position_ok = False
-        for attempt in range(5):
-            pre_adjust_pos = config.player_pos
-            print(f"[Rune] Attempt {attempt+1}/5 - Pre-adjust: ({pre_adjust_pos[0]:.3f}, {pre_adjust_pos[1]:.3f})")
-            
+        # Single adjust attempt - Adjust handles all positioning logic internally
+        # (edge detection, oscillation, Y tolerance, velocity-based stopping)
+        adjust(*self.rune_pos).execute()
+        time.sleep(0.05)  # Brief settle for position to update
+        
+        post_pos = config.player_pos
+        x_error = abs(post_pos[0] - self.rune_pos[0])
+        y_error = abs(post_pos[1] - self.rune_pos[1])
+        error = utils.distance(post_pos, self.rune_pos)
+        print(f"[Rune] Post-adjust: ({post_pos[0]:.3f}, {post_pos[1]:.3f}) | "
+              f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Total: {error:.4f}")
+        
+        # Only re-attempt if position is completely wrong (fell off map, landed far away)
+        # Small errors are fine - Adjust already did its best within 8 steps
+        MAJOR_ERROR = 0.05  # >5% screen distance = something went very wrong
+        if error > MAJOR_ERROR:
+            print(f"[Rune] ⚠ Position far off ({error:.4f}), moving back and retrying...")
+            move(*self.rune_pos).execute()
+            adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
             adjust(*self.rune_pos).execute()
-            time.sleep(0.05)  # Brief settle for position to update after adjust
-            post_adjust_pos = config.player_pos
-            
-            # Calculate errors
-            y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
-            x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
-            y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
-            
-            print(f"[Rune] Post-adjust: ({post_adjust_pos[0]:.3f}, {post_adjust_pos[1]:.3f}) | "
-                  f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Y_drift: {y_drift:.4f}")
-            
-            # Check X position first - if X is good we may already be done
-            if x_error <= X_TOLERANCE and y_error <= 0.010:
-                # Both X and Y are within tolerance - position is good regardless of drift
-                # The bot may have moved vertically (rope) during adjust, which causes drift
-                # but if the final position is correct, that's a valid adjustment not a fall
-                print(f"[Rune] ✓ Position OK - X correct, Y within rune marker tolerance")
-                position_ok = True
-                break
-            
-            # Check for actual fall: Y drifted AND final Y position is far from target
-            # This prevents false positives where the bot successfully adjusted Y via rope
-            # but the vertical movement was flagged as a "fall"
-            if y_drift > FALL_THRESHOLD and y_error > Y_TOLERANCE:
-                print(f"[Rune] ⚠ Fall detected (Y_drift: {y_drift:.4f}, Y_err: {y_error:.4f}), moving back to rune...")
-                move(*self.rune_pos).execute()
-                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
-                continue
-            
-            # Check X position
-            if x_error > X_TOLERANCE:
-                print(f"[Rune] ⚠ X still off ({x_error:.4f} > {X_TOLERANCE}), re-adjusting...")
-                continue  # Just re-adjust, don't move() which could make it worse
-            
-            # X is good - check Y
-            # If no Y drift (stable platform), accept wider Y tolerance for rune marker offset
-            if y_drift < 0.005:  # Stable (no fall during adjust)
-                if y_error <= 0.010:
-                    print(f"[Rune] ✓ Position OK - X correct, Y stable")
-                    position_ok = True
-                    break
-                else:
-                    print(f"[Rune] ⚠ Y off by {y_error:.4f} (stable), trying vertical adjust...")
-                    continue
-            else:
-                # Y drifted but within tolerance - accept if close enough
-                if y_error <= Y_TOLERANCE:
-                    print(f"[Rune] ✓ Position OK - drift was valid adjustment")
-                    position_ok = True
-                    break
-                print(f"[Rune] ⚠ Y unstable (drift {y_drift:.4f}), trying again...")
-                continue
+            time.sleep(0.05)
+            post_pos = config.player_pos
+            print(f"[Rune] Retry result: ({post_pos[0]:.3f}, {post_pos[1]:.3f})")
         
-        # Ensure all direction keys are released to prevent falls on edge platforms
+        # Release all keys and interact
         release_all_keys()
-        
-        if position_ok:
-            # Position was verified - interact immediately with minimal delay
-            # Don't wait long on edge platforms as character can drift
-            print(f"[Rune] Position verified, interacting immediately...")
-            time.sleep(uniform(0.05, 0.10))  # Brief settle only
-        else:
-            # Position uncertain - do full stability check
-            print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
-            adaptive_sleep(0.3, min_time=0.2, max_time=0.4)
-            
-            # Position stability check - verify character hasn't drifted during settle
-            pre_interact_pos = config.player_pos
-            print(f"[Rune] Pre-interact position: ({pre_interact_pos[0]:.3f}, {pre_interact_pos[1]:.3f})")
-            
-            for stability_check in range(3):
-                time.sleep(0.1)  # Brief wait between checks
-                current_pos = config.player_pos
-                if current_pos and pre_interact_pos:
-                    y_drift = abs(current_pos[1] - pre_interact_pos[1])
-                    x_drift = abs(current_pos[0] - pre_interact_pos[0])
-                    
-                    if y_drift > 0.010 or x_drift > 0.010:
-                        # Character drifted significantly - try to re-adjust
-                        print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
-                        adjust(*self.rune_pos).execute()
-                        release_all_keys()
-                        adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
-                        pre_interact_pos = config.player_pos
-                    else:
-                        print(f"[Rune] ✓ Position stable, proceeding to interact")
-                        break
+        print(f"Keys currently held: []")
+        time.sleep(uniform(0.05, 0.10))  # Brief settle
         
         # Final position before interact
         final_pos = config.player_pos

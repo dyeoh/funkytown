@@ -1128,9 +1128,25 @@ d_y_after_rope = abs(self.target[1] - config.player_pos[1])
 if abs(d_x) > post_rope_x_threshold and counter > 0 and d_y_after_rope < _PLATFORM_Y_TOLERANCE:
 ```
 
-#### Fix D: Rune Position Settle
+#### Fix D: Simplified `_solve_rune()` — Trust Adjust
 
-Added 50ms settle time in `_solve_rune()` after Adjust returns, before reading position. This prevents stale position reads that caused false X_err failures.
+Removed the 5-attempt position verification loop from `_solve_rune()`. Previously it had its own tolerances (`X_TOLERANCE=0.010`, `Y_TOLERANCE=0.008`, `FALL_THRESHOLD=0.020`) that conflicted with Adjust's internal logic:
+
+**Before:** `_solve_rune()` ran Adjust, then re-checked position with stricter tolerances, detected "falls" that were actually valid rope adjustments, and re-attempted up to 5 times — often making things worse.
+
+**After:** `_solve_rune()` calls Adjust once and trusts the result. Only retries if total error > 0.05 (5% screen distance = genuinely wrong platform). No duplicate tolerance logic.
+
+```python
+# Before: 5-attempt loop with X_TOLERANCE, Y_TOLERANCE, FALL_THRESHOLD, y_drift checks,
+#          stability loops, re-adjustments — ~120 lines of position verification
+
+# After: single adjust + sanity check — ~15 lines
+adjust(*self.rune_pos).execute()
+error = utils.distance(post_pos, self.rune_pos)
+if error > 0.05:  # Only retry if completely wrong
+    move(*self.rune_pos).execute()
+    adjust(*self.rune_pos).execute()
+```
 
 ### Impact
 
@@ -1139,7 +1155,7 @@ Added 50ms settle time in `_solve_rune()` after Adjust returns, before reading p
 | Walk overshoot | Fixed anticipation (0-10px) | Velocity-predicted (adapts to speed) |
 | Unnecessary rope triggers | d_y > 0.0035 | d_y > 0.015 (4× less sensitive) |
 | Post-rope walk on wrong platform | Always attempted | Skipped if Y wrong |
-| Rune position read accuracy | Immediate (stale) | 50ms settle (fresh) |
+| Rune `_solve_rune()` verification | 5-attempt loop with 3 tolerance checks | Single adjust, retry only if error > 5% |
 | Oscillation frequency | Common (2-step reversal) | Rare (predicted stop) |
 
 ### Files Changed
@@ -1147,7 +1163,7 @@ Added 50ms settle time in `_solve_rune()` after Adjust returns, before reading p
 | File | Changes |
 |------|---------|
 | `src/routine/components.py` | Velocity-based predictive stop in `_micro_walk()`, `_MIN_Y_MOVEMENT` constant, Priority 3 Y threshold, post-rope walk guard |
-| `src/modules/bot.py` | 50ms position settle after adjust in `_solve_rune()` |
+| `src/modules/bot.py` | Simplified `_solve_rune()`: removed position verification loop, trust Adjust |
 
 ---
 
@@ -1165,6 +1181,6 @@ These improvements result in:
 - **Precise vertical movement** with `rope_with_monitoring()` utility
 - **Consistent rope behavior** across all 11 rope-using classes
 - **Zero-movement recovery** with key re-tap and stuck detection
-- **Reliable rune positioning** with smart fall detection (no false positives)
 - **Velocity-based predictive walking** that adapts to actual character speed
 - **Reduced unnecessary rope** with higher Y movement threshold
+- **Simplified rune solving** — Adjust handles all positioning, no duplicate checks
