@@ -26,10 +26,12 @@ Every agent task must follow this 4-step process to maintain code quality and do
 │    - Describe current behavior (bug) or feature gap      │
 │    - Provide context and evidence (logs, code refs)      │
 │    - State expected behavior or requirement              │
+│    - Review /docs/ for related past fixes & patterns     │
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
 │ 2. LIST SOLUTIONS & CHOOSE BEST                         │
+│    - Consult docs for past working implementations       │
 │    - Generate 2-4 possible approaches                    │
 │    - Evaluate: input lag, frame drops, CPU/memory        │
 │    - Pick objectively best solution (effort irrelevant)  │
@@ -80,6 +82,28 @@ When identifying a problem, provide:
    - Affected classes or features
    - User-facing vs. internal
 
+### Consult Existing Documentation
+
+Before proposing solutions, **always review `/docs/`** for related fixes or features:
+
+1. **Search for related topics** — Scan doc filenames and headings for the affected system (e.g., movement, timing, GUI).
+2. **Check past solutions** — A similar problem may have been solved before. Reuse or extend the existing approach rather than reinventing.
+3. **Compare against working implementations** — Docs record what values, thresholds, and patterns worked. Use these as baselines when debugging regressions or tuning behavior.
+4. **Identify patterns** — If multiple docs describe related fixes (e.g., several movement tweaks), the pattern may reveal a deeper root cause or a reusable abstraction.
+
+**Current doc index** (keep up to date):
+
+| Doc | Covers |
+|-----|--------|
+| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning |
+| `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
+| `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
+| `gui-theme-updates.md` | GUI styling and theming |
+| `menu-window-interface.md` | Menu/window GUI components |
+| `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
+
+> **Rule:** If you find a related doc, reference it in your problem statement and link to the specific section. If no doc exists for the affected system, note that a new doc may be needed in Step 3.
+
 ### Example
 
 ```
@@ -110,6 +134,15 @@ When evaluating solutions, prioritize these factors:
 5. **Code Simplicity** - Prefer clean, maintainable implementations
 
 **Note:** Effort/complexity is NOT a deciding factor. Choose the objectively best solution regardless of implementation difficulty.
+
+### Reference Past Implementations
+
+Before generating new solutions, check `/docs/` for prior art:
+
+- **Reuse proven patterns** — If a past fix solved a similar problem (e.g., key re-tap for stuck detection in `movement-improvements.md §12`), adapt it rather than designing from scratch.
+- **Respect existing thresholds** — Docs record tuned values (tolerances, timeouts, retry counts). Don't override these without understanding why they were chosen.
+- **Avoid contradicting past fixes** — A new solution should not undo a previous one. Cross-check that your approach is compatible with documented behavior.
+- **Cite the reference** — When a solution builds on a documented pattern, note it: *"Based on zero-movement detection (movement-improvements.md §12)"*.
 
 ### For Each Solution, Provide
 
@@ -362,10 +395,12 @@ on benchmark tests. Automatically scales adaptive timings accordingly.
 
 ```
 docs/
-├── performance-optimizations.md     # System-level optimizations
 ├── gui-theme-updates.md             # GUI styling and theming
-├── menu-window-interface.md         # GUI components
-├── movement-improvements.md         # Movement system enhancements
+├── menu-window-interface.md         # Menu/window GUI components
+├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection, rune positioning
+├── performance-optimizations.md     # CV pipeline, frame capture, template matching, rune solving
+├── smooth-cursor-movement.md        # Cursor interpolation and smoothing
+├── startup-optimizations.md         # Init sequence, device setup, freeze prevention
 ```
 
 ### Guidelines for New Docs
@@ -483,8 +518,9 @@ Related-to: performance-optimizations.md
 
 Before marking a task complete, verify:
 
-- [ ] **Problem identified** - Clear problem statement with context
-- [ ] **Solution chosen** - Selected approach documented and confirmed
+- [ ] **Docs reviewed** - Checked `/docs/` for related past fixes, patterns, and thresholds
+- [ ] **Problem identified** - Clear problem statement with context and doc references
+- [ ] **Solution chosen** - Selected approach documented, compared against past implementations
 - [ ] **Code implemented** - Changes follow project style and patterns
 - [ ] **Docs updated** - New/updated doc in `/docs/` with problem + solution
 - [ ] **Docs organized** - Related docs reviewed for consolidation/improvement
