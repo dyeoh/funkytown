@@ -96,6 +96,7 @@ class Bot(Configurable):
                     print("[Bot] Pausing routine for ardent visit")
                     config.ardent.visit_ardent()
                     print("[Bot] Resuming routine after ardent visit")
+                    continue  # Re-check state before running routine
                 
                 # Buff and feed pets
                 self.command_book.buff.main()

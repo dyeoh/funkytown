@@ -358,12 +358,14 @@ class ArdentWindow(WindowInterface, Configurable):
             # Navigate and return
             if not self.return_from_ardent():
                 print(f"[{self.name}] Failed to return from Ardentmill")
+                self._abort_visit()
                 return False
             
-            # Success - update state
+            # Success - update state (only if still in ARDENT, not overwriting REVIVING)
             config.bot.rune_active = False
             self.last_visit_time = time.time()
-            config.state_manager.set_state(BotState.ENABLED)
+            if config.state_manager.state == BotState.ARDENT:
+                config.state_manager.set_state(BotState.ENABLED)
             
             print(f"[{self.name}] Successfully completed ardent visit")
             return True
@@ -374,10 +376,16 @@ class ArdentWindow(WindowInterface, Configurable):
             return False
     
     def _abort_visit(self):
-        """Clean up after a failed visit attempt."""
+        """Clean up after a failed visit attempt.
+        
+        Only resets state to ENABLED if still in ARDENT state.
+        This prevents overwriting critical states like REVIVING
+        when death occurs during an ardent visit.
+        """
         release_all_keys()
         self.close()
-        config.state_manager.set_state(BotState.ENABLED)
+        if config.state_manager.state == BotState.ARDENT:
+            config.state_manager.set_state(BotState.ENABLED)
     
     def reset_timer(self):
         """Reset the visit timer to current time."""

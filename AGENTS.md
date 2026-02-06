@@ -96,6 +96,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 
 | Doc | Covers |
 |-----|--------|
+| `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
 | `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `startup-optimizations.md` | Init sequence, device setup, freeze prevention |

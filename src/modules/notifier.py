@@ -135,6 +135,7 @@ class Notifier(Configurable):
                     print("Map loaded. Resuming bot.")
                     time.sleep(1)
                     config.bot.rune_active = False
+                    ardent_win.ensure_closed()  # Close any stray ardent window after revival
                     config.state_manager.set_state(BotState.ENABLED)
                     continue  # Skip remaining checks this iteration
 
