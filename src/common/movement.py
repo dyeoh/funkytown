@@ -288,22 +288,31 @@ def rope_with_monitoring(
     
     # --- Adaptive parameters for short vs long distances ---
     # Short platform gaps need faster polling and much earlier cancellation
-    base_fast_poll = timing.get('position_update') * 0.6  # ~0.018 at 1x, ~0.027 at 1.5x
+    base_fast_poll = timing.get('position_update') * 0.5  # ~0.015 at 1x, ~0.0225 at 1.5x
+    
+    # TIME-BASED EARLY CANCEL: For short ropes, position polling may be too slow/stale
+    # Rope travels ~0.4-0.6 units/sec. Use time-based cancel as backup.
+    ROPE_SPEED = 0.5  # Approximate rope speed in units/sec
+    time_based_cancel = None
     
     if y_distance < 0.08:
-        # VERY SHORT rope (<0.08): Must start monitoring almost immediately
-        # Rope travels ~0.5 units/sec, so 0.06 distance = 0.12s rope time
-        # Need to catch it within first 0.05-0.08s
+        # VERY SHORT rope (<0.08): Position polling often misses the window
+        # Calculate when to cancel based on estimated rope speed
+        # Cancel when ~50% of distance covered to account for momentum after cancel
+        estimated_rope_time = y_distance / ROPE_SPEED
+        time_based_cancel = estimated_rope_time * 0.5 * timing.multiplier  # ~0.06s for 0.06 distance at 1.5x
+        
         poll_interval = min(poll_interval, base_fast_poll)
-        # Widen cancel window significantly - cancel when 60% of way there
-        reach_tolerance = max(reach_tolerance, y_distance * 0.6)
-        # Start monitoring after just 0.03-0.05s
-        min_start_delay = 0.03 + timing.multiplier * 0.01  # ~0.045s at 1.5x
+        reach_tolerance = max(reach_tolerance, y_distance * 0.7)  # 70% window
+        min_start_delay = 0.02 + timing.multiplier * 0.005  # ~0.0275s at 1.5x (very fast start)
     elif y_distance < 0.12:
-        # SHORT rope: Start monitoring quickly
+        # SHORT rope: Still need fast response
+        estimated_rope_time = y_distance / ROPE_SPEED
+        time_based_cancel = estimated_rope_time * 0.6 * timing.multiplier
+        
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.4)
-        min_start_delay = min(min_start_delay, 0.05 + timing.multiplier * 0.015)  # ~0.07s at 1.5x
+        reach_tolerance = max(reach_tolerance, y_distance * 0.5)
+        min_start_delay = min(min_start_delay, 0.03 + timing.multiplier * 0.01)  # ~0.045s at 1.5x
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
     # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops
@@ -329,7 +338,14 @@ def rope_with_monitoring(
         current_y = config.player_pos[1]
         elapsed = time.time() - start_time
         
-        # Check if we've reached or passed the target Y
+        # TIME-BASED EARLY CANCEL: For short ropes, cancel based on elapsed time
+        # This is a backup when position polling is too slow/stale
+        if time_based_cancel is not None and elapsed >= time_based_cancel:
+            press(cancel_key, 1, down_time=0.05)
+            _wait_for_y_stable(poll_interval, stopped_threshold, 2, 0.5, settle_time)
+            return True
+        
+        # Check if we've reached or passed the target Y (position-based)
         if going_up:
             reached = current_y <= target_y + reach_tolerance
         else:

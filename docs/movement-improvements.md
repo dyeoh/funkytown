@@ -1337,11 +1337,31 @@ For Y gaps < 0.12:
 
 Also increased `STOPPED_REQUIRED` from 2 to 3 (need 3 consecutive stable polls).
 
+#### Fix F: Time-based early cancel for short ropes
+
+**Problem**: On VMs with input lag, position polling can be too slow/stale. By the time the position reads update, the rope has already overshot the target. For a 0.06 distance rope traveling at ~0.5 units/sec, the rope completes in ~0.12s. With a 25ms poll interval, that's only 4-5 polls — if even one is stale, the cancel window is missed.
+
+**Solution**: Added time-based early cancel as a backup to position-based cancel. The implementation estimates when the rope will reach the target based on rope speed and cancels proactively:
+
+```python
+ROPE_SPEED = 0.5  # Approximate rope speed in units/sec
+estimated_rope_time = y_distance / ROPE_SPEED
+time_based_cancel = estimated_rope_time * 0.5 * timing.multiplier  # Cancel at 50% through
+```
+
+Time-based cancel is checked *before* position-based cancel in the monitoring loop. If elapsed time exceeds `time_based_cancel`, rope is cancelled immediately.
+
+| Distance | Rope Time | Cancel At (1.5× VM) | Rationale |
+|----------|-----------|---------------------|-----------|
+| 0.06 | ~0.12s | 0.09s | Cancel halfway, momentum carries rest |
+| 0.10 | ~0.20s | 0.18s | 60% through for medium ropes |
+| 0.15+ | - | Position-based only | Longer ropes have more polling time |
+
 ### Files Changed
 
 | File | Changes |
 |------|---------|
-| `src/common/movement.py` | Direction-aware movement check, min elapsed time, target verification, adaptive polling/tolerance |
+| `src/common/movement.py` | Direction-aware movement check, min elapsed time, target verification, adaptive polling/tolerance, time-based early cancel |
 
 ---
 
