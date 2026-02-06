@@ -409,6 +409,11 @@ class Adjust(Command):
             key_up(self._held_direction)
             self._held_direction = None
     
+    # Return values for _micro_walk
+    _WALK_OK = 0        # Reached target normally
+    _WALK_EDGE = 1      # Fell off edge
+    _WALK_STUCK = 2     # Character didn't move (wall/boundary)
+
     def _micro_walk(self, direction, target_x):
         """
         Smooth walking with real-time edge detection and momentum compensation.
@@ -421,7 +426,9 @@ class Adjust(Command):
         For classes with double-tap dash, set _skip_walk_probes = True to skip probes.
         
         Returns:
-            True if edge was hit (fell off), False if reached target normally
+            _WALK_OK (0): Reached target normally
+            _WALK_EDGE (1): Edge was hit (fell off)
+            _WALK_STUCK (2): Character didn't move (stuck at wall/boundary)
         """
         start_x = config.player_pos[0]
         start_y = config.player_pos[1]
@@ -434,7 +441,15 @@ class Adjust(Command):
         if skip_probes:
             walk_start_x = start_x
             walk_start_y = start_y
-            self._update_direction(direction)
+            # For short distances, always do a fresh key press to avoid held-key stuck state
+            # The game may stop responding to a continuously-held key without a fresh press
+            if distance < self._SHORT_DISTANCE and self._held_direction == direction:
+                key_up(direction)
+                time.sleep(0.008)
+                key_down(direction)
+                # _held_direction stays the same, no need to update
+            else:
+                self._update_direction(direction)
         else:
             # SAFETY CHECK: Detect if we're already at platform edge
             key_down(direction)
@@ -448,7 +463,7 @@ class Adjust(Command):
             if safety_probe_y - start_y > self._EDGE_Y_THRESHOLD_STRICT:
                 Adjust._edge_hit_count += 1
                 self._log(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_probe_y:.4f}")
-                return True
+                return self._WALK_EDGE
             
             # PROBE STEP: Test for immediate edges before full walk
             key_down(direction)
@@ -463,14 +478,14 @@ class Adjust(Command):
             if probe_y - start_y > self._EDGE_Y_THRESHOLD:
                 Adjust._edge_hit_count += 1
                 self._log(f"  ⚠ Edge detected in probe! Y fell from {start_y:.4f} to {probe_y:.4f} (hit #{Adjust._edge_hit_count})")
-                return True
+                return self._WALK_EDGE
             
             # Check if probe already reached target
             reached = (direction == 'left' and probe_x <= target_x) or \
                       (direction == 'right' and probe_x >= target_x)
             if reached:
                 self._log(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
-                return False
+                return self._WALK_OK
             
             walk_start_x = probe_x
             walk_start_y = probe_y
@@ -500,8 +515,13 @@ class Adjust(Command):
         
         self._update_direction(direction)
         
-        # Poll while walking
-        for _ in range(200):
+        # Poll while walking with zero-movement detection
+        _STUCK_CHECK_INTERVAL = 50  # Check for stuck every 50 polls (250ms)
+        _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
+        poll_start_x = config.player_pos[0]
+        retapped = False
+        
+        for i in range(200):
             time.sleep(0.005)
             
             current_x = config.player_pos[0]
@@ -513,12 +533,30 @@ class Adjust(Command):
                 Adjust._edge_hit_count += 1
                 self._log(f"  ⚠ Edge detected! Y fell from {walk_start_y:.4f} to {current_y:.4f} (hit #{Adjust._edge_hit_count})")
                 time.sleep(0.15)
-                return True
+                return self._WALK_EDGE
             
-            # Position check
+            # Position check - reached target
             if (direction == 'left' and current_x <= stop_target) or \
                (direction == 'right' and current_x >= stop_target):
                 break
+            
+            # Zero-movement detection: if character hasn't moved after 250ms, try re-tap
+            if i > 0 and i % _STUCK_CHECK_INTERVAL == 0:
+                moved_since_start = abs(current_x - poll_start_x)
+                if moved_since_start < _STUCK_THRESHOLD:
+                    if not retapped:
+                        # Try releasing and re-pressing key (game may need fresh input)
+                        self._log(f"  ⚠ No movement detected, re-tapping {direction} key")
+                        key_up(direction)
+                        time.sleep(0.010)
+                        key_down(direction)
+                        self._held_direction = direction
+                        retapped = True
+                        poll_start_x = current_x  # Reset for next check
+                    else:
+                        # Already retapped and still stuck - give up on this walk
+                        self._log(f"  ✗ Still stuck after re-tap, aborting walk")
+                        break
         
         time.sleep(0.012)
         
@@ -527,8 +565,14 @@ class Adjust(Command):
         final_error = abs(end_x - target_x)
         self._log(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (moved {actual_distance:.4f}, error {final_error:.4f})")
         
+        # Detect zero movement (stuck at wall/boundary)
+        if actual_distance < _STUCK_THRESHOLD:
+            self._log(f"  ⚠ Walk produced zero movement (stuck)")
+            Adjust._edge_hit_count = max(0, Adjust._edge_hit_count - 1)
+            return self._WALK_STUCK
+        
         Adjust._edge_hit_count = max(0, Adjust._edge_hit_count - 1)
-        return False
+        return self._WALK_OK
 
     def _move_up(self, target_y=None):
         """
@@ -587,6 +631,10 @@ class Adjust(Command):
         
         # Track previous walk direction to detect oscillation
         last_walk_direction = None
+        
+        # Track consecutive stuck walks to break out of deadlocks
+        consecutive_stuck = 0
+        _MAX_CONSECUTIVE_STUCK = 2
         
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
@@ -664,20 +712,27 @@ class Adjust(Command):
                             self._log(f"  ⊘ Oscillation detected, accepting position (error {abs(d_x):.4f} < {settings.adjust_tolerance * 2:.4f})")
                             break
                     
-                    hit_edge = self._micro_walk(direction, self.target[0])
+                    walk_result = self._micro_walk(direction, self.target[0])
                     counter -= 1
                     last_walk_direction = direction  # Track this walk direction
                     
-                    if hit_edge:
+                    if walk_result == self._WALK_EDGE:
                         edge_hits += 1
                         y_settled = False  # We fell off - need to re-settle Y position
                         edge_fall_direction = direction  # Remember which direction caused the fall
+                        consecutive_stuck = 0  # Reset stuck counter
                         if edge_hits >= 3:
                             self._log(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
+                            break
+                    elif walk_result == self._WALK_STUCK:
+                        consecutive_stuck += 1
+                        if consecutive_stuck >= _MAX_CONSECUTIVE_STUCK:
+                            self._log(f"  ✗ Stuck {consecutive_stuck}× in a row, cannot reach target from this position")
                             break
                     else:
                         edge_hits = 0  # Reset on successful walk
                         edge_fall_direction = None  # Clear fall direction
+                        consecutive_stuck = 0  # Reset stuck counter
                         y_recovery_attempts = 0  # Reset Y recovery counter on success
                         
                 # PRIORITY 3: Normal Y adjustment when X is already within tolerance
@@ -723,9 +778,9 @@ class Adjust(Command):
                     post_rope_x_threshold = settings.adjust_tolerance * 2
                     if abs(d_x) > post_rope_x_threshold and counter > 0:
                         direction = 'left' if d_x < 0 else 'right'
-                        hit_edge = self._micro_walk(direction, self.target[0])
+                        walk_result = self._micro_walk(direction, self.target[0])
                         counter -= 1
-                        if hit_edge:
+                        if walk_result == self._WALK_EDGE:
                             edge_hits += 1
                             y_settled = False  # We fell off - need to re-settle Y position
                             edge_fall_direction = direction  # Remember which direction caused the fall

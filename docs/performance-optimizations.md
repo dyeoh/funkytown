@@ -159,57 +159,15 @@ revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, 'center', threshold=0.75)
 
 ## 4. Movement System Improvements
 
-### Adjust Command Optimization (`src/routine/components.py`)
+> **Detailed documentation:** See [Movement Improvements](movement-improvements.md) for full coverage of the movement system, including the centralized architecture, hybrid walking, double-tap dash prevention, distance-based smooth movement, Y tolerance, and rune positioning fixes.
 
-The `Adjust` command has been significantly improved for more reliable rune interaction:
+### Summary
 
-#### X-Priority Movement
-Previously, the adjust command alternated between X and Y movements (`toggle`). Now it **prioritizes horizontal (X) movement first**:
-
-```python
-# OLD: Alternating X/Y movements
-toggle = True
-while ...:
-    if toggle:
-        # move X
-    else:
-        # move Y
-    toggle = not toggle
-
-# NEW: X-first priority
-while ...:
-    if abs(d_x) > threshold:
-        # Always adjust X first
-        self._micro_walk(direction, self.target[0])
-    elif abs(d_y) > threshold:
-        # Only adjust Y when X is within tolerance
-        self._move_up() or self._move_down()
-```
-
-**Why this matters:**
-- Runes require precise X positioning before using rope/teleport
-- Walking to the correct X position first prevents overshoot from vertical movement
-- More predictable movement patterns for rune solving
-
-#### Micro-Walk with Position Feedback
-The `_micro_walk()` method now uses real-time position feedback:
-- Monitors player position while walking
-- Releases key as soon as target is reached or passed
-- Stall detection prevents infinite loops if character gets stuck
-- Adaptive timing for different system speeds
-
-#### Adaptive Movement Timings
-All movement operations now use the timing system:
-```python
-# Adaptive poll interval during walk
-time.sleep(timing.get('walk_poll'))
-
-# Adaptive wait after vertical movement
-adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
-
-# Position update timeout scales with system
-timeout = timing.get('position_update') * 20
-```
+- **X-Priority Movement**: Adjust prioritizes horizontal movement before vertical, improving rune accuracy
+- **Micro-Walk with Position Feedback**: Real-time position monitoring during walks with edge detection
+- **Adaptive Movement Timings**: All delays scale with system performance profile
+- **Zero-Movement Recovery**: Key re-tap detects and recovers from stuck walks
+- **Smart Rune Positioning**: Y_drift checks avoid false fall positives
 
 ---
 
@@ -357,58 +315,13 @@ print(timing.get_stats())
 
 ## 11. Adjust Class Optimizations
 
-### Problem
-The `Adjust` class performed expensive calculations on every call:
-- `math.sqrt(2)` recalculated in hot loops
-- Debug print statements always evaluated (string formatting)
-- Nested function definitions inside methods
+> **Full movement documentation:** See [Movement Improvements](movement-improvements.md) for all Adjust changes including distance-based walking, dash prevention, Y tolerance, and rune positioning fixes.
 
-### Solution
+### Summary
 
-#### Class-Level Constants
-Move expensive calculations to class definition:
-
-```python
-class Adjust(Command):
-    _SQRT2 = math.sqrt(2)           # Cached (was: calculated every _micro_walk)
-    _LONG_DISTANCE = 0.06           # Skip probes, walk fast
-    _SHORT_DISTANCE = 0.03          # Fine-tune with small steps
-    _EDGE_Y_THRESHOLD = 0.020       # Y change threshold for edge detection
-    _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe
-```
-
-#### Conditional Debug Logging
-Debug output controlled via `config.debug_adjust` flag:
-
-```python
-@staticmethod
-def _log(message: str) -> None:
-    """Print debug message if debug_adjust is enabled."""
-    if config.debug_adjust:
-        print(message)
-```
-
-Using `_log()` avoids string formatting overhead when debug is disabled.
-
-#### Extracted Utilities
-The `_wait_for_y_stable()` function was extracted to module level in `movement.py`:
-- Eliminates nested function definition overhead
-- Reusable by other movement functions
-- Cleaner separation of concerns
-
-### Debug GUI Toggle
-
-A "Debug Adjust" checkbox was added to the Logs tab (`src/gui/view/logs.py`):
-
-| Location | Control |
-|----------|---------|
-| Logs tab → button bar (left) | Debug Adjust checkbox |
-
-Toggle enables/disables verbose output in real-time without editing config files.
-
-### Performance Impact
-| Metric | Before | After |
-|--------|--------|-------|
-| Constants | Recalculated per call | Cached at class level |
-| Debug strings | Always formatted | Conditional (zero cost when off) |
-| Nested functions | Defined per call | Module-level utilities |
+| Optimization | Impact |
+|-------------|--------|
+| Class-level constants (`_SQRT2`, thresholds) | Zero-cost cached calculations |
+| Conditional debug logging (`_log()`) | No string formatting when debug off |
+| Extracted utilities (`_wait_for_y_stable()`) | Reusable, no nested function overhead |
+| Debug GUI toggle (Logs tab checkbox) | Real-time enable/disable without config edit |

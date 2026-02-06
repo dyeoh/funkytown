@@ -171,6 +171,32 @@ Device settings are stored in `.settings/device_config.json`:
 
 ---
 
+## 4. Device Freeze Fix
+
+### Problem
+
+When freezing device settings via the GUI, stale or default values (keyboard=1, mouse=11) were being saved instead of the current working device IDs.
+
+### Root Cause
+
+`set_frozen()` loaded previously saved values via `load_saved_devices()` and used default fallbacks (1, 11) if no saved config existed. This ignored the current working device IDs stored in `interception.inputs.keyboard` and `interception.inputs.mouse`.
+
+### Solution
+
+When freezing, read current device IDs from `interception.inputs` instead of saved/defaults:
+
+```python
+def set_frozen():
+    import interception
+    keyboard_id = interception.inputs.keyboard
+    mouse_id = interception.inputs.mouse
+    # Fall back to saved/defaults only if interception is unavailable
+```
+
+This ensures the freeze captures the actual working configuration.
+
+---
+
 ## Files Modified
 
 | File | Changes |

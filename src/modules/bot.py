@@ -171,9 +171,20 @@ class Bot(Configurable):
             print(f"[Rune] Post-adjust: ({post_adjust_pos[0]:.3f}, {post_adjust_pos[1]:.3f}) | "
                   f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Y_drift: {y_drift:.4f}")
             
-            # Check for actual fall (significant Y change during adjust)
-            if y_drift > FALL_THRESHOLD:
-                print(f"[Rune] ⚠ Fall detected (Y_drift > {FALL_THRESHOLD}), moving back to rune...")
+            # Check X position first - if X is good we may already be done
+            if x_error <= X_TOLERANCE and y_error <= 0.010:
+                # Both X and Y are within tolerance - position is good regardless of drift
+                # The bot may have moved vertically (rope) during adjust, which causes drift
+                # but if the final position is correct, that's a valid adjustment not a fall
+                print(f"[Rune] ✓ Position OK - X correct, Y within rune marker tolerance")
+                position_ok = True
+                break
+            
+            # Check for actual fall: Y drifted AND final Y position is far from target
+            # This prevents false positives where the bot successfully adjusted Y via rope
+            # but the vertical movement was flagged as a "fall"
+            if y_drift > FALL_THRESHOLD and y_error > Y_TOLERANCE:
+                print(f"[Rune] ⚠ Fall detected (Y_drift: {y_drift:.4f}, Y_err: {y_error:.4f}), moving back to rune...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
                 continue
@@ -186,19 +197,19 @@ class Bot(Configurable):
             # X is good - check Y
             # If no Y drift (stable platform), accept wider Y tolerance for rune marker offset
             if y_drift < 0.005:  # Stable (no fall during adjust)
-                # Rune markers can be recorded slightly off platform height
-                # Accept up to 0.010 Y error if position is otherwise stable
                 if y_error <= 0.010:
-                    print(f"[Rune] ✓ Position OK - X correct, Y within rune marker tolerance")
+                    print(f"[Rune] ✓ Position OK - X correct, Y stable")
                     position_ok = True
                     break
                 else:
-                    # Y is significantly off but no fall - try teleport to correct level
                     print(f"[Rune] ⚠ Y off by {y_error:.4f} (stable), trying vertical adjust...")
-                    # Don't move() - just continue to next attempt which will try Y adjustment
                     continue
             else:
-                # Y drifted but not a full fall - position may be unstable
+                # Y drifted but within tolerance - accept if close enough
+                if y_error <= Y_TOLERANCE:
+                    print(f"[Rune] ✓ Position OK - drift was valid adjustment")
+                    position_ok = True
+                    break
                 print(f"[Rune] ⚠ Y unstable (drift {y_drift:.4f}), trying again...")
                 continue
         
