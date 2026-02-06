@@ -89,7 +89,7 @@ class Adjust(BaseAdjust):
 
     def _move_up(self, target_y=None):
         """Use Rope Connect with active position monitoring."""
-        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.ROPE)
 
     def _move_down(self):
         """Drop down through platform."""

@@ -115,7 +115,7 @@ class Adjust(BaseAdjust):
         """
         # Option 1: Active rope monitoring (RECOMMENDED)
         # Monitors position and cancels early when target is reached
-        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.JUMP)
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.ROPE)
         
         # Option 2: Simple rope (fixed duration - uncomment if needed)
         # press(Key.ROPE, 2, down_time=t.key_hold(1.0))
