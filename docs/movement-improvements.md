@@ -79,7 +79,7 @@ step = flash_jump_step_factory(
 | `direction_hold` | 0.035 | How long to hold direction before skill |
 | `post_skill_delay` | 0.10 | Delay after skill for position update |
 | `teleport_presses` | 1 | Number of teleport key presses |
-| `flash_jump_gap` | 0.09 | Gap between flash jump presses for reliable registration |
+| `flash_jump_gap` | 0.0 | Gap between flash jump presses (0 = no delay, use `gap=0.09` for VMs) |
 | `stage_fright_enabled` | True (flash jump), False (teleport) | Random delays for anti-detection |
 
 ### Class-Specific Configurations

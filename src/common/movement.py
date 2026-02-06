@@ -112,7 +112,7 @@ FLASH_JUMP_CONFIG = MovementConfig(
     direction_hold=0.035,
     post_skill_delay=0.10,
     flash_jump_presses=2,
-    flash_jump_gap=0.09,             # Gap between presses for reliable registration
+    flash_jump_gap=0.0,              # No delay between presses by default
     stage_fright_enabled=True,
 )
 
@@ -121,7 +121,7 @@ FLASH_JUMP_CONFIG = MovementConfig(
 # FLASH JUMP HELPER FOR JUMP ATTACKS
 # =============================================================================
 
-def do_flash_jump(flash_jump_key, presses: int = 2, gap: float = 0.09):
+def do_flash_jump(flash_jump_key, presses: int = 2, gap: float = 0.0):
     """
     Perform flash jump key presses with gap for reliability.
     
