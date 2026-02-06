@@ -11,7 +11,7 @@
 *, x=0.69, y=0.249, frequency=1, skip=False, adjust=True
     BigBang, jump=False
     Teleport, direction=up, jump=False
-*, x=0.68, y=0.190, frequency=1, skip=False, adjust=False
+*, x=0.68, y=0.190, frequency=1, skip=False, adjust=True
     Fountain
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
