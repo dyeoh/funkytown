@@ -188,7 +188,10 @@ def initialize_devices():
     import os
     import json
     
-    config_file = '.settings/devices.json'
+    # Compute absolute path - try project root first, fall back to cwd
+    # Project root is 4 levels up from this file (pyinterception/src/interception/inputs.py -> funkytown/)
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    config_file = os.path.join(project_root, '.settings', 'devices.json')
     
     # Check for saved values from previous recalibration
     if os.path.exists(config_file):

@@ -15,7 +15,9 @@ from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
 
 
-DEVICE_CONFIG_FILE = '.settings/devices.json'
+# Compute absolute path relative to project root (3 levels up from this file)
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+DEVICE_CONFIG_FILE = os.path.join(_PROJECT_ROOT, '.settings', 'devices.json')
 
 
 def load_saved_devices():
