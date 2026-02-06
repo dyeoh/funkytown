@@ -13,7 +13,7 @@ import time
 from typing import List, Optional
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
+from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
@@ -120,7 +120,7 @@ class ArdentWindow(WindowInterface, Configurable):
     def _do_open(self) -> bool:
         """Press the ardent key to open the menu."""
         release_all_keys()
-        adaptive_sleep(0.1)
+        adaptive_sleep(timing.get('frame_stabilize'))
         
         key_delay = timing.get('key_down') * 3
         operational_press(self.ardent_key, 1, down_time=max(0.2, key_delay))
@@ -132,9 +132,9 @@ class ArdentWindow(WindowInterface, Configurable):
     def _do_close(self) -> bool:
         """Press ESC to close the menu."""
         release_all_keys()
-        adaptive_sleep(0.1)
+        adaptive_sleep(timing.get('frame_stabilize'))
         
-        press('esc', 1, down_time=0.2)
+        press('esc', 1, down_time=timing.get('key_down'))
         adaptive_sleep(timing.get('menu_close_wait'))
         return True
     
@@ -185,11 +185,10 @@ class ArdentWindow(WindowInterface, Configurable):
             round(result.position[1] + window['top'])
         )
         
-        adaptive_sleep(0.15)  # Pre-click stability
+        adaptive_sleep(timing.get('click_pre_delay'))
         operational_click(target, button='left')
         
-        # Wait for teleport to initiate
-        adaptive_sleep(timing.get('teleport_wait'))
+        # Don't wait here - wait_for_map_load handles the teleport
         return True
     
     def wait_for_map_load(self, timeout: float = None) -> bool:
@@ -216,7 +215,6 @@ class ArdentWindow(WindowInterface, Configurable):
             return False
         
         print(f"[{self.name}] Black screen cleared")
-        adaptive_sleep(0.5)
         
         # Wait for menu icon (indicates map fully loaded)
         if not self._wait_for_menu_icon(timeout=timeout):
@@ -225,31 +223,24 @@ class ArdentWindow(WindowInterface, Configurable):
         
         print(f"[{self.name}] Map loaded successfully")
         
-        # Extra stabilization
-        stabilize_time = timing.get('frame_stabilize') * 10
-        time.sleep(min(3.0, max(1.0, stabilize_time)))
+        # Brief stabilization before continuing
+        adaptive_sleep(timing.get('ui_transition'))
         return True
     
     def _wait_for_menu_icon(self, timeout: float = 10) -> bool:
         """Wait for menu icon to appear, indicating map is loaded."""
-        start = time.time()
-        poll_interval = timing.get('frame_stabilize') * 3
+        # Move cursor out of the way once at start
+        CursorSafety.move_cursor_safe()
         
-        while time.time() - start < timeout:
-            CursorSafety.move_cursor_safe()
-            adaptive_sleep(timing.get('frame_stabilize'))
-            
+        def check_menu_icon() -> bool:
             matches = utils.multi_match(
                 config.capture.frame, 
                 MENU_ICON, 
                 threshold=thresholds.MENU_ICON
             )
-            if matches:
-                return True
-            
-            time.sleep(poll_interval)
+            return bool(matches)
         
-        return False
+        return wait_with_timeout(check_menu_icon, timeout, timing.get('template_retry_delay'))
     
     def should_visit(self) -> bool:
         """

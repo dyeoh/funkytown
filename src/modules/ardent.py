@@ -144,15 +144,14 @@ class ArdentManager(Configurable):
         
         while attempts < max_attempts:
             release_all_keys()
-            adaptive_sleep(0.1)
+            adaptive_sleep(timing.get('frame_stabilize'))
             
             # Press the ardent key with adaptive timing
             key_delay = timing.get('key_down') * 3  # Hold slightly longer for menu activation
             operational_press(self.config['Ardentmill'], 1, down_time=max(0.2, key_delay))
             
             # Wait for menu to appear with adaptive delay
-            menu_wait = timing.get('menu_open_wait')
-            time.sleep(menu_wait)
+            adaptive_sleep(timing.get('menu_open_wait'))
             
             # Verify the menu appeared
             ardent = utils.multi_match(config.capture.frame, ARDENT, threshold=thresholds.ARDENT_BUTTON)
@@ -161,7 +160,7 @@ class ArdentManager(Configurable):
             
             attempts += 1
             if attempts < max_attempts:
-                adaptive_sleep(0.2)  # Brief pause before retry
+                adaptive_sleep(timing.get('template_retry_delay'))
         
         return False
     
@@ -222,12 +221,10 @@ class ArdentManager(Configurable):
         )
         
         # Small pre-click delay for stability
-        adaptive_sleep(0.15)
+        adaptive_sleep(timing.get('click_pre_delay'))
         operational_click(target, button='left')
         
-        # Adaptive teleport wait - this is the map load time
-        teleport_wait = timing.get('teleport_wait')
-        time.sleep(teleport_wait)
+        # Don't wait here - wait handled by map load
         return True
     
     def _navigate_ardent(self):
@@ -260,7 +257,6 @@ class ArdentManager(Configurable):
             return False
         
         print("Black screen cleared")
-        adaptive_sleep(0.5)  # Small stabilization delay
         
         # Wait for menu icon to appear using UI interaction helper
         if not self._wait_for_menu_icon():
@@ -268,9 +264,8 @@ class ArdentManager(Configurable):
         
         print("Menu icon detected: Map Loaded")
         
-        # Extra stabilization time scaled by timing profile
-        stabilize_time = timing.get('frame_stabilize') * 10
-        time.sleep(min(3.0, max(1.0, stabilize_time)))
+        # Brief stabilization before continuing
+        adaptive_sleep(timing.get('ui_transition'))
         return True
     
     def _wait_for_menu_icon(self):
@@ -280,22 +275,15 @@ class ArdentManager(Configurable):
         
         :return: Boolean indicating success
         """
-        start_time = time.time()
         # Adaptive timeout - VMs may need more time for UI to render
         timeout = timing.get('teleport_wait') * 2
         timeout = max(8, min(20, timeout))
         
-        poll_interval = timing.get('frame_stabilize') * 3  # Less aggressive polling
-        
-        while True:
-            if time.time() - start_time > timeout:
-                return False
-            
+        def check_menu_icon() -> bool:
             menu_icon = utils.multi_match(config.capture.frame, MENU_ICON, threshold=thresholds.MENU_ICON)
-            if menu_icon:
-                return True
-            
-            time.sleep(poll_interval)
+            return bool(menu_icon)
+        
+        return wait_with_timeout(check_menu_icon, timeout, timing.get('template_retry_delay'))
     
     def reset_timer(self):
         """
