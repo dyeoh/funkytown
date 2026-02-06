@@ -428,7 +428,8 @@ class Adjust(Command):
         distance = abs(target_x - start_x)
         
         # Use class constants for thresholds
-        skip_probes = self._skip_walk_probes or distance > self._LONG_DISTANCE
+        # Skip probes for: dash classes, long distances, OR short distances (micro-adjustments)
+        skip_probes = self._skip_walk_probes or distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
         
         if skip_probes:
             walk_start_x = start_x
@@ -485,12 +486,15 @@ class Adjust(Command):
                 self._log(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
         
         # Anticipation buffer scales with distance
+        # For very short distances, use minimal/zero anticipation for precision
         if remaining > self._LONG_DISTANCE:
             anticipation = 0.010
         elif remaining > self._SHORT_DISTANCE:
             anticipation = 0.005
+        elif remaining > 0.015:
+            anticipation = 0.002
         else:
-            anticipation = 0.003
+            anticipation = 0.0  # Zero anticipation for micro-adjustments
         
         stop_target = target_x + anticipation if direction == 'left' else target_x - anticipation
         
@@ -584,8 +588,8 @@ class Adjust(Command):
                 d_x = self.target[0] - config.player_pos[0]
                 d_y = self.target[1] - config.player_pos[1]
                 
-                # Decide if X needs adjustment (use tight tolerance to avoid micro-corrections)
-                x_needs_adjust = abs(d_x) > 0.010  # Use tight tolerance
+                # Decide if X needs adjustment - use adjust_tolerance for consistency
+                x_needs_adjust = abs(d_x) > settings.adjust_tolerance
                 x_direction = 'left' if d_x < 0 else 'right'
                 
                 # After falling off an edge, we need to recover Y before trying same direction again
