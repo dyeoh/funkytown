@@ -31,6 +31,15 @@ enabled: bool = False
 # If there is another player in the map, Auto Maple will purposely make random human-like mistakes
 stage_fright: bool = False
 
+
+#################################
+#       Debug Flags             #
+#################################
+# Enable detailed Adjust logging (walk steps, edge detection, etc.)
+# Set to True for debugging position issues, False for production
+debug_adjust: bool = False
+
+
 # Represents the current shortest path that the bot is taking
 path: List[Tuple[float, float]] = []
 

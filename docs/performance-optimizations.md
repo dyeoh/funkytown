@@ -352,3 +352,63 @@ print(timing.get_stats())
 - Auto-profile detection may misidentify some VMs as native systems
 - Very slow systems (< 2 cores) may need manual `vm` profile
 - `LOW_POWER_MODE` adds ~100-200ms latency to reactions
+
+---
+
+## 11. Adjust Class Optimizations
+
+### Problem
+The `Adjust` class performed expensive calculations on every call:
+- `math.sqrt(2)` recalculated in hot loops
+- Debug print statements always evaluated (string formatting)
+- Nested function definitions inside methods
+
+### Solution
+
+#### Class-Level Constants
+Move expensive calculations to class definition:
+
+```python
+class Adjust(Command):
+    _SQRT2 = math.sqrt(2)           # Cached (was: calculated every _micro_walk)
+    _LONG_DISTANCE = 0.06           # Skip probes, walk fast
+    _SHORT_DISTANCE = 0.03          # Fine-tune with small steps
+    _EDGE_Y_THRESHOLD = 0.020       # Y change threshold for edge detection
+    _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe
+```
+
+#### Conditional Debug Logging
+Debug output controlled via `config.debug_adjust` flag:
+
+```python
+@staticmethod
+def _log(message: str) -> None:
+    """Print debug message if debug_adjust is enabled."""
+    if config.debug_adjust:
+        print(message)
+```
+
+Using `_log()` avoids string formatting overhead when debug is disabled.
+
+#### Extracted Utilities
+The `_wait_for_y_stable()` function was extracted to module level in `movement.py`:
+- Eliminates nested function definition overhead
+- Reusable by other movement functions
+- Cleaner separation of concerns
+
+### Debug GUI Toggle
+
+A "Debug Adjust" checkbox was added to the Logs tab (`src/gui/view/logs.py`):
+
+| Location | Control |
+|----------|---------|
+| Logs tab → button bar (left) | Debug Adjust checkbox |
+
+Toggle enables/disables verbose output in real-time without editing config files.
+
+### Performance Impact
+| Metric | Before | After |
+|--------|--------|-------|
+| Constants | Recalculated per call | Cached at class level |
+| Debug strings | Always formatted | Conditional (zero cost when off) |
+| Nested functions | Defined per call | Module-level utilities |

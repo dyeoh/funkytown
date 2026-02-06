@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 from src.gui.interfaces import Tab, LabelFrame
 from src.gui.theme import Theme
+from src.common import config
 
 
 # Global buffer to capture early logs before GUI is ready
@@ -168,6 +169,22 @@ class Logs(Tab):
         btn_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
         btn_frame.grid(row=1, column=0, sticky='ew', padx=5, pady=(0, 5))
         
+        # Debug checkbox (left side)
+        self._debug_var = tk.BooleanVar(value=config.debug_adjust)
+        debug_cb = tk.Checkbutton(
+            btn_frame,
+            text='Debug Adjust',
+            variable=self._debug_var,
+            command=self._toggle_debug,
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            activebackground=Theme.COLORS['bg_secondary'],
+            activeforeground=Theme.COLORS['text'],
+            selectcolor=Theme.COLORS['bg_tertiary'],
+            font=Theme.FONTS['small']
+        )
+        debug_cb.pack(side='left')
+        
         # Clear button
         clear_btn = tk.Button(
             btn_frame,
@@ -218,6 +235,12 @@ class Logs(Tab):
         self.log_text.config(state='normal')
         self.log_text.delete('1.0', 'end')
         self.log_text.config(state='disabled')
+    
+    def _toggle_debug(self):
+        """Toggle debug_adjust flag in config."""
+        config.debug_adjust = self._debug_var.get()
+        status = 'enabled' if config.debug_adjust else 'disabled'
+        print(f"[Debug] Adjust debug logging {status}")
     
     def restore_streams(self):
         """Restore original stdout and stderr (call on shutdown)."""

@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional, Any
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
+from src.common.command_timing import t  # Adaptive timing helper
 
 
 class MovementType(Enum):
@@ -123,6 +124,49 @@ def _should_walk(distance: float, config: MovementConfig) -> bool:
 # ROPE CONNECT WITH ACTIVE MONITORING
 # =============================================================================
 
+def _wait_for_y_stable(
+    poll_interval: float = 0.05,
+    threshold: float = 0.002,
+    required_stable: int = 2,
+    max_time: float = 0.5,
+    settle_time: float = 0.15
+) -> bool:
+    """
+    Wait for Y position to stabilize (character has landed).
+    
+    This is a reusable utility for both rope_with_monitoring and Adjust.
+    
+    Args:
+        poll_interval: Time between position checks (seconds)
+        threshold: Y movement threshold to consider "stable"
+        required_stable: Number of consecutive stable checks required
+        max_time: Maximum time to wait for stabilization
+        settle_time: Additional settle time after detecting stable
+    
+    Returns:
+        True if stable, False if timed out while still moving
+    """
+    stable_count = 0
+    start_time = time.time()
+    prev_y = config.player_pos[1]
+    
+    while time.time() - start_time < max_time:
+        time.sleep(poll_interval)
+        curr_y = config.player_pos[1]
+        if abs(curr_y - prev_y) < threshold:
+            stable_count += 1
+            if stable_count >= required_stable:
+                time.sleep(settle_time)
+                return True
+        else:
+            stable_count = 0
+        prev_y = curr_y
+    
+    # Timeout - wait settle time anyway
+    time.sleep(settle_time)
+    return False
+
+
 def rope_with_monitoring(
     rope_key: str,
     target_y: float = None,
@@ -176,8 +220,6 @@ def rope_with_monitoring(
         - Some classes may prefer teleport or another skill to cancel
         - Stopped detection catches landing on intermediate platforms
     """
-    from src.common.command_timing import t
-    
     # Start rope
     press(rope_key, 1, down_time=0.05)
     
@@ -189,76 +231,43 @@ def rope_with_monitoring(
             t.sleep_after_rope()
         return False
     
-    # Record start position for comparison
-    from src.common import config as cfg
-    
     start_time = time.time()
-    start_y = cfg.player_pos[1]  # Record initial Y before rope starts
+    start_y = config.player_pos[1]
     
     # Minimum movement required before stopped detection can trigger
-    # Prevents false "stopped" when rope skill didn't activate (cooldown, animation lock)
     MIN_MOVEMENT_REQUIRED = 0.01
     
     # Wait minimum time for rope to start moving
     time.sleep(min_start_delay)
     
     # Monitor position
-    prev_y = cfg.player_pos[1]
-    stopped_count = 0  # Require consecutive stopped readings
-    STOPPED_REQUIRED = 2  # Must be stopped for 2 consecutive polls
-    
-    def _wait_for_landing():
-        """Wait for character to land after rope cancel (Y stabilization)."""
-        stable_count = 0
-        STABLE_REQUIRED = 2
-        MAX_LAND_TIME = 0.5  # Maximum time to wait for landing
-        land_start = time.time()
-        land_prev_y = cfg.player_pos[1]
-        
-        while time.time() - land_start < MAX_LAND_TIME:
-            time.sleep(poll_interval)
-            land_curr_y = cfg.player_pos[1]
-            if abs(land_curr_y - land_prev_y) < stopped_threshold:
-                stable_count += 1
-                if stable_count >= STABLE_REQUIRED:
-                    # Wait settle time after detecting stable landing
-                    time.sleep(settle_time)
-                    return  # Landed
-            else:
-                stable_count = 0
-            land_prev_y = land_curr_y
-        # Timeout waiting for landing - wait settle time anyway
-        time.sleep(settle_time)
+    prev_y = config.player_pos[1]
+    stopped_count = 0
+    STOPPED_REQUIRED = 2
     
     while time.time() - start_time < max_rope_time:
-        current_y = cfg.player_pos[1]
+        current_y = config.player_pos[1]
         
-        # Check if we've reached or passed the target Y
-        # In MapleStory, lower Y = higher position
+        # Check if we've reached or passed the target Y (lower Y = higher position)
         if current_y <= target_y + reach_tolerance:
-            # Cancel rope by pressing cancel key
             press(cancel_key, 1, down_time=0.05)
-            _wait_for_landing()  # Wait for momentum to settle
+            _wait_for_y_stable(poll_interval, stopped_threshold, 2, 0.5, settle_time)
             return True
         
         # Check if we've stopped moving (landed on a platform)
-        # Only check stopped if we've actually moved from start position
-        # This prevents false "stopped" when rope never activated
         has_moved = abs(current_y - start_y) >= MIN_MOVEMENT_REQUIRED
         if has_moved and abs(current_y - prev_y) < stopped_threshold:
             stopped_count += 1
             if stopped_count >= STOPPED_REQUIRED:
-                # We've landed on a platform
                 time.sleep(settle_time)
                 return True
         else:
-            stopped_count = 0  # Reset if we're moving
+            stopped_count = 0
         
         prev_y = current_y
         time.sleep(poll_interval)
     
-    # Timeout - rope completed without reaching target
-    # Still wait settle time to ensure stable before next action
+    # Timeout - wait settle time anyway
     time.sleep(settle_time)
     return False
 
