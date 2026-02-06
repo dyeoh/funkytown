@@ -8,7 +8,7 @@
     Walk, direction=right, duration=1.1
 *, x=0.685, y=0.249, frequency=1, skip=False, adjust=True
     ShortRope
-*, x=0.67, y=0.190, frequency=1, skip=False, adjust=True
+*, x=0.67, y=0.190, frequency=1, skip=False, adjust=False
     ErdaShower
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=False
