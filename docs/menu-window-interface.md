@@ -21,7 +21,6 @@ This document describes the architecture for a unified menu and window managemen
 ### Problem
 
 Previously, menu/window detection and interaction was scattered across multiple modules:
-- `src/modules/ardent.py` - Ardentmill menu handling
 - `src/modules/storage.py` - Storage window handling
 - `src/modules/dailies.py` - Daily gift handling
 - Various template matching calls throughout the codebase
@@ -353,19 +352,10 @@ class MyWindow(WindowInterface):
 
 ## Migration Guide
 
-### From Old ArdentManager
+### Ardent Window Usage
 
-Replace direct `ArdentManager` usage with `ArdentWindow`:
+The old `ArdentManager` in `src/modules/ardent.py` has been removed. Use `ArdentWindow` instead:
 
-**Before:**
-```python
-from src.modules.ardent import ArdentManager
-
-ardent = ArdentManager()
-ardent.visit_ardent()
-```
-
-**After:**
 ```python
 from src.gui.windows import ardent_window
 
@@ -384,6 +374,11 @@ ardent_window.visit_ardent()
 ---
 
 ## Changelog
+
+- **2026-02-07**: Removed deprecated `src/modules/ardent.py`
+  - All ardent functionality now in `ArdentWindow`
+  - Replaced hardcoded sleeps with adaptive timing
+  - Uses `wait_with_timeout()` for polling loops
 
 - **2026-02-05**: Added revival safety and ensure_closed()
   - Added `ensure_closed()` method to safely close stray windows

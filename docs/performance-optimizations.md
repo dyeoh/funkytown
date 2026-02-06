@@ -205,7 +205,7 @@ Added null checks for `config.capture.frame` and `config.capture.minimap` in the
 |------|---------|
 | `src/common/vkeys.py` | Adaptive key press/click timings |
 | `src/common/utils.py` | NMS, ROI matching, template caching |
-| `src/modules/ardent.py` | Robust menu interactions with verification |
+| `src/gui/windows/ardent_window.py` | Robust menu interactions with verification |
 | `src/modules/bot.py` | Adaptive rune solving, idle polling |
 | `src/modules/capture.py` | Adaptive frame rate based on bot state |
 | `src/modules/notifier.py` | ROI matching, frame skip, null checks |
