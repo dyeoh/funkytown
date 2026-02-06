@@ -583,6 +583,9 @@ class Adjust(Command):
         # Track which direction caused edge falls (to avoid repeating same mistake)
         edge_fall_direction = None
         
+        # Track previous walk direction to detect oscillation
+        last_walk_direction = None
+        
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
                 d_x = self.target[0] - config.player_pos[0]
@@ -635,8 +638,17 @@ class Adjust(Command):
                 # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
                 elif x_needs_adjust:
                     direction = x_direction
+                    
+                    # Oscillation detection: if about to reverse direction and error is acceptable, stop
+                    # This prevents left→right→left oscillation when minimum step > remaining distance
+                    if last_walk_direction is not None and direction != last_walk_direction:
+                        if abs(d_x) < settings.adjust_tolerance * 2:
+                            self._log(f"  ⊘ Oscillation detected, accepting position (error {abs(d_x):.4f} < {settings.adjust_tolerance * 2:.4f})")
+                            break
+                    
                     hit_edge = self._micro_walk(direction, self.target[0])
                     counter -= 1
+                    last_walk_direction = direction  # Track this walk direction
                     
                     if hit_edge:
                         edge_hits += 1
