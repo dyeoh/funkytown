@@ -15,6 +15,7 @@ import json
 import asyncio
 import ctypes
 from ctypes import wintypes
+from random import uniform, gauss
 
 from src.modules.notifier import wait_black_screen
 from src.common import config, utils
@@ -132,6 +133,10 @@ class Bot(Configurable):
         - Re-attempts adjust if position drifted significantly
         :return:        None
         """
+        # Enable detailed adjust logging during rune solving
+        original_debug = getattr(config, 'debug_adjust', False)
+        config.debug_adjust = True
+        
         move = self.command_book['move']
         move(*self.rune_pos).execute()
         
@@ -140,53 +145,120 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
-        # Try adjust up to 3 times in case of edge issues
-        for attempt in range(3):
+        # Tolerances for position verification
+        # Rune positions may be recorded slightly off actual platform height
+        # Y difference of 0.006 (rune at 0.180, platform at 0.186) is acceptable
+        X_TOLERANCE = 0.010  # ~1% screen width
+        Y_TOLERANCE = 0.008  # ~0.8% screen height (allow for rune marker offset)
+        FALL_THRESHOLD = 0.020  # If Y changes by this during adjust, likely fell
+        
+        print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
+        
+        # Try adjust up to 5 times in case of edge issues
+        position_ok = False
+        for attempt in range(5):
             pre_adjust_pos = config.player_pos
+            print(f"[Rune] Attempt {attempt+1}/5 - Pre-adjust: ({pre_adjust_pos[0]:.3f}, {pre_adjust_pos[1]:.3f})")
+            
             adjust(*self.rune_pos).execute()
             post_adjust_pos = config.player_pos
             
-            # Check if we fell off an edge (Y change indicates fall)
+            # Calculate errors
             y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
             x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
             y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
             
-            if y_drift > 0.025:  # Y changed significantly - likely fell
-                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), moving back...")
+            print(f"[Rune] Post-adjust: ({post_adjust_pos[0]:.3f}, {post_adjust_pos[1]:.3f}) | "
+                  f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Y_drift: {y_drift:.4f}")
+            
+            # Check for actual fall (significant Y change during adjust)
+            if y_drift > FALL_THRESHOLD:
+                print(f"[Rune] ⚠ Fall detected (Y_drift > {FALL_THRESHOLD}), moving back to rune...")
                 move(*self.rune_pos).execute()
                 adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
                 continue
-            elif y_error > 0.03:  # Not on the right Y level
-                print(f"[Rune] Wrong Y level (error: {y_error:.3f}), moving back...")
-                move(*self.rune_pos).execute()
-                adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
-                continue
-            elif x_error > 0.015:  # X position still off
-                print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
-                continue
+            
+            # Check X position
+            if x_error > X_TOLERANCE:
+                print(f"[Rune] ⚠ X still off ({x_error:.4f} > {X_TOLERANCE}), re-adjusting...")
+                continue  # Just re-adjust, don't move() which could make it worse
+            
+            # X is good - check Y
+            # If no Y drift (stable platform), accept wider Y tolerance for rune marker offset
+            if y_drift < 0.005:  # Stable (no fall during adjust)
+                # Rune markers can be recorded slightly off platform height
+                # Accept up to 0.010 Y error if position is otherwise stable
+                if y_error <= 0.010:
+                    print(f"[Rune] ✓ Position OK - X correct, Y within rune marker tolerance")
+                    position_ok = True
+                    break
+                else:
+                    # Y is significantly off but no fall - try teleport to correct level
+                    print(f"[Rune] ⚠ Y off by {y_error:.4f} (stable), trying vertical adjust...")
+                    # Don't move() - just continue to next attempt which will try Y adjustment
+                    continue
             else:
-                print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
-                break  # Position looks good
+                # Y drifted but not a full fall - position may be unstable
+                print(f"[Rune] ⚠ Y unstable (drift {y_drift:.4f}), trying again...")
+                continue
         
-        # Store position before interact
-        pre_interact_pos = config.player_pos
+        # Ensure all direction keys are released to prevent falls on edge platforms
+        release_all_keys()
         
-        # Adaptive wait before interact
-        adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+        if position_ok:
+            # Position was verified - interact immediately with minimal delay
+            # Don't wait long on edge platforms as character can drift
+            print(f"[Rune] Position verified, interacting immediately...")
+            time.sleep(uniform(0.05, 0.10))  # Brief settle only
+        else:
+            # Position uncertain - do full stability check
+            print(f"[Rune] ⚠ Could not reach rune position after 5 attempts, trying interact anyway...")
+            adaptive_sleep(0.3, min_time=0.2, max_time=0.4)
+            
+            # Position stability check - verify character hasn't drifted during settle
+            pre_interact_pos = config.player_pos
+            print(f"[Rune] Pre-interact position: ({pre_interact_pos[0]:.3f}, {pre_interact_pos[1]:.3f})")
+            
+            for stability_check in range(3):
+                time.sleep(0.1)  # Brief wait between checks
+                current_pos = config.player_pos
+                if current_pos and pre_interact_pos:
+                    y_drift = abs(current_pos[1] - pre_interact_pos[1])
+                    x_drift = abs(current_pos[0] - pre_interact_pos[0])
+                    
+                    if y_drift > 0.010 or x_drift > 0.010:
+                        # Character drifted significantly - try to re-adjust
+                        print(f"[Rune] ⚠ Position drifted (X: {x_drift:.4f}, Y: {y_drift:.4f}), re-adjusting...")
+                        adjust(*self.rune_pos).execute()
+                        release_all_keys()
+                        adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+                        pre_interact_pos = config.player_pos
+                    else:
+                        print(f"[Rune] ✓ Position stable, proceeding to interact")
+                        break
         
-        # Use very short interact press to minimize movement risk on edge platforms
-        # Quick tap is better than holding down for edge cases
-        press(self.config['Interact'], 2, down_time=0.05)
+        # Final position before interact
+        final_pos = config.player_pos
+        print(f"[Rune] Interacting at: ({final_pos[0]:.3f}, {final_pos[1]:.3f})")
         
-        # Brief wait then check if we drifted during interact
-        time.sleep(0.1)
+        # Use proper interact timing - too short fails to register on edges
+        # Human-like variance prevents detection
+        interact_down = uniform(0.08, 0.12)
+        press(self.config['Interact'], 2, down_time=interact_down)
+        
+        # Wait for rune activation animation to start
+        time.sleep(uniform(0.15, 0.25))
         post_interact_pos = config.player_pos
-        if post_interact_pos and pre_interact_pos:
-            y_drift = post_interact_pos[1] - pre_interact_pos[1]
-            if y_drift > 0.05:  # Fell during interact (5% of screen = actual fall)
-                print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
-                self.rune_active = False
-                return
+        if post_interact_pos and final_pos:
+            y_drift = abs(post_interact_pos[1] - final_pos[1])
+            x_drift = abs(post_interact_pos[0] - final_pos[0])
+            if y_drift > 0.03 or x_drift > 0.03:  # Significant movement after interact
+                print(f"[Rune] ⚠ Position changed after interact: ({post_interact_pos[0]:.3f}, {post_interact_pos[1]:.3f}) | "
+                      f"Drift X: {x_drift:.4f}, Y: {y_drift:.4f}")
+                if y_drift > 0.05:  # Fell during interact
+                    print(f"[Rune] ⚠ Likely fell during interact, still attempting solve...")
+            else:
+                print(f"[Rune] ✓ Position stable after interact")
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
@@ -231,11 +303,14 @@ class Bot(Configurable):
             pre_solve_pos = config.player_pos
             
             for arrow in directions:
-                # Use very short taps - rune UI only needs a brief press
-                # Longer presses risk moving the character if UI isn't capturing input
-                press(arrow, 1, down_time=0.05)
-                # Small delay between arrows to prevent input buffering/acceleration
-                time.sleep(0.08)
+                # Human-like timing: use gaussian distribution for natural variance
+                # Base down_time of 0.08-0.15s with variance to avoid detection
+                down_time = max(0.06, gauss(0.11, 0.025))
+                press(arrow, 1, down_time=down_time)
+                # Variable delay between arrows (0.12-0.28s range, gaussian centered at 0.18s)
+                # Humans have natural pauses between keypresses
+                inter_key_delay = max(0.10, gauss(0.18, 0.04))
+                time.sleep(inter_key_delay)
             
             # Check if we accidentally moved (arrow keys moved character instead of solving)
             post_solve_pos = config.player_pos
@@ -263,6 +338,9 @@ class Bot(Configurable):
                     )
                     interception.move_to(target)
             break
+        
+        # Restore original debug setting
+        config.debug_adjust = original_debug
         self.rune_active = False
 
     def load_commands(self, file):

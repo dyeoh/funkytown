@@ -101,11 +101,11 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            press('8', 1, down_time=0.4)
-            time.sleep(0.5)
-            press(Key.SPIDER_EYE, 2, down_time=0.4)
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(3)
+            press('8', 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.4, 0.6))
+            press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(2.8, 3.2))
             self.cd250_buff_time = time.time()
             self.pre_buff_enabled = False
 
@@ -115,27 +115,27 @@ class Buff(Command):
             > 30.5 * 60:
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.5)
+                press(potion, 1, down_time=utils.rand_float(0.15, 0.25))
+                time.sleep(utils.rand_float(0.4, 0.6))
             self.wealth = time.time()
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            press(Key.SEQUENCE, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.SEQUENCE, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd120_buff_time = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.SPIDER_EYE, 2, down_time=0.4)
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(1)
+            press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.9, 1.1))
             self.cd250_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
             > 360:
-            press(Key.FREEZER, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.FREEZER, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd360_buff_time = now
 
 class FlashJump(Command):
@@ -148,12 +148,12 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.2)
-        press(Key.FLASH_JUMP, 1)
+        time.sleep(utils.rand_float(0.15, 0.25))
+        press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         else:
-            press(Key.FLASH_JUMP, 1)
+            press(Key.FLASH_JUMP, 1, down_time=t.skill_delay())
         key_up(self.direction)
 
 
@@ -162,8 +162,8 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=0.4)
-        time.sleep(1)
+        press(Key.ROPE, 1, down_time=t.buff_delay())
+        time.sleep(utils.rand_float(0.9, 1.1))
 
 class Dash(Command):
 
@@ -174,9 +174,9 @@ class Dash(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        press(self.direction, 1)
-        press(Key.SWIFT_SURGE, 1)
-        time.sleep(0.1)
+        press(self.direction, 1, down_time=utils.rand_float(0.08, 0.12))
+        press(Key.SWIFT_SURGE, 1, down_time=t.skill_delay())
+        t.sleep_fast()
 
 class JumpPiercing(Command):
 
@@ -188,11 +188,11 @@ class JumpPiercing(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 3)
-        press(Key.PIERCING, 1, down_time=0.35)
+        t.sleep_fast()
+        press(Key.FLASH_JUMP, 3, down_time=t.skill_delay())
+        press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
         key_up(self.direction)
-        time.sleep(0.6)
+        time.sleep(utils.rand_float(0.5, 0.7))
 
 class Piercing(Command):
 
@@ -204,8 +204,8 @@ class Piercing(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.PIERCING, 1, down_time=0.35)
+        t.sleep_fast()
+        press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
         key_up(self.direction)
 
 class ErdaShower(Command):
@@ -219,8 +219,8 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            time.sleep(0.5)
+            press(Key.ERDA_SHOWER, 2, down_time=utils.rand_float(0.15, 0.25))
+            time.sleep(utils.rand_float(0.4, 0.6))
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -236,8 +236,8 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 60:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
-            time.sleep(0.5)
+            press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.15, 0.25))
+            time.sleep(utils.rand_float(0.4, 0.6))
             self.cd = now
 
 class ArrowIllusion(Command):
@@ -253,15 +253,15 @@ class ArrowIllusion(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 30:
-            press(Key.ARROW_ILLUSION, 2, down_time=0.2)
-            time.sleep(0.8)
+            press(Key.ARROW_ILLUSION, 2, down_time=utils.rand_float(0.15, 0.25))
+            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
 
     def main(self):
-        press('up', 2, down_time = 0.3)
+        press('up', 2, down_time=utils.rand_float(0.25, 0.35))
 
 
 class JumpDown(Command):
@@ -269,7 +269,7 @@ class JumpDown(Command):
 
     def main(self):
         key_down('down')
-        time.sleep(0.2)
-        press(Key.JUMP, 1, down_time=0.4)
+        time.sleep(utils.rand_float(0.15, 0.25))
+        press(Key.JUMP, 1, down_time=t.buff_delay())
         key_up('down')
-        time.sleep(0.6)
+        time.sleep(utils.rand_float(0.5, 0.7))

@@ -104,10 +104,10 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            press('8', 1, down_time=0.4)
-            time.sleep(0.5)
-            press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
-            time.sleep(4)
+            press('8', 1, down_time=t.buff_delay())
+            t.sleep_normal()
+            press(Key.LIBERATE_NEPTUNE, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(3.8, 4.2))
             self.cd360_buff_time = time.time()
             self.pre_buff_enabled = False
 
@@ -117,8 +117,8 @@ class Buff(Command):
             > 30.5 * 60:
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.6)
+                press(potion, 1, down_time=t.skill_delay())
+                t.sleep_normal()
             self.wealth = now
         
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
@@ -128,35 +128,35 @@ class Buff(Command):
                 sea_serpent_icon = utils.multi_match(frame[:frame.shape[0] // 8, :], SEA_SERPENT_ICON, threshold=0.75)
                 min(sea_serpent_icon, key=lambda p: p[0])
             except:
-                press(Key.SERPENT_SCREW, 1, down_time=0.4)
+                press(Key.SERPENT_SCREW, 1, down_time=t.buff_delay())
                 self.cd10_buff_time = now
 
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 60:
-            press(Key.NAUTILUS, 2, down_time=0.4)
+            press(Key.NAUTILUS, 2, down_time=t.buff_delay())
             self.cd60_buff_time = now
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            press(Key.EPIC_ADVENTURE, 2, down_time=0.4)
+            press(Key.EPIC_ADVENTURE, 2, down_time=t.buff_delay())
             self.cd120_buff_time = now
 
         if self.cd180_buff_time == 0 or now - self.cd180_buff_time \
             > 180:
-            press(Key.STIMULATE, 2, down_time=0.4)
-            press(Key.GODDESS_BLESSING, 2, down_time=0.4)
+            press(Key.STIMULATE, 2, down_time=t.buff_delay())
+            press(Key.GODDESS_BLESSING, 2, down_time=t.buff_delay())
             self.cd180_buff_time = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(0.5)
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            t.sleep_normal()
             self.cd250_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
             > 360:
-            press(Key.LIBERATE_NEPTUNE, 2, down_time=0.4)
-            time.sleep(0.5)
+            press(Key.LIBERATE_NEPTUNE, 2, down_time=t.buff_delay())
+            t.sleep_normal()
             self.cd360_buff_time = now
 
 
@@ -170,7 +170,7 @@ class FlashJump(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.2)
+        time.sleep(utils.rand_float(0.15, 0.25))
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
         if self.direction == 'up':
             press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.1, 0.15))
@@ -184,8 +184,8 @@ class Rope(Command):
     """Uses 'Rope' once."""
 
     def main(self):
-        press(Key.ROPE, 1, down_time=1)
-        time.sleep(0.6)
+        press(Key.ROPE, 1, down_time=t.key_hold(1.0))
+        t.sleep_normal()
 
 class Arachnid(Command):
     def __init__(self):
@@ -196,8 +196,8 @@ class Arachnid(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 250:
-            press(Key.ARACHNID, 2, down_time=0.2)
-            time.sleep(0.5)
+            press(Key.ARACHNID, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class CrestOfSolar(Command):
@@ -209,8 +209,8 @@ class CrestOfSolar(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 250:
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.2)
-            time.sleep(0.5)
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class JumpHookBomber(Command):
@@ -223,11 +223,11 @@ class JumpHookBomber(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 2)
-        press(Key.HOOK_BOMBER, 1, down_time=0.35)
+        t.sleep_fast()
+        press(Key.FLASH_JUMP, 2, down_time=t.skill_delay())
+        press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
-        time.sleep(0.4)
+        t.sleep_normal()
 
 class HookBomber(Command):
 
@@ -239,10 +239,10 @@ class HookBomber(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.HOOK_BOMBER, 1, down_time=0.35)
+        t.sleep_fast()
+        press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
-        time.sleep(0.2)
+        t.sleep_fast()
 
 class ErdaShower(Command):
 
@@ -258,7 +258,7 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -275,14 +275,14 @@ class SolJanus(Command):
         now = time.time()
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 60:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
             self.cd60_buff_time = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
 
     def main(self):
-        press('up', 2, down_time = 0.3)
+        press('up', 2, down_time=utils.rand_float(0.25, 0.35))
 
 
 class JumpDown(Command):
@@ -290,6 +290,6 @@ class JumpDown(Command):
 
     def main(self):
         key_down('down')
-        time.sleep(0.1)
-        press(Key.JUMP, 1, down_time=0.3)
+        t.sleep_fast()
+        press(Key.JUMP, 1, down_time=utils.rand_float(0.25, 0.35))
         key_up('down')

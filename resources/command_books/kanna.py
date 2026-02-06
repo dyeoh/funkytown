@@ -130,22 +130,22 @@ class Buff(Command):
         
         # Yukimusume (77s cooldown)
         if self.yuki_time == 0 or now - self.yuki_time > 77:
-            press(Key.YUKIONA, 2)
+            press(Key.YUKIONA, 2, down_time=t.buff_delay())
             self.yuki_time = now
         
         # Haku Reborn (300s cooldown)
         if self.haku_time == 0 or now - self.haku_time > 300:
-            press(Key.HAKU, 2)
+            press(Key.HAKU, 2, down_time=t.buff_delay())
             self.haku_time = now
         
         # Sengoku Ally (122s cooldown)
         if self.sengoku_ally_time == 0 or now - self.sengoku_ally_time > 122:
-            press(Key.SENGOKU_ALLY, 2)
+            press(Key.SENGOKU_ALLY, 2, down_time=t.buff_delay())
             self.sengoku_ally_time = now
         
         # Regular buffs
         if self.buff_time == 0 or now - self.buff_time > settings.buff_cooldown:
-            press(Key.BALANCE, 2)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
             for key in buffs:
                 press(key, 3, down_time=t.buff_delay())
             press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
@@ -206,7 +206,7 @@ class Teleport(Command):
         start_pos = config.player_pos
         
         # Minimal initial delay - just enough for state to settle
-        time.sleep(0.02)
+        t.sleep_instant()
         
         if self.direction in ['up', 'down']:
             num_presses = 2
@@ -216,54 +216,54 @@ class Teleport(Command):
             # Brief direction tap to set facing - minimal hold to reduce drift
             # The game registers direction almost instantly, long holds just add drift
             key_down(self.direction)
-            time.sleep(0.035)  # ~2 frames at 60fps - enough to register direction
+            time.sleep(utils.rand_float(0.03, 0.05))  # Human-like variance
             
             # Optional jump (for platforms)
             if self.jump:
-                press(Key.JUMP, 1, down_time=0.03)
-                time.sleep(0.02)
+                press(Key.JUMP, 1, down_time=utils.rand_float(0.025, 0.04))
+                t.sleep_instant()
             
             # Execute teleport while direction held
-            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
             
             # Release direction IMMEDIATELY after teleport input
             # This minimizes post-teleport drift
             key_up(self.direction)
             
             # Wait for teleport animation to complete
-            time.sleep(0.12)
+            time.sleep(utils.rand_float(0.10, 0.15))
         
         # === VERTICAL TELEPORT (up) ===
         elif self.direction == 'up':
             # For up teleport, jump first then hold up
             if self.jump:
-                press(Key.JUMP, 1, down_time=0.03)
-                time.sleep(0.03)
+                press(Key.JUMP, 1, down_time=utils.rand_float(0.025, 0.04))
+                t.sleep_instant()
             
             # Hold up and teleport
             key_down('up')
-            time.sleep(0.035)
-            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            time.sleep(utils.rand_float(0.03, 0.05))
+            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
             key_up('up')
             
-            time.sleep(0.12)
+            time.sleep(utils.rand_float(0.10, 0.15))
         
         # === DOWN TELEPORT (drop) ===
         elif self.direction == 'down':
             key_down('down')
-            time.sleep(0.035)
+            time.sleep(utils.rand_float(0.03, 0.05))
             
             if self.jump:
                 # Down-jump to drop through platform
-                press(Key.JUMP, 3, down_time=0.05)
+                press(Key.JUMP, 3, down_time=utils.rand_float(0.04, 0.06))
             
-            press(Key.TELEPORT, num_presses, down_time=0.03, up_time=0.01)
+            press(Key.TELEPORT, num_presses, down_time=utils.rand_float(0.025, 0.04), up_time=utils.rand_float(0.008, 0.015))
             key_up('down')
             
-            time.sleep(0.12)
+            time.sleep(utils.rand_float(0.10, 0.15))
         
         # Brief settle time for position to update
-        time.sleep(0.03)
+        t.sleep_instant()
         
         # Track teleport for layout recording
         if settings.record_layout:
@@ -339,7 +339,7 @@ class LucidSoul(Command):
         else:
             auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
             press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-        press(Key.LUCID_SOUL, 3)
+        press(Key.LUCID_SOUL, 3, down_time=t.skill_delay())
 
 
 class Yaksha(Command):
@@ -356,14 +356,14 @@ class Yaksha(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 40:
-            press(Key.BALANCE, 2)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
             # Face direction
             if self.direction:
                 press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             else:
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            press(Key.YAKSHA, 3)
+            press(Key.YAKSHA, 3, down_time=t.skill_delay())
             self.cd = now
         
 class YakshaFineTuned(Command):
@@ -384,14 +384,14 @@ class YakshaFineTuned(Command):
         if self.cd == 0 or now - self.cd > 31:
             # Move to position first
             Adjust(self.x, self.y).main()
-            press(Key.BALANCE, 2)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
             # Face direction
             if self.direction:
                 press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             else:
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            press(Key.YAKSHA, 3)
+            press(Key.YAKSHA, 3, down_time=t.skill_delay())
             self.cd = now
 
 
@@ -415,7 +415,7 @@ class Kishin(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            press(Key.BALANCE, 2)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
             press(Key.KISHIN, 2, down_time=t.skill_delay())
             self.cd = now
 
@@ -433,7 +433,7 @@ class KishinFineTuned(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
             Adjust(self.x, self.y).main()
-            press(Key.BALANCE, 2)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
             press(Key.KISHIN, 2, down_time=t.skill_delay())
             self.cd = now
 
@@ -442,7 +442,7 @@ class NineTails(Command):
     """Uses 'Nine-Tailed Fury' once."""
 
     def main(self):
-        press(Key.NINE_TAILS, 3)
+        press(Key.NINE_TAILS, 3, down_time=t.skill_delay())
 
 
 class Arachnid(Command):
@@ -482,8 +482,8 @@ class Domain(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 196:
-            press(Key.BALANCE, 2)
-            press(Key.DOMAIN, 3)
+            press(Key.BALANCE, 2, down_time=t.skill_delay())
+            press(Key.DOMAIN, 3, down_time=t.skill_delay())
             self.cd = now
 
 
@@ -498,25 +498,25 @@ class BlossomBarrier(Command):
     """Places a 'Blossom Barrier' on the ground once."""
 
     def main(self):
-        press(Key.BLOSSOM_BARRIER, 2)
+        press(Key.BLOSSOM_BARRIER, 2, down_time=t.skill_delay())
 
 
 class Yukimusume(Command):
     """Uses 'Yuki-musume Shoukan' once."""
 
     def main(self):
-        press(Key.YUKIONA, 2)
+        press(Key.YUKIONA, 2, down_time=t.buff_delay())
 
 
 class Balance(Command):
     """Restores mana using 'Mana Balance' once."""
 
     def main(self):
-        press(Key.BALANCE, 2)
+        press(Key.BALANCE, 2, down_time=t.skill_delay())
 
 
 class Charm(Command):
     """Jumps up using 'Shikigami Charm'."""
 
     def main(self):
-        press(Key.CHARM, 2)
+        press(Key.CHARM, 2, down_time=t.skill_delay())

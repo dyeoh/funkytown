@@ -99,31 +99,31 @@ class Buff(Command):
         if self.pre_buff_enabled:
             toggle_buffs = [Key.TELEPORT_MASTERY, Key.OVERLOAD_MANA, Key.SHADOW_SHELL]
             for buff in toggle_buffs:
-                press(buff, 1, down_time=0.3)
-                time.sleep(0.4)
+                press(buff, 1, down_time=t.buff_delay())
+                time.sleep(utils.rand_float(0.35, 0.45))
             self.pre_buff_enabled = False
 
         now = time.time()
         
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            press(Key.DEATH_SCYTHE, 1, down_time=0.3)
-            time.sleep(0.4)
-            press(Key.TWILIGHT_NOVA, 1, down_time=0.3)
-            time.sleep(0.4)
-            time.sleep(4.5)
+            press(Key.DEATH_SCYTHE, 1, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(0.35, 0.45))
+            press(Key.TWILIGHT_NOVA, 1, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(0.35, 0.45))
+            time.sleep(utils.rand_float(4.3, 4.7))
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.7)
+                press(potion, 1, down_time=t.buff_delay())
+                time.sleep(utils.rand_float(0.6, 0.8))
             self.wealth = time.time()
 
         if self.sequence == 0 or now - self.sequence \
             > 120:
-            press(Key.SEQUENCE, 1)
-            time.sleep(0.3)
-            press(Key.GATE_OF_TRUTH, 1)
-            time.sleep(0.3)
+            press(Key.SEQUENCE, 1, down_time=t.skill_delay())
+            t.sleep_fast()
+            press(Key.GATE_OF_TRUTH, 1, down_time=t.skill_delay())
+            t.sleep_fast()
         
 
 
@@ -144,16 +144,16 @@ class Teleport(Command):
             num_presses = 1
         if self.direction != 'up':
             key_down(self.direction)
-            time.sleep(0.05)
+            time.sleep(t.direction_delay())
         if self.jump:
             if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=0.1)
+                press(Key.JUMP, 3, down_time=t.key_hold(0.1))
             else:
-                press(Key.JUMP, 1)
+                press(Key.JUMP, 1, down_time=t.skill_delay())
         if self.direction == 'up':
             key_down(self.direction)
-            time.sleep(0.05)
-        press(Key.TELEPORT, num_presses)
+            time.sleep(t.direction_delay())
+        press(Key.TELEPORT, num_presses, down_time=t.skill_delay())
         key_up(self.direction)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
@@ -167,16 +167,16 @@ class Reflection(Command):
     def main(self):
         if(self.direction is not None):
             key_down(self.direction)
-            time.sleep(0.05)
-        press(Key.REFLECTION, 1)
+            time.sleep(t.direction_delay())
+        press(Key.REFLECTION, 1, down_time=t.skill_delay())
         if(self.direction is not None):
             key_up(self.direction)
 
 class UpJump(Command):
     def main(self):
-        time.sleep(0.05)
+        time.sleep(t.direction_delay())
         key_down('up')
-        press(Key.JUMP, 2, down_time=0.3)
+        press(Key.JUMP, 2, down_time=t.skill_delay())
         key_up('up')    
 
 class Fountain(Command):
@@ -189,7 +189,7 @@ class Fountain(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 50:
-            press(Key.FOUNTAIN, 2, down_time=0.3) 
+            press(Key.FOUNTAIN, 2, down_time=t.skill_delay()) 
             self.cd = now  
 
 class ErdaShower(Command):
@@ -200,9 +200,9 @@ class ErdaShower(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
+            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
             self.cd = now
-            time.sleep(0.3)
+            t.sleep_fast()
 
 class SolJanus(Command):
     def __init__(self):
@@ -212,9 +212,9 @@ class SolJanus(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
+            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
             self.cd = now
-            time.sleep(0.3)
+            t.sleep_fast()
 
 
 class Arachnid(Command):
@@ -227,12 +227,12 @@ class Arachnid(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 180:
-            press(Key.ARACHNID, 2, down_time=0.3)
+            press(Key.ARACHNID, 2, down_time=t.skill_delay())
             self.cd = now
-            time.sleep(0.3)
+            t.sleep_fast()
 
 class PressUp(Command):
 
     def main(self):
-        time.sleep(0.15)
-        press('up', 2, down_time=0.2)
+        time.sleep(utils.rand_float(0.12, 0.18))
+        press('up', 2, down_time=t.skill_delay())
