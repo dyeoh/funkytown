@@ -59,6 +59,7 @@ class Key:
 # MOVEMENT - Using centralized movement system
 # =============================================================================
 # Paladin uses flash jump horizontally, Upper Charge for vertical movement.
+# flash_jump_gap=0.09 adds delay between presses for more reliable registration.
 
 def _upper_charge_up():
     """Custom vertical movement using Upper Charge."""
@@ -66,7 +67,8 @@ def _upper_charge_up():
 
 step = flash_jump_step_factory(
     Key.FLASH_JUMP,
-    custom_vertical_up=_upper_charge_up
+    custom_vertical_up=_upper_charge_up,
+    flash_jump_gap=0.09
 )
 
 class UpperCharge(Command):

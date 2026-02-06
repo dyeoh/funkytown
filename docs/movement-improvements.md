@@ -88,7 +88,7 @@ step = flash_jump_step_factory(
 |-------|--------------|
 | Kanna | `teleport_presses=2` |
 | Night Lord | `custom_vertical_up=shadow_leap` |
-| Paladin | `custom_vertical_up=upper_charge` |
+| Paladin | `custom_vertical_up=upper_charge`, `flash_jump_gap=0.09` |
 | Shadower | `flash_jump_gap=0.09` (VM-optimized) |
 | Hayato, Viper | `stage_fright_enabled=False` |
 
