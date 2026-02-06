@@ -32,6 +32,57 @@ This document describes the movement system improvements made to Auto Maple, inc
 15. [Rope Monitoring Improvements for Short Platform Gaps](#15-rope-monitoring-improvements-for-short-platform-gaps)
 16. [Precision Walking & Overshoot Prevention](#16-precision-walking--overshoot-prevention)
 17. [Flash Jump Braking & Rope Cancel Fix](#17-flash-jump-braking--rope-cancel-fix)
+18. [VM Performance Profile](#18-vm-performance-profile)
+
+---
+
+## 18. VM Performance Profile
+
+### Problem
+Running on VMs causes input lag and frame drops. Auto-detection may fail to identify VM environment, resulting in `high_end` profile (1.0× multiplier) when `vm` profile (3.5× multiplier) is needed.
+
+Log symptom:
+```
+[~] Performance profile: high_end (multiplier: 1.00)
+```
+
+When running on VM, you may see:
+- Frequent "No movement detected, re-tapping key"
+- "Still stuck after re-tap, aborting walk"
+- "Y recovery limit reached"
+
+### Solution
+
+**Force VM Profile:** Set environment variable before running:
+
+```powershell
+# PowerShell
+$env:PERFORMANCE_PROFILE = "vm"
+python main.py
+
+# Or in autorun.bat
+set PERFORMANCE_PROFILE=vm
+python main.py
+```
+
+**Available profiles:**
+| Profile | Multiplier | Use Case |
+|---------|------------|----------|
+| `high_end` | 1.0× | Gaming PC |
+| `medium` | 1.5× | Average hardware |
+| `low_end` | 2.5× | Older hardware |
+| `vm` | 3.5× | Virtual machines |
+
+### Adaptive Adjust Tolerances
+
+The Adjust class now scales key parameters based on timing profile:
+
+| Parameter | HIGH_END | VM (3.5×) | Purpose |
+|-----------|----------|-----------|---------|
+| Stuck check interval | 250ms | 875ms | More time for keys to register |
+| Re-tap attempts | 1 | 2 | More retries before giving up |
+| Y recovery attempts | 2 | 3 | More platform recovery attempts |
+| Input registration delay | 50ms | 175ms | Wait for key press to register |
 
 ---
 

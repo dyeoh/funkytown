@@ -504,15 +504,18 @@ class Adjust(Command):
         self._update_direction(direction)
         
         # Poll while walking with velocity-based predictive stopping
+        # Scale stuck check for VM/slow systems using timing multiplier
         _VELOCITY_WINDOW = 8        # Sample window for velocity estimation (40ms)
         _DECEL_TIME = 0.012         # Deceleration time after key release (tuned for slight undershoot)
         _STOP_MARGIN = 0.003        # Stop slightly before target to allow fine correction
-        _STUCK_CHECK_INTERVAL = 50  # Check for stuck every 50 polls (250ms)
+        _BASE_STUCK_INTERVAL = 50   # Base: check every 50 polls (250ms)
+        _STUCK_CHECK_INTERVAL = int(_BASE_STUCK_INTERVAL * max(1.0, timing.multiplier))  # Scale for VM
         _STUCK_THRESHOLD = 0.002    # Minimum movement to not be "stuck"
+        _MAX_RETAPS = 2 if timing.multiplier >= 2.0 else 1  # More retaps for slow systems
         
         velocity_samples = []       # (timestamp, x_position) for velocity calculation
         poll_start_x = config.player_pos[0]
-        retapped = False
+        retap_count = 0
         
         for i in range(200):
             time.sleep(0.005)
@@ -559,22 +562,22 @@ class Adjust(Command):
                 self._release_direction()
                 break
             
-            # Zero-movement detection: if character hasn't moved after 250ms, try re-tap
+            # Zero-movement detection: if character hasn't moved, try re-tap
             if i > 0 and i % _STUCK_CHECK_INTERVAL == 0:
                 moved_since_start = abs(current_x - poll_start_x)
                 if moved_since_start < _STUCK_THRESHOLD:
-                    if not retapped:
+                    if retap_count < _MAX_RETAPS:
                         # Try releasing and re-pressing key (game may need fresh input)
                         self._log(f"  ⚠ No movement detected, re-tapping {direction} key")
                         key_up(direction)
-                        time.sleep(0.010)
+                        time.sleep(timing.get('input_registration'))  # Scale with profile
                         key_down(direction)
                         self._held_direction = direction
-                        retapped = True
+                        retap_count += 1
                         poll_start_x = current_x  # Reset for next check
                     else:
-                        # Already retapped and still stuck - give up on this walk
-                        self._log(f"  ✗ Still stuck after re-tap, aborting walk")
+                        # Exhausted retaps and still stuck - give up on this walk
+                        self._log(f"  ✗ Still stuck after {_MAX_RETAPS} re-tap(s), aborting walk")
                         break
         
         # Brief pause for position to update (key already released on should_stop)
@@ -630,7 +633,7 @@ class Adjust(Command):
         edge_hits = 0  # Track consecutive edge hits
         y_settled = False  # Track if Y has been accepted (prevents oscillation)
         y_recovery_attempts = 0  # Track Y recovery attempts to prevent infinite oscillation
-        _MAX_Y_RECOVERY_ATTEMPTS = 2  # Maximum Y recovery attempts before accepting position
+        _MAX_Y_RECOVERY_ATTEMPTS = 3 if timing.multiplier >= 2.0 else 2  # More attempts for slow systems
         
         # Log start (always shown - useful summary)
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
