@@ -23,6 +23,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 9. [Double-Tap Dash Prevention](#9-double-tap-dash-prevention)
    - 9.1 [Continuous Direction Hold](#91-continuous-direction-hold-solution-c)
    - 9.2 [Rope Connect Optimization](#92-rope-connect-optimization)
+   - 9.3 [Tight Tolerance Deadlock Fix](#93-tight-tolerance-deadlock-fix)
 10. [Files Changed](#10-files-changed)
 
 ---
@@ -662,6 +663,72 @@ All rope-using command books now use the utility:
 - `resources/command_books/da.py` - Uses `rope_with_monitoring()`
 - `resources/command_books/len.py` - Uses `rope_with_monitoring()`
 - `resources/command_books/viper.py` - Uses `rope_with_monitoring()`
+
+---
+
+## 9.3 Tight Tolerance Deadlock Fix
+
+### Problem Statement
+
+The Adjust class could get stuck in an infinite loop when X position was between the base threshold (~0.00354) and tight tolerance (0.010). The bot would print "X within tight tolerance, waiting for Y" but never actually adjust Y position, causing adjustment failures.
+
+### Root Cause
+
+The nested condition structure prevented the Y adjustment branch from being evaluated:
+
+```python
+# OLD CODE (bug) - Y branch never reached when X in 0.00354-0.010 range
+if abs(d_x) > threshold:  # Matches when d_x > 0.00354
+    if abs(d_x) < 0.010:  # Inner condition matches when d_x < 0.010
+        print("waiting for Y")  # Just prints, doesn't walk or adjust Y!
+    else:
+        # Walk X (only when d_x >= 0.010)
+# This elif is never reached because the outer if already matched
+elif abs(d_y) > threshold:
+    # Move Y - UNREACHABLE when X is in 0.00354-0.010 range!
+```
+
+When X was in the 0.00354-0.010 range:
+1. `abs(d_x) > threshold` was True (0.007 > 0.00354)
+2. `abs(d_x) < 0.010` was also True (0.007 < 0.010)
+3. The code only printed a warning, never walked X
+4. The `elif` for Y was never evaluated
+5. Loop repeated infinitely until user stopped the bot
+
+### Solution
+
+Simplified the logic to use a single threshold check:
+
+```python
+# NEW CODE - clean logic, Y branch reachable
+x_needs_adjust = abs(d_x) > 0.010  # Use tight tolerance directly
+
+if x_needs_adjust:
+    # Walk X
+    direction = 'left' if d_x < 0 else 'right'
+    hit_edge = self._micro_walk(direction, self.target[0])
+    # ...
+elif abs(d_y) > threshold:
+    # Move Y - NOW REACHABLE when X is within 0.010!
+    self._move_up(target_y) or self._move_down()
+    # ...
+```
+
+### Behavior Comparison
+
+| X Error | OLD Behavior | NEW Behavior |
+|---------|--------------|---------------|
+| > 0.010 | Walk X ✓ | Walk X ✓ |
+| 0.00354-0.010 | **Stuck waiting** ✗ | Adjust Y ✓ |
+| < 0.00354 | Adjust Y ✓ | Adjust Y ✓ |
+
+### Files Changed
+
+- `src/routine/components.py` - Simplified threshold checks in `Adjust.main()`
+
+### Dead Code Cleanup
+
+Removed unused `tight_tolerance_warned` variable that was left over from the original implementation.
 
 ---
 

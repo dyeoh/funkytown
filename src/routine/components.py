@@ -535,7 +535,6 @@ class Adjust(Command):
         error = utils.distance(config.player_pos, self.target)
         threshold = settings.adjust_tolerance / math.sqrt(2)
         edge_hits = 0  # Track consecutive edge hits
-        tight_tolerance_warned = False  # Only warn once about tight tolerance
         
         # Format positions nicely: (0.451, 0.135)
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
@@ -561,7 +560,6 @@ class Adjust(Command):
                 
                 # PRIORITY 1: Adjust X (horizontal) first before vertical
                 if x_needs_adjust:
-                    tight_tolerance_warned = False
                     direction = 'left' if d_x < 0 else 'right'
                     hit_edge = self._micro_walk(direction, self.target[0])
                     counter -= 1
