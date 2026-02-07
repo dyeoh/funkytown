@@ -215,7 +215,7 @@ class RockAndShopTopAdjust(Command):
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.3, 0.5))
             Dash('right').main()
-            time.sleep(utils.rand_float(0.3, 0.5))
+            time.sleep(utils.rand_float(0.6, 0.8))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             pos = config.player_pos
@@ -259,7 +259,7 @@ class RockAndShopDoubleTopAdjust(Command):
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.4, 0.6))
             Dash('right').main()
-            time.sleep(utils.rand_float(0.3, 0.5))
+            time.sleep(utils.rand_float(0.6, 0.8))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             pos = config.player_pos
