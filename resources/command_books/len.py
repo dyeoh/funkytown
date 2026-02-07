@@ -20,6 +20,7 @@ from src.common.movement import flash_jump_step_factory, rope_with_monitoring, d
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -80,6 +81,8 @@ class Buff(Command):
 
     """Uses each of Adele's buffs once."""
 
+    ACTION_TYPE = ActionType.RAW
+
     def __init__(self):
         super().__init__(locals())
         self.cd_lost_soul = 0
@@ -119,6 +122,8 @@ class Buff(Command):
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
 
+    ACTION_TYPE = ActionType.FLASH_JUMP
+
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
@@ -133,16 +138,22 @@ class FlashJump(Command):
 class KeyDownPB(Command):
     """Starts holding the Plum Blossom mobbing key."""
 
+    ACTION_TYPE = ActionType.RAW
+
     def main(self):
         hold_mobbing_key(Key.PLUM_BLOSSOM)
 
 class KeyUpPB(Command):
     """Stops holding the Plum Blossom mobbing key."""
 
+    ACTION_TYPE = ActionType.RAW
+
     def main(self):
         release_mobbing_key(Key.PLUM_BLOSSOM)
 
 class ArtfulBlade(Command):
+    ACTION_TYPE = ActionType.SKILL
+
     def __init__(self):
         super().__init__(locals())
         self.cd10_summon_time = 0
@@ -152,10 +163,11 @@ class ArtfulBlade(Command):
         if self.cd10_summon_time == 0 or now - self.cd10_summon_time \
             > 10:
             press(Key.ARTFUL_BLADE, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd10_summon_time = now
 
 class ErdaShower(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd60_buff_time = 0
@@ -165,10 +177,11 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -177,12 +190,13 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
             press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 
 class JumpDown(Command):
     """Uses 'Up' once."""
+
+    ACTION_TYPE = ActionType.DROP
 
     def main(self):
         key_down('down')

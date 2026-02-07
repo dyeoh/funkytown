@@ -23,6 +23,7 @@ from src.common.movement import flash_jump_step_factory, rope_with_monitoring, d
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 import cv2
 
 DEMON_FRENZY_ICON = cv2.imread('assets/skills/demon_frenzy.png', 0)
@@ -95,6 +96,7 @@ class Adjust(BaseAdjust):
 class Buff(Command):
 
     """Uses each of Adele's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -177,6 +179,7 @@ class Buff(Command):
 
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
+    ACTION_TYPE = ActionType.FLASH_JUMP
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -191,6 +194,7 @@ class FlashJump(Command):
 
 class JumpMoonlightSlash(Command):
     """Performs a flash jump followed by Moonlight Slash attack."""
+    ACTION_TYPE = ActionType.JUMP_ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -203,11 +207,11 @@ class JumpMoonlightSlash(Command):
         t.sleep_fast()
         press(Key.MOONLIGHT_SLASH, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        t.sleep_normal()
 
 class MoonlightSlash(Command):
 
     """Uses 'SplashF' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -218,12 +222,13 @@ class MoonlightSlash(Command):
         t.sleep_fast()
         press(Key.MOONLIGHT_SLASH, 2, down_time=t.skill_delay())
         key_up(self.direction)
-        t.sleep_normal()
 
 
 class ExceedExecution(Command):
 
     """Uses 'SplashF' once."""
+    ACTION_TYPE = ActionType.ATTACK
+    POST_DELAY = 0.20
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -234,7 +239,6 @@ class ExceedExecution(Command):
         t.sleep_fast()
         press(Key.EXCEED_EXECUTION, 1, down_time=t.key_hold(0.35))
         key_up(self.direction)
-        t.sleep_fast()
         
 
 class Susanoo(Command):
@@ -243,6 +247,8 @@ class Susanoo(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.BUFF
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -252,10 +258,11 @@ class Susanoo(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SUSANOO, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class ErdaShower(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd60_buff_time = 0
@@ -265,10 +272,11 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
+    ACTION_TYPE = ActionType.SKILL
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -277,10 +285,11 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
             press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class ThousandSword(Command):
+    ACTION_TYPE = ActionType.SKILL
+
     def __init__(self):
         super().__init__(locals())
         self.thousand_sword_cd = 0
@@ -290,17 +299,18 @@ class ThousandSword(Command):
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
             press(Key.THOUSAND_SWORD, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.thousand_sword_cd = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         press('up', 2, down_time=t.buff_delay())
 
 class JumpDown(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.DROP
 
     def main(self):
         key_down('down')

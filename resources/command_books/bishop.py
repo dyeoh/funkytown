@@ -15,6 +15,7 @@ Timing helper usage:
 """
 
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import teleport_step_factory
 import time
@@ -93,6 +94,7 @@ class Adjust(BaseAdjust):
 
 class Buff(Command):
     """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -172,6 +174,7 @@ class Teleport(Command):
     Teleports in a given direction, jumping if specified.
     Uses adaptive timing for reliable input registration.
     """
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -200,6 +203,8 @@ class Teleport(Command):
 
 class BigBang(Command):
     """Attacks using 'Big Bang', optionally with a jump."""
+    ACTION_TYPE = ActionType.ATTACK
+    POST_DELAY = 0.30
 
     def __init__(self, jump=False):
         super().__init__(locals())
@@ -210,11 +215,11 @@ class BigBang(Command):
             t.sleep_fast()
             press(Key.JUMP, 1, down_time=t.skill_delay())
         press(Key.BIG_BANG, 1, down_time=t.key_hold(0.25))
-        t.sleep(0.3)
 
 
 class PeaceMaker(Command):
     """Uses 'Peace Maker' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -222,11 +227,12 @@ class PeaceMaker(Command):
 
     def main(self):
         press(Key.PEACE_MAKER, 2, down_time=utils.rand_float(0.35, 0.4))
-        t.sleep_fast()
 
 
 class Genesis(Command):
     """Uses 'Genesis' (30s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 0.30
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -236,12 +242,12 @@ class Genesis(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 30:
             press(Key.GENESIS, 2, down_time=t.key_hold(0.2))
-            t.sleep(0.3)
             self.cd = now
 
 
 class UpJump(Command):
     """Performs an upward jump."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         t.sleep_fast()
@@ -252,6 +258,7 @@ class UpJump(Command):
 
 class Fountain(Command):
     """Uses 'Holy Fountain' (50s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -261,12 +268,12 @@ class Fountain(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 50:
             press(Key.FOUNTAIN, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 
 class ErdaShower(Command):
     """Uses 'Erda Shower' (60s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -277,11 +284,11 @@ class ErdaShower(Command):
         if self.cd == 0 or now - self.cd > 60:
             press(Key.ERDA_SHOWER, 2, down_time=t.key_hold(0.2))
             self.cd = now
-            t.sleep(0.3)
 
 
 class SolJanus(Command):
     """Uses 'Sol Janus' (60s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -292,11 +299,11 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd > 60:
             press(Key.SOL_JANUS, 2, down_time=t.key_hold(0.2))
             self.cd = now
-            t.sleep(0.25)
 
 
 class Arachnid(Command):
     """Uses 'True Arachnid Reflection' (180s cooldown)."""
+    ACTION_TYPE = ActionType.BUFF
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -306,12 +313,12 @@ class Arachnid(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 180:
             press(Key.ARACHNID, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 
 class PressUp(Command):
     """Presses the up key briefly."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         t.sleep_normal()

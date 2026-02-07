@@ -23,6 +23,7 @@ from src.common.movement import flash_jump_step_factory, rope_with_monitoring, d
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -88,6 +89,7 @@ class Adjust(BaseAdjust):
 class Buff(Command):
 
     """Uses each of Adele's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -139,6 +141,7 @@ class Buff(Command):
 
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
+    ACTION_TYPE = ActionType.FLASH_JUMP
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -154,6 +157,7 @@ class FlashJump(Command):
 class Dash(Command):
 
     """Uses 'Dash' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -162,10 +166,11 @@ class Dash(Command):
     def main(self):
         press(self.direction, 1, down_time=utils.rand_float(0.08, 0.12))
         press(Key.SWIFT_SURGE, 1, down_time=t.skill_delay())
-        t.sleep_fast()
 
 class JumpPiercing(Command):
     """Performs a flash jump followed by Piercing attack."""
+    ACTION_TYPE = ActionType.JUMP_ATTACK
+    POST_DELAY = 0.60
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -177,11 +182,11 @@ class JumpPiercing(Command):
         do_flash_jump(Key.FLASH_JUMP, presses=3)  # Triple flash jump
         press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
         key_up(self.direction)
-        time.sleep(utils.rand_float(0.5, 0.7))
 
 class Piercing(Command):
 
     """Uses 'Piercing' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -192,11 +197,12 @@ class Piercing(Command):
         t.sleep_fast()
         press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
         key_up(self.direction)
-        t.sleep_fast()
 
 class ErdaShower(Command):
 
     """Uses 'ErdaShower' once."""
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd60_buff_time = 0
@@ -206,7 +212,6 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=utils.rand_float(0.15, 0.25))
-            time.sleep(utils.rand_float(0.4, 0.6))
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -214,6 +219,8 @@ class SolJanus(Command):
     """x 
     Sol Janus
     """
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -223,7 +230,6 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd \
             > 60:
             press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.15, 0.25))
-            time.sleep(utils.rand_float(0.4, 0.6))
             self.cd = now
 
 class ArrowIllusion(Command):
@@ -231,6 +237,9 @@ class ArrowIllusion(Command):
     """
     Arrow Illusion
     """
+    ACTION_TYPE = ActionType.SUMMON
+    POST_DELAY = 0.80
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -240,11 +249,11 @@ class ArrowIllusion(Command):
         if self.cd == 0 or now - self.cd \
             > 30:
             press(Key.ARROW_ILLUSION, 2, down_time=utils.rand_float(0.15, 0.25))
-            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         press('up', 2, down_time=utils.rand_float(0.25, 0.35))
@@ -252,10 +261,10 @@ class PressUp(Command):
 
 class JumpDown(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.DROP
 
     def main(self):
         key_down('down')
         time.sleep(utils.rand_float(0.15, 0.25))
         press(Key.JUMP, 1, down_time=t.buff_delay())
         key_up('down')
-        time.sleep(utils.rand_float(0.5, 0.7))

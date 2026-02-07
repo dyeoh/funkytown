@@ -15,6 +15,7 @@ Timing helper usage:
 """
 
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import teleport_step_factory
 import time
@@ -91,6 +92,7 @@ class Adjust(BaseAdjust):
 
 class Buff(Command):
     """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -149,6 +151,7 @@ class Teleport(Command):
     Teleports in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -177,6 +180,7 @@ class Teleport(Command):
 
 class ChainLightning(Command):
     """Attacks using 'Chain Lightning' in a given direction."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -192,10 +196,10 @@ class ChainLightning(Command):
         t.sleep_fast()
         if valid_direction:
             key_up(self.direction)
-        t.sleep_fast()
 
 class FrozenOrb(Command):
     """Attacks using 'Chain Lightning' in a given direction."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -215,6 +219,7 @@ class FrozenOrb(Command):
 
 class ThunderBreak(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -232,12 +237,12 @@ class ThunderBreak(Command):
             press(Key.THUNDER_BREAK, 2, down_time=t.skill_delay())
             if valid_direction:
                 key_up(self.direction)
-            t.sleep_normal()
             self.cd = now
 
 
 class ColdEmbrace(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.BUFF
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -247,11 +252,11 @@ class ColdEmbrace(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 120:
             press(Key.COLD_EMBRACE, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class IceAge(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -261,11 +266,11 @@ class IceAge(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
             press(Key.ICE_AGE, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class Blizzard(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -275,11 +280,11 @@ class Blizzard(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 45:
             press(Key.BLIZZARD, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class UpJump(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         t.sleep_fast()
@@ -289,6 +294,7 @@ class UpJump(Command):
 
 class ThunderSpearTurret(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -298,11 +304,11 @@ class ThunderSpearTurret(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 30:
             press(Key.THUNDER_SPEAR, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now  
 
 class ErdaShower(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -313,11 +319,11 @@ class ErdaShower(Command):
         if self.cd == 0 or now - self.cd > 60:
             t.sleep_fast()
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now  
 
 class SolJanus(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -328,12 +334,12 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd > 60:
             t.sleep_fast()
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now  
 
 
 class IceAuraTurret(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -347,12 +353,11 @@ class IceAuraTurret(Command):
             t.sleep_normal()
             press(Key.ICE_AURA, 2, down_time=t.skill_delay())
             key_up('down')  
-            t.sleep_normal()
             self.cd = now  
 
 class PressUp(Command):
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         t.sleep_fast()
         press('up', 2, down_time=t.skill_delay())
-        t.sleep_fast()

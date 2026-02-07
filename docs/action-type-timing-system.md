@@ -175,12 +175,37 @@ All mech commands tagged:
 - `PressUp` → UTILITY
 - `Buff, RockAndShopTopAdjust, RockAndShopDoubleTopAdjust` → RAW
 
-### Phase 3: Remaining Command Books (Pending)
-Other command books default to `ActionType.SKILL` and work unchanged. Migrate incrementally:
-1. Tag flash jump attacks as `JUMP_ATTACK` (highest priority)
-2. Tag buffs as `BUFF` or `RAW`
-3. Tag remaining commands by category
-4. Remove redundant trailing `time.sleep()` calls
+### Phase 3: All Command Books ✅
+All 16 command books fully migrated (~160 commands tagged).
+
+| Book | Commands | Key Types |
+|------|----------|-----------|
+| bishop | 11 | ATTACK (BigBang, PeaceMaker), SUMMON (Fountain, Erda, Sol), BUFF (Arachnid) |
+| da | 11 | JUMP_ATTACK (JumpMoonlightSlash), ATTACK (MoonlightSlash, ExceedExecution) |
+| db | 10 | JUMP_ATTACK (JumpBladeFury), ATTACK (BladeFury), SKILL (BladeTornado, KarmicFury) |
+| hayato | 12 | JUMP_ATTACK (JumpRaiSanrenzan), ATTACK (RaiSanrenzan, HyoruGetsuken) |
+| icelight | 14 | ATTACK (ChainLightning), SUMMON (IceAge, Blizzard, turrets), BUFF (ColdEmbrace) |
+| kanna | 22 | ATTACK (Shikigami, Tengu), SUMMON (Yaksha, Kishin, Domain, LucidSoul) |
+| len | 8 | FLASH_JUMP, SKILL (ArtfulBlade), SUMMON (Erda, Sol), RAW (mobbing keys) |
+| lumi | 9 | ATTACK (Reflection), SUMMON (Fountain, Erda, Sol), BUFF (Arachnid) |
+| mech | 15 | JUMP_ATTACK (JumpSplashF), ATTACK (SplashF, Infantry), SUMMON (RM7, BotsNTots) |
+| nl | 13 | JUMP_ATTACK (JumpShowdown), ATTACK (Showdown), SKILL (ShadowLeap, Fuma) |
+| pala | 12 | JUMP_ATTACK (JumpDivineCharge), ATTACK (DivineCharge), SKILL (UpperCharge) |
+| shadower | 19 | JUMP_ATTACK (FlashJumpCruelStab), COMBO (ShadowAssault), ATTACK (CruelStab) |
+| viper | 10 | JUMP_ATTACK (JumpHookBomber), ATTACK (HookBomber), BUFF (Arachnid) |
+| wh | 15 | ATTACK (WAB, Grenade), SUMMON (AHU, Drill, Infantry, CALL_HUNTER) |
+| xbow | 10 | JUMP_ATTACK (JumpPiercing), ATTACK (Piercing), SUMMON (ArrowIllusion) |
+
+Notable POST_DELAY overrides:
+- UpperCharge: 1.50 (long vertical animation)
+- ShadowVeil: 1.00 (long skill animation)
+- JumpPiercing: 0.60, ArrowIllusion: 0.80 (xbow recovery)
+- JumpBladeFury: 0.50 (db air combo recovery)
+- FlashJumpCruelStab: 0.40 (shadower air combo recovery)
+- BladeFury/BladeTornado/KarmicFury: 0.35 (db ground attacks)
+- BigBang/Genesis/Showdown/FumaShuriken/DarkLordScroll: 0.30 (animation-heavy skills)
+- ExceedExecution/DivineCharge/CruelStab: 0.20 (fast directional attacks)
+- Shikigami: 0.25 (variable combo length)
 
 ## Testing
 

@@ -20,6 +20,7 @@ from src.common.movement import teleport_step_factory
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -88,6 +89,7 @@ class Adjust(BaseAdjust):
 
 class Buff(Command):
     """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -132,6 +134,7 @@ class Teleport(Command):
     Teleports in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -159,6 +162,8 @@ class Teleport(Command):
 
 
 class Reflection(Command):
+    ACTION_TYPE = ActionType.ATTACK
+
     def __init__(self, direction=None):
         super().__init__(locals())
         self.direction = settings.validate_horizontal_arrows(direction) if direction is not None else None
@@ -170,9 +175,10 @@ class Reflection(Command):
         press(Key.REFLECTION, 1, down_time=t.skill_delay())
         if(self.direction is not None):
             key_up(self.direction)
-        t.sleep_fast()
 
 class UpJump(Command):
+    ACTION_TYPE = ActionType.UTILITY
+
     def main(self):
         time.sleep(t.direction_delay())
         key_down('up')
@@ -181,6 +187,7 @@ class UpJump(Command):
 
 class Fountain(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -190,10 +197,11 @@ class Fountain(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 50:
             press(Key.FOUNTAIN, 2, down_time=t.skill_delay()) 
-            t.sleep_normal()
             self.cd = now  
 
 class ErdaShower(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -203,9 +211,10 @@ class ErdaShower(Command):
         if self.cd == 0 or now - self.cd > 60:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
             self.cd = now
-            t.sleep_fast()
 
 class SolJanus(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -215,11 +224,11 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd > 60:
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
             self.cd = now
-            t.sleep_fast()
 
 
 class Arachnid(Command):
     """Uses 'True Arachnid Reflection' once."""
+    ACTION_TYPE = ActionType.BUFF
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -230,9 +239,9 @@ class Arachnid(Command):
         if self.cd == 0 or now - self.cd > 180:
             press(Key.ARACHNID, 2, down_time=t.skill_delay())
             self.cd = now
-            t.sleep_fast()
 
 class PressUp(Command):
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         time.sleep(utils.rand_float(0.12, 0.18))

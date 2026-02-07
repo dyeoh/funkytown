@@ -23,6 +23,7 @@ from src.common.movement import flash_jump_step_factory, rope_with_monitoring, d
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 auto_tachyon_enabled = True
 
@@ -92,6 +93,7 @@ class Adjust(BaseAdjust):
 class Buff(Command):
 
     """Uses each of Adele's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -167,6 +169,7 @@ class Buff(Command):
 
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
+    ACTION_TYPE = ActionType.FLASH_JUMP
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -181,6 +184,7 @@ class FlashJump(Command):
 
 class JumpRaiSanrenzan(Command):
     """Performs a flash jump followed by Rai Sanrenzan attack."""
+    ACTION_TYPE = ActionType.JUMP_ATTACK
 
     def __init__(self, direction, attacks=3):
         super().__init__(locals())
@@ -194,11 +198,11 @@ class JumpRaiSanrenzan(Command):
         t.sleep_normal()
         press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
         key_up(self.direction)
-        t.sleep_after_skill()
 
 class RaiSanrenzan(Command):
 
     """Uses 'SplashF' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction, attacks=3):
         super().__init__(locals())
@@ -210,12 +214,12 @@ class RaiSanrenzan(Command):
         t.sleep_normal()
         press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
         key_up(self.direction)
-        t.sleep_after_skill()
 
 
 class HyoruGetsuken(Command):
 
     """Uses 'SplashF' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -226,11 +230,11 @@ class HyoruGetsuken(Command):
         t.sleep_normal()
         press(Key.HYORU_GETSUKEN, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        t.sleep_fast()
 
 class TachyonSlash(Command):
 
     """Uses 'SplashF' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -242,7 +246,6 @@ class TachyonSlash(Command):
                 t.sleep_normal()
                 press(Key.TACHYON_SLASH, 1, down_time=t.skill_delay())
                 key_up(self.direction)
-                t.sleep_fast()
         
         
 
@@ -252,6 +255,8 @@ class Susanoo(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.BUFF
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -261,7 +266,6 @@ class Susanoo(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SUSANOO, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class SengokuAlly(Command):
@@ -270,6 +274,8 @@ class SengokuAlly(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.BUFF
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -279,10 +285,11 @@ class SengokuAlly(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SENGOKU_ALLY, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class ErdaShower(Command):
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd60_buff_time = 0
@@ -292,10 +299,11 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            t.sleep_after_skill()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
+    ACTION_TYPE = ActionType.SKILL
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -304,17 +312,18 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
             press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
-            t.sleep_after_skill()
             self.cd = now
 
 class PressUp(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         press('up', 1, down_time=t.key_hold(0.5))
 
 class JumpDown(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.DROP
 
     def main(self):
         key_down('down')

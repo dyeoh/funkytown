@@ -24,6 +24,7 @@ from src.common.movement import flash_jump_step_factory, rope_with_monitoring, d
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key, release_all_mobbing_keys, restore_all_mobbing_keys
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -97,6 +98,8 @@ class Adjust(BaseAdjust):
 
 class Buff(Command):
 
+    ACTION_TYPE = ActionType.RAW
+
     def __init__(self):
         super().__init__(locals())
         self.cd120_buff_time = 0
@@ -152,6 +155,8 @@ class Buff(Command):
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
 
+    ACTION_TYPE = ActionType.FLASH_JUMP
+
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
@@ -169,6 +174,8 @@ class Teleport(Command):
     Teleports in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(
         self,
@@ -213,6 +220,8 @@ class AHU(Command):
 
     """Uses 'Storm' once."""
 
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
@@ -221,7 +230,6 @@ class AHU(Command):
         press(self.direction, 1, down_time=t.buff_delay())
         t.sleep_fast()
         press(Key.ASSISTANT_HUNTING_UNIT, 1, down_time=utils.rand_float(0.32, 0.38))
-        t.sleep_normal()
 
 class ErdaShower(Command):
 
@@ -229,6 +237,9 @@ class ErdaShower(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd120_buff_time = 0
@@ -255,6 +266,8 @@ class DrillContainer(Command):
     to the current Layout if necessary.
              """
 
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
@@ -262,7 +275,6 @@ class DrillContainer(Command):
     def main(self):
         press(self.direction, 1, down_time=utils.rand_float(0.22, 0.28))
         press(Key.DRILL_CONTAINER, 2, down_time=t.skill_delay())
-        t.sleep_normal()
 
 class Infantry(Command):
 
@@ -271,9 +283,10 @@ class Infantry(Command):
     to the current Layout if necessary.
              """
 
+    ACTION_TYPE = ActionType.SUMMON
+
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
-        t.sleep_normal()
 
 class CALL_HUNTER(Command):
 
@@ -281,6 +294,9 @@ class CALL_HUNTER(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
              """
+
+    ACTION_TYPE = ActionType.SUMMON
+
     def __init__(self):
         super().__init__(locals())
         self.cd_time = 0
@@ -290,7 +306,6 @@ class CALL_HUNTER(Command):
         if self.cd_time == 0 or now - self.cd_time \
             > 60:
             press(Key.CALL_HUNTER, 2, down_time=utils.rand_float(0.28, 0.32))
-            t.sleep_normal()
             self.cd_time = now
         
 class Dash(Command):
@@ -299,6 +314,8 @@ class Dash(Command):
     Impale in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
+
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         key_up(Key.DASH)
@@ -313,21 +330,26 @@ class WAB(Command):
     to the current Layout if necessary.
     """
 
+    ACTION_TYPE = ActionType.ATTACK
+
     def main(self):
         key_up(Key.WAB)
         key_down(Key.WAB)
         time.sleep(utils.rand_float(0.22, 0.28))
         key_up(Key.WAB)
-        t.sleep_fast()
 
 class KeyDownWAB(Command):
     """Starts holding the WAB mobbing key."""
+
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         hold_mobbing_key(Key.WAB)
 
 class KeyUpWAB(Command):
     """Stops holding the WAB mobbing key."""
+
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         release_mobbing_key(Key.WAB)
@@ -339,9 +361,10 @@ class Grenade(Command):
     to the current Layout if necessary.
     """
 
+    ACTION_TYPE = ActionType.ATTACK
+
     def main(self):
         press(Key.GRENADE, 2, down_time=t.skill_delay())
-        t.sleep_fast()
 
 class RAND_EXPRESSION(Command):
 
@@ -350,12 +373,16 @@ class RAND_EXPRESSION(Command):
     to the current Layout if necessary.
     """
 
+    ACTION_TYPE = ActionType.RAW
+
     def main(self):
         exp = random.randrange(1, 5)	
         key_down('f%d' % exp)
         
 class JaguarRush(Command):
     """Dashes forward with Jaguar Rush, temporarily releasing mobbing keys."""
+
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction):
         super().__init__(locals())

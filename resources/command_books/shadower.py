@@ -21,6 +21,7 @@ import time
 import random
 from src.routine.components import Command, Adjust as BaseAdjust
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -88,6 +89,7 @@ class Adjust(BaseAdjust):
 
 class Buff(Command):
     """Uses each of Shadower's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -141,6 +143,7 @@ class Buff(Command):
 			
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
+    ACTION_TYPE = ActionType.FLASH_JUMP
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -157,6 +160,7 @@ class DiagShadowAssault(Command):
     ShadowAssault diagonally, jumping if specified.
     Adds the player's position to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.COMBO
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -174,7 +178,6 @@ class DiagShadowAssault(Command):
         press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.24, 0.3))
         key_up(self.direction)
         key_up('up')
-        t.sleep(0.3)
         if settings.record_layout:
             config.layout.add(*config.player_pos)
 			
@@ -183,6 +186,7 @@ class ShadowAssault(Command):
     ShadowAssault in a given direction, jumping if specified.
     Adds the player's position to the current Layout if necessary.
     """
+    ACTION_TYPE = ActionType.COMBO
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -214,7 +218,6 @@ class ShadowAssault(Command):
         
         press(Key.SHADOW_ASSAULT, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
-        t.sleep(0.3)
         
         if settings.record_layout:
             config.layout.add(*config.player_pos)
@@ -222,6 +225,8 @@ class ShadowAssault(Command):
 
 class FlashJumpCruelStab(Command):
     """Performs a flash jump followed by Cruel Stab attack."""
+    ACTION_TYPE = ActionType.JUMP_ATTACK
+    POST_DELAY = 0.40
 
     def __init__(self, direction, cs_direction=None):
         super().__init__(locals())
@@ -255,13 +260,12 @@ class FlashJumpCruelStab(Command):
         if self.cs_direction is not None:
             key_up(self.cs_direction)
             t.sleep_normal()
-        
-        t.sleep_normal()
-        
 
 
 class CruelStab(Command):
     """Attacks using 'CruelStab' in a given direction."""
+    ACTION_TYPE = ActionType.ATTACK
+    POST_DELAY = 0.20
 
     def __init__(self, direction=None, attacks=2, repetitions=1):
         super().__init__(locals())
@@ -280,29 +284,26 @@ class CruelStab(Command):
 
         if self.direction is not None:
             key_up(self.direction)
-        
-        t.sleep_fast()
-        # else:
-        time.sleep(0.1)
 
 
 class MesoExplosion(Command):
     """Uses 'MesoExplosion' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def main(self):
         press(Key.MESO_EXPLOSION, 1, up_time=t.key_delay())
-        t.sleep_fast()
 
 
 class CruelStabRandomDirection(Command):
     """Uses 'CruelStab' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def main(self):
         press(Key.CRUEL_STAB, 1, up_time=t.key_delay())
-        t.sleep_fast()
         
 class DarkFlare(Command):
     """Uses 'DarkFlare' in a given direction (57s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -322,12 +323,13 @@ class DarkFlare(Command):
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=utils.rand_float(0.2, 0.3))
             press(Key.DARK_FLARE, 3)
-            t.sleep_normal()
             self.dark_flare_cd = now
 
 
 class ShadowVeil(Command):
     """Uses 'ShadowVeil' in a given direction (57s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 1.00
 
     def __init__(self, direction=None, jump=False):
         super().__init__(locals())
@@ -350,11 +352,11 @@ class ShadowVeil(Command):
             if self.jump:
                 press(Key.JUMP, 1)
             press(Key.SHADOW_VEIL, 3)
-            time.sleep(1)  # Long animation
             self.shadow_veil_cd = now
 
 class ErdaShower(Command):
     """Uses 'Erda Shower' in a given direction (57s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction, jump='False'):
         super().__init__(locals())
@@ -393,11 +395,11 @@ class ErdaShower(Command):
             if settings.record_layout:
                 config.layout.add(*config.player_pos)
             self.erda_shower_cd = now
-            t.sleep_after_buff()
 
 
 class SolJanus(Command):
     """Uses 'Sol Janus' (60s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, jump='False'):
         super().__init__(locals())
@@ -409,11 +411,11 @@ class SolJanus(Command):
         if self.sol_janus_cd == 0 or now - self.sol_janus_cd > 60:
             press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.2, 0.3))
             self.sol_janus_cd = now
-            t.sleep_after_buff()
 
 
 class SuddenRaid(Command):
     """Uses 'SuddenRaid' (30s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -427,20 +429,20 @@ class SuddenRaid(Command):
         now = time.time()
         if self.cd30_buff_time == 0 or now - self.cd30_buff_time > 30:
             press(Key.SUDDEN_RAID, 2, down_time=t.buff_delay())
-            t.sleep_normal()
             self.cd30_buff_time = now
 
 
 class Arachnid(Command):
     """Uses 'True Arachnid Reflection' once."""
+    ACTION_TYPE = ActionType.BUFF
 
     def main(self):
         press(Key.ARACHNID, 3)
-        t.sleep_normal()
 
 
 class TrickBlade(Command):
     """Uses 'TrickBlade' in a given direction (20s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -460,28 +462,28 @@ class TrickBlade(Command):
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.2))
             press(Key.TRICKBLADE, 3)
-            t.sleep_normal()
             self.trickblade_cd = now
 
 
 class SlashShadowFormation(Command):
     """Uses 'SlashShadowFormation' once."""
+    ACTION_TYPE = ActionType.BUFF
 
     def main(self):
         press(Key.SLASH_SHADOW_FORMATION, 3)
-        t.sleep_normal()
 
 
 class SonicBlow(Command):
     """Uses 'SonicBlow' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def main(self):
         press(Key.SONIC_BLOW, 3)
-        t.sleep_normal()
 
 
 class RAND_EXPRESSION(Command):
     """Presses a random expression key (F1-F5)."""
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         exp = random.randrange(1, 5)
@@ -490,6 +492,7 @@ class RAND_EXPRESSION(Command):
 
 class UpJump(Command):
     """Performs an upward jump."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         t.sleep_fast()
