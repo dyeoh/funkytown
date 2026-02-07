@@ -1,17 +1,19 @@
 import os
 import cv2
 import interception
-import numpy as np
 import time
-from src.modules.enter_pin import enter_pin
+from src.game.windows.game_pin import game_pin
 from src.common import config, utils
-from src.common.vkeys import operational_click, operational_press
-from src.game.windows.game_menu_window import game_menu_window as game_menu
+from src.common.vkeys import operational_press
+from src.game.windows.game_menu import game_menu
 
 CHARACTER_SWITCH_HEADER = cv2.imread('assets/character_switch_header.png', 0)
-PASSWORD_HEADER = cv2.imread('assets/password_header.png', 0)
 YES_BUTTON = cv2.imread('assets/yes_button.png', 0)
 NOW_LOADING = cv2.imread('assets/now_loading.png', 0)
+
+# Character select slot layout offsets (pixels)
+_PRESET_SLOT_WIDTH = 115    # Horizontal offset between preset slots
+_PRESET_SLOT_Y_OFFSET = 100 # Vertical offset from header to character area
 
 def _perform_swap(next_preset):
     """Execute the UI sequence to swap to the given preset."""
@@ -36,7 +38,7 @@ def _perform_swap(next_preset):
     )
 
     offset = next_preset - 1
-    interception.move_to(target[0] + (115 * offset), target[1] + 100)
+    interception.move_to(target[0] + (_PRESET_SLOT_WIDTH * offset), target[1] + _PRESET_SLOT_Y_OFFSET)
     interception.left_click(2)
 
     yes_button = None
@@ -47,7 +49,7 @@ def _perform_swap(next_preset):
         time.sleep(0.5)
     operational_press('enter', 1, down_time=0.5)
 
-    enter_pin()
+    game_pin.enter_pin()
 
     now_loading = utils.multi_match(config.capture.frame,
                                         NOW_LOADING,

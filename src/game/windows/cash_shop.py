@@ -1,8 +1,8 @@
 """
-Cash Shop Window Implementation
-================================
+Cash Shop Controller
+=====================
 
-Window interface for the in-game Cash Shop.
+Controller for the in-game Cash Shop.
 Handles entering, navigating tabs, managing pets (store/retrieve),
 and exiting the cash shop.
 
@@ -71,7 +71,7 @@ _MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
 
-class CashShopWindow(WindowInterface):
+class CashShop(WindowInterface):
     """
     Controller for the in-game Cash Shop window.
 
@@ -119,7 +119,7 @@ class CashShopWindow(WindowInterface):
 
         Returns True if the open action was performed (does not verify).
         """
-        from src.game.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu import game_menu
 
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
@@ -275,7 +275,7 @@ class CashShopWindow(WindowInterface):
 
     def _enter_cash_shop(self) -> bool:
         """Enter the cash shop from the game world."""
-        from src.game.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu import game_menu
 
         print(f"[{self.name}] Entering cash shop...")
         release_all_keys()
@@ -361,7 +361,7 @@ class CashShopWindow(WindowInterface):
         time.sleep(1)
 
         # Open equip menu via game menu
-        from src.game.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu import game_menu
         if not game_menu.click_equip():
             print(f"[{self.name}] Could not open equip menu for unequipping")
             return
@@ -407,7 +407,7 @@ class CashShopWindow(WindowInterface):
         time.sleep(1)
 
         # Open inventory via game menu
-        from src.game.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu import game_menu
         if not game_menu.click_inventory():
             print(f"[{self.name}] Could not open inventory")
             return
@@ -614,7 +614,7 @@ class CashShopWindow(WindowInterface):
         Sequence: game world → black screen → cash shop loaded.
         Confirms cash shop is loaded by detecting the Cash Storage tab.
         """
-        # Lazy import to avoid circular dependency (notifier imports cash_shop_window)
+        # Lazy import to avoid circular dependency (notifier imports cash_shop)
         from src.modules.notifier import is_black_screen, wait_black_screen
 
         start = time.time()
@@ -658,7 +658,7 @@ class CashShopWindow(WindowInterface):
         Confirms return by detecting the menu icon or by the
         cash shop elements disappearing.
         """
-        # Lazy import to avoid circular dependency (notifier imports cash_shop_window)
+        # Lazy import to avoid circular dependency (notifier imports cash_shop)
         from src.modules.notifier import is_black_screen, wait_black_screen
 
         start = time.time()
@@ -785,4 +785,4 @@ class CashShopWindow(WindowInterface):
 
 
 # Singleton instance
-cash_shop_window = CashShopWindow()
+cash_shop = CashShop()

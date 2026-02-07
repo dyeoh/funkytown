@@ -15,7 +15,7 @@ from src.common.timing import timing, adaptive_sleep
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.modules.character_swap import swap_character
-from src.game.windows import cash_shop_window
+from src.game.windows import cash_shop
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
@@ -144,7 +144,7 @@ class Listener(Configurable):
             print('\n[!] Cannot use "Store pets" while Auto Maple is enabled')
             return
         print('\n[~] Storing pets via cash shop...')
-        cash_shop_window.store_pets()
+        cash_shop.store_pets()
 
     @staticmethod
     def retrieve_pets():
@@ -152,7 +152,7 @@ class Listener(Configurable):
             print('\n[!] Cannot use "Retrieve pets" while Auto Maple is enabled')
             return
         print('\n[~] Retrieving pets via cash shop...')
-        cash_shop_window.retrieve_pets()
+        cash_shop.retrieve_pets()
 
     @staticmethod
     def return_from_cash_storage():

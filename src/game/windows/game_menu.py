@@ -1,8 +1,8 @@
 """
-Game Menu Window (ESC / Hamburger Menu)
-========================================
+Game Menu Controller (ESC / Hamburger Menu)
+=============================================
 
-Central controller for the in-game ESC menu triggered by:
+Controller for the in-game ESC menu triggered by:
 - Clicking the hamburger/menu icon in the quickslot bar (primary, always opens)
 - Pressing ESC when no other windows are open (secondary, closes windows first)
 
@@ -69,7 +69,7 @@ _TH_ICON = thresholds.MENU_ICON
 _MENU_SETTLE = 0.8      # Time for menu to render after ESC
 
 
-class GameMenuWindow(WindowInterface):
+class GameMenu(WindowInterface):
     """
     Controller for the in-game ESC / hamburger menu.
 
@@ -301,4 +301,4 @@ class GameMenuWindow(WindowInterface):
 
 
 # Singleton instance
-game_menu_window = GameMenuWindow()
+game_menu = GameMenu()

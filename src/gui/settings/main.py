@@ -17,6 +17,7 @@ content overflow on smaller screens.
 import tkinter as tk
 from src.gui.settings.automation import Automation
 from src.gui.settings.devices import DeviceSettings
+from src.gui.settings.security import Security
 from src.gui.interfaces import KeyBindings
 from src.gui.settings.pets import Pets
 from src.gui.interfaces import Tab, Frame, ScrollableFrame
@@ -82,6 +83,11 @@ class Settings(Tab):
         self.pets = Pets(self.column1)
         self.pets.pack(side=tk.TOP, fill='x', expand=True, 
                       pady=(Theme.PADDING['medium'], 0))
+
+        # Security settings (2nd password / PIN)
+        self.security = Security(self.column1)
+        self.security.pack(side=tk.TOP, fill='x', expand=True,
+                          pady=(Theme.PADDING['medium'], 0))
         
         # Automation toggles
         self.auto = Automation(self.column1)
@@ -117,8 +123,3 @@ class Settings(Tab):
             config.bot.command_book
         )
         self.class_bindings.pack(side=tk.TOP, fill='x', expand=True)
-
-    def _on_change(self):
-        """Handle settings changes (legacy method for compatibility)."""
-        self.auto_settings.set('Auto-Ardent', self.auto_ardent.get())
-        self.auto_settings.save_config()

@@ -23,8 +23,8 @@ import numpy as np
 import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
-from src.game.windows import ardent_window as ardent_win
-from src.game.windows import cash_shop_window as cash_shop_win
+from src.game.windows import ardent as ardent_win
+from src.game.windows import cash_shop as cash_shop_win
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap

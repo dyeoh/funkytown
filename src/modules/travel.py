@@ -6,7 +6,7 @@ import numpy as np
 
 from src.common.vkeys import operational_click, operational_press
 from src.common import config, utils
-from src.game.windows.game_menu_window import game_menu_window as game_menu, MENU_ICON, MENU_ADVENTURE_HEADER
+from src.game.windows.game_menu import game_menu, MENU_ICON, MENU_ADVENTURE_HEADER
 
 
 GUIDE_HENESYS = cv2.imread('assets/guide_henesys.png', 0)

@@ -5,7 +5,7 @@ Window Interface System
 Provides a unified interface for detecting and managing in-game windows/menus.
 All windows inherit from WindowInterface ABC to ensure consistent behavior.
 
-These are in-game window controllers (ESC menu, Cash Shop, Ardent travel),
+These are in-game controllers (ESC menu, Cash Shop, Ardent travel),
 NOT application GUI components (those live in src/gui/).
 
 State Validation:
@@ -14,9 +14,9 @@ State Validation:
     subclasses don't need ad-hoc blocking logic.
 
 Usage:
-    from src.game.windows import ArdentWindow, WindowState
+    from src.game.windows import Ardent, WindowState
 
-    ardent = ArdentWindow()
+    ardent = Ardent()
 
     if ardent.is_open():
         ardent.close()
@@ -25,10 +25,10 @@ Usage:
         # Window is now open
         pass
 
-Available Windows:
-    - ArdentWindow: Ardentmill travel menu (in-game only)
-    - GameMenuWindow: ESC / hamburger menu (in-game only)
-    - CashShopWindow: Cash Shop (from idle/town only)
+Available Controllers:
+    - Ardent: Ardentmill travel menu (in-game only)
+    - GameMenu: ESC / hamburger menu (in-game only)
+    - CashShop: Cash Shop (from idle/town only)
 """
 
 import time
@@ -445,10 +445,12 @@ class WindowInterface(ABC):
         return True
 
 
-# Import window implementations for easy access
-from src.game.windows.ardent_window import ArdentWindow, ardent_window
-from src.game.windows.game_menu_window import GameMenuWindow, game_menu_window
-from src.game.windows.cash_shop_window import CashShopWindow, cash_shop_window
+# Import controller implementations for easy access
+from src.game.windows.ardent import Ardent, ardent
+from src.game.windows.game_menu import GameMenu, game_menu
+from src.game.windows.cash_shop import CashShop, cash_shop
+from src.game.windows.game_pin import GamePin, game_pin
+from src.game.windows.town_menu import TownMenu, town_menu
 
 __all__ = [
     'WindowState',
@@ -456,10 +458,14 @@ __all__ = [
     'CursorSafety',
     'WindowInterface',
     'BotState',
-    'ArdentWindow',
-    'ardent_window',
-    'GameMenuWindow',
-    'game_menu_window',
-    'CashShopWindow',
-    'cash_shop_window',
+    'Ardent',
+    'ardent',
+    'GameMenu',
+    'game_menu',
+    'CashShop',
+    'cash_shop',
+    'GamePin',
+    'game_pin',
+    'TownMenu',
+    'town_menu',
 ]

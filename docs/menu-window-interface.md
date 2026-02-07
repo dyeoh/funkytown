@@ -10,9 +10,14 @@ This document describes the architecture for a unified menu and window managemen
 2. [Architecture](#architecture)
 3. [Cursor Safety](#cursor-safety)
 4. [Window Interface](#window-interface)
-5. [ArdentWindow Implementation](#ardentwindow-implementation)
-6. [Usage Examples](#usage-examples)
-7. [Future Windows](#future-windows)
+5. [Controllers](#controllers)
+   - [Ardent](#ardent)
+   - [GameMenu](#gamemenu)
+   - [CashShop](#cashshop)
+   - [GamePin](#gamepin)
+   - [TownMenu](#townmenu)
+6. [Security GUI Settings](#security-gui-settings)
+7. [Usage Examples](#usage-examples)
 
 ---
 
@@ -48,10 +53,12 @@ Created a **Window Interface System** in `src/game/windows/` that:
 
 ```
 src/game/windows/
-├── __init__.py              # WindowInterface ABC, CursorSafety, base classes
-├── ardent_window.py         # ArdentWindow implementation
-├── game_menu_window.py      # GameMenuWindow (ESC menu)
-└── cash_shop_window.py      # CashShopWindow (pet storage)
+├── __init__.py         # WindowInterface ABC, CursorSafety, base classes
+├── ardent.py           # Ardent — Ardentmill travel
+├── game_menu.py        # GameMenu — ESC menu
+├── cash_shop.py        # CashShop — pet storage via Cash Shop
+├── game_pin.py         # GamePin — 2nd password PIN entry
+└── town_menu.py        # TownMenu — town sidebar (storage, shop, etc.)
 ```
 
 ### Component Overview
@@ -75,17 +82,15 @@ src/game/windows/
 │  - detect_template(template) → DetectionResult              │
 │  - click_template(template) → bool                          │
 └─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                    ArdentWindow                              │
-│  - click_ardent_button() → bool                             │
-│  - click_ok_button() → bool                                 │
-│  - travel_to_ardent() → bool                                │
-│  - return_from_ardent() → bool                              │
-│  - visit_ardent() → bool (full sequence)                    │
-│  - should_visit() → bool                                    │
-└─────────────────────────────────────────────────────────────┘
+          │              │              │             │
+          ▼              ▼              ▼             ▼
+     ┌────────┐   ┌──────────┐   ┌─────────┐   ┌──────────┐
+     │ Ardent │   │ GameMenu │   │CashShop │   │ GamePin  │
+     └────────┘   └──────────┘   └─────────┘   └──────────┘
+                                                     │
+                                                ┌──────────┐
+                                                │ TownMenu │
+                                                └──────────┘
 ```
 
 ### Enums and Data Classes
@@ -198,52 +203,187 @@ The base class provides these ready-to-use methods:
 
 ---
 
-## ArdentWindow Implementation
+## Controllers
 
-The `ArdentWindow` class implements the interface for the Ardentmill travel menu.
+### Ardent
 
-### Valid States
+**File:** `src/game/windows/ardent.py`  
+**Singleton:** `ardent`  
+**Valid States:** `{BotState.ENABLED, BotState.ARDENT}`
 
-- `BotState.ENABLED` - Can open while routine is running
-- `BotState.ARDENT` - Can open during Ardent visits
+The `Ardent` controller manages travel to/from Ardentmill for crafting visits.
 
-### Templates
+#### Templates
 
 Located in `assets/ui/game/window/ardent/`:
-- `ardent.png` - The travel button
-- `ardent-okay.png` - The confirmation OK button
+- `ardent.png` — travel button
+- `ardent-okay.png` — confirmation OK button
+
+#### Methods
+
+```python
+from src.game.windows import ardent
+
+ardent.is_open()              # Is menu visible?
+ardent.should_visit()         # Time for a visit?
+ardent.visit_ardent()         # Full round-trip visit
+ardent.travel_to_ardent()     # One-way trip to Ardentmill
+ardent.return_from_ardent()   # Return to previous map
+ardent.ensure_closed()        # Close if open (safe to call anytime)
+ardent.reset_timer()          # Reset visit timer
+```
+
+---
+
+### GameMenu
+
+**File:** `src/game/windows/game_menu.py`  
+**Singleton:** `game_menu`  
+**Valid States:** `{BotState.IDLE, BotState.ENABLED}`
+
+The `GameMenu` controller manages the in-game ESC menu (adventure, settings, etc.).
+
+#### Methods
+
+```python
+from src.game.windows import game_menu
+
+game_menu.is_open()
+game_menu.open()
+game_menu.close()
+```
+
+---
+
+### CashShop
+
+**File:** `src/game/windows/cash_shop.py`  
+**Singleton:** `cash_shop`  
+**Valid States:** `{BotState.IDLE, BotState.ENABLED}`
+
+The `CashShop` controller manages Cash Shop interactions (pet storage, retrieve).
+
+#### Methods
+
+```python
+from src.game.windows import cash_shop
+
+cash_shop.store_pets()        # Store pets in Cash Shop
+cash_shop.retrieve_pets()     # Retrieve pets from Cash Shop
+```
+
+---
+
+### GamePin
+
+**File:** `src/game/windows/game_pin.py`  
+**Singleton:** `game_pin`  
+**Valid States:** `{BotState.IDLE}`
+
+The `GamePin` controller handles 2nd password (PIN) entry dialogs. It replaces the old `src/modules/enter_pin.py` module with a full WindowInterface implementation.
+
+#### Features
+
+- **Full keyboard support** — digits (0-9), lowercase (a-z), uppercase (A-Z) via template matching
+- **Same-key click optimization** — caches `_last_char` and `_last_click_pos` to skip re-detection when entering repeated characters
+- **Pixel-diff verification** — captures the input field ROI before and after each click to confirm the keystroke registered
+- **Case state tracking** — tracks `_is_uppercase` and only toggles the case key when switching between lower/upper
+- **Timeout/retry logic** — bounded retries per key (`_MAX_KEY_RETRIES=3`), dialog timeout (`_DIALOG_TIMEOUT=10s`)
+- **PIN source** — reads from `config.pin` (GUI Security settings), falls back to `2ND_PASSWORD` env var
+
+#### Templates
+
+Located in `assets/ui/game/window/pin/`:
+- `password_header.png` — dialog header for detection
+- `ok_button.png` — submit button
+- `key_case.png` — case toggle key
+- `key_backspace.png` — backspace key
+- `key_0.png` … `key_9.png` — digit keys
+- `key_a.png` … `key_z.png` — lowercase letter keys
+- `key_A.png` … `key_Z.png` — uppercase letter keys
+
+#### Methods
+
+```python
+from src.game.windows import game_pin
+
+# Enter PIN (reads from config.pin or env var)
+game_pin.enter_pin()
+
+# Enter a specific PIN
+game_pin.enter_pin(pin='mypin123')
+
+# Wait for the PIN dialog to appear
+game_pin.wait_for_dialog(timeout=10.0)
+```
+
+#### Consumers
+
+- `src/modules/character_swap.py` — calls `game_pin.enter_pin()` after character selection
+- `src/modules/storage.py` — calls `game_pin.enter_pin()` after opening storage
+
+---
+
+### TownMenu
+
+**File:** `src/game/windows/town_menu.py`  
+**Singleton:** `town_menu`  
+**Valid States:** `{BotState.IDLE}`
+
+The `TownMenu` controller manages the town sidebar menu (the expandable panel with Storage, Shop, etc.). It replaces manual expand-arrow + icon clicking in `storage.py`.
+
+#### Features
+
+- **Sidebar detection** — detects whether the sidebar is open by looking for `STORAGE_ICON`
+- **Toggle open/close** — clicks `EXPAND_ARROW` to toggle the sidebar
+- **`click_storage()`** — convenience method that opens sidebar and clicks Storage icon
+- **`is_in_town()`** — checks if the expand arrow is visible (indicates the player is in a town map)
+
+#### Templates
+
+Located in `assets/ui/game/`:
+- `town_menu_expand.png` — expand arrow
+- `storage_icon.png` — storage icon in sidebar
+
+#### Methods
+
+```python
+from src.game.windows import town_menu
+
+# Check if in a town map
+if town_menu.is_in_town():
+    # Open storage via town sidebar
+    town_menu.click_storage()
+
+# Manual sidebar control
+town_menu.open()
+town_menu.close()
+town_menu.is_open()
+```
+
+#### Consumers
+
+- `src/modules/storage.py` — uses `town_menu.click_storage()` instead of manual template matching
+
+---
+
+## Security GUI Settings
+
+**File:** `src/gui/settings/security.py`
+
+A `Security` LabelFrame widget added to the Settings tab for configuring the 2nd password (PIN) used by `GamePin`.
 
 ### Features
 
-1. **Detection**: Detects both main menu and confirmation dialog
-2. **Travel**: Complete sequence to travel to Ardentmill
-3. **Return**: Navigate and teleport back  
-4. **Scheduling**: Track visit times with `should_visit()` and `ARDENT_INTERVAL`
-5. **State Management**: Integrates with `BotState.ARDENT`
+- **Masked PIN entry** — displays `•` characters by default
+- **Show/Hide toggle** — button to reveal/hide the PIN
+- **Persistent storage** — saves to config file via `SecuritySettings(Configurable)`
+- **Env var migration** — falls back to `2ND_PASSWORD` env var if no saved config exists
+- **Auto-publish** — sets `config.pin` on init and on save
 
-### Methods
+### Location in GUI
 
-```python
-# Check state
-ardent.is_open()              # Is menu visible?
-ardent.is_confirmation_open() # Is OK dialog visible?
-ardent.should_visit()         # Time for a visit? (also checks bot state)
-
-# Actions
-ardent.open()                 # Open the menu
-ardent.close()                # Close the menu
-ardent.ensure_closed()        # Close if open (safe to call anytime)
-ardent.click_ardent_button()  # Click travel button
-ardent.click_ok_button()      # Confirm teleport
-
-# Travel sequences
-ardent.travel_to_ardent()     # One-way trip to Ardentmill
-ardent.return_from_ardent()   # Return to previous map
-ardent.visit_ardent()         # Full round-trip visit
-
-# Timer
-ardent.reset_timer()          # Reset visit timer
-```
+Settings tab → left column: KeyBindings → Pets → **Security** → Automation → Devices
 
 ---
 
@@ -252,20 +392,16 @@ ardent.reset_timer()          # Reset visit timer
 ### Basic Window Detection
 
 ```python
-from src.game.windows import ArdentWindow
+from src.game.windows import ardent
 
-ardent = ArdentWindow()
-
-# Check if open
 if ardent.is_open():
     print("Ardent menu is showing")
-    ardent.close()  # Close it
+    ardent.close()
 ```
 
 ### Opening a Window
 
 ```python
-# Open with default timeout and retries
 if ardent.open():
     print("Menu opened successfully")
 else:
@@ -279,14 +415,31 @@ if ardent.open(timeout=5.0, max_attempts=5):
 ### Full Ardent Visit
 
 ```python
-from src.game.windows import ardent_window  # Singleton instance
+from src.game.windows import ardent
 
-# Check if it's time
-if ardent_window.should_visit():
-    if ardent_window.visit_ardent():
+if ardent.should_visit():
+    if ardent.visit_ardent():
         print("Visit complete!")
-    else:
-        print("Visit failed")
+```
+
+### PIN Entry
+
+```python
+from src.game.windows import game_pin
+
+# Waits for dialog, enters PIN, clicks OK
+if game_pin.enter_pin():
+    print("PIN entered successfully")
+```
+
+### Town Storage
+
+```python
+from src.game.windows import town_menu
+
+if town_menu.is_in_town():
+    if town_menu.click_storage():
+        print("Storage opened")
 ```
 
 ### Using Cursor Safety Directly
@@ -294,37 +447,14 @@ if ardent_window.should_visit():
 ```python
 from src.game.windows import CursorSafety
 
-# Before any manual template detection
 CursorSafety.move_cursor_safe('top_left')
 time.sleep(0.05)
-
-# Now do detection without cursor interference
 matches = utils.multi_match(frame, template)
 ```
 
 ---
 
-## Future Windows
-
-Planned window implementations following the same pattern:
-
-### High Priority
-
-| Window | Templates | Context | Notes |
-|--------|-----------|---------|-------|
-| Storage | `storage_header.png` | IN_GAME_TOWN | Access storage chest |
-| Guild | `guild_header.png` | IN_GAME | Guild menu |
-| Settings | `settings_icon.png` | IN_GAME | Game settings |
-
-### Lower Priority
-
-| Window | Templates | Context | Notes |
-|--------|-----------|---------|-------|
-| Cash Shop | `cs_header.png` | CASH_SHOP | Purchase nx |
-| Maple Guide | `guide_icon.png` | IN_GAME | Teleport destinations |
-| World Map | `worldmap_icon.png` | IN_GAME | Navigation |
-
-### Implementation Template
+## Implementation Template
 
 ```python
 from src.game.windows import WindowInterface, WindowState, DetectionResult
@@ -341,40 +471,83 @@ class MyWindow(WindowInterface):
         return self.detect_template(self.template, threshold=0.8)
     
     def _do_open(self) -> bool:
-        operational_press('m', 1)  # Hotkey to open
+        operational_press('m', 1)
         return True
     
     def _do_close(self) -> bool:
         press('esc', 1)
         return True
+
+# Singleton
+my_window = MyWindow()
 ```
 
 ---
 
 ## Migration Guide
 
-### Ardent Window Usage
+### Renamed Controllers (from previous release)
 
-The old `ArdentManager` in `src/modules/ardent.py` has been removed. Use `ArdentWindow` instead:
+| Old File | Old Class | Old Singleton | New File | New Class | New Singleton |
+|----------|-----------|---------------|----------|-----------|---------------|
+| `ardent_window.py` | `ArdentWindow` | `ardent_window` | `ardent.py` | `Ardent` | `ardent` |
+| `game_menu_window.py` | `GameMenuWindow` | `game_menu_window` | `game_menu.py` | `GameMenu` | `game_menu` |
+| `cash_shop_window.py` | `CashShopWindow` | `cash_shop_window` | `cash_shop.py` | `CashShop` | `cash_shop` |
+
+### PIN Entry Migration
+
+The old `src/modules/enter_pin.py` module has been removed. Use `GamePin` instead:
 
 ```python
-from src.game.windows import ardent_window
+# Old
+from src.modules.enter_pin import enter_pin
+enter_pin()
 
-ardent_window.visit_ardent()
+# New
+from src.game.windows import game_pin
+game_pin.enter_pin()
 ```
 
-### Key Differences
+### Storage Interaction Migration
 
-1. **Cursor safety is automatic** - No more false negatives from cursor position
-2. **State tracking** - Window knows if it's OPEN, CLOSED, OPENING, etc.
-3. **Retries built-in** - `open()` and `close()` handle retries automatically
-4. **Verification** - Actions are verified (e.g., open waits until window appears)
-5. **Revival safety** - Ardent window is automatically closed during revival
-6. **State awareness** - `should_visit()` checks bot state (won't trigger during revival)
+Manual town menu interaction has been replaced by `TownMenu`:
+
+```python
+# Old (in storage.py) — manual expand arrow + storage icon clicking
+expand = utils.multi_match(frame, EXPAND_ARROW)
+if expand:
+    operational_click(expand[0])
+    time.sleep(1)
+    storage = utils.multi_match(frame, STORAGE_ICON)
+    if storage:
+        operational_click(storage[0])
+
+# New
+from src.game.windows import town_menu
+town_menu.click_storage()
+```
+
+### Key Differences from Old Patterns
+
+1. **Cursor safety is automatic** — no more false negatives from cursor position
+2. **State tracking** — windows know if they're OPEN, CLOSED, OPENING, etc.
+3. **Retries built-in** — `open()` and `close()` handle retries automatically
+4. **Verification** — actions are verified (e.g., open waits until window appears)
+5. **Revival safety** — Ardent is automatically closed during revival
+6. **State awareness** — `should_visit()` checks bot state (won't trigger during revival)
 
 ---
 
 ## Changelog
+
+- **2026-02-09**: Renamed controllers, added GamePin and TownMenu
+  - Renamed: `ArdentWindow → Ardent`, `GameMenuWindow → GameMenu`, `CashShopWindow → CashShop`
+  - Renamed files: `ardent_window.py → ardent.py`, etc.
+  - Added `GamePin` controller for 2nd password entry (replaces `enter_pin.py`)
+  - Added `TownMenu` controller for town sidebar interaction
+  - Added `Security` GUI settings panel for PIN configuration
+  - Simplified `storage.py` to use `TownMenu.click_storage()`
+  - Deleted `src/modules/enter_pin.py`
 
 - **2026-02-07**: Removed deprecated `src/modules/ardent.py`
   - All ardent functionality now in `ArdentWindow`

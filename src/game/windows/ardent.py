@@ -1,11 +1,11 @@
 """
-Ardent Window Implementation
-=============================
+Ardent Controller
+==================
 
-Window interface for the Ardentmill travel menu.
+Controller for the Ardentmill travel menu.
 Handles detection, opening, closing, and travel to/from Ardentmill.
 
-The Ardent window can only be opened while the bot is actively running
+The Ardent menu can only be opened while the bot is actively running
 (ENABLED or ARDENT states).
 """
 
@@ -30,9 +30,9 @@ ARDENT_OKAY = load_template('ui/game/window/ardent/ardent-okay.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 
-class ArdentWindow(WindowInterface, Configurable):
+class Ardent(WindowInterface, Configurable):
     """
-    Interface for the Ardentmill travel window.
+    Controller for the Ardentmill travel menu.
     
     States:
         CLOSED: No ardent menu visible
@@ -40,13 +40,13 @@ class ArdentWindow(WindowInterface, Configurable):
         CONFIRMING: OK button dialog is visible
         
     Usage:
-        ardent = ArdentWindow()
+        ardent = Ardent()
         
-        # Check if window is open
+        # Check if menu is open
         if ardent.is_open():
             print("Ardent menu is showing")
         
-        # Open the window
+        # Open the menu
         if ardent.open():
             # Click the travel button
             ardent.travel_to_ardent()
@@ -66,7 +66,7 @@ class ArdentWindow(WindowInterface, Configurable):
     ARDENT_INTERVAL = 30.5 * 60
     
     def __init__(self):
-        """Initialize the ArdentWindow with both interfaces."""
+        """Initialize the Ardent controller with both interfaces."""
         WindowInterface.__init__(self, name="Ardent")
         Configurable.__init__(self, 'keybindings')
         
@@ -441,5 +441,5 @@ class ArdentWindow(WindowInterface, Configurable):
         return True  # Already closed
 
 
-# Singleton instance for easy access
-ardent_window = ArdentWindow()
+# Singleton instance
+ardent = Ardent()

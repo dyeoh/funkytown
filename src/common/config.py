@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from src.routine.routine import Routine
     from src.routine.layout import Layout
     from src.modules.bot import Bot
-    from src.game.windows.ardent_window import ArdentWindow
+    from src.game.windows.ardent import Ardent
     from src.modules.capture import Capture
     from src.modules.listener import Listener
     from src.modules.gui import GUI
@@ -60,7 +60,7 @@ layout: Optional['Layout'] = None
 bot: Optional['Bot'] = None
 
 # Shares the ardent manager
-ardent: Optional['ArdentWindow'] = None
+ardent: Optional['Ardent'] = None
 
 # Shares the video capture loop
 capture: Optional['Capture'] = None
@@ -70,6 +70,9 @@ listener: Optional['Listener'] = None
 
 # Shares the gui to all modules
 gui: Optional['GUI'] = None
+
+# 2nd password / PIN (set by Security settings, read by GamePin)
+pin: str = ''
 
 #############################
 #       Bot State System    #
