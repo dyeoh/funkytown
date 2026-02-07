@@ -25,8 +25,208 @@ except Exception:
 MOUSE_BUTTON_DELAY = 0.03
 KEY_PRESS_DELAY = 0.025
 
+# Default device IDs (will be auto-detected or loaded from env)
 keyboard = 1
 mouse = 11
+
+
+def auto_detect_devices_quick() -> tuple[int, int]:
+    """
+    Quick auto-detect using HWID scan only (non-blocking).
+    Used for initial startup.
+    
+    Returns:
+        Tuple of (keyboard_id, mouse_id)
+    """
+    if not INTERCEPTION_INSTALLED:
+        return 1, 11
+    
+    # Quick HWID scan
+    detected_keyboard = _scan_for_device(0, 10)
+    detected_mouse = _scan_for_device(10, 20)
+    
+    return (detected_keyboard or 1, detected_mouse or 11)
+
+
+def auto_detect_devices() -> tuple[int, int]:
+    """
+    Auto-detect keyboard and mouse device IDs.
+    
+    Priority:
+    1. Detect from actual user input (monitors for real keypresses/mouse movements)
+    2. Fall back to first device with valid hardware ID in each range
+    3. Fall back to defaults (1, 11) if all else fails
+    
+    Keyboard devices are in range 0-9, mouse devices are in range 10-19.
+    
+    Returns:
+        Tuple of (keyboard_id, mouse_id)
+    """
+    if not INTERCEPTION_INSTALLED:
+        print("[!] Interception not installed, using defaults")
+        return 1, 11
+    
+    print("[~] Running input-based detection (2s timeout)...")
+    
+    # First try to detect from actual input with short timeout
+    detected_keyboard, detected_mouse = _detect_from_input(timeout_ms=2000)
+    
+    if detected_keyboard is not None:
+        print(f"[✓] Keyboard from input: {detected_keyboard}")
+    else:
+        print("[~] No keyboard input detected, falling back to HWID scan...")
+    
+    if detected_mouse is not None:
+        print(f"[✓] Mouse from input: {detected_mouse}")
+    else:
+        print("[~] No mouse input detected, falling back to HWID scan...")
+    
+    # If input detection didn't find devices, fall back to HWID scanning
+    if detected_keyboard is None:
+        detected_keyboard = _scan_for_device(0, 10)  # Keyboard range
+        if detected_keyboard is not None:
+            print(f"[~] Keyboard from HWID scan: {detected_keyboard}")
+        else:
+            print("[!] No keyboard found in HWID scan")
+    
+    if detected_mouse is None:
+        detected_mouse = _scan_for_device(10, 20)  # Mouse range
+        if detected_mouse is not None:
+            print(f"[~] Mouse from HWID scan: {detected_mouse}")
+        else:
+            print("[!] No mouse found in HWID scan")
+    
+    # Final fallback to defaults
+    keyboard_id = detected_keyboard if detected_keyboard is not None else 1
+    mouse_id = detected_mouse if detected_mouse is not None else 11
+    
+    return keyboard_id, mouse_id
+
+
+def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[int]]:
+    """
+    Detect devices by monitoring actual user input.
+    
+    Listens for keyboard and mouse input events to identify which devices
+    the user is actively using.
+    
+    Args:
+        timeout_ms: Maximum time to wait for input in milliseconds
+    
+    Returns:
+        Tuple of (keyboard_id or None, mouse_id or None)
+    """
+    if not INTERCEPTION_INSTALLED:
+        print("[!] _detect_from_input: Interception not installed")
+        return None, None
+    
+    detected_keyboard = None
+    detected_mouse = None
+    
+    start_time = time.time()
+    timeout_sec = timeout_ms / 1000
+    
+    print(f"[~] Listening for input events ({timeout_sec}s)...")
+    
+    while time.time() - start_time < timeout_sec:
+        # Short wait to check for input
+        device = interception.wait(100)  # 100ms poll
+        if device == 0:
+            continue  # Timeout, keep waiting
+        
+        # Check if it's a keyboard or mouse
+        if interception.is_keyboard(device) and detected_keyboard is None:
+            detected_keyboard = device
+            print(f"[~] Input event: keyboard device {device}")
+        elif interception.is_mouse(device) and detected_mouse is None:
+            detected_mouse = device
+            print(f"[~] Input event: mouse device {device}")
+        
+        # Stop if both detected
+        if detected_keyboard is not None and detected_mouse is not None:
+            print("[~] Both devices detected from input")
+            break
+    
+    elapsed = time.time() - start_time
+    print(f"[~] Input detection finished ({elapsed:.1f}s)")
+    
+    return detected_keyboard, detected_mouse
+
+
+def _scan_for_device(start: int, end: int) -> Optional[int]:
+    """
+    Scan for first device with valid hardware ID in given range.
+    
+    Args:
+        start: Start of device ID range (inclusive)
+        end: End of device ID range (exclusive)
+    
+    Returns:
+        Device ID if found, None otherwise
+    """
+    if not INTERCEPTION_INSTALLED:
+        return None
+    
+    for device_id in range(start, end):
+        hwid = interception.get_HWID(device_id)
+        if hwid:
+            return device_id
+    
+    return None
+
+
+def initialize_devices():
+    """
+    Initialize keyboard and mouse device IDs.
+    
+    Priority:
+    1. If frozen=True in config, use saved values (skip auto-detect)
+    2. HWID scan for devices
+    3. Default to 1, 11
+    """
+    global keyboard, mouse
+    import os
+    import json
+    
+    # Compute absolute path - try project root first, fall back to cwd
+    # Project root is 4 levels up from this file (pyinterception/src/interception/inputs.py -> funkytown/)
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    config_file = os.path.join(project_root, '.settings', 'devices.json')
+    
+    # Check for saved values from previous recalibration
+    if os.path.exists(config_file):
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            saved_keyboard = config.get('keyboard_id')
+            saved_mouse = config.get('mouse_id')
+            is_frozen = config.get('frozen', False)
+            
+            # If frozen, use saved values and skip auto-detect
+            if is_frozen and saved_keyboard is not None and saved_mouse is not None:
+                keyboard = int(saved_keyboard)
+                mouse = int(saved_mouse)
+                print(f"[✓] Devices (frozen): keyboard={keyboard}, mouse={mouse}")
+                return
+        except Exception:
+            pass
+    
+    if not INTERCEPTION_INSTALLED:
+        print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
+        return
+    
+    # Scan for devices with valid HWIDs
+    detected_keyboard = _scan_for_device(0, 10)
+    detected_mouse = _scan_for_device(10, 20)
+    
+    keyboard = detected_keyboard if detected_keyboard is not None else 1
+    mouse = detected_mouse if detected_mouse is not None else 11
+    
+    print(f"[~] Devices (HWID scan): keyboard={keyboard}, mouse={mouse}")
+
+
+# Initialize devices on module load
+initialize_devices()
 
 
 def requires_driver(func):
@@ -61,6 +261,116 @@ def move_relative(x: int | tuple[int, int], y: Optional[int] = None) -> None:
 def mouse_position() -> tuple[int, int]:
     """Returns the position of the cursor on the monitor."""
     return _utils.get_cursor_pos()
+
+
+# ============================================================================
+# Smooth Movement Functions (Human-like cursor movement)
+# ============================================================================
+
+@requires_driver
+def smooth_move_to(
+    x: int | tuple[int, int],
+    y: Optional[int] = None,
+    duration: Optional[float] = None,
+    speed: str = 'normal'
+) -> None:
+    """
+    Move cursor smoothly to target position with human-like movement.
+    
+    Uses Bézier curves and easing for natural-looking cursor movement.
+    Duration is randomized within a range based on distance if not specified.
+    
+    Parameters
+    ----------
+    x : int | tuple[int, int]
+        Target X coordinate, or (x, y) tuple
+    y : Optional[int]
+        Target Y coordinate (if x is not a tuple)
+    duration : Optional[float]
+        Movement duration in seconds (0.15-0.8 if None, based on distance)
+    speed : str
+        'fast' (0.08-0.25s), 'normal' (0.15-0.8s), or 'slow' (0.4-1.0s)
+    
+    Example
+    -------
+    >>> smooth_move_to(500, 300)  # Normal speed
+    >>> smooth_move_to((500, 300), speed='fast')  # Quick movement
+    """
+    from src.common.smooth_cursor import (
+        smooth_move_to as _smooth_move,
+        DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG
+    )
+    
+    x, y = _utils.normalize(x, y)
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, DEFAULT_CONFIG)
+    
+    _smooth_move(x, y, config=config, duration=duration, move_func=move_to)
+
+
+@requires_driver
+def smooth_click(
+    x: int | tuple[int, int],
+    y: Optional[int] = None,
+    button: MouseButton = "left",
+    duration: Optional[float] = None,
+    speed: str = 'fast'
+) -> None:
+    """
+    Move smoothly to position then click.
+    
+    Combines smooth movement with a click for natural UI interaction.
+    Uses faster default speed than smooth_move_to.
+    
+    Parameters
+    ----------
+    x : int | tuple[int, int]
+        Target X coordinate, or (x, y) tuple
+    y : Optional[int]
+        Target Y coordinate (if x is not a tuple)
+    button : MouseButton
+        Button to click ('left', 'right', 'middle')
+    duration : Optional[float]
+        Movement duration in seconds
+    speed : str
+        'fast', 'normal', or 'slow'
+    """
+    from src.common.smooth_cursor import (
+        DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG
+    )
+    
+    x, y = _utils.normalize(x, y)
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, FAST_CONFIG)
+    
+    # Import the smooth click function
+    from src.common.smooth_cursor import smooth_click as _smooth_click
+    
+    # Use our move_to and click functions
+    def do_click():
+        if button == "left":
+            left_click(1)
+        elif button == "right":
+            right_click(1)
+        else:
+            mouse_down(button)
+            mouse_up(button)
+    
+    # Move smoothly then click
+    from src.common.smooth_cursor import smooth_move_to as _smooth_move
+    _smooth_move(x, y, config=config, duration=duration, move_func=move_to)
+    time.sleep(0.02)
+    do_click()
 
 
 @requires_driver

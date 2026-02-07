@@ -10,7 +10,6 @@
     JumpRaiSanrenzan, direction=right, attacks=3
     Walk, direction=right, duration=0.6
 *, x=0.881, y=0.346, frequency=1, skip=False, adjust=True
-    Rope
 *, x=0.881, y=0.226, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=left, attacks=3
 *, x=0.730, y=0.226, frequency=1, skip=False, adjust=False

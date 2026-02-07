@@ -17,6 +17,7 @@
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Architecture Overview](#architecture-overview)
+- [Bot State Machine](#bot-state-machine)
 - [Core Modules](#core-modules)
 - [Command Books](#command-books)
 - [Routines & Layouts](#routines--layouts)
@@ -138,6 +139,7 @@ funkytown/
 ├── src/
 │   ├── common/             # Shared utilities and configuration
 │   │   ├── config.py       # Global state and module references
+│   │   ├── bot_state.py    # BotState enum and state manager
 │   │   ├── movement.py     # Centralized movement system
 │   │   ├── timing.py       # Adaptive timing with performance profiles
 │   │   ├── vkeys.py        # Virtual key press functions
@@ -150,12 +152,19 @@ funkytown/
 │   │   ├── gui.py          # GUI window management
 │   │   └── notifier.py     # Alert system (Twilio, sounds)
 │   │
+│   ├── game/               # In-game window controllers
+│   │   └── windows/        # Window interface implementations
+│   │       ├── __init__.py  # WindowInterface base class, VALID_STATES
+│   │       ├── ardent_window.py   # Ardent Mill visitor
+│   │       ├── game_menu_window.py # ESC menu interactions
+│   │       └── cash_shop_window.py # Cash shop pet storage
+│   │
 │   ├── routine/            # Routine system
 │   │   ├── routine.py      # Routine parser and executor
 │   │   ├── layout.py       # Map layout and pathfinding
 │   │   └── components.py   # Point, Command, Label classes
 │   │
-│   └── gui/                # GUI components
+│   └── gui/                # Application GUI (tkinter)
 │       ├── theme.py        # Gruvbox color scheme
 │       ├── view/           # View tab (minimap, status)
 │       ├── edit/           # Edit tab (routine editor)
@@ -167,6 +176,84 @@ funkytown/
     ├── layouts/            # Map layouts (platform positions)
     └── routines/           # Farming route definitions
 ```
+
+---
+
+## Bot State Machine
+
+The bot uses a unified `BotState` enum to track what the application is doing at any moment. This single enum replaced a prior dual-enum system (`BotState` + `GameContext`) to simplify state management and enforce window access rules.
+
+### States
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Bot States                             │
+├──────────────────┬──────────────────────────────────────────┤
+│ LOGIN            │ Future: initial login sequence            │
+│ IDLE             │ Bot loaded, in town, routine NOT running  │
+│ ENABLED          │ Routine is actively running               │
+│ ARDENT           │ Visiting Ardent Mill (crafting)           │
+│ IN_CASH_SHOP     │ Inside the Cash Shop UI                  │
+│ TRANSITIONING    │ Black screen / loading between maps      │
+│ REVIVING         │ Character died, revive dialog visible    │
+│ CHANGING_CHANNELS│ Changing channels (player detected, etc) │
+└──────────────────┴──────────────────────────────────────────┘
+```
+
+### Transitions
+
+```
+             ┌─────────┐
+             │  LOGIN  │  (future)
+             └────┬────┘
+                  │ startup complete
+                  ▼
+             ┌─────────┐  enter cash shop  ┌──────────────┐
+        ┌───►│  IDLE   ├─────────────────►│ IN_CASH_SHOP │
+        │    └────┬────┘◄─────────────────┘              │
+        │         │        exit → always IDLE
+        │         │
+        │         │ user starts routine
+        │         ▼
+        │    ┌──────────┐   black screen   ┌───────────────┐
+        │    │ ENABLED  │─────────────────►│ TRANSITIONING │
+        │    └──┬───┬───┘◄─────────────────┘               │
+        │       │   │       screen clears                   │
+        │       │   │                                       │
+        │       │   │  ardent visit      channel change     │
+        │       │   ├──────────────┐  ┌─────────────────────┘
+        │       │   │              ▼  ▼
+        │       │   │         ┌─────────────────┐
+        │       │   │         │ CHANGING_CHANNELS│
+        │       │   │         └────────┬────────┘
+        │       │   │                  │ channel loaded
+        │       │   │                  ▼
+        │       │   │            (back to ENABLED)
+        │       │   │
+        │       │   ▼              die
+        │       │ ┌────────┐  ┌──────────┐
+        │       │ │ ARDENT │  │ REVIVING │
+        │       │ └───┬────┘  └────┬─────┘
+        │       │     │ done       │ revived
+        │       │     ▼            ▼
+        │       │  (back to     (back to
+        │       │   ENABLED)     ENABLED)
+        │       │
+   stop │       │
+   bot  └───────┘
+```
+
+### Window Access Rules
+
+Each in-game window controller declares a `VALID_STATES` frozenset specifying which bot states allow it to operate. The `WindowInterface` base class enforces this via `_check_state()` before any `open()` call.
+
+| Window | Valid States | Rationale |
+|--------|-------------|-----------|
+| **GameMenuWindow** | `IDLE`, `ENABLED`, `ARDENT` | ESC menu is available during normal gameplay |
+| **ArdentWindow** | `ENABLED`, `ARDENT` | Only visit Ardent while routine is running |
+| **CashShopWindow** | `IDLE` | Must be in town, not running; always returns to IDLE |
+
+Attempting to open a window in an invalid state logs a warning and returns `False` — no exception, no crash.
 
 ---
 
@@ -453,8 +540,18 @@ class Adjust(BaseAdjust):
 
 Additional documentation in `docs/`:
 
+- [Action Type Timing System](docs/action-type-timing-system.md) - Centralized action categorization, per-command timing
+- [Ardent Revival State Fix](docs/ardent-revival-state-fix.md) - Ardent/revival race condition, state overwrite
+- [Codebase Simplification](docs/codebase-simplification.md) - Code cleanup decisions, dead code removal
 - [GUI Theme Updates](docs/gui-theme-updates.md) - Theme system, system tray, logs tab
-- [Movement Improvements](docs/movement-improvements.md) - Movement system, timing, fixes
+- [Menu Window Interface](docs/menu-window-interface.md) - Window controllers, state validation
+- [Mobbing Key Management](docs/mobbing-key-management.md) - Mobbing key hold/release, direction key safety
+- [Movement Improvements](docs/movement-improvements.md) - Movement system, adjust, teleport, edge detection
+- [Performance Optimizations](docs/performance-optimizations.md) - CV pipeline, frame capture, template matching
+- [Smooth Cursor Movement](docs/smooth-cursor-movement.md) - Cursor interpolation and smoothing
+- [Startup Optimizations](docs/startup-optimizations.md) - Init sequence, device setup, freeze prevention
+- [Unified Base Commands](docs/unified-base-commands.md) - Unified base classes, class-variable config
+- [X-Axis Oscillation Analysis](docs/x-axis-oscillation-analysis.md) - Oscillation root cause, dead-band analysis
 
 ---
 

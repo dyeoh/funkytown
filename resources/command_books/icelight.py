@@ -15,10 +15,15 @@ Timing helper usage:
 """
 
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import teleport_step_factory
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    Teleport as BaseTeleport, CooldownSkill,
+    UpJump as BaseUpJump, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 
 
@@ -72,20 +77,26 @@ step = teleport_step_factory(Key.TELEPORT)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Teleport for vertical movement."""
 
-    def _move_up(self):
-        """Use Teleport to move upward."""
+    def _move_up(self, target_y=None):
+        """
+        Use Teleport to move upward.
+        
+        Args:
+            target_y: Target Y position (unused for teleport - instant movement)
+        """
         Teleport('up').main()
 
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
 class Buff(Command):
     """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -105,80 +116,51 @@ class Buff(Command):
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            time.sleep(0.2)
-            press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-            time.sleep(5.5)
+            t.sleep_normal()
+            press(Key.FROZEN_LIGHTNING, 3, down_time=t.skill_delay())
+            time.sleep(utils.rand_float(5.3, 5.7))
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.5)
+                press(potion, 1, down_time=t.buff_delay())
+                time.sleep(utils.rand_float(0.4, 0.6))
             self.wealth = time.time()
         
         if self.pre_buff_enabled:
             now = time.time()
             toggle_buffs = ['3', '8', '9', '0']
             for buff in toggle_buffs:
-                press(buff, 1, down_time=0.3)
-                time.sleep(0.4)
+                press(buff, 1, down_time=t.buff_delay())
+                time.sleep(utils.rand_float(0.35, 0.45))
             self.pre_buff_enabled = False
         
         if self.buff_time == 0 or now - self.buff_time > 243:
             for key in buffs:
-                press(key, 2, down_time=0.3)
+                press(key, 2, down_time=t.buff_delay())
             self.buff_time = now
         if self.infinity_2 == 0 or now - self.infinity_2 > 250:
-            press(Key.INFINITY_TWO, 3, down_time=0.2)
+            press(Key.INFINITY_TWO, 3, down_time=t.skill_delay())
             self.infinity_2 = now
         if now - self.infinity_2 > 80 and now - self.infinity_2 < 100:
             if self.infinity_1 == 0 or now - self.infinity_1 > 182:
-                press(Key.INFINITY, 3, down_time=0.2)
+                press(Key.INFINITY, 3, down_time=t.skill_delay())
                 self.infinity_1 = now
         if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 48:
-            press(Key.BLIZZARD, 2, down_time=0.3)
+            press(Key.BLIZZARD, 2, down_time=t.skill_delay())
             self.cd45_buff_time = now
-        # if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
-        #     press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-        #     time.sleep(3)
-        #     self.cd360_buff_time = now
-
-        
 
 
-class Teleport(Command):
+
+class Teleport(BaseTeleport):
     """
     Teleports in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
-
-    def __init__(self, direction, jump='False'):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        num_presses = 1
-        time.sleep(0.05)
-        if self.direction in ['up', 'down']:
-            num_presses = 2
-        if self.direction != 'up':
-            key_down(self.direction)
-            time.sleep(0.05)
-        if self.jump:
-            if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=0.1)
-            else:
-                press(Key.JUMP, 1)
-        if self.direction == 'up':
-            key_down(self.direction)
-            time.sleep(0.05)
-        press(Key.TELEPORT, num_presses)
-        key_up(self.direction)
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+    JUMP_KEY = Key.JUMP
 
 
 class ChainLightning(Command):
     """Attacks using 'Chain Lightning' in a given direction."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -187,17 +169,17 @@ class ChainLightning(Command):
     def main(self):
         valid_direction = self.direction == 'right' or self.direction == 'left'
         if valid_direction:
-            time.sleep(0.05)
+            t.sleep_fast()
             key_down(self.direction)
-            time.sleep(0.05)
-        press(Key.CHAIN_LIGHTNING, 1, down_time=0.2)
-        time.sleep(0.1)
+            t.sleep_fast()
+        press(Key.CHAIN_LIGHTNING, 1, down_time=t.skill_delay())
+        t.sleep_fast()
         if valid_direction:
             key_up(self.direction)
-        time.sleep(0.1)
 
 class FrozenOrb(Command):
     """Attacks using 'Chain Lightning' in a given direction."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -206,17 +188,18 @@ class FrozenOrb(Command):
     def main(self):
         valid_direction = self.direction == 'right' or self.direction == 'left'
         if valid_direction:
-            time.sleep(0.05)
+            t.sleep_fast()
             key_down(self.direction)
-            time.sleep(0.05)
-        press(Key.FROZEN_ORB, 2, down_time=0.3)
-        time.sleep(0.35)
+            t.sleep_fast()
+        press(Key.FROZEN_ORB, 2, down_time=t.skill_delay())
+        t.sleep_normal()
         if valid_direction:
             key_up(self.direction)
 
 
 class ThunderBreak(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -228,45 +211,29 @@ class ThunderBreak(Command):
         if self.cd == 0 or now - self.cd > 40:
             valid_direction = self.direction == 'right' or self.direction == 'left'
             if valid_direction:
-                time.sleep(0.05)
+                t.sleep_fast()
                 key_down(self.direction)
-                time.sleep(0.05)
-            press(Key.THUNDER_BREAK, 2, down_time=0.3)
+                t.sleep_fast()
+            press(Key.THUNDER_BREAK, 2, down_time=t.skill_delay())
             if valid_direction:
                 key_up(self.direction)
             self.cd = now
 
 
-class ColdEmbrace(Command):
-    """Uses 'Tengu Strike' once."""
+class ColdEmbrace(CooldownSkill):
+    """Uses 'Cold Embrace' (120s cooldown)."""
+    SKILL_KEY = Key.COLD_EMBRACE
+    COOLDOWN = 120
+    ACTION_TYPE = ActionType.BUFF
 
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 120:
-            press(Key.COLD_EMBRACE, 2, down_time=0.3)
-            time.sleep(0.3)
-            self.cd = now
-
-class IceAge(Command):
-    """Uses 'Tengu Strike' once."""
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.ICE_AGE, 2, down_time=0.2)
-            time.sleep(0.3)
-            self.cd = now
+class IceAge(CooldownSkill):
+    """Uses 'Ice Age' (60s cooldown)."""
+    SKILL_KEY = Key.ICE_AGE
+    COOLDOWN = 60
 
 class Blizzard(Command):
     """Uses 'Tengu Strike' once."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -275,66 +242,32 @@ class Blizzard(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 45:
-            press(Key.BLIZZARD, 2, down_time=0.2)
-            time.sleep(0.3)
+            press(Key.BLIZZARD, 2, down_time=t.skill_delay())
             self.cd = now
 
-class UpJump(Command):
-    """Uses 'Tengu Strike' once."""
+class UpJump(BaseUpJump):
+    """Performs an upward jump."""
+    pass
 
-    def main(self):
-        time.sleep(0.05)
-        key_down('up')
-        press(Key.JUMP, 2, down_time=0.3)
-        key_up('up')    
+class ThunderSpearTurret(CooldownSkill):
+    """Uses 'Thunder Spear' in turret mode (30s cooldown)."""
+    SKILL_KEY = Key.THUNDER_SPEAR
+    COOLDOWN = 30
 
-class ThunderSpearTurret(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
+class ErdaShower(CooldownSkill):
+    """Uses 'Erda Shower' (60s cooldown)."""
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 60
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 30:
-            press(Key.THUNDER_SPEAR, 2, down_time=0.2)
-            time.sleep(0.35)
-            self.cd = now  
-
-class ErdaShower(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            time.sleep(0.1)
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            time.sleep(0.25)
-            self.cd = now  
-
-class SolJanus(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            time.sleep(0.1)
-            press(Key.SOL_JANUS, 2, down_time=0.2)
-            time.sleep(0.25)
-            self.cd = now  
+class SolJanus(CooldownSkill):
+    """Uses 'Sol Janus' (60s cooldown)."""
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 
 class IceAuraTurret(Command):
     """Uses 'Thunder Spear' once in turret mode"""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -343,16 +276,13 @@ class IceAuraTurret(Command):
     def main(self):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
-            time.sleep(0.1)
+            t.sleep_fast()
             key_down('down')
-            time.sleep(0.2)
-            press(Key.ICE_AURA, 2, down_time=0.2)
+            t.sleep_normal()
+            press(Key.ICE_AURA, 2, down_time=t.skill_delay())
             key_up('down')  
             self.cd = now  
 
-class PressUp(Command):
-
-    def main(self):
-        time.sleep(0.15)
-        press('up', 2, down_time=0.2)
-        time.sleep(0.15)
+class PressUp(BasePressUp):
+    """Presses the up key briefly."""
+    pass

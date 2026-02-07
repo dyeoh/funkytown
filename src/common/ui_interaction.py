@@ -16,6 +16,12 @@ class UIInteraction:
     Ensures buttons are properly clicked and menus are properly opened/closed.
     """
     
+    # Black screen detection thresholds
+    _DARK_PIXEL_THRESHOLD = 15      # Pixel brightness below this = "dark"
+    _BLACK_SCREEN_RATIO = 0.9       # Fraction of dark pixels to consider screen "black"
+    _CLEAR_SCREEN_RATIO = 0.1       # Fraction below which screen is "clear"
+    _BLACK_DETECT_TIMEOUT = 2       # Seconds to wait for black screen to appear
+    
     @staticmethod
     def click_and_verify(position, template, threshold=0.75, max_attempts=3, 
                          click_button='left', verify_appears=True, search_region=None):
@@ -188,12 +194,12 @@ class UIInteraction:
         black_start = time.time()
         saw_black = False
         
-        while time.time() - black_start < 2:  # Short wait to see if black screen appears
+        while time.time() - black_start < UIInteraction._BLACK_DETECT_TIMEOUT:
             frame = config.capture.frame
             if frame is not None:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 height, width = gray.shape
-                if np.count_nonzero(gray < 15) / height / width > 0.9:
+                if np.count_nonzero(gray < UIInteraction._DARK_PIXEL_THRESHOLD) / height / width > UIInteraction._BLACK_SCREEN_RATIO:
                     saw_black = True
                     break
             time.sleep(0.1)
@@ -206,7 +212,7 @@ class UIInteraction:
                 if frame is not None:
                     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     height, width = gray.shape
-                    if np.count_nonzero(gray < 15) / height / width < 0.1:
+                    if np.count_nonzero(gray < UIInteraction._DARK_PIXEL_THRESHOLD) / height / width < UIInteraction._CLEAR_SCREEN_RATIO:
                         break
                 time.sleep(0.1)
         

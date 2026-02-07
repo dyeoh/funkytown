@@ -159,57 +159,15 @@ revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, 'center', threshold=0.75)
 
 ## 4. Movement System Improvements
 
-### Adjust Command Optimization (`src/routine/components.py`)
+> **Detailed documentation:** See [Movement Improvements](movement-improvements.md) for full coverage of the movement system, including the centralized architecture, hybrid walking, double-tap dash prevention, distance-based smooth movement, Y tolerance, and rune positioning fixes.
 
-The `Adjust` command has been significantly improved for more reliable rune interaction:
+### Summary
 
-#### X-Priority Movement
-Previously, the adjust command alternated between X and Y movements (`toggle`). Now it **prioritizes horizontal (X) movement first**:
-
-```python
-# OLD: Alternating X/Y movements
-toggle = True
-while ...:
-    if toggle:
-        # move X
-    else:
-        # move Y
-    toggle = not toggle
-
-# NEW: X-first priority
-while ...:
-    if abs(d_x) > threshold:
-        # Always adjust X first
-        self._micro_walk(direction, self.target[0])
-    elif abs(d_y) > threshold:
-        # Only adjust Y when X is within tolerance
-        self._move_up() or self._move_down()
-```
-
-**Why this matters:**
-- Runes require precise X positioning before using rope/teleport
-- Walking to the correct X position first prevents overshoot from vertical movement
-- More predictable movement patterns for rune solving
-
-#### Micro-Walk with Position Feedback
-The `_micro_walk()` method now uses real-time position feedback:
-- Monitors player position while walking
-- Releases key as soon as target is reached or passed
-- Stall detection prevents infinite loops if character gets stuck
-- Adaptive timing for different system speeds
-
-#### Adaptive Movement Timings
-All movement operations now use the timing system:
-```python
-# Adaptive poll interval during walk
-time.sleep(timing.get('walk_poll'))
-
-# Adaptive wait after vertical movement
-adaptive_sleep(0.15, min_time=0.1, max_time=0.4)
-
-# Position update timeout scales with system
-timeout = timing.get('position_update') * 20
-```
+- **X-Priority Movement**: Adjust prioritizes horizontal movement before vertical, improving rune accuracy
+- **Micro-Walk with Position Feedback**: Real-time position monitoring during walks with edge detection
+- **Adaptive Movement Timings**: All delays scale with system performance profile
+- **Zero-Movement Recovery**: Key re-tap detects and recovers from stuck walks
+- **Smart Rune Positioning**: Y_drift checks avoid false fall positives
 
 ---
 
@@ -247,7 +205,7 @@ Added null checks for `config.capture.frame` and `config.capture.minimap` in the
 |------|---------|
 | `src/common/vkeys.py` | Adaptive key press/click timings |
 | `src/common/utils.py` | NMS, ROI matching, template caching |
-| `src/modules/ardent.py` | Robust menu interactions with verification |
+| `src/gui/windows/ardent_window.py` | Robust menu interactions with verification |
 | `src/modules/bot.py` | Adaptive rune solving, idle polling |
 | `src/modules/capture.py` | Adaptive frame rate based on bot state |
 | `src/modules/notifier.py` | ROI matching, frame skip, null checks |
@@ -352,3 +310,18 @@ print(timing.get_stats())
 - Auto-profile detection may misidentify some VMs as native systems
 - Very slow systems (< 2 cores) may need manual `vm` profile
 - `LOW_POWER_MODE` adds ~100-200ms latency to reactions
+
+---
+
+## 11. Adjust Class Optimizations
+
+> **Full movement documentation:** See [Movement Improvements](movement-improvements.md) for all Adjust changes including distance-based walking, dash prevention, Y tolerance, and rune positioning fixes.
+
+### Summary
+
+| Optimization | Impact |
+|-------------|--------|
+| Class-level constants (`_SQRT2`, thresholds) | Zero-cost cached calculations |
+| Conditional debug logging (`_log()`) | No string formatting when debug off |
+| Extracted utilities (`_wait_for_y_stable()`) | Reusable, no nested function overhead |
+| Debug GUI toggle (Logs tab checkbox) | Real-time enable/disable without config edit |

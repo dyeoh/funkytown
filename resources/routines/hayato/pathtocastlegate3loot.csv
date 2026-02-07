@@ -18,7 +18,6 @@
 *, x=0.277, y=0.233, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=left, attacks=3
 *, x=0.214, y=0.233, frequency=1, skip=False, adjust=True
-    Rope
 *, x=0.223, y=0.102, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.228, y=0.170, frequency=1, skip=False, adjust=True

@@ -9,8 +9,7 @@
     JumpShowdown, direction=right
 *, x=0.785, y=0.323, frequency=1, skip=False, adjust=True
     ErdaShower
-    Rope
-*, x=0.785, y=0.156, frequency=1, skip=False, adjust=False
+*, x=0.785, y=0.156, frequency=1, skip=False, adjust=True
 *, x=0.785, y=0.210, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.4
     SolJanus

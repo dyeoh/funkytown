@@ -14,14 +14,14 @@
     DarkFlare, direction=left
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.661, y=0.180, frequency=1, skip=False, adjust=True
-    SolJanus, jump=False
+    SolJanus
     Walk, direction=right, duration=0.2
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.486, y=0.186, frequency=1, skip=False, adjust=True
-    SolJanus, jump=True
+    SolJanus
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.290, y=0.180, frequency=1, skip=False, adjust=True
-    SolJanus, jump=False
+    SolJanus
     Walk, direction=right, duration=0.25
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.137, y=0.191, frequency=1, skip=False, adjust=True

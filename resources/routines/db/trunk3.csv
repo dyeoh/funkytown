@@ -8,8 +8,7 @@
 *, x=0.710, y=0.376, frequency=1, skip=False, adjust=False
     Walk, direction=right, duration=0.7
 *, x=0.78, y=0.371, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.78, y=0.235, frequency=1, skip=False, adjust=False
+*, x=0.78, y=0.235, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.78, y=0.317, frequency=1, skip=False, adjust=False
     ErdaShower

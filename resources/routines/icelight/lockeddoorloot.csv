@@ -4,7 +4,7 @@
 *, x=0.359, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
 *, x=0.460, y=0.249, frequency=1, skip=False, adjust=False
-    ColdEmbrace, direction=None
+    ColdEmbrace
 *, x=0.570, y=0.249, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
 *, x=0.662, y=0.249, frequency=1, skip=False, adjust=False
@@ -28,7 +28,7 @@
 *, x=0.586, y=0.135, frequency=1, skip=False, adjust=False
     ChainLightning, direction=None
 *, x=0.688, y=0.135, frequency=1, skip=False, adjust=False
-    IceAge, direction=None
+    IceAge
     ChainLightning, direction=None
 *, x=0.705, y=0.135, frequency=1, skip=False, adjust=True
     Teleport, direction=down, jump=False

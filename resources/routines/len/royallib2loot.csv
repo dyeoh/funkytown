@@ -8,8 +8,7 @@
     KeyDownPB
 *, x=0.795, y=0.343, frequency=1, skip=False, adjust=True
     SolJanus
-    ShortRope
-*, x=0.795, y=0.229, frequency=1, skip=False, adjust=False
+*, x=0.795, y=0.229, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.1
     ArtfulBlade
     KeyDownPB
@@ -28,8 +27,7 @@
     Wait, duration=0.55
 *, x=0.181, y=0.229, frequency=1, skip=False, adjust=True
     ErdaShower
-    ShortRope
-*, x=0.181, y=0.139, frequency=1, skip=False, adjust=False
+*, x=0.181, y=0.139, frequency=1, skip=False, adjust=True
     KeyDownPB
     Walk, direction=left, duration=0.3
 *, x=0.127, y=0.139, frequency=1, skip=False, adjust=False

@@ -5,17 +5,68 @@ This tab displays all Python print statements and logging output
 in a scrollable text area within the GUI instead of a separate terminal.
 """
 
+import os
+import json
 import sys
 import tkinter as tk
 from tkinter import ttk
 from src.gui.interfaces import Tab, LabelFrame
 from src.gui.theme import Theme
+from src.common import config
+
+
+DEBUG_SETTINGS_FILE = '.settings/debug.json'
+
+
+def _load_debug_settings() -> dict:
+    """Load saved debug settings from disk."""
+    try:
+        if os.path.exists(DEBUG_SETTINGS_FILE):
+            with open(DEBUG_SETTINGS_FILE, 'r') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
+
+
+def _save_debug_settings(settings: dict) -> None:
+    """Save debug settings to disk."""
+    os.makedirs(os.path.dirname(DEBUG_SETTINGS_FILE), exist_ok=True)
+    with open(DEBUG_SETTINGS_FILE, 'w') as f:
+        json.dump(settings, f)
 
 
 # Global buffer to capture early logs before GUI is ready
 _early_log_buffer = []
 _original_stdout = None
 _original_stderr = None
+_log_file = None
+
+
+def _open_log_file():
+    """Open log file for writing. Creates logs/ directory if needed."""
+    global _log_file
+    try:
+        log_dir = os.path.join(os.getcwd(), 'logs')
+        os.makedirs(log_dir, exist_ok=True)
+        _log_file = open(
+            os.path.join(log_dir, 'session.log'), 'w',
+            encoding='utf-8', buffering=1  # line-buffered
+        )
+    except Exception:
+        _log_file = None
+
+
+def _write_to_log_file(text):
+    """Write text to the log file if open."""
+    if _log_file and text and text.strip():
+        try:
+            from datetime import datetime
+            timestamp = datetime.now().strftime('%H:%M:%S.%f')[:-3]
+            for line in text.rstrip('\n').split('\n'):
+                _log_file.write(f"[{timestamp}] {line}\n")
+        except Exception:
+            pass
 
 
 class EarlyLogCapture:
@@ -23,6 +74,7 @@ class EarlyLogCapture:
     Captures logs before the GUI is ready.
     
     Stores all output in a buffer that can be flushed to the GUI later.
+    Also mirrors all output to logs/session.log for external monitoring.
     """
     
     def __init__(self, tag='stdout', original_stream=None):
@@ -32,6 +84,7 @@ class EarlyLogCapture:
     def write(self, text):
         if text:
             _early_log_buffer.append((self.tag, text))
+            _write_to_log_file(text)
             if self.original_stream:
                 self.original_stream.write(text)
     
@@ -45,6 +98,7 @@ def setup_early_capture():
     global _original_stdout, _original_stderr
     _original_stdout = sys.stdout
     _original_stderr = sys.stderr
+    _open_log_file()
     sys.stdout = EarlyLogCapture('stdout', _original_stdout)
     sys.stderr = EarlyLogCapture('stderr', _original_stderr)
 
@@ -73,6 +127,8 @@ class TextRedirector:
         if text:
             # Schedule GUI update on main thread
             self.text_widget.after(0, self._append_text, text)
+            # Mirror to log file
+            _write_to_log_file(text)
             # Also write to original stream if available
             if self.original_stream:
                 self.original_stream.write(text)
@@ -168,6 +224,26 @@ class Logs(Tab):
         btn_frame = tk.Frame(container, bg=Theme.COLORS['bg_secondary'])
         btn_frame.grid(row=1, column=0, sticky='ew', padx=5, pady=(0, 5))
         
+        # Load saved debug state
+        saved = _load_debug_settings()
+        config.debug_adjust = saved.get('debug_adjust', False)
+        
+        # Debug checkbox (left side)
+        self._debug_var = tk.BooleanVar(value=config.debug_adjust)
+        debug_cb = tk.Checkbutton(
+            btn_frame,
+            text='Debug Adjust',
+            variable=self._debug_var,
+            command=self._toggle_debug,
+            bg=Theme.COLORS['bg_secondary'],
+            fg=Theme.COLORS['text'],
+            activebackground=Theme.COLORS['bg_secondary'],
+            activeforeground=Theme.COLORS['text'],
+            selectcolor=Theme.COLORS['bg_tertiary'],
+            font=Theme.FONTS['small']
+        )
+        debug_cb.pack(side='left')
+        
         # Clear button
         clear_btn = tk.Button(
             btn_frame,
@@ -218,6 +294,13 @@ class Logs(Tab):
         self.log_text.config(state='normal')
         self.log_text.delete('1.0', 'end')
         self.log_text.config(state='disabled')
+    
+    def _toggle_debug(self):
+        """Toggle debug_adjust flag in config and save preference."""
+        config.debug_adjust = self._debug_var.get()
+        _save_debug_settings({'debug_adjust': config.debug_adjust})
+        status = 'enabled' if config.debug_adjust else 'disabled'
+        print(f"[Debug] Adjust debug logging {status}")
     
     def restore_streams(self):
         """Restore original stdout and stderr (call on shutdown)."""

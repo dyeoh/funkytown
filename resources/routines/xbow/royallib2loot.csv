@@ -9,8 +9,7 @@
     Walk, direction=left, duration=0.1
     ArrowIllusion
 *, x=0.813, y=0.343, frequency=1, skip=False, adjust=True
-    Rope
-*, x=0.813, y=0.120, frequency=1, skip=False, adjust=False
+*, x=0.813, y=0.120, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.813, y=0.229, frequency=1, skip=False, adjust=True
     Walk, direction=left, duration=0.7
@@ -27,7 +26,6 @@
 *, x=0.21, y=0.229, frequency=1, skip=False, adjust=True
     ErdaShower
 *, x=0.175, y=0.229, frequency=1, skip=False, adjust=True
-    Rope
     Walk, direction=left, duration=0.2
 *, x=0.108, y=0.139, frequency=1, skip=False, adjust=True
     JumpPiercing, direction=right

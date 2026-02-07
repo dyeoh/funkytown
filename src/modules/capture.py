@@ -4,9 +4,12 @@ import time
 import cv2
 import threading
 import ctypes
+import json
+import os
 import mss
 import mss.windows
 import numpy as np
+from os.path import basename, splitext
 from src.common import config, utils
 from src.common.timing import timing
 from ctypes import wintypes
@@ -70,6 +73,9 @@ class Capture:
 
         self.ready = False
         self.calibrated = False
+        self.mm_tl = None
+        self.mm_br = None
+        self.force_recalibrate = False
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -78,6 +84,91 @@ class Capture:
 
         print('\n[~] Started video capture')
         self.thread.start()
+
+    @staticmethod
+    def get_map_name(routine_path=None):
+        """Get map name from routine path by stripping 'loot' and 'vac' suffixes.
+        
+        Examples:
+            'royallib2loot.csv' -> 'royallib2'
+            'royallib2vac.csv'  -> 'royallib2'
+            'wavesofthevoid1.csv' -> 'wavesofthevoid1'
+        """
+        if routine_path is None:
+            if config.routine and config.routine.path:
+                routine_path = config.routine.path
+            else:
+                return None
+        name = splitext(basename(routine_path))[0]
+        while name.endswith('loot') or name.endswith('vac'):
+            if name.endswith('loot'):
+                name = name[:-4]
+            elif name.endswith('vac'):
+                name = name[:-3]
+        return name if name else None
+
+    def load_map_cache(self):
+        """Load cached minimap borders for the current map.
+        
+        Returns:
+            Tuple of (mm_tl, mm_br) if cache exists and is valid, None otherwise.
+        """
+        map_name = self.get_map_name()
+        if not map_name:
+            return None
+        
+        cache_path = os.path.join('resources', 'maps', f'{map_name}.json')
+        if not os.path.exists(cache_path):
+            return None
+        
+        try:
+            with open(cache_path, 'r') as f:
+                data = json.load(f)
+            
+            mm_tl = tuple(data['mm_tl'])
+            mm_br = tuple(data['mm_br'])
+            
+            # Invalidate if window dimensions changed
+            cached_w = data.get('window_width')
+            cached_h = data.get('window_height')
+            if cached_w and cached_h:
+                if cached_w != self.window['width'] or cached_h != self.window['height']:
+                    print(f"[Capture] Map cache window size mismatch, recalibrating")
+                    return None
+            
+            if mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]:
+                return None
+            
+            print(f"[Capture] Loaded cached minimap borders for '{map_name}'")
+            return mm_tl, mm_br
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            return None
+
+    def save_map_cache(self, mm_tl, mm_br, minimap_img=None):
+        """Save minimap borders and screenshot to cache for the current map."""
+        map_name = self.get_map_name()
+        if not map_name:
+            return
+        
+        maps_dir = os.path.join('resources', 'maps')
+        os.makedirs(maps_dir, exist_ok=True)
+        
+        cache_path = os.path.join(maps_dir, f'{map_name}.json')
+        data = {
+            'mm_tl': list(mm_tl),
+            'mm_br': list(mm_br),
+            'window_width': self.window['width'],
+            'window_height': self.window['height']
+        }
+        
+        with open(cache_path, 'w') as f:
+            json.dump(data, f, indent=2)
+        
+        if minimap_img is not None:
+            screenshot_path = os.path.join(maps_dir, f'{map_name}_minimap.png')
+            cv2.imwrite(screenshot_path, minimap_img)
+        
+        print(f"[Capture] Saved minimap borders for '{map_name}'")
 
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
@@ -96,30 +187,41 @@ class Capture:
             self.window['width'] = max(rect[2] - rect[0], MMT_WIDTH)
             self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
 
-            # Calibrate by finding the top-left and bottom-right corners of the minimap
+            # Calibrate by finding the minimap corners
             with mss.mss() as self.sct:
                 self.frame = self.screenshot()
             if self.frame is None:
                 continue
-            # Crop frame to top-left 25% before searching for minimap corners
-            frame_height, frame_width = self.frame.shape[:2]
-            search_area = self.frame[:frame_height//4, :frame_width//4]
 
-            tl, _ = utils.single_match(search_area, MM_TL_TEMPLATE)
-            _, br = utils.single_match(search_area, MM_BR_TEMPLATE)
+            # Try loading cached minimap borders (skip if force recalibrating)
+            cached = None
+            if not self.force_recalibrate:
+                cached = self.load_map_cache()
 
-            # Check if both corners were found - if not, skip this iteration
-            if tl is None or br is None:
-                continue
+            if cached:
+                mm_tl, mm_br = cached
+            else:
+                # Detect minimap corners via template matching
+                frame_height, frame_width = self.frame.shape[:2]
+                search_area = self.frame[:frame_height//4, :frame_width//4]
 
-            mm_tl = (
-                tl[0] + MINIMAP_BOTTOM_BORDER,
-                tl[1] + MINIMAP_TOP_BORDER
-            )
-            mm_br = (
-                max(mm_tl[0] + PT_WIDTH, br[0] - MINIMAP_BOTTOM_BORDER),
-                max(mm_tl[1] + PT_HEIGHT, br[1] - MINIMAP_BOTTOM_BORDER)
-            )
+                tl, _ = utils.single_match(search_area, MM_TL_TEMPLATE)
+                _, br = utils.single_match(search_area, MM_BR_TEMPLATE)
+
+                if tl is None or br is None:
+                    self.force_recalibrate = False
+                    continue
+
+                mm_tl = (
+                    tl[0] + MINIMAP_BOTTOM_BORDER,
+                    tl[1] + MINIMAP_TOP_BORDER
+                )
+                mm_br = (
+                    max(mm_tl[0] + PT_WIDTH, br[0] - MINIMAP_BOTTOM_BORDER),
+                    max(mm_tl[1] + PT_HEIGHT, br[1] - MINIMAP_BOTTOM_BORDER)
+                )
+
+            self.force_recalibrate = False
 
             # Validate coordinates create a valid rectangle
             if (mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]):
@@ -130,7 +232,12 @@ class Capture:
             if minimap_sample.size == 0:
                 continue
 
-            # Only set values if we have a valid sample
+            # Save to cache if freshly calibrated (not from cache)
+            if not cached:
+                self.save_map_cache(mm_tl, mm_br, minimap_sample)
+
+            self.mm_tl = mm_tl
+            self.mm_br = mm_br
             self.minimap_ratio = (mm_br[0] - mm_tl[0]) / (mm_br[1] - mm_tl[1])
             self.minimap_sample = minimap_sample
             self.calibrated = True

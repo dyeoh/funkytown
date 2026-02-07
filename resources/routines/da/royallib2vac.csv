@@ -7,8 +7,7 @@
 *, x=0.73, y=0.343, frequency=1, skip=False, adjust=True
     ErdaShower
     Wait, duration=0.3
-    Rope
-*, x=0.73, y=0.120, frequency=1, skip=False, adjust=False
+*, x=0.73, y=0.120, frequency=1, skip=False, adjust=True
     JumpDown
 *, x=0.753, y=0.229, frequency=1, skip=False, adjust=True
     SolJanus

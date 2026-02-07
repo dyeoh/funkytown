@@ -5,7 +5,17 @@ import os
 import sys
 import time
 import ctypes
+import atexit
 from typing import List, Tuple
+
+# Set high-resolution timer on Windows (1ms granularity instead of default ~15ms).
+# This makes all time.sleep() calls accurate, which is critical for:
+# - 5ms walk poll intervals (were rounding up to 15ms)
+# - 10/25ms probe timings (were unpredictable)
+# - All movement timing across the entire codebase
+if sys.platform == 'win32':
+    ctypes.windll.winmm.timeBeginPeriod(1)
+    atexit.register(ctypes.windll.winmm.timeEndPeriod, 1)
 
 # Hide console window on Windows (logs will show in GUI)
 if sys.platform == 'win32':
@@ -20,7 +30,6 @@ from src.modules.bot import Bot
 from src.modules.capture import Capture
 from src.modules.notifier import Notifier
 from src.modules.listener import Listener
-from src.modules.ardent import ArdentManager
 from src.modules.gui import GUI
 
 
@@ -60,16 +69,12 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     # Check 2: Verify interception driver
     try:
         import interception
-        from src.common.vkeys import devices_configured
+        
         # Test that we can get keyboard/mouse devices
         if interception.inputs.keyboard is None:
             errors.append("Interception keyboard device not found")
         if interception.inputs.mouse is None:
             errors.append("Interception mouse device not found")
-        if not devices_configured:
-            # Not a fatal error - just a warning
-            print("[!] Device IDs not configured - using defaults")
-            print("[!] Configure in Settings > Device Settings or set KDEVICE/MDEVICE in .env")
     except ImportError:
         errors.append("Interception module not installed")
     except Exception as e:
@@ -119,10 +124,8 @@ print_startup_banner()
 # Ensure settings directory exists before any module initialization
 ensure_settings_directory()
 
-# Run health checks
-print("\n[~] Running health checks...")
-health_ok, health_errors = run_health_checks()
-print_health_status(health_ok, health_errors)
+# Skip health checks at startup - they will run in background after GUI loads
+# This ensures the GUI appears immediately for better UX
 
 # Initialize modules
 bot = Bot()
@@ -155,7 +158,9 @@ while not listener.ready:
 print("[✓] Listener initialized")
 
 # Ardent manager doesn't need a thread - bot calls it directly
-ardent = ArdentManager()
+from src.game import ardent
+from src.common import config
+config.ardent = ardent
 print("[✓] Ardent manager initialized")
 
 print('\n[~] Successfully initialized Auto Maple')
@@ -175,5 +180,21 @@ def wait_for_capture():
 import threading
 capture_thread = threading.Thread(target=wait_for_capture, daemon=True)
 capture_thread.start()
+
+# Run health checks in background after GUI is ready
+def background_health_check():
+    """Run health checks in background after GUI loads."""
+    time.sleep(0.5)  # Let GUI fully initialize
+    print("\n[~] Running health checks in background...")
+    health_ok, health_errors = run_health_checks()
+    if health_ok:
+        print("[✓] Health checks passed")
+    else:
+        print("[✗] Health check issues:")
+        for error in health_errors:
+            print(f"    - {error}")
+
+health_thread = threading.Thread(target=background_health_check, daemon=True)
+health_thread.start()
 
 gui.start()
