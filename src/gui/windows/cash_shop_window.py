@@ -374,7 +374,7 @@ class CashShopWindow(WindowInterface):
     # ------------------------------------------------------------------
 
     def _unequip_pets(self):
-        """Unequip all 3 pets using the equip menu."""
+        """Unequip pets using the equip menu."""
         print(f"[{self.name}] Unequipping pets...")
         time.sleep(1)
 
@@ -403,9 +403,10 @@ class CashShopWindow(WindowInterface):
         operational_click(target, button='left')
         time.sleep(_SERVER_DELAY)
 
-        # Double-click the 3 pet slots to unequip them
+        # Double-click pet slots to unequip them
         # Pets appear in a row below and to the left of the tab icon
-        for i in range(3):
+        num_pets = self._get_num_pets()
+        for i in range(num_pets):
             x_offset = -205 + (i * 100)
             pet_target = (target[0] + x_offset, target[1] + 95)
             interception.move_to(pet_target[0], pet_target[1])
@@ -461,7 +462,8 @@ class CashShopWindow(WindowInterface):
         base_x = cash_target[0] - 548
         base_y = cash_target[1] + 75
 
-        for i in range(3):
+        num_pets = self._get_num_pets()
+        for i in range(num_pets):
             slot_index = twin_coupons + i
             row = slot_index // grid_width
             col = slot_index % grid_width
@@ -528,7 +530,8 @@ class CashShopWindow(WindowInterface):
 
         # Select items in the inventory grid (4-column layout)
         twin_coupons = self._get_twin_coupons()
-        total_items = twin_coupons + 3  # twin coupons + 3 pets
+        num_pets = self._get_num_pets()
+        total_items = twin_coupons + num_pets
         grid_width = 4
         col_spacing = 45
         row_spacing = 45
@@ -594,20 +597,17 @@ class CashShopWindow(WindowInterface):
         interception.left_click(1)
         time.sleep(_SERVER_DELAY)
 
-        # Select items in the storage grid (4-column layout)
+        # Select items in the storage grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
-        total_items = twin_coupons + 3
-        grid_width = 4
+        num_pets = self._get_num_pets()
+        total_items = twin_coupons + num_pets
         col_spacing = 50
-        row_spacing = 50
         base_x = target[0] - 15
         base_y = target[1] + 125
 
         for i in range(total_items):
-            row = i // grid_width
-            col = i % grid_width
-            x_pos = base_x + (col * col_spacing)
-            y_pos = base_y + (row * row_spacing)
+            x_pos = base_x + (i * col_spacing)
+            y_pos = base_y
             interception.move_to(x_pos, y_pos)
             time.sleep(0.2)
             interception.left_click(1)
@@ -793,9 +793,16 @@ class CashShopWindow(WindowInterface):
     def _get_twin_coupons(self) -> int:
         """Get the twin coupons count from GUI settings."""
         try:
-            return int(config.gui.settings.pets.pet_settings.get('Twin coupons', 0))
+            return int(config.gui.settings.pets.pet_settings.get('Twin coupons'))
         except Exception:
             return 0
+
+    def _get_num_pets(self) -> int:
+        """Get the number of pets from GUI settings."""
+        try:
+            return int(config.gui.settings.pets.pet_settings.get('Num pets'))
+        except Exception:
+            return 3
 
     def _abort(self, reason: str, prev_state: BotState):
         """Clean up after a failed operation."""
