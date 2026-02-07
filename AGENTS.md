@@ -124,7 +124,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
-| `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
+| `startup-optimizations.md` | Init sequence, device setup, freeze prevention, calibration popup |
 | `unified-base-commands.md` | Unified base classes for command books, class-variable config, hook methods, ~1,089 lines eliminated |
 | `x-axis-oscillation-analysis.md` | X-axis oscillation root cause, dead-band analysis |
 

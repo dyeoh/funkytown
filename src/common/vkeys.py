@@ -2,7 +2,6 @@
 
 import time
 import interception
-import os
 from src.common import utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
@@ -11,30 +10,6 @@ import keyboard
 
 load_dotenv()
 
-
-def reconfigure_devices(keyboard_id: int, mouse_id: int):
-    """
-    Reconfigure device IDs and save to .settings/device_config.json.
-    
-    Call this from Settings to apply new device IDs.
-    
-    Args:
-        keyboard_id: New keyboard device ID
-        mouse_id: New mouse device ID
-    """
-    import json
-    
-    interception.inputs.keyboard = keyboard_id
-    interception.inputs.mouse = mouse_id
-    
-    # Save to config file
-    config_file = '.settings/device_config.json'
-    os.makedirs(os.path.dirname(config_file), exist_ok=True)
-    config = {'keyboard_id': keyboard_id, 'mouse_id': mouse_id}
-    with open(config_file, 'w') as f:
-        json.dump(config, f, indent=2)
-    
-    print(f"[vkeys] Reconfigured devices: keyboard={keyboard_id}, mouse={mouse_id}")
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
 KEY_MAP = {

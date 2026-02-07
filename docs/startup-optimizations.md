@@ -154,24 +154,72 @@ If the wrong device was selected, users can recalibrate in Settings > Device Set
 
 ## 3. Configuration Storage
 
-Device settings are stored in `.settings/device_config.json`:
+Device settings are stored in `.settings/devices.json`:
 
 ```json
 {
   "keyboard_id": 1,
-  "mouse_id": 11
+  "mouse_id": 11,
+  "frozen": false
 }
 ```
 
 ### Priority Order
 
-1. Saved config (`.settings/device_config.json`)
-2. Auto-detected devices (hardware ID scan)
-3. Default values (keyboard=1, mouse=11)
+1. Frozen config (`.settings/devices.json` with `frozen: true`) — use saved values, skip calibration
+2. Startup calibration popup — interactive detection at each launch
+3. HWID scan fallback — hardware ID scan at module import
+4. Default values (keyboard=1, mouse=11)
 
 ---
 
-## 4. Device Freeze Fix
+## 4. Startup Calibration Popup
+
+### Problem
+
+The previous system silently auto-detected devices via HWID scan, with no user confirmation that the correct keyboard and mouse were found. Users had to manually navigate to Settings → Recalibrate if the wrong device was picked.
+
+### Solution
+
+A modal `DeviceCalibrationPopup` appears automatically after the GUI loads when settings are **not frozen**:
+
+1. **Keyboard step**: "Press any key on your keyboard" — detects keyboard device ID
+2. **Mouse step**: "Move your mouse" — detects mouse device ID
+3. **Success screen**: Shows detected IDs, auto-closes after 1.5s
+
+The popup uses cancellable polling (500ms timeout per poll) via a temporary Interception context, so it can be skipped at any time.
+
+### Flow
+
+```
+┌─────────────────────────────────────────────┐
+│ App Startup                                 │
+│ 1. initialize_devices() — HWID scan baseline│
+│ 2. GUI loads                                │
+│ 3. 800ms delay                              │
+│ 4. Check frozen? ──YES──► Skip (use saved)  │
+│          │ NO                                │
+│          ▼                                   │
+│ 5. Show calibration popup                   │
+│    ├── Keyboard detection (press any key)    │
+│    ├── Mouse detection (move mouse)          │
+│    └── Save to .settings/devices.json        │
+└─────────────────────────────────────────────┘
+```
+
+### Freeze Behavior
+
+- **Frozen** (`frozen: true`): No popup on startup, uses saved IDs
+- **Unfrozen** (default): Popup appears every startup for interactive calibration
+- Toggle via "Freeze Settings" checkbox in Settings → Device Settings panel
+
+### Recalibrate
+
+The Settings panel "Recalibrate" buttons retrigger the popup for keyboard or mouse individually. This replaces the old inline detection which used blocking `listen_to_keyboard()` / `listen_to_mouse()` calls with no cancel support.
+
+---
+
+## 5. Device Freeze Fix
 
 ### Problem
 
@@ -203,29 +251,36 @@ This ensures the freeze captures the actual working configuration.
 |------|---------|
 | [main.py](../main.py) | Deferred health checks to background thread |
 | [pyinterception/src/interception/inputs.py](../pyinterception/src/interception/inputs.py) | Added `auto_detect_devices()`, `initialize_devices()` |
-| [src/gui/settings/devices.py](../src/gui/settings/devices.py) | Simplified `DeviceSettings` panel with recalibrate option |
-| [src/common/vkeys.py](../src/common/vkeys.py) | Added `reconfigure_devices()`, removed startup blocking |
+| [src/gui/settings/devices.py](../src/gui/settings/devices.py) | `DeviceCalibrationPopup` modal popup, startup calibration, simplified settings panel |
+| [src/modules/gui.py](../src/modules/gui.py) | Triggers `show_startup_calibration()` 800ms after GUI loads |
+| [src/common/vkeys.py](../src/common/vkeys.py) | Removed dead `reconfigure_devices()` function |
 
 ---
 
 ## Testing
 
-### Verify Auto-Detection
+### Verify Startup Calibration
 
-```python
-import interception
-print(f"Keyboard: {interception.inputs.keyboard}")
-print(f"Mouse: {interception.inputs.mouse}")
-```
+1. Delete `.settings/devices.json` (or ensure `frozen: false`)
+2. Start application
+3. Calibration popup should appear after GUI loads
+4. Press any key → keyboard detected → advances to mouse step
+5. Move mouse → mouse detected → success screen → auto-close
+6. Check Settings → Device Settings panel shows detected IDs
 
-### Verify Recalibration
+### Verify Freeze Skip
 
-1. Open application
-2. Go to Settings tab
-3. Click "Recalibrate" next to Keyboard
-4. Press a key
-5. Click "Save & Apply"
-6. Verify new value is applied
+1. Check "Freeze Settings" in Settings → Device Settings
+2. Restart application
+3. No calibration popup should appear
+4. Device IDs should be loaded from `.settings/devices.json`
+
+### Verify Recalibrate
+
+1. Open Settings tab
+2. Click "Recalibrate" next to Keyboard or Mouse
+3. Calibration popup appears for that device type
+4. Detect device → popup closes → panel refreshes
 
 ---
 

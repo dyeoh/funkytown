@@ -144,6 +144,9 @@ class GUI:
         
         # Bind resize handles
         self._setup_resize_handles()
+
+        # Schedule device calibration popup after GUI is visible
+        self.root.after(800, self._show_device_calibration)
     
     def _create_title_bar(self):
         """Create custom title bar with Gruvbox theme."""
@@ -505,6 +508,16 @@ class GUI:
             resolutions[name] = f"{scaled_width}x{scaled_height}"
         
         return resolutions
+
+    def _show_device_calibration(self):
+        """Show device calibration popup on startup if not frozen."""
+        from src.gui.settings.devices import show_startup_calibration
+        show_startup_calibration(self.root, on_complete=self._on_calibration_complete)
+
+    def _on_calibration_complete(self):
+        """Refresh device settings panel after calibration."""
+        if hasattr(self, 'settings') and hasattr(self.settings, 'devices'):
+            self.settings.devices.refresh()
 
     def start(self):
         """
