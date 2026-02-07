@@ -1,4 +1,10 @@
-## 1.12.0 (2026-02-07)
+## 1.12.1 (2026-02-07)
+
+### Fix
+
+- **ci**: simplify changelog to full history regeneration
+
+## 1.12.0 (2026-02-08)
 
 ### Feat
 
@@ -7,6 +13,7 @@
 
 ### Fix
 
+- **ci**: fix tag drift from commit --amend and regenerate clean changelog
 - **ci**: use grep instead of tomllib for Python 3.10 compat
 - **ci**: sync pyproject.toml version to latest tag and harden CI pipeline
 
