@@ -185,73 +185,64 @@ class Dash(Command):
         time.sleep(utils.rand_float(0.08, 0.14))
 
 class RockAndShopTopAdjust(Command):
+    """Adjust to position, place Rock'n'Shock, drop down, dash left/right placing more."""
+
     def __init__(self, x, y):
         super().__init__(locals())
         self.cd_time = 0
         self.x = x
         self.y = y
+        self._adjust = Adjust(0, 0)  # Reusable for _move_down
 
     def main(self):
         now = time.time()
-        if self.cd_time == 0 or now - self.cd_time \
-            > 70:
+        if self.cd_time == 0 or now - self.cd_time > 70:
             t.sleep_normal()
             Adjust(self.x, self.y).main()
             t.sleep_normal()
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
-            key_down('down')
-            time.sleep(utils.rand_float(0.08, 0.14))
-            press(Key.JUMP, 1, down_time=t.key_hold(0.3))
-            key_up('down')
+            self._adjust._move_down()
             time.sleep(utils.rand_float(0.3, 0.5))
-            press('left', 1, down_time=t.key_delay())
-            press('left', 1, down_time=t.key_delay())
+            Dash('left').main()
             time.sleep(utils.rand_float(0.2, 0.4))
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.3, 0.5))
-            press('right', 1, down_time=t.key_delay())
-            press('right', 1, down_time=t.key_delay())
+            Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
-            press('right', 1, down_time=t.key_delay())
-            press('right', 1, down_time=t.key_delay())
+            Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 
 
 class RockAndShopDoubleTopAdjust(Command):
+    """Adjust to position, place Rock'n'Shock, drop down 2 platforms, dash left/right placing more."""
+
     def __init__(self, x, y):
         super().__init__(locals())
         self.cd_time = 0
         self.x = x
         self.y = y
+        self._adjust = Adjust(0, 0)  # Reusable for _move_down
 
     def main(self):
         now = time.time()
-        if self.cd_time == 0 or now - self.cd_time \
-            > 70:
+        if self.cd_time == 0 or now - self.cd_time > 70:
             t.sleep_normal()
             Adjust(self.x, self.y).main()
             t.sleep_normal()
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
-            key_down('down')
-            time.sleep(utils.rand_float(0.15, 0.25))
-            press(Key.JUMP, 1, down_time=t.key_hold(0.5))
-            time.sleep(utils.rand_float(0.6, 1.0))
-            press(Key.JUMP, 1, down_time=t.key_hold(0.5))
-            time.sleep(utils.rand_float(0.6, 1.0))
-            key_up('down')
+            self._adjust._move_down()
             time.sleep(utils.rand_float(0.3, 0.5))
-            press('left', 1, down_time=t.key_delay())
-            press('left', 1, down_time=t.key_delay())
+            self._adjust._move_down()
+            time.sleep(utils.rand_float(0.3, 0.5))
+            Dash('left').main()
             time.sleep(utils.rand_float(0.2, 0.4))
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.4, 0.6))
-            press('right', 1, down_time=t.key_delay())
-            press('right', 1, down_time=t.key_delay())
+            Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
-            press('right', 1, down_time=t.key_delay())
-            press('right', 1, down_time=t.key_delay())
+            Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
