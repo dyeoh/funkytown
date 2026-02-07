@@ -158,7 +158,7 @@ while not listener.ready:
 print("[✓] Listener initialized")
 
 # Ardent manager doesn't need a thread - bot calls it directly
-from src.game.windows import ardent
+from src.game import ardent
 from src.common import config
 config.ardent = ardent
 print("[✓] Ardent manager initialized")

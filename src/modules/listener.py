@@ -6,16 +6,16 @@ import winsound
 import keyboard as kb
 import cv2
 import interception
-from src.modules.dailies import start_dailies
-from src.modules.travel import travel_to_bookmark
+from src.game.dailies import dailies
+from src.game.world_map import world_map
 from src.common.interfaces import Configurable
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.timing import timing, adaptive_sleep
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
-from src.modules.character_swap import swap_character
-from src.game.windows import cash_shop
+from src.game.character_swap import character_swap
+from src.game import cash_shop
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
@@ -71,12 +71,12 @@ class Listener(Configurable):
                 elif self.restricted_pressed('Retrieve pets'):
                     Listener.retrieve_pets()
                 elif self.restricted_pressed('Travel and start'):
-                    start_dailies()
-                    travel_to_bookmark()
+                    dailies.start_dailies()
+                    world_map.travel_to_bookmark()
                     time.sleep(1.5)
                     Listener.toggle_enabled()
                 elif self.restricted_pressed('Swap next character'):
-                    swap_character()
+                    character_swap.swap_character()
             # Adaptive polling interval
             time.sleep(timing.get('position_update'))
 

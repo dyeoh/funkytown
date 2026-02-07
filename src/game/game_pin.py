@@ -24,7 +24,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game.windows import WindowInterface, DetectionResult, CursorSafety
+from src.game import GameInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -69,9 +69,10 @@ KEY_BACKSPACE = load_template('key_backspace.png')
 _TH_HEADER = 0.90
 _TH_KEY = 0.85
 
-# Input field ROI offset relative to password header position
+# Input field ROI offset relative to password header center
 # (dx, dy, width, height) — the dot area below "ENTER YOUR 2ND PASSWORD"
-_INPUT_ROI_OFFSET = (50, 40, 250, 25)
+# dx is negative to start left of center, capturing the full input width
+_INPUT_ROI_OFFSET = (-125, 75, 250, 25)
 
 # Retry / timeout constants
 _MAX_KEY_RETRIES = 3
@@ -81,7 +82,7 @@ _POST_CLICK_DELAY = 0.25
 _PIXEL_DIFF_THRESHOLD = 50  # Sum of absolute pixel differences to detect a change
 
 
-class GamePin(WindowInterface):
+class GamePin(GameInterface):
     """
     Controller for the 2nd password (PIN) entry dialog.
 
@@ -93,7 +94,7 @@ class GamePin(WindowInterface):
         - Timeouts: no infinite loops
 
     Usage:
-        from src.game.windows import game_pin
+        from src.game import game_pin
 
         if game_pin.enter_pin():
             print("PIN entered successfully")
@@ -109,7 +110,7 @@ class GamePin(WindowInterface):
         self._header_pos: Optional[Tuple[int, int]] = None
 
     # ------------------------------------------------------------------
-    # WindowInterface implementation
+    # GameInterface implementation
     # ------------------------------------------------------------------
 
     def _detect_open(self) -> DetectionResult:

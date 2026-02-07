@@ -17,8 +17,8 @@ from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
-from src.game.windows import (
-    WindowInterface,
+from src.game import (
+    GameInterface,
     DetectionResult,
     CursorSafety
 )
@@ -30,7 +30,7 @@ ARDENT_OKAY = load_template('ui/game/window/ardent/ardent-okay.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 
-class Ardent(WindowInterface, Configurable):
+class Ardent(GameInterface, Configurable):
     """
     Controller for the Ardentmill travel menu.
     
@@ -67,7 +67,7 @@ class Ardent(WindowInterface, Configurable):
     
     def __init__(self):
         """Initialize the Ardent controller with both interfaces."""
-        WindowInterface.__init__(self, name="Ardent")
+        GameInterface.__init__(self, name="Ardent")
         Configurable.__init__(self, 'keybindings')
         
         # Register with global config

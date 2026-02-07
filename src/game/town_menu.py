@@ -19,7 +19,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
-from src.game.windows import WindowInterface, DetectionResult, CursorSafety
+from src.game import GameInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ _EXPAND_WAIT = 1.0
 _ITEM_FIND_TIMEOUT = 3.0
 
 
-class TownMenu(WindowInterface):
+class TownMenu(GameInterface):
     """
     Controller for the expandable town sidebar menu.
 
@@ -49,7 +49,7 @@ class TownMenu(WindowInterface):
     Ardentmill, Dimensional Mirror, etc.
 
     Usage:
-        from src.game.windows import town_menu
+        from src.game import town_menu
 
         if town_menu.click_storage():
             print("Storage opened")
@@ -61,7 +61,7 @@ class TownMenu(WindowInterface):
         super().__init__(name="TownMenu")
 
     # ------------------------------------------------------------------
-    # WindowInterface implementation
+    # GameInterface implementation
     # ------------------------------------------------------------------
 
     def _detect_open(self) -> DetectionResult:

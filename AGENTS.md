@@ -119,7 +119,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
 | `codebase-simplification.md` | Code cleanup decisions, dead code removal, refactoring rationale |
 | `gui-theme-updates.md` | GUI styling and theming |
-| `menu-window-interface.md` | Window controllers (`src/game/windows/`), VALID_STATES, CursorSafety, state enforcement, GamePin, TownMenu, Security GUI |
+| `menu-window-interface.md` | GameInterface ABC (`src/game/`), VALID_STATES, CursorSafety, state enforcement, 8 controllers, Security GUI |
 | `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
 | `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
@@ -608,7 +608,7 @@ docs/
 ├── ardent-revival-state-fix.md      # Ardent/revival race condition, state overwrite
 ├── codebase-simplification.md       # Code cleanup decisions, dead code removal
 ├── gui-theme-updates.md             # GUI styling and theming
-├── menu-window-interface.md         # Menu/window GUI components
+├── menu-window-interface.md         # GameInterface ABC, all game controllers
 ├── mobbing-key-management.md        # Mobbing key hold/release, direction key safety
 ├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection
 ├── performance-optimizations.md     # CV pipeline, frame capture, template matching

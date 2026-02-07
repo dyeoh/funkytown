@@ -1,11 +1,12 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
-from src.modules.storage import store_meso
-from src.modules.dailies import collect_union_coins, complete_dailies, start_dailies
-from src.modules.character_swap import swap_character, swap_to_first
+from src.game.storage import storage
+from src.game.dailies import dailies
+from src.game.character_swap import character_swap
 from src.modules.twilio import notify_number
 from src.modules.listener import Listener
-from src.modules.travel import travel_henesys, travel_to_bookmark
+from src.game.world_map import world_map
+from src.game.game_guide import game_guide
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.timing import timing, adaptive_sleep
@@ -13,7 +14,7 @@ import time
 import os
 import cv2
 from src.common.templates import (
-    REVIVE_TEMPLATE, ARDENT_TEMPLATE, TOWN_MENU_EXPAND, EXPOSED_TEMPLATE,
+    REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
     WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
     thresholds
 )
@@ -23,8 +24,8 @@ import numpy as np
 import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
-from src.game.windows import ardent as ardent_win
-from src.game.windows import cash_shop as cash_shop_win
+from src.game import ardent as ardent_win
+from src.game import cash_shop as cash_shop_win
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -152,18 +153,17 @@ class Notifier(Configurable):
                             continue
                         print("Black screen ended.")
 
-                        #Town menu expansion
-                        town_menu_expand = None
+                        # Check if we were sent back to town
+                        from src.game.town_menu import town_menu
+                        in_town = False
                         retries = 3
-                        while not town_menu_expand and retries > 0:
+                        while not in_town and retries > 0:
                             time.sleep(0.6)
-                            town_menu_expand = utils.multi_match(config.capture.frame,
-                                                    TOWN_MENU_EXPAND,
-                                                    threshold=0.8)
+                            in_town = town_menu.is_in_town()
                             retries -= 1
                             time.sleep(0.6)
-                        
-                        if town_menu_expand:
+
+                        if in_town:
                             print("[!] Sent back to town! Waiting for exposed message")
                             time.sleep(10)
                             exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
@@ -179,7 +179,7 @@ class Notifier(Configurable):
                             self.mixer.stop()
                             time.sleep(2)
                             config.listener.enabled = True
-                            travel_to_bookmark()
+                            world_map.travel_to_bookmark()
                             time.sleep(1.5)
                             Listener.toggle_enabled()
                         else:
@@ -192,16 +192,16 @@ class Notifier(Configurable):
                     time.sleep(0.3)
                     #Travel to henesys
                     release_all_keys()
-                    travel_henesys()
+                    game_guide.travel_henesys()
                     time.sleep(5)
                     #Store pets and meso
-                    store_meso()
+                    storage.store_meso()
                     cash_shop_win.store_pets()
                     #Swap to first character
-                    swap_to_first()
+                    character_swap.swap_to_first()
                     cash_shop_win.retrieve_pets()
-                    start_dailies()
-                    travel_to_bookmark()
+                    dailies.start_dailies()
+                    world_map.travel_to_bookmark()
                     time.sleep(1.5)
                     config.ardent.reset_timer()
                     Listener.toggle_enabled()
@@ -219,18 +219,18 @@ class Notifier(Configurable):
                         print("Max meso reached")
                         time.sleep(0.3)
                         release_all_keys()
-                        travel_henesys()
+                        game_guide.travel_henesys()
                         time.sleep(5)
                         swap_char = auto_settings.swap_char.get()
                         if swap_char:
                             cash_shop_win.store_pets()
-                            complete_dailies()
-                            collect_union_coins()
-                            store_meso()
-                            swap_character()
+                            dailies.complete_dailies()
+                            dailies.collect_union_coins()
+                            storage.store_meso()
+                            character_swap.swap_character()
                             cash_shop_win.retrieve_pets()
-                            start_dailies()
-                            travel_to_bookmark()
+                            dailies.start_dailies()
+                            world_map.travel_to_bookmark()
                             time.sleep(1.5)
                             config.ardent.reset_timer()
                             Listener.toggle_enabled()

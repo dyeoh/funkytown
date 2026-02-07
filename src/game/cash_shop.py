@@ -27,8 +27,8 @@ from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.game.windows import (
-    WindowInterface,
+from src.game import (
+    GameInterface,
     DetectionResult,
     CursorSafety,
 )
@@ -71,7 +71,7 @@ _MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
 
-class CashShop(WindowInterface):
+class CashShop(GameInterface):
     """
     Controller for the in-game Cash Shop window.
 
@@ -96,7 +96,7 @@ class CashShop(WindowInterface):
         super().__init__(name="CashShop")
 
     # ------------------------------------------------------------------
-    # WindowInterface ABC Implementation
+    # GameInterface ABC Implementation
     # ------------------------------------------------------------------
 
     def _detect_open(self) -> DetectionResult:
@@ -119,7 +119,7 @@ class CashShop(WindowInterface):
 
         Returns True if the open action was performed (does not verify).
         """
-        from src.game.windows.game_menu import game_menu
+        from src.game.game_menu import game_menu
 
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
@@ -275,7 +275,7 @@ class CashShop(WindowInterface):
 
     def _enter_cash_shop(self) -> bool:
         """Enter the cash shop from the game world."""
-        from src.game.windows.game_menu import game_menu
+        from src.game.game_menu import game_menu
 
         print(f"[{self.name}] Entering cash shop...")
         release_all_keys()
@@ -361,7 +361,7 @@ class CashShop(WindowInterface):
         time.sleep(1)
 
         # Open equip menu via game menu
-        from src.game.windows.game_menu import game_menu
+        from src.game.game_menu import game_menu
         if not game_menu.click_equip():
             print(f"[{self.name}] Could not open equip menu for unequipping")
             return
@@ -407,7 +407,7 @@ class CashShop(WindowInterface):
         time.sleep(1)
 
         # Open inventory via game menu
-        from src.game.windows.game_menu import game_menu
+        from src.game.game_menu import game_menu
         if not game_menu.click_inventory():
             print(f"[{self.name}] Could not open inventory")
             return

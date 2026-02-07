@@ -9,7 +9,7 @@ class BotState(Enum):
     Unified bot state machine.
 
     Represents both what the bot is doing AND where the game client is.
-    Used by WindowInterface.VALID_STATES to enforce which windows can
+    Used by GameInterface.VALID_STATES to enforce which windows can
     open in which states.
 
     State transitions::

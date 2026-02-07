@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from src.routine.routine import Routine
     from src.routine.layout import Layout
     from src.modules.bot import Bot
-    from src.game.windows.ardent import Ardent
+    from src.game.ardent import Ardent
     from src.modules.capture import Capture
     from src.modules.listener import Listener
     from src.modules.gui import GUI
