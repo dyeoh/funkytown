@@ -47,7 +47,7 @@ class Update:
         dialog_width = int(400 * Theme.SCALE)
         dialog_height = int(200 * Theme.SCALE)
         dialog.geometry(f"{dialog_width}x{dialog_height}")
-        dialog.resizable(True, False)
+        dialog.resizable(False, False)
         dialog.transient()
         dialog.grab_set()
         

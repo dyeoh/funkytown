@@ -81,7 +81,8 @@ class DeviceCalibrationPopup:
         on_complete: Callback when calibration finishes (detected or skipped)
     """
 
-    POPUP_BASE_WIDTH = 420
+    POPUP_WIDTH = 420
+    POPUP_HEIGHT = 320
     POLL_MS = 500
     ANIM_MS = 400
     SUCCESS_DELAY_MS = 1500
@@ -116,8 +117,7 @@ class DeviceCalibrationPopup:
         self._popup.protocol('WM_DELETE_WINDOW', self._skip)
 
         # Custom title bar
-        title_height = int(32 * Theme.SCALE)
-        title_bar = tk.Frame(self._popup, bg=Theme.COLORS['bg_secondary'], height=title_height)
+        title_bar = tk.Frame(self._popup, bg=Theme.COLORS['bg_secondary'], height=32)
         title_bar.pack(fill='x')
         title_bar.pack_propagate(False)
 
@@ -148,13 +148,12 @@ class DeviceCalibrationPopup:
         tk.Frame(self._popup, bg=Theme.COLORS['border'], height=1).pack(fill='x')
 
         # Content area (replaced per step)
-        pad = Theme.PADDING['xlarge']
         self._content = tk.Frame(self._popup, bg=Theme.COLORS['bg'])
-        self._content.pack(fill='both', expand=True, padx=pad, pady=pad)
+        self._content.pack(fill='both', expand=True, padx=20, pady=20)
 
         # Bottom button area
         self._bottom = tk.Frame(self._popup, bg=Theme.COLORS['bg'])
-        self._bottom.pack(fill='x', padx=pad, pady=(0, Theme.PADDING['large']))
+        self._bottom.pack(fill='x', padx=20, pady=(0, 15))
 
         self._skip_btn = tk.Button(
             self._bottom, text='Skip',
@@ -168,24 +167,19 @@ class DeviceCalibrationPopup:
         )
         self._skip_btn.pack()
 
-        # Popup stays withdrawn until first content is built
-        # _fit_and_show() will compute size, center, and display it
-    def _fit_and_show(self):
-        """Compute size from content, center on parent, and show."""
+        # Position centered on parent and show
         self._popup.update_idletasks()
-        min_w = int(self.POPUP_BASE_WIDTH * Theme.SCALE)
-        w = max(self._popup.winfo_reqwidth(), min_w)
-        h = self._popup.winfo_reqheight()
-        x = self._root.winfo_rootx() + (self._root.winfo_width() - w) // 2
-        y = self._root.winfo_rooty() + (self._root.winfo_height() - h) // 2
-        self._popup.geometry(f'{w}x{h}+{x}+{y}')
+        x = self._root.winfo_rootx() + (self._root.winfo_width() - self.POPUP_WIDTH) // 2
+        y = self._root.winfo_rooty() + (self._root.winfo_height() - self.POPUP_HEIGHT) // 2
+        self._popup.geometry(f'{self.POPUP_WIDTH}x{self.POPUP_HEIGHT}+{x}+{y}')
+        self._popup.deiconify()
 
-        if self._popup.state() == 'withdrawn':
-            self._popup.deiconify()
-            self._popup.transient(self._root)
-            self._popup.grab_set()
-            self._popup.focus_force()
-            self._popup.lift()
+        # Modal behavior
+        self._popup.transient(self._root)
+        self._popup.grab_set()
+        self._popup.focus_force()
+        self._popup.lift()
+
     def _start_drag(self, event):
         self._drag_x = event.x
         self._drag_y = event.y
@@ -253,7 +247,6 @@ class DeviceCalibrationPopup:
         ).pack(side='left')
 
         self._start_animation()
-        self._fit_and_show()
         self._start_detection(device_type)
 
     def _show_success(self):
@@ -322,8 +315,6 @@ class DeviceCalibrationPopup:
             font=Theme.FONTS['default']
         ).pack()
 
-        self._fit_and_show()
-
         # Auto-close after delay
         self._popup.after(self.SUCCESS_DELAY_MS, self._close)
 
@@ -335,9 +326,8 @@ class DeviceCalibrationPopup:
             bg=Theme.COLORS['bg'],
             fg=Theme.COLORS['error'],
             font=Theme.FONTS['default'],
-            wraplength=int(350 * Theme.SCALE)
+            wraplength=350
         ).pack(pady=20)
-        self._fit_and_show()
 
     # ---- Animation ----
 
@@ -491,7 +481,7 @@ class DeviceSettings(LabelFrame):
             bg=Theme.COLORS['bg_secondary'],
             fg=Theme.COLORS['text_secondary'],
             font=Theme.FONTS['small'],
-            wraplength=int(300 * Theme.SCALE), justify='left'
+            wraplength=300, justify='left'
         ).pack(fill='x', pady=(0, 10))
 
         # Device rows
@@ -544,7 +534,7 @@ class DeviceSettings(LabelFrame):
             bg=Theme.COLORS['bg_secondary'],
             fg=Theme.COLORS['text_secondary'],
             font=Theme.FONTS['small'],
-            wraplength=int(300 * Theme.SCALE), justify='left'
+            wraplength=300, justify='left'
         ).pack(fill='x')
 
     def _create_device_row(self, parent, label_text, var, device_type, pady=(0, 5)):

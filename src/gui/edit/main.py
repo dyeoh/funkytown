@@ -52,7 +52,6 @@ class Edit(Tab):
         self.columnconfigure(2, weight=0)  # Editor
         self.columnconfigure(3, weight=0)  # Info panels
         self.columnconfigure(4, weight=1)  # Right spacer
-        self.rowconfigure(0, weight=1)     # Allow vertical expansion
 
         # Recorded positions panel - shows recent player positions
         self.record = Record(self)
