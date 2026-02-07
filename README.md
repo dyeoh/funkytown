@@ -194,7 +194,6 @@ The bot uses a unified `BotState` enum to track what the application is doing at
 │ ENABLED          │ Routine is actively running               │
 │ ARDENT           │ Visiting Ardent Mill (crafting)           │
 │ IN_CASH_SHOP     │ Inside the Cash Shop UI                  │
-│ TRANSITIONING    │ Black screen / loading between maps      │
 │ REVIVING         │ Character died, revive dialog visible    │
 │ CHANGING_CHANNELS│ Changing channels (player detected, etc) │
 └──────────────────┴──────────────────────────────────────────┘
@@ -215,29 +214,28 @@ The bot uses a unified `BotState` enum to track what the application is doing at
         │         │
         │         │ user starts routine
         │         ▼
-        │    ┌──────────┐   black screen   ┌───────────────┐
-        │    │ ENABLED  │─────────────────►│ TRANSITIONING │
-        │    └──┬───┬───┘◄─────────────────┘               │
-        │       │   │       screen clears                   │
-        │       │   │                                       │
-        │       │   │  ardent visit      channel change     │
-        │       │   ├──────────────┐  ┌─────────────────────┘
-        │       │   │              ▼  ▼
-        │       │   │         ┌─────────────────┐
-        │       │   │         │ CHANGING_CHANNELS│
-        │       │   │         └────────┬────────┘
-        │       │   │                  │ channel loaded
-        │       │   │                  ▼
-        │       │   │            (back to ENABLED)
+        │    ┌──────────┐
+        │    │ ENABLED  │
+        │    └──┬───┬───┘
         │       │   │
-        │       │   ▼              die
-        │       │ ┌────────┐  ┌──────────┐
-        │       │ │ ARDENT │  │ REVIVING │
-        │       │ └───┬────┘  └────┬─────┘
-        │       │     │ done       │ revived
-        │       │     ▼            ▼
-        │       │  (back to     (back to
-        │       │   ENABLED)     ENABLED)
+        │       │   │  ardent visit      channel change
+        │       │   ├──────────────┐  ┌─────────────────────┐
+        │       │   │              ▼  ▼                     │
+        │       │   │         ┌─────────────────┐           │
+        │       │   │         │ CHANGING_CHANNELS│           │
+        │       │   │         └────────┬────────┘           │
+        │       │   │                  │ channel loaded     │
+        │       │   │                  ▼                    │
+        │       │   │            (back to ENABLED)          │
+        │       │   │                                       │
+        │       │   ▼              die                      │
+        │       │ ┌────────┐  ┌──────────┐                 │
+        │       │ │ ARDENT │  │ REVIVING │                 │
+        │       │ └───┬────┘  └────┬─────┘                 │
+        │       │     │ done       │ revived               │
+        │       │     ▼            ▼                       │
+        │       │  (back to     (back to                   │
+        │       │   ENABLED)     ENABLED)                  │
         │       │
    stop │       │
    bot  └───────┘

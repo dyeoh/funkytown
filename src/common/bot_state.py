@@ -18,10 +18,10 @@ class BotState(Enum):
                     ▲          │
                     │   ┌──────┼──────────────┐
                     │   ▼      ▼              ▼
-                  IDLE◄─ IN_CASH_SHOP   ARDENT  TRANSITIONING
-                    ▲         │           │          │
-                    │         ▼           ▼          │
-                    └─────────┴───────────┴──────────┘
+                  IDLE◄─ IN_CASH_SHOP   ARDENT
+                    ▲         │           │
+                    │         ▼           ▼
+                    └─────────┴───────────┘
                           REVIVING ──► ENABLED
                    CHANGING_CHANNELS ──► ENABLED
     """
@@ -35,7 +35,6 @@ class BotState(Enum):
 
     # --- Transitions (cannot interact with game menus) ---
     IN_CASH_SHOP = "In Cash Shop"        # Inside the Cash Shop UI
-    TRANSITIONING = "Transitioning"      # Loading / black screen
     REVIVING = "Reviving"                # Death detected, reviving
     CHANGING_CHANNELS = "Changing Channels"  # Channel swap in progress
 
