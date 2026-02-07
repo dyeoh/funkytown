@@ -217,7 +217,7 @@ def operational_press(key, n=1, down_time=None, up_time=None):
         time.sleep(actual_up * (0.8 + 0.4 * random()))
 
 
-def operational_click(position, button='left', pre_delay=None, post_delay=None):
+def operational_click(position, button='left', pre_delay=None, post_delay=None, clicks=1):
     """
     Simulate a mouse click with BUTTON at POSITION.
     Only works when Auto Maple is disabled. Uses adaptive timing for reliable UI clicks.
@@ -226,6 +226,7 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None):
     :param button:      Either the left or right mouse button.
     :param pre_delay:   Delay before clicking after moving cursor. Uses adaptive timing if None.
     :param post_delay:  Delay after clicking. Uses adaptive timing if None.
+    :param clicks:      Number of clicks to perform (e.g. 2 for double-click).
     :return:            None
     """ 
     if button not in ['left', 'right']:
@@ -239,10 +240,13 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None):
         
         interception.move_to(position[0], position[1])
         time.sleep(actual_pre)
-        if button == 'left':
-            interception.left_click(1)
-        else:
-            interception.right_click(1)
+        for i in range(clicks):
+            if button == 'left':
+                interception.left_click(1)
+            else:
+                interception.right_click(1)
+            if i < clicks - 1:
+                time.sleep(0.05)
         time.sleep(actual_post)
 
 
