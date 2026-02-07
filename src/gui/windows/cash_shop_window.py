@@ -528,21 +528,17 @@ class CashShopWindow(WindowInterface):
         interception.left_click(1)
         time.sleep(_SERVER_DELAY)
 
-        # Select items in the inventory grid (4-column layout)
+        # Select items in the inventory grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
         num_pets = self._get_num_pets()
         total_items = twin_coupons + num_pets
-        grid_width = 4
         col_spacing = 45
-        row_spacing = 45
         base_x = target[0]
         base_y = target[1] + 120
 
         for i in range(total_items):
-            row = i // grid_width
-            col = i % grid_width
-            x_pos = base_x + (col * col_spacing)
-            y_pos = base_y + (row * row_spacing)
+            x_pos = base_x + (i * col_spacing)
+            y_pos = base_y
             interception.move_to(x_pos, y_pos)
             time.sleep(0.2)
             interception.left_click(1)
