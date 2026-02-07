@@ -16,10 +16,16 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
 import random
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack,
+    CooldownSkill,
+    JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    UpJump as BaseUpJump,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -141,19 +147,9 @@ class Buff(Command):
             t.sleep_normal()
             self.ready_to_die = now
 			
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 class DiagShadowAssault(Command):
     """
@@ -178,8 +174,7 @@ class DiagShadowAssault(Command):
         press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.24, 0.3))
         key_up(self.direction)
         key_up('up')
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+        config.layout.add(*config.player_pos)
 			
 class ShadowAssault(Command):
     """
@@ -218,28 +213,24 @@ class ShadowAssault(Command):
         
         press(Key.SHADOW_ASSAULT, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
-        
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+        config.layout.add(*config.player_pos)
 
 
-class FlashJumpCruelStab(Command):
-    """Performs a flash jump followed by Cruel Stab attack."""
-    ACTION_TYPE = ActionType.JUMP_ATTACK
+class FlashJumpCruelStab(JumpAttack):
+    """Flash jump followed by Cruel Stab with optional direction change."""
+    FJ_KEY = Key.FLASH_JUMP
+    ATTACK_KEY = Key.CRUEL_STAB
     POST_DELAY = 0.40
 
     def __init__(self, direction, cs_direction=None):
-        super().__init__(locals())
+        Command.__init__(self, locals())
         self.direction = settings.validate_arrows(direction)
-        if cs_direction != 'None':
-            self.cs_direction = settings.validate_arrows(cs_direction)
-        else:
-            self.cs_direction = None
+        self.cs_direction = settings.validate_arrows(cs_direction) if cs_direction != 'None' else None
 
     def main(self):
         key_down(self.direction)
         time.sleep(utils.rand_float(0.10, 0.15))
-        do_flash_jump(Key.FLASH_JUMP)
+        self._do_flash_jump()
         key_up(self.direction)
         t.sleep_fast()
 
@@ -248,9 +239,9 @@ class FlashJumpCruelStab(Command):
             time.sleep(utils.rand_float(0.04, 0.08))
             key_down(self.cs_direction)
             time.sleep(utils.rand_float(0.04, 0.08))
-        
+
         press(Key.CRUEL_STAB, 1, up_time=utils.rand_float(0.18, 0.25))
-        
+
         # 70% chance to meso explosion
         if utils.bernoulli(0.7):
             t.sleep_after_attack()
@@ -391,45 +382,20 @@ class ErdaShower(Command):
             
             press(Key.ERDA_SHOWER, num_presses, down_time=utils.rand_float(0.2, 0.3))
             key_up(self.direction)
-            
-            if settings.record_layout:
-                config.layout.add(*config.player_pos)
+            config.layout.add(*config.player_pos)
             self.erda_shower_cd = now
 
 
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
     """Uses 'Sol Janus' (60s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, jump='False'):
-        super().__init__(locals())
-        self.jump = settings.validate_boolean(jump)
-        self.sol_janus_cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.sol_janus_cd == 0 or now - self.sol_janus_cd > 60:
-            press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.2, 0.3))
-            self.sol_janus_cd = now
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 
-class SuddenRaid(Command):
+class SuddenRaid(CooldownSkill):
     """Uses 'SuddenRaid' (30s cooldown)."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        if direction is None:
-            self.direction = direction
-        else:
-            self.direction = settings.validate_horizontal_arrows(direction)
-        self.cd30_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd30_buff_time == 0 or now - self.cd30_buff_time > 30:
-            press(Key.SUDDEN_RAID, 2, down_time=t.buff_delay())
-            self.cd30_buff_time = now
+    SKILL_KEY = Key.SUDDEN_RAID
+    COOLDOWN = 30
 
 
 class Arachnid(Command):
@@ -490,30 +456,16 @@ class RAND_EXPRESSION(Command):
         press('f%d' % exp, 2)
 
 
-class UpJump(Command):
+class UpJump(BaseUpJump):
     """Performs an upward jump."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        t.sleep_fast()
-        key_down('up')
-        press(Key.JUMP, 2, down_time=t.skill_delay())
-        key_up('up')
+    pass
 
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Presses the up key briefly."""
-
-    def main(self):
-        press('up', 2, down_time=t.skill_delay())
+    pass
 
 
-class JumpDown(Command):
+class JumpDown(BaseJumpDown):
     """Drops down through a platform."""
-
-    def main(self):
-        key_down('down')
-        t.sleep_normal()
-        press(Key.JUMP, 2, down_time=t.skill_delay())
-        t.sleep(0.3)
-        key_up('down')
+    pass

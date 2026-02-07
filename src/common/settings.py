@@ -69,7 +69,6 @@ def validate_horizontal_arrows(key):
 SETTING_VALIDATORS = {
     'move_tolerance': float,
     'adjust_tolerance': float,
-    'record_layout': validate_boolean,
     'buff_cooldown': validate_nonnegative_int
 }
 
@@ -77,10 +76,9 @@ SETTING_VALIDATORS = {
 def reset():
     """Resets all settings to their default values."""
 
-    global move_tolerance, adjust_tolerance, record_layout, buff_cooldown
+    global move_tolerance, adjust_tolerance, buff_cooldown
     move_tolerance =  0.07
     adjust_tolerance = 0.005
-    record_layout = False
     buff_cooldown = 180
 
 

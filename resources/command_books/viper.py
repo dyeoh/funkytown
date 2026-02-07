@@ -19,10 +19,14 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
 import cv2
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -163,20 +167,9 @@ class Buff(Command):
             self.cd360_buff_time = now
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class Arachnid(Command):
@@ -207,94 +200,30 @@ class CrestOfSolar(Command):
             press(Key.CREST_OF_SOLAR, 2, down_time=t.skill_delay())
             self.cd = now
 
-class JumpHookBomber(Command):
+class JumpHookBomber(JumpAttack):
     """Performs a flash jump followed by Hook Bomber attack."""
+    ATTACK_KEY = Key.HOOK_BOMBER
+    FJ_KEY = Key.FLASH_JUMP
+    ATTACK_DOWN_TIME = 0.35
 
-    ACTION_TYPE = ActionType.JUMP_ATTACK
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        do_flash_jump(Key.FLASH_JUMP)
-        press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
-        key_up(self.direction)
-
-class HookBomber(Command):
-
+class HookBomber(DirectionalAttack):
     """Uses 'HookBomber' once."""
+    ATTACK_KEY = Key.HOOK_BOMBER
+    ATTACK_DOWN_TIME = 0.35
 
-    ACTION_TYPE = ActionType.ATTACK
+class ErdaShower(CooldownSkill):
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
+class SolJanus(CooldownSkill):
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        press(Key.HOOK_BOMBER, 1, down_time=utils.rand_float(0.3, 0.4))
-        key_up(self.direction)
-
-class ErdaShower(Command):
-
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
-
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
-
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
-
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
-            self.cd60_buff_time = now
-
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press('up', 2, down_time=utils.rand_float(0.25, 0.35))
+    pass
 
 
-class JumpDown(Command):
-    """Uses 'Up' once."""
-
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        t.sleep_fast()
-        press(Key.JUMP, 1, down_time=utils.rand_float(0.25, 0.35))
-        key_up('down')
+class JumpDown(BaseJumpDown):
+    """Drops down through a platform."""
+    pass

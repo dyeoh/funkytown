@@ -125,6 +125,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
 | `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
+| `unified-base-commands.md` | Unified base classes for command books, class-variable config, hook methods, ~1,089 lines eliminated |
 | `x-axis-oscillation-analysis.md` | X-axis oscillation root cause, dead-band analysis |
 
 > **Rule:** If you find a related doc, reference it in your problem statement and link to the specific section. If no doc exists for the affected system, note that a new doc may be needed in Step 3.
@@ -613,6 +614,7 @@ docs/
 ├── performance-optimizations.md     # CV pipeline, frame capture, template matching
 ├── smooth-cursor-movement.md        # Cursor interpolation and smoothing
 ├── startup-optimizations.md         # Init sequence, device setup, freeze prevention
+├── unified-base-commands.md         # Unified base classes, class-variable config, hook methods
 ├── x-axis-oscillation-analysis.md   # X-axis oscillation root cause, dead-band analysis
 ```
 

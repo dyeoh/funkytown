@@ -20,9 +20,13 @@ Timing helper usage:
 import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump,
+    KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
+)
 from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.action_types import ActionType
 
@@ -152,20 +156,9 @@ class Buff(Command):
             
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class Teleport(Command):
@@ -212,8 +205,7 @@ class Teleport(Command):
         time.sleep(utils.rand_float(0.95, 1.05))
         key_up(self.direction)
         key_up(self.orientation)
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+        config.layout.add(*config.player_pos)
 
 
 class AHU(Command):
@@ -338,21 +330,13 @@ class WAB(Command):
         time.sleep(utils.rand_float(0.22, 0.28))
         key_up(Key.WAB)
 
-class KeyDownWAB(Command):
+class KeyDownWAB(BaseKeyDownMob):
     """Starts holding the WAB mobbing key."""
+    MOB_KEY = Key.WAB
 
-    ACTION_TYPE = ActionType.RAW
-
-    def main(self):
-        hold_mobbing_key(Key.WAB)
-
-class KeyUpWAB(Command):
+class KeyUpWAB(BaseKeyUpMob):
     """Stops holding the WAB mobbing key."""
-
-    ACTION_TYPE = ActionType.RAW
-
-    def main(self):
-        release_mobbing_key(Key.WAB)
+    MOB_KEY = Key.WAB
 
 class Grenade(Command):
 

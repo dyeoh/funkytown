@@ -5,9 +5,15 @@ import time
 from random import uniform
 from src.common import config, settings, utils
 from src.common.bot_state import BotState
-from src.common.vkeys import key_down, key_up, press, release_all_mobbing_keys, restore_all_mobbing_keys
+from src.common.vkeys import (
+    key_down, key_up, press,
+    release_all_mobbing_keys, restore_all_mobbing_keys,
+    hold_mobbing_key, release_mobbing_key,
+)
 from src.common.timing import timing, adaptive_sleep
 from src.common.action_types import ActionType, ACTION_TIMING
+from src.common.movement import do_flash_jump
+from src.common.command_timing import t
 
 
 #################################
@@ -300,6 +306,269 @@ class Command(Component):
         return result
 
 
+#####################################
+#       Unified Base Commands       #
+#####################################
+# These base classes eliminate code duplication across command books.
+# Override class variables to configure behavior — no need to rewrite main().
+#
+# Usage in command books:
+#     from src.routine.components import (
+#         FlashJump as BaseFlashJump,
+#         JumpAttack, DirectionalAttack, Teleport as BaseTeleport,
+#         CooldownSkill, JumpDown as BaseJumpDown,
+#         PressUp as BasePressUp, UpJump as BaseUpJump,
+#         KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
+#     )
+#
+#     class FlashJump(BaseFlashJump):
+#         FJ_KEY = Key.FLASH_JUMP
+#
+#     class JumpSplashF(JumpAttack):
+#         ATTACK_KEY = Key.SPLASH_F
+#         FJ_KEY = Key.FLASH_JUMP
+#         FOLLOW_UP_KEY = Key.HOMING_MISSILE
+
+
+class FlashJump(Command):
+    """Flash jump in a given direction.
+
+    Class variables (override per command book):
+        FJ_KEY:     Flash jump key (default 'space')
+        FJ_PRESSES: Number of jump presses, 2=standard, 3=triple (default 2)
+        FJ_GAP:     Gap between presses in seconds (default 0.0)
+    """
+    ACTION_TYPE = ActionType.FLASH_JUMP
+    FJ_KEY = 'space'
+    FJ_PRESSES = 2
+    FJ_GAP = 0.0
+
+    def __init__(self, direction):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+
+    def main(self):
+        key_down(self.direction)
+        time.sleep(0.035)
+        do_flash_jump(self.FJ_KEY, presses=self.FJ_PRESSES, gap=self.FJ_GAP)
+        key_up(self.direction)
+
+
+class JumpAttack(Command):
+    """Flash jump + attack mid-air.
+
+    Handles the universal pattern: hold direction → flash jump → attack → release.
+    Supports chained follow-up skills, configurable attack counts, and custom
+    flash jump behavior via hooks.
+
+    Class variables (override per command book):
+        ATTACK_KEY:         Key for the attack skill (required)
+        FJ_KEY:             Flash jump key (default 'space')
+        FJ_PRESSES:         Flash jump presses, 2=standard, 3=triple (default 2)
+        FJ_GAP:             Gap between FJ presses in seconds (default 0.0)
+        ATTACK_COUNT:       Number of attack presses (default 1)
+        ATTACK_DOWN_TIME:   Attack key hold time, None=auto (default None)
+        FOLLOW_UP_KEY:      Optional second skill after attack (default None)
+        FOLLOW_UP_CHANCE:   Probability of follow-up, 0.0-1.0 (default 1.0)
+        FOLLOW_UP_DOWN_TIME: Follow-up key hold time, None=auto (default None)
+        POST_DELAY:         Override post-delay if needed (default None)
+
+    Hooks (override for class-specific behavior):
+        _pre_flash_jump():  After direction key held, before FJ
+        _after_flash_jump(): After FJ, before attack (e.g., Shadower dir change)
+        _do_flash_jump():   Complete FJ override (e.g., NL manual presses)
+    """
+    ACTION_TYPE = ActionType.JUMP_ATTACK
+
+    # --- Required ---
+    ATTACK_KEY = None
+
+    # --- Flash jump config ---
+    FJ_KEY = 'space'
+    FJ_PRESSES = 2
+    FJ_GAP = 0.0
+
+    # --- Attack config ---
+    ATTACK_COUNT = 1
+    ATTACK_DOWN_TIME = None   # None = use t.skill_delay()
+
+    # --- Follow-up config ---
+    FOLLOW_UP_KEY = None
+    FOLLOW_UP_CHANCE = 1.0
+    FOLLOW_UP_DOWN_TIME = None
+
+    def __init__(self, direction):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+
+    def _pre_flash_jump(self):
+        """Hook: called after direction key is held, before flash jump."""
+        t.sleep_fast()
+
+    def _after_flash_jump(self):
+        """Hook: called after flash jump, before attack. Override for mid-air direction changes."""
+        pass
+
+    def _do_flash_jump(self):
+        """Perform the flash jump. Override for completely custom FJ behavior (e.g., NL)."""
+        do_flash_jump(self.FJ_KEY, presses=self.FJ_PRESSES, gap=self.FJ_GAP)
+
+    def main(self):
+        key_down(self.direction)
+        self._pre_flash_jump()
+        self._do_flash_jump()
+        self._after_flash_jump()
+
+        down = self.ATTACK_DOWN_TIME or t.skill_delay()
+        press(self.ATTACK_KEY, self.ATTACK_COUNT, down_time=down)
+
+        if self.FOLLOW_UP_KEY and utils.bernoulli(self.FOLLOW_UP_CHANCE):
+            follow_down = self.FOLLOW_UP_DOWN_TIME or t.skill_delay()
+            press(self.FOLLOW_UP_KEY, 1, down_time=follow_down)
+
+        key_up(self.direction)
+
+
+class DirectionalAttack(Command):
+    """Stationary attack facing a direction.
+
+    Class variables (override per command book):
+        ATTACK_KEY:         Key for the attack skill (required)
+        ATTACK_COUNT:       Number of presses (default 1)
+        ATTACK_DOWN_TIME:   Key hold time, None=auto (default None)
+        FOLLOW_UP_KEY:      Optional second skill after attack (default None)
+        FOLLOW_UP_CHANCE:   Probability of follow-up (default 1.0)
+    """
+    ACTION_TYPE = ActionType.ATTACK
+    ATTACK_KEY = None
+    ATTACK_COUNT = 1
+    ATTACK_DOWN_TIME = None
+    FOLLOW_UP_KEY = None
+    FOLLOW_UP_CHANCE = 1.0
+
+    def __init__(self, direction):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+
+    def main(self):
+        key_down(self.direction)
+        t.sleep_fast()
+        down = self.ATTACK_DOWN_TIME or t.skill_delay()
+        press(self.ATTACK_KEY, self.ATTACK_COUNT, down_time=down)
+        if self.FOLLOW_UP_KEY and utils.bernoulli(self.FOLLOW_UP_CHANCE):
+            press(self.FOLLOW_UP_KEY, 1, down_time=t.skill_delay())
+        key_up(self.direction)
+
+
+class Teleport(Command):
+    """Mage teleport in a given direction using step().
+
+    Used by Bishop, Kanna, Luminous, Ice/Lightning.
+    Override JUMP_KEY if the jump key isn't 'space'.
+    """
+    ACTION_TYPE = ActionType.RAW
+    JUMP_KEY = 'space'
+
+    def __init__(self, direction, jump='False'):
+        super().__init__(locals())
+        self.direction = settings.validate_arrows(direction)
+        self.jump = settings.validate_boolean(jump)
+
+    def main(self):
+        x, y = config.player_pos
+        if self.jump and self.direction == 'down':
+            press(self.JUMP_KEY, 1, down_time=0.1)
+        elif self.jump:
+            press(self.JUMP_KEY, 1)
+        if self.direction == 'left':
+            step('left', (x - 0.5, y))
+        elif self.direction == 'right':
+            step('right', (x + 0.5, y))
+        elif self.direction == 'up':
+            step('up', (x, y - 0.5))
+        else:
+            step('down', (x, y + 0.5))
+        config.layout.add(*config.player_pos)
+
+
+class CooldownSkill(Command):
+    """Skill with a cooldown timer.
+
+    Class variables (override per command book):
+        SKILL_KEY:      Key for the skill (required)
+        COOLDOWN:       Cooldown in seconds (default 60)
+        SKILL_PRESSES:  Number of key presses (default 2)
+        SKILL_DOWN_TIME: Key hold time, None=auto (default None)
+    """
+    ACTION_TYPE = ActionType.SUMMON
+    SKILL_KEY = None
+    COOLDOWN = 60
+    SKILL_PRESSES = 2
+    SKILL_DOWN_TIME = None
+
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd > self.COOLDOWN:
+            down = self.SKILL_DOWN_TIME or t.skill_delay()
+            press(self.SKILL_KEY, self.SKILL_PRESSES, down_time=down)
+            self.cd = now
+
+
+class JumpDown(Command):
+    """Drop down through a platform."""
+    ACTION_TYPE = ActionType.DROP
+    JUMP_KEY = 'space'
+
+    def main(self):
+        key_down('down')
+        t.sleep_normal()
+        press(self.JUMP_KEY, 2, down_time=t.key_hold(0.1))
+        t.sleep_normal()
+        key_up('down')
+
+
+class PressUp(Command):
+    """Press up key briefly (for ladders/portals)."""
+    ACTION_TYPE = ActionType.UTILITY
+
+    def main(self):
+        press('up', 2, down_time=t.skill_delay())
+
+
+class UpJump(Command):
+    """Up-jump (teleport classes)."""
+    ACTION_TYPE = ActionType.UTILITY
+    JUMP_KEY = 'space'
+
+    def main(self):
+        t.sleep_fast()
+        key_down('up')
+        press(self.JUMP_KEY, 2, down_time=t.skill_delay())
+        key_up('up')
+
+
+class KeyDownMob(Command):
+    """Hold a mobbing key (for keydown attack classes like WH, Len)."""
+    ACTION_TYPE = ActionType.RAW
+    MOB_KEY = None
+
+    def main(self):
+        hold_mobbing_key(self.MOB_KEY)
+
+
+class KeyUpMob(Command):
+    """Release a mobbing key."""
+    ACTION_TYPE = ActionType.RAW
+    MOB_KEY = None
+
+    def main(self):
+        release_mobbing_key(self.MOB_KEY)
+
+
 class Move(Command):
     """Moves to a given position using the shortest path based on the current Layout."""
 
@@ -340,8 +609,7 @@ class Move(Command):
                             key = 'right'
                         self._new_direction(key)
                         step(key, point)
-                        if settings.record_layout:
-                            config.layout.add(*config.player_pos)
+                        config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
                             # Adaptive timing for movement pauses
@@ -355,8 +623,7 @@ class Move(Command):
                             key = 'down'
                         self._new_direction(key)
                         step(key, point)
-                        if settings.record_layout:
-                            config.layout.add(*config.player_pos)
+                        config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
                             # Shorter pause for vertical movement

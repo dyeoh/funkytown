@@ -18,12 +18,16 @@ Timing helper usage:
 """
 
 from src.common import config, settings, utils
-from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
-import time
-from src.routine.components import Command, Adjust as BaseAdjust
-from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
+from src.common.command_timing import t  # Adaptive timing helper
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
+import time
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
+from src.common.vkeys import press, key_down, key_up
 
 auto_tachyon_enabled = True
 
@@ -167,69 +171,36 @@ class Buff(Command):
             
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
-class JumpRaiSanrenzan(Command):
+class JumpRaiSanrenzan(JumpAttack):
     """Performs a flash jump followed by Rai Sanrenzan attack."""
-    ACTION_TYPE = ActionType.JUMP_ATTACK
+    ATTACK_KEY = Key.RAI_SANRENZAN
+    FJ_KEY = Key.FLASH_JUMP
+    ATTACK_COUNT = 3
 
     def __init__(self, direction, attacks=3):
-        super().__init__(locals())
+        Command.__init__(self, locals())
         self.direction = settings.validate_arrows(direction)
-        self.attacks = int(attacks)
+        self.ATTACK_COUNT = int(attacks)
 
-    def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        do_flash_jump(Key.FLASH_JUMP)
-        t.sleep_normal()
-        press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
-        key_up(self.direction)
-
-class RaiSanrenzan(Command):
-
-    """Uses 'SplashF' once."""
-    ACTION_TYPE = ActionType.ATTACK
+class RaiSanrenzan(DirectionalAttack):
+    """Uses 'RaiSanrenzan' once."""
+    ATTACK_KEY = Key.RAI_SANRENZAN
+    ATTACK_COUNT = 3
 
     def __init__(self, direction, attacks=3):
-        super().__init__(locals())
+        Command.__init__(self, locals())
         self.direction = settings.validate_arrows(direction)
-        self.attacks = int(attacks)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        press(Key.RAI_SANRENZAN, self.attacks, down_time=t.skill_delay())
-        key_up(self.direction)
+        self.ATTACK_COUNT = int(attacks)
 
 
-class HyoruGetsuken(Command):
-
-    """Uses 'SplashF' once."""
-    ACTION_TYPE = ActionType.ATTACK
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        press(Key.HYORU_GETSUKEN, 1, down_time=t.skill_delay())
-        key_up(self.direction)
+class HyoruGetsuken(DirectionalAttack):
+    """Uses 'HyoruGetsuken' once."""
+    ATTACK_KEY = Key.HYORU_GETSUKEN
 
 class TachyonSlash(Command):
 
@@ -249,85 +220,32 @@ class TachyonSlash(Command):
         
         
 
-class Susanoo(Command):
-
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+class Susanoo(CooldownSkill):
+    """Susanoo buff (120s cooldown)."""
+    SKILL_KEY = Key.SUSANOO
+    COOLDOWN = 120
     ACTION_TYPE = ActionType.BUFF
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 120:
-            press(Key.SUSANOO, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class SengokuAlly(Command):
-
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+class SengokuAlly(CooldownSkill):
+    """Sengoku Ally buff (120s cooldown)."""
+    SKILL_KEY = Key.SENGOKU_ALLY
+    COOLDOWN = 120
     ACTION_TYPE = ActionType.BUFF
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
+class ErdaShower(CooldownSkill):
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 120:
-            press(Key.SENGOKU_ALLY, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class ErdaShower(Command):
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
+    SKILL_PRESSES = 1
     ACTION_TYPE = ActionType.SKILL
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
-            press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
-            self.cd = now
-
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-    ACTION_TYPE = ActionType.UTILITY
+    pass
 
-    def main(self):
-        press('up', 1, down_time=t.key_hold(0.5))
-
-class JumpDown(Command):
-    """Uses 'Up' once."""
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        t.sleep_slow()
-        press(Key.JUMP, 2, down_time=t.key_hold(0.3))
-        t.sleep_after_skill()
-        key_up('down')	
+class JumpDown(BaseJumpDown):
+    """Drops down through a platform."""
+    pass

@@ -16,9 +16,13 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -159,20 +163,9 @@ class Buff(Command):
             t.sleep_fast()
             self.cdaura_weapon = now
 			
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class DivineCharge(Command):
@@ -197,22 +190,10 @@ class DivineCharge(Command):
             press(Key.DIVINE_CHARGE, self.attacks, down_time=t.key_hold(0.6))
         key_up(self.direction)
 
-class JumpDivineCharge(Command):
+class JumpDivineCharge(JumpAttack):
     """Performs a flash jump followed by Divine Charge attack."""
-
-    ACTION_TYPE = ActionType.JUMP_ATTACK
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        do_flash_jump(Key.FLASH_JUMP)
-        t.sleep_fast()
-        press(Key.DIVINE_CHARGE, 1, down_time=t.skill_delay())
-        key_up(self.direction)
+    ATTACK_KEY = Key.DIVINE_CHARGE
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class BlessedHammer(Command):
@@ -239,50 +220,20 @@ class Sanctuary(Command):
     def main(self):
         press(Key.SANCTUARY, 3, down_time=t.skill_delay())
 
-class ErdaShower(Command):
-    ACTION_TYPE = ActionType.SUMMON
+class ErdaShower(CooldownSkill):
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
-            press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
-            self.cd = now
+class SolJanus(CooldownSkill):
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
+    SKILL_PRESSES = 1
 
 
-class JumpDown(Command):
+class JumpDown(BaseJumpDown):
+    """Drops down through a platform."""
+    pass
+
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        t.sleep_fast()
-        press(Key.JUMP, 2, down_time=t.key_hold(0.3))
-        t.sleep_fast()
-        key_up('down')
-
-class PressUp(Command):
-    """Uses 'Up' once."""
-
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press('up', 2, down_time=t.key_hold(0.3))
+    pass

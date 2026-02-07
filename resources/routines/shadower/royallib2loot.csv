@@ -5,17 +5,17 @@
     Walk, direction=left, duration=0.15
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.596, y=0.343, frequency=1, skip=False, adjust=False
-    SolJanus, jump=False
+    SolJanus
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.807, y=0.343, frequency=1, skip=False, adjust=True
     ErdaShower, direction=down, jump=False
 *, x=0.807, y=0.229, frequency=1, skip=False, adjust=True
-    SolJanus, jump=False
+    SolJanus
     Walk, direction=left, duration=1.2
 *, x=0.687, y=0.229, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=left, cs_direction=None
 *, x=0.488, y=0.229, frequency=1, skip=False, adjust=False
-    SolJanus, jump=False
+    SolJanus
     Walk, direction=left, duration=0.6
 *, x=0.404, y=0.229, frequency=1, skip=False, adjust=True
     FlashJumpCruelStab, direction=left, cs_direction=None

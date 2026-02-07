@@ -19,9 +19,13 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -139,19 +143,9 @@ class Buff(Command):
             time.sleep(utils.rand_float(0.7, 0.9))
             self.cd360_buff_time = now
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class Dash(Command):
@@ -167,70 +161,28 @@ class Dash(Command):
         press(self.direction, 1, down_time=utils.rand_float(0.08, 0.12))
         press(Key.SWIFT_SURGE, 1, down_time=t.skill_delay())
 
-class JumpPiercing(Command):
+class JumpPiercing(JumpAttack):
     """Performs a flash jump followed by Piercing attack."""
-    ACTION_TYPE = ActionType.JUMP_ATTACK
+    ATTACK_KEY = Key.PIERCING
+    FJ_KEY = Key.FLASH_JUMP
+    FJ_PRESSES = 3
+    ATTACK_DOWN_TIME = 0.35
     POST_DELAY = 0.60
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        do_flash_jump(Key.FLASH_JUMP, presses=3)  # Triple flash jump
-        press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
-        key_up(self.direction)
-
-class Piercing(Command):
-
+class Piercing(DirectionalAttack):
     """Uses 'Piercing' once."""
-    ACTION_TYPE = ActionType.ATTACK
+    ATTACK_KEY = Key.PIERCING
+    ATTACK_DOWN_TIME = 0.35
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
-        key_up(self.direction)
-
-class ErdaShower(Command):
-
+class ErdaShower(CooldownSkill):
     """Uses 'ErdaShower' once."""
-    ACTION_TYPE = ActionType.SUMMON
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=utils.rand_float(0.15, 0.25))
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
-
-    """x 
-    Sol Janus
-    """
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 60:
-            press(Key.SOL_JANUS, 2, down_time=utils.rand_float(0.15, 0.25))
-            self.cd = now
+class SolJanus(CooldownSkill):
+    """Sol Janus (60s cooldown)."""
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 class ArrowIllusion(Command):
 
@@ -251,20 +203,11 @@ class ArrowIllusion(Command):
             press(Key.ARROW_ILLUSION, 2, down_time=utils.rand_float(0.15, 0.25))
             self.cd = now
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press('up', 2, down_time=utils.rand_float(0.25, 0.35))
+    pass
 
 
-class JumpDown(Command):
-    """Uses 'Up' once."""
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        time.sleep(utils.rand_float(0.15, 0.25))
-        press(Key.JUMP, 1, down_time=t.buff_delay())
-        key_up('down')
+class JumpDown(BaseJumpDown):
+    """Drops down through a platform."""
+    pass

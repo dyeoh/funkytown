@@ -543,11 +543,10 @@ class GUI:
         """
         Background thread function to periodically save the layout.
         
-        Saves the current Layout object every 5 seconds if layout
-        recording is enabled in settings.
+        Saves the current Layout object every 5 seconds.
         """
         while True:
-            if config.layout is not None and settings.record_layout:
+            if config.layout is not None:
                 config.layout.save()
             time.sleep(5)
 

@@ -10,13 +10,13 @@
 *, x=0.68, y=0.249, frequency=1, skip=False, adjust=True
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=True
-    SolJanus, jump=False
+    SolJanus
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.443, y=0.135, frequency=1, skip=False, adjust=False
-    SolJanus, jump=False
+    SolJanus
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.57, y=0.135, frequency=1, skip=False, adjust=True
-    SolJanus, jump=False
+    SolJanus
     Wait, duration=0.3
     Walk, direction=left, duration=0.4
 *, x=0.58, y=0.135, frequency=1, skip=False, adjust=True

@@ -18,7 +18,11 @@ from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import teleport_step_factory
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    Teleport as BaseTeleport, CooldownSkill,
+    UpJump as BaseUpJump, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -129,36 +133,12 @@ class Buff(Command):
         
 
 
-class Teleport(Command):
+class Teleport(BaseTeleport):
     """
     Teleports in a given direction, jumping if specified. Adds the player's position
     to the current Layout if necessary.
     """
-    ACTION_TYPE = ActionType.RAW
-
-    def __init__(self, direction, jump='False'):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        x, y = config.player_pos
-        # Handle jump for platform dropping
-        if self.jump and self.direction == 'down':
-            press(Key.JUMP, 1, down_time=0.1)
-        elif self.jump:
-            press(Key.JUMP, 1)
-        # Use step factory for teleport
-        if self.direction == 'left':
-            step('left', (x - 0.5, y))
-        elif self.direction == 'right':
-            step('right', (x + 0.5, y))
-        elif self.direction == 'up':
-            step('up', (x, y - 0.5))
-        else:
-            step('down', (x, y + 0.5))
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+    JUMP_KEY = Key.JUMP
 
 
 class Reflection(Command):
@@ -176,14 +156,9 @@ class Reflection(Command):
         if(self.direction is not None):
             key_up(self.direction)
 
-class UpJump(Command):
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        time.sleep(t.direction_delay())
-        key_down('up')
-        press(Key.JUMP, 2, down_time=t.skill_delay())
-        key_up('up')    
+class UpJump(BaseUpJump):
+    """Performs an upward jump."""
+    pass
 
 class Fountain(Command):
     """Uses 'Thunder Spear' once in turret mode"""
@@ -199,31 +174,15 @@ class Fountain(Command):
             press(Key.FOUNTAIN, 2, down_time=t.skill_delay()) 
             self.cd = now  
 
-class ErdaShower(Command):
-    ACTION_TYPE = ActionType.SUMMON
+class ErdaShower(CooldownSkill):
+    """Uses 'Erda Shower' (60s cooldown)."""
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 60
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class SolJanus(Command):
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
-            self.cd = now
+class SolJanus(CooldownSkill):
+    """Uses 'Sol Janus' (60s cooldown)."""
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 
 class Arachnid(Command):
@@ -240,9 +199,6 @@ class Arachnid(Command):
             press(Key.ARACHNID, 2, down_time=t.skill_delay())
             self.cd = now
 
-class PressUp(Command):
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        time.sleep(utils.rand_float(0.12, 0.18))
-        press('up', 2, down_time=t.skill_delay())
+class PressUp(BasePressUp):
+    """Presses the up key briefly."""
+    pass

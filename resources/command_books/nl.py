@@ -19,9 +19,13 @@ Timing helper usage:
 
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
 
@@ -138,19 +142,9 @@ class Buff(Command):
             self.cd180_buff_time = now
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class ShadowLeap(Command):
@@ -228,84 +222,43 @@ class DarkLordScroll(Command):
             self.cd = now
 
 
-class JumpShowdown(Command):
+class JumpShowdown(JumpAttack):
     """Performs a flash jump followed by Showdown attack."""
-    ACTION_TYPE = ActionType.JUMP_ATTACK
+    ATTACK_KEY = Key.SHOWDOWN
+    FJ_KEY = Key.FLASH_JUMP
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
+    def _pre_flash_jump(self):
         t.sleep_normal()
+
+    def _do_flash_jump(self):
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
         t.sleep_fast()
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        press(Key.SHOWDOWN, 1, down_time=utils.rand_float(0.18, 0.25))
-        key_up(self.direction)
 
 
-class Showdown(Command):
+class Showdown(DirectionalAttack):
     """Uses 'Showdown' in a given direction."""
-    ACTION_TYPE = ActionType.ATTACK
+    ATTACK_KEY = Key.SHOWDOWN
     POST_DELAY = 0.30
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
 
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        press(Key.SHOWDOWN, 1, down_time=t.skill_delay())
-        key_up(self.direction)
-
-
-class ErdaShower(Command):
+class ErdaShower(CooldownSkill):
     """Uses 'Erda Shower' (60s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=t.key_hold(0.2))
-            self.cd60_buff_time = now
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 60
 
 
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
     """Uses 'Sol Janus' (60s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.key_hold(0.2))
-            self.cd60_buff_time = now
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Presses the up key briefly."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press('up', 2, down_time=t.skill_delay())
+    pass
 
 
-class JumpDown(Command):
+class JumpDown(BaseJumpDown):
     """Drops down through a platform."""
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        t.sleep_normal()
-        press(Key.JUMP, 1, down_time=t.skill_delay())
-        key_up('down')
+    JUMP_KEY = Key.JUMP

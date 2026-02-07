@@ -24,10 +24,14 @@ Action types:
 
 from src.common import config, settings, utils
 from src.common.action_types import ActionType
-from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
+from src.common.command_timing import t
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 
 
@@ -163,19 +167,10 @@ class Buff(Command):
             
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-    ACTION_TYPE = ActionType.FLASH_JUMP
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP, gap=0.02)
-        key_up(self.direction)
+    FJ_KEY = Key.FLASH_JUMP
+    FJ_GAP = 0.02
 
 
 class Dash(Command):
@@ -258,107 +253,45 @@ class RockAndShopDoubleTopAdjust(Command):
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 
-class RM7(Command):
+class RM7(CooldownSkill):
     """Places RM7 summon (70s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
+    SKILL_KEY = Key.RM7
+    COOLDOWN = 70
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 70:
-            press(Key.RM7, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class BotsNTots(Command):
+class BotsNTots(CooldownSkill):
     """Places Bots'n'Tots summon (70s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
+    SKILL_KEY = Key.BOTS_N_TOTS
+    COOLDOWN = 70
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 70:
-            press(Key.BOTS_N_TOTS, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class JumpSplashF(Command):
+class JumpSplashF(JumpAttack):
     """Performs a flash jump followed by Splash F attack."""
-    ACTION_TYPE = ActionType.JUMP_ATTACK
+    ATTACK_KEY = Key.SPLASH_F
+    FJ_KEY = Key.FLASH_JUMP
+    FJ_GAP = 0.02
+    FOLLOW_UP_KEY = Key.HOMING_MISSILE
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_between_inputs()
-        do_flash_jump(Key.FLASH_JUMP, gap=0.02)
-        press(Key.SPLASH_F, 1, down_time=t.skill_delay())
-        t.sleep_between_inputs()
-        press(Key.HOMING_MISSILE, 1, down_time=t.skill_delay())
-        key_up(self.direction)
-
-class SplashF(Command):
+class SplashF(DirectionalAttack):
     """Uses Splash F attack in a direction."""
-    ACTION_TYPE = ActionType.ATTACK
+    ATTACK_KEY = Key.SPLASH_F
+    ATTACK_DOWN_TIME = 0.35
+    FOLLOW_UP_KEY = Key.HOMING_MISSILE
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_between_inputs()
-        press(Key.SPLASH_F, 1, down_time=t.key_hold(0.35))
-        press(Key.HOMING_MISSILE, 1, down_time=t.key_hold(0.25))
-        key_up(self.direction)
-
-class ErdaShower(Command):
+class ErdaShower(CooldownSkill):
     """Places Erda Shower (56s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
     """Uses Sol Janus (25s cooldown)."""
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 25
     ACTION_TYPE = ActionType.SKILL
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 25:
-            press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class MicroMissiles(Command):
+class MicroMissiles(CooldownSkill):
     """Uses Micro Missiles (25s cooldown)."""
+    SKILL_KEY = Key.MICRO_MISSILES
+    COOLDOWN = 25
     ACTION_TYPE = ActionType.SKILL
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 25:
-            press(Key.MICRO_MISSILES, 2, down_time=t.skill_delay())
-            self.cd = now
 
 class Infantry(Command):
     """Uses Line Infantry."""
@@ -368,20 +301,11 @@ class Infantry(Command):
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press('up', 2, down_time=t.key_hold(0.3))
+    pass
 
 
-class JumpDown(Command):
+class JumpDown(BaseJumpDown):
     """Drops through the current platform."""
-    ACTION_TYPE = ActionType.DROP
-
-    def main(self):
-        key_down('down')
-        t.sleep_between_inputs()
-        press(Key.JUMP, 1, down_time=t.key_hold(0.4))
-        key_up('down')
+    JUMP_KEY = Key.JUMP
