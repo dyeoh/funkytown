@@ -1,3 +1,9 @@
+## 1.12.2 (2026-02-07)
+
+### Refactor
+
+- remove TRANSITIONING state from state machine
+
 ## 1.12.1 (2026-02-07)
 
 ### Fix
