@@ -34,7 +34,7 @@ class Component:
             raise TypeError("Component superclass __init__ only accepts arguments of type 'dict'.")
         else:
             self.kwargs = args[0].copy()
-            self.kwargs.pop('__class__')
+            self.kwargs.pop('__class__', None)
             self.kwargs.pop('self')
 
     @utils.run_if_enabled
