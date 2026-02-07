@@ -183,16 +183,17 @@ class CashShop(GameInterface):
         if not self._check_state():
             return False
 
-        config.state_manager.set_state(BotState.IN_CASH_SHOP)
-
         try:
-            # Step 1: Unequip pets in the game world
+            # Step 1: Unequip pets in the game world (requires IDLE state)
             self._unequip_pets()
 
-            # Step 2: Enter cash shop
+            # Step 2: Enter cash shop (requires IDLE for game_menu access)
             if not self._enter_cash_shop():
                 self._abort("Failed to enter cash shop")
                 return False
+
+            # Now we're inside the cash shop — lock state
+            config.state_manager.set_state(BotState.IN_CASH_SHOP)
 
             # Step 3: Navigate to Cash Storage tab
             if not self._navigate_to_cash_storage():
@@ -234,13 +235,14 @@ class CashShop(GameInterface):
         if not self._check_state():
             return False
 
-        config.state_manager.set_state(BotState.IN_CASH_SHOP)
-
         try:
-            # Step 1: Enter cash shop
+            # Step 1: Enter cash shop (requires IDLE for game_menu access)
             if not self._enter_cash_shop():
                 self._abort("Failed to enter cash shop")
                 return False
+
+            # Now we're inside the cash shop — lock state
+            config.state_manager.set_state(BotState.IN_CASH_SHOP)
 
             # Step 2: Navigate to Cash Storage tab
             if not self._navigate_to_cash_storage():
