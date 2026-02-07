@@ -1,6 +1,6 @@
 """Centralized template loading and detection thresholds for all modules."""
 
-from typing import Dict, Any, Optional
+from typing import Dict, Optional
 import cv2
 import os
 import numpy as np

@@ -84,16 +84,4 @@ def reset():
     buff_cooldown = 180
 
 
-# The allowed error from the destination when moving towards a Point
-move_tolerance = 0.07
-
-# The allowed error from a specific location while adjusting to that location
-adjust_tolerance = 0.005
-
-# Whether the bot should save new player positions to the current layout
-record_layout = False
-
-# The amount of time (in seconds) to wait between each call to the 'buff' command
-buff_cooldown = 180
-
 reset()

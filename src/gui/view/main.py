@@ -68,8 +68,5 @@ class View(Tab):
         # ----- Left Column: Routine List -----
         # Created last because it binds to self.details
         self.routine = Routine(self)
-        self.routine.grid(row=0, column=1, sticky='ns', 
-                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
-        self.routine = Routine(self)
         self.routine.grid(row=0, column=1, sticky='nsew', 
                          padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])

@@ -143,8 +143,6 @@ def key_down(key):
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
-            # x = Input(type=INPUT_KEYBOARD, ki=KeyboardInput(wVk=KEY_MAP[key]))
-            # user32.SendInput(1, ctypes.byref(x), ctypes.sizeof(x))
             interception.key_down(key, None, 2)
         else:
             interception.key_down(key)
@@ -164,8 +162,6 @@ def key_up(key):
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
-            # x = Input(type=INPUT_KEYBOARD, ki=KeyboardInput(wVk=KEY_MAP[key], dwFlags=KEYEVENTF_KEYUP))
-            # user32.SendInput(1, ctypes.byref(x), ctypes.sizeof(x))
             interception.key_up(key, None, 3)
         else:
             interception.key_up(key)

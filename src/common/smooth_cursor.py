@@ -495,16 +495,15 @@ def smooth_click(
 # Internal Helper Functions
 # ============================================================================
 
-def _get_default_move_func() -> Callable[[int, int], None]:
-    """Get the default move function (interception.move_to)."""
+def _get_interception():
+    """Get the interception module, trying both import paths."""
     try:
         from pyinterception.src.interception import inputs as interception
-        return lambda x, y: interception.move_to(x, y)
+        return interception
     except ImportError:
-        # Fallback: try direct import
         try:
             import interception
-            return lambda x, y: interception.move_to(x, y)
+            return interception
         except ImportError:
             raise ImportError(
                 "Could not import interception module. "
@@ -512,38 +511,29 @@ def _get_default_move_func() -> Callable[[int, int], None]:
             )
 
 
+def _get_default_move_func() -> Callable[[int, int], None]:
+    """Get the default move function (interception.move_to)."""
+    interception = _get_interception()
+    return lambda x, y: interception.move_to(x, y)
+
+
 def _get_cursor_position() -> Tuple[int, int]:
     """Get current cursor position."""
     try:
-        from pyinterception.src.interception import inputs as interception
+        interception = _get_interception()
         return interception.mouse_position()
     except ImportError:
-        try:
-            import interception
-            return interception.mouse_position()
-        except ImportError:
-            # Fallback to win32api
-            import win32api
-            return win32api.GetCursorPos()
+        import win32api
+        return win32api.GetCursorPos()
 
 
 def _perform_click(button: str = 'left') -> None:
     """Perform a mouse click at current position."""
-    try:
-        from pyinterception.src.interception import inputs as interception
-        if button == 'left':
-            interception.left_click(1)
-        else:
-            interception.right_click(1)
-    except ImportError:
-        try:
-            import interception
-            if button == 'left':
-                interception.left_click(1)
-            else:
-                interception.right_click(1)
-        except ImportError:
-            raise ImportError("Could not import interception module for clicking.")
+    interception = _get_interception()
+    if button == 'left':
+        interception.left_click(1)
+    else:
+        interception.right_click(1)
 
 
 def _execute_path(

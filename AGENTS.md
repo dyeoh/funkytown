@@ -8,9 +8,12 @@ This document defines a strict workflow for working with agents to ensure consis
 
 - [Workflow Overview](#workflow-overview)
 - [Step 1: Identify Problem](#step-1-identify-problem)
-- [Step 2: List Solutions & Choose](#step-2-list-solutions--choose)
-- [Step 3: Update Documentation](#step-3-update-documentation)
-- [Step 4: Create Commit](#step-4-create-commit)
+- [Step 2: Research Solutions](#step-2-research-solutions)
+- [Step 3: List Solutions & Choose](#step-3-list-solutions--choose)
+- [Step 4: Implement & Simplify Code](#step-4-implement--simplify-code)
+- [Step 5: Update Documentation](#step-5-update-documentation)
+- [Step 6: Create Commit](#step-6-create-commit)
+- [Agent Plugins](#agent-plugins)
 - [Documentation Organization](#documentation-organization)
 - [Commit Guidelines](#commit-guidelines)
 - [Live Test & Monitor](#live-test--monitor)
@@ -19,7 +22,7 @@ This document defines a strict workflow for working with agents to ensure consis
 
 ## Workflow Overview
 
-Every agent task must follow this 4-step process to maintain code quality and documentation consistency:
+Every agent task must follow this 6-step process to maintain code quality and documentation consistency:
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -31,7 +34,15 @@ Every agent task must follow this 4-step process to maintain code quality and do
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
-│ 2. LIST SOLUTIONS & CHOOSE BEST                         │
+│ 2. RESEARCH SOLUTIONS (research-analyst plugin)         │
+│    - Use research-analyst for complex/unfamiliar topics   │
+│    - Research control theory, algorithms, best practices │
+│    - Analyze codebase patterns and prior art              │
+│    - Gather data-driven insights before designing fix    │
+└──────────────┬──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│ 3. LIST SOLUTIONS & CHOOSE BEST                         │
 │    - Consult docs for past working implementations       │
 │    - Generate 2-4 possible approaches                    │
 │    - Evaluate: input lag, frame drops, CPU/memory        │
@@ -40,7 +51,15 @@ Every agent task must follow this 4-step process to maintain code quality and do
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
-│ 3. UPDATE DOCUMENTATION                                 │
+│ 4. IMPLEMENT & SIMPLIFY CODE                            │
+│    - Write the implementation                            │
+│    - Run code-simplifier on modified files               │
+│    - Ensure clear separation of concerns                 │
+│    - Follow project coding standards                     │
+└──────────────┬──────────────────────────────────────────┘
+               │
+┌──────────────▼──────────────────────────────────────────┐
+│ 5. UPDATE DOCUMENTATION                                 │
 │    - Create or update relevant doc in /docs/             │
 │    - Keep consistent format (Problem, Solution, Usage)   │
 │    - Regroup docs if structure needs reorganization      │
@@ -48,7 +67,7 @@ Every agent task must follow this 4-step process to maintain code quality and do
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
-│ 4. CREATE COMMIT                                        │
+│ 6. CREATE COMMIT                                        │
 │    - Use commitizen: cz commit                           │
 │    - Type: feat (feature) or fix (bug fix)               │
 │    - Include affected file/module                        │
@@ -123,7 +142,54 @@ IMPACT: High - Mechanic class uncontrollably dashes during position adjustment
 
 ---
 
-## Step 2: List Solutions & Choose
+## Step 2: Research Solutions
+
+### When to Use research-analyst
+
+Use the `research-analyst` plugin (via subagent) for problems that involve:
+
+- **Unfamiliar domains** — control theory, algorithm design, signal processing, etc.
+- **Complex trade-offs** — multiple viable approaches with non-obvious performance implications
+- **External best practices** — how game engines, other bots, or industry standard tools solve similar problems
+- **Data-driven decisions** — when log analysis or pattern recognition is needed to identify root causes
+- **Cross-platform concerns** — solutions that must work across VMs, low-end, and high-end machines
+
+### How to Invoke
+
+```
+Use research-analyst to research [specific topic].
+Focus on: [2-3 specific research questions].
+Evaluate approaches for: [criteria relevant to this project].
+```
+
+### Research Deliverables
+
+The research agent should return:
+1. **Root cause analysis** — why the problem occurs, with evidence
+2. **Approach comparison** — 3-4 options ranked by precision, input lag, cross-platform reliability
+3. **Recommended approach** — with pseudocode and rationale
+4. **Relevant theory** — applicable concepts (dead-band, hysteresis, PID, quantization, etc.)
+5. **Risks and trade-offs** — what could go wrong with each approach
+
+### Example
+
+```
+Use research-analyst to research X oscillation in discrete position systems.
+Focus on: why velocity prediction fails at sub-pixel distances,
+          how dead-band controllers handle quantized feedback,
+          whether opposite-direction braking reduces overshoot.
+Evaluate for: precision, input lag, VM compatibility.
+```
+
+### Skip Research When
+
+- The fix is straightforward (typo, config change, obvious bug)
+- A documented pattern in `/docs/` already solves the problem
+- The problem and solution are well-understood from prior experience
+
+---
+
+## Step 3: List Solutions & Choose
 
 ### Evaluation Criteria (Priority Order)
 
@@ -223,7 +289,56 @@ Which do you prefer?
 
 ---
 
-## Step 3: Update Documentation
+## Step 4: Implement & Simplify Code
+
+### Implementation
+
+Write the implementation following the chosen solution from Step 3. Ensure:
+
+- Clear separation of concerns — each function/class has a single responsibility
+- Consistent naming — descriptive variable and function names
+- Proper error handling — handle edge cases explicitly
+- Inline documentation — docstrings for public methods, comments only for non-obvious logic
+
+### Code Simplification (code-simplifier plugin)
+
+After writing or modifying code, **always run the code-simplifier** on all modified files. The code-simplifier:
+
+1. **Preserves functionality** — never changes what the code does, only how it's expressed
+2. **Reduces complexity** — eliminates unnecessary nesting, redundant abstractions, dead code
+3. **Improves readability** — clear names, explicit logic, no cleverness over clarity
+4. **Enforces consistency** — consistent patterns across the codebase
+5. **Removes noise** — comments that describe obvious code, unused imports
+
+### Simplification Rules
+
+- **Avoid nested ternaries** — use if/else or early returns
+- **Prefer explicit over compact** — a 5-line if/else is better than a dense one-liner
+- **Single responsibility** — functions should do one thing. If a function needs comments explaining its sections, split it
+- **No magic numbers** — use named constants with clear purpose
+- **Reduce indentation depth** — max 3 levels; use early returns and guard clauses
+- **Group related code** — related constants, methods, and logic should be adjacent
+
+### When to Run code-simplifier
+
+- After implementing any code changes (Step 4)
+- After fixing bugs that touched multiple methods
+- When reviewing existing code during research
+- Periodically on the full codebase (quarterly with doc reviews)
+
+### Example
+
+```
+After implementing the fix:
+1. Run code-simplifier on src/routine/components.py
+2. Run code-simplifier on src/common/movement.py
+3. Verify functionality is preserved
+4. Proceed to Step 5 (documentation)
+```
+
+---
+
+## Step 5: Update Documentation
 
 ### Types of Docs to Update
 
@@ -295,7 +410,7 @@ If docs need reorganization:
 
 ---
 
-## Step 4: Create Commit
+## Step 6: Create Commit
 
 ### Using Commitizen
 
@@ -388,6 +503,61 @@ on benchmark tests. Automatically scales adaptive timings accordingly.
 - **Reference docs**: If committing code that updates docs, do it in same commit
 - **Test before commit**: Ensure changes work and don't break other tests
 - **Link issues**: Use `Closes: #123` in body if fixing a GitHub issue
+
+---
+
+## Agent Plugins
+
+Agent plugins live in `/claude-plugins/` and extend the workflow with specialized capabilities.
+
+### Available Plugins
+
+| Plugin | File | Purpose | Used In |
+|--------|------|---------|---------|
+| **research-analyst** | `claude-plugins/research-analyst.md` | Deep research on unfamiliar domains, algorithm design, control theory, cross-platform analysis | Step 2: Research Solutions |
+| **code-simplifier** | `claude-plugins/code-simplifier.md` | Simplify code for clarity, consistency, and maintainability while preserving functionality | Step 4: Implement & Simplify |
+
+### research-analyst
+
+**Model:** Sonnet (fast, cost-effective for research)  
+**Tools:** Read, Grep, Glob, WebFetch, WebSearch  
+**Invocation:** Via subagent with detailed research prompt
+
+Use when you need to:
+- Understand root causes in unfamiliar systems
+- Compare 3-4 algorithmic approaches with evidence
+- Research control theory, signal processing, or game engine patterns
+- Analyze logs to identify statistical patterns
+- Evaluate cross-platform trade-offs (VM vs high-end)
+
+### code-simplifier
+
+**Model:** Opus (high quality for code refactoring)  
+**Invocation:** Via subagent on specific files or directories
+
+Use when you need to:
+- Clean up code after implementing changes
+- Reduce complexity and nesting depth
+- Remove dead code, redundant abstractions, obvious comments
+- Enforce consistent naming and patterns
+- Ensure separation of concerns
+
+### Adding New Plugins
+
+Create a new `.md` file in `/claude-plugins/` with YAML frontmatter:
+
+```yaml
+---
+name: plugin-name
+description: "What this plugin does"
+tools: Read, Grep, Glob, WebFetch, WebSearch
+model: sonnet
+---
+
+[System prompt for the plugin agent]
+```
+
+Then reference it in this guide under the appropriate workflow step.
 
 ---
 
@@ -522,8 +692,10 @@ Before marking a task complete, verify:
 
 - [ ] **Docs reviewed** - Checked `/docs/` for related past fixes, patterns, and thresholds
 - [ ] **Problem identified** - Clear problem statement with context and doc references
+- [ ] **Research done** - Used research-analyst for complex/unfamiliar problems (or justified skipping)
 - [ ] **Solution chosen** - Selected approach documented, compared against past implementations
 - [ ] **Code implemented** - Changes follow project style and patterns
+- [ ] **Code simplified** - Ran code-simplifier on all modified files
 - [ ] **Docs updated** - New/updated doc in `/docs/` with problem + solution
 - [ ] **Docs organized** - Related docs reviewed for consolidation/improvement
 - [ ] **Commit created** - Used `cz commit` with type, scope, and referential subject

@@ -16,15 +16,6 @@ _gray_cache = {
     'gray': None       # cached grayscale version
 }
 
-# Cache for resized templates (reduces memory allocations)
-_template_cache = {}
-
-# Cache for ROI extractions
-_roi_cache = {
-    'frame_id': None,
-    'rois': {}  # (y1, y2, x1, x2) -> cropped region
-}
-
 
 def get_gray_frame(frame):
     """

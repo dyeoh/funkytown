@@ -141,12 +141,7 @@ class Buff(Command):
         if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 48:
             press(Key.BLIZZARD, 2, down_time=t.skill_delay())
             self.cd45_buff_time = now
-        # if self.cd360_buff_time == 0 or now - self.cd360_buff_time > 360:
-        #     press(Key.FROZEN_LIGHTNING, 3, down_time=0.2)
-        #     time.sleep(3)
-        #     self.cd360_buff_time = now
 
-        
 
 
 class Teleport(Command):

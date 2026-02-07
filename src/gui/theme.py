@@ -437,29 +437,22 @@ class Theme:
     def apply_to_button(cls, widget: tk.Button, secondary: bool = False) -> None:
         """Apply theme styling to a tk.Button widget."""
         if secondary:
-            widget.configure(
-                bg=cls.COLORS['bg_tertiary'],
-                fg=cls.COLORS['text'],
-                activebackground=cls.COLORS['border'],
-                activeforeground=cls.COLORS['text'],
-                font=cls.FONTS['button'],
-                bd=0,
-                cursor='hand2',
-                padx=cls.PADDING['medium'],
-                pady=cls.PADDING['small'],
-            )
+            bg = cls.COLORS['bg_tertiary']
+            active_bg = cls.COLORS['border']
         else:
-            widget.configure(
-                bg=cls.COLORS['accent'],
-                fg=cls.COLORS['text'],
-                activebackground=cls.COLORS['accent_hover'],
-                activeforeground=cls.COLORS['text'],
-                font=cls.FONTS['button'],
-                bd=0,
-                cursor='hand2',
-                padx=cls.PADDING['medium'],
-                pady=cls.PADDING['small'],
-            )
+            bg = cls.COLORS['accent']
+            active_bg = cls.COLORS['accent_hover']
+        widget.configure(
+            bg=bg,
+            fg=cls.COLORS['text'],
+            activebackground=active_bg,
+            activeforeground=cls.COLORS['text'],
+            font=cls.FONTS['button'],
+            bd=0,
+            cursor='hand2',
+            padx=cls.PADDING['medium'],
+            pady=cls.PADDING['small'],
+        )
     
     @classmethod
     def apply_to_entry(cls, widget: tk.Entry, disabled: bool = False) -> None:
@@ -535,8 +528,8 @@ class Theme:
         )
     
     @classmethod
-    def apply_to_checkbutton(cls, widget: tk.Checkbutton) -> None:
-        """Apply theme styling to a tk.Checkbutton widget."""
+    def _apply_toggle_style(cls, widget) -> None:
+        """Apply theme styling to a toggle widget (Checkbutton or Radiobutton)."""
         widget.configure(
             bg=cls.COLORS['bg_secondary'],
             fg=cls.COLORS['text'],
@@ -549,18 +542,14 @@ class Theme:
         )
     
     @classmethod
+    def apply_to_checkbutton(cls, widget: tk.Checkbutton) -> None:
+        """Apply theme styling to a tk.Checkbutton widget."""
+        cls._apply_toggle_style(widget)
+    
+    @classmethod
     def apply_to_radiobutton(cls, widget: tk.Radiobutton) -> None:
         """Apply theme styling to a tk.Radiobutton widget."""
-        widget.configure(
-            bg=cls.COLORS['bg_secondary'],
-            fg=cls.COLORS['text'],
-            activebackground=cls.COLORS['bg_secondary'],
-            activeforeground=cls.COLORS['text'],
-            selectcolor=cls.COLORS['bg_input'],
-            font=cls.FONTS['default'],
-            bd=0,
-            highlightthickness=0,
-        )
+        cls._apply_toggle_style(widget)
     
     @classmethod
     def apply_to_menu(cls, widget: tk.Menu) -> None:

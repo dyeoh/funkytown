@@ -74,6 +74,10 @@ def run_inference_for_single_image(model, image):
     return output_dict
 
 
+MIN_CONFIDENCE = 0.5
+MAX_DETECTIONS = 4
+
+
 def sort_by_confidence(model, image):
     """
     Runs a single inference on the image and returns the best four classifications.
@@ -86,10 +90,9 @@ def sort_by_confidence(model, image):
     zipped = list(zip(output_dict['detection_scores'],
                       output_dict['detection_boxes'],
                       output_dict['detection_classes']))
-    pruned = [t for t in zipped if t[0] > 0.5]
+    pruned = [t for t in zipped if t[0] > MIN_CONFIDENCE]
     pruned.sort(key=lambda x: x[0], reverse=True)
-    result = pruned[:4]
-    return result
+    return pruned[:MAX_DETECTIONS]
 
 
 def get_boxes(model, image):
@@ -100,15 +103,7 @@ def get_boxes(model, image):
     :return:        Up to four bounding boxes.
     """
 
-    output_dict = run_inference_for_single_image(model, image)
-    zipped = list(zip(output_dict['detection_scores'],
-                      output_dict['detection_boxes'],
-                      output_dict['detection_classes']))
-    pruned = [t for t in zipped if t[0] > 0.5]
-    pruned.sort(key=lambda x: x[0], reverse=True)
-    pruned = pruned[:4]
-    boxes = [t[1:] for t in pruned]
-    return boxes
+    return [t[1:] for t in sort_by_confidence(model, image)]
 
 
 @utils.run_if_enabled
@@ -135,7 +130,7 @@ def merge_detection(model, image):
     # Isolate the rune box
     height, width, channels = cannied.shape
     boxes = get_boxes(model, cannied)
-    if len(boxes) == 4:      # Only run further inferences if arrows have been correctly detected
+    if len(boxes) == MAX_DETECTIONS:
         y_mins = [b[0][0] for b in boxes]
         x_mins = [b[0][1] for b in boxes]
         y_maxes = [b[0][2] for b in boxes]

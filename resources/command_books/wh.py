@@ -151,12 +151,6 @@ class Buff(Command):
                 time.sleep(utils.rand_float(0.65, 0.75))
             self.wealth = time.time()
 
-        # if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
-        #     > 12:
-        #     key_up(Key.WAB)
-        #     press('a', 1, down_time=0.1)
-        #     self.cd10_buff_time = now
-
             
 
 
@@ -254,26 +248,7 @@ class ErdaShower(Command):
             key_up('down')
             self.cd60_buff_time = now
         press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
-        # press('right', 1, up_time=1)
-        # time.sleep(0.2)
-        # press(Key.GRENADE, 1, up_time=0.45)
-        # time.sleep(0.2)
-        # press('left', 1, up_time=1)
-        # time.sleep(0.2)
-        # press(Key.GRENADE, 1, up_time=0.45)
-        # time.sleep(0.2)
-        # press('right', 1, up_time=1)
-        # time.sleep(0.2)
-        # press(Key.GRENADE, 1, up_time=0.45)
-        # time.sleep(0.2)
-        # press('left', 1, up_time=1)
-        # time.sleep(0.2)
         press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
-        # if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
-        #     > 120:
-        #     press(Key.PG_DWN, 1, down_time=0.55)
-        #     self.cd120_buff_time = now
-        # press('b', 1, down_time=0.35)
 
 
 class DrillContainer(Command):

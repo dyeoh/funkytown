@@ -633,27 +633,8 @@ async def runesolver3():
             r.close()
             del r
     
-    directions = []
-    for i in range(len(sms)):
-        # print(sms[i:i+1])
-        # PressKey(captchadict[sms[i:i+1]])
-        if sms[i:i+1] == 'u':
-            # print('up')
-            directions.append("up")
-            # press('up', 1, down_time=0.1)
-        if sms[i:i+1] == 'd':
-            # print('down')
-            directions.append("down")
-            # press('down', 1, down_time=0.1)
-        if sms[i:i+1] == 'l':
-            # print('left')
-            # press('left', 1, down_time=0.1)
-            directions.append("left")
-        if sms[i:i+1] == 'r':
-            # print('right')
-            # press('right', 1, down_time=0.1)
-            directions.append("right")
-        time.sleep(0.001)
+    _DIRECTION_MAP = {'u': 'up', 'd': 'down', 'l': 'left', 'r': 'right'}
+    directions = [_DIRECTION_MAP[c] for c in sms if c in _DIRECTION_MAP]
     return directions
 
 

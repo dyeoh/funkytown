@@ -262,67 +262,52 @@ class DeviceSettings(LabelFrame):
             self.status_var.set('Error: Interception module not found.')
             return False
     
-    def _detect_keyboard(self):
-        """Start keyboard device detection via key press."""
+    def _detect_device(self, device_type: str):
+        """Start device detection for keyboard or mouse."""
         if self._detecting:
             return
         
         if not self._check_driver_available():
             return
         
+        is_keyboard = device_type == 'keyboard'
+        btn = self.detect_kb_btn if is_keyboard else self.detect_mouse_btn
+        var = self.keyboard_var if is_keyboard else self.mouse_var
+        prompt = 'Press any key to detect keyboard...' if is_keyboard else 'Move your mouse to detect...'
+        
         self._detecting = True
-        self.status_var.set('Press any key to detect keyboard...')
-        self.detect_kb_btn.config(state='disabled', text='Waiting...')
+        self.status_var.set(prompt)
+        btn.config(state='disabled', text='Waiting...')
         
         def detect():
             try:
                 import interception
-                device_id = interception.listen_to_keyboard()
-                interception.inputs.keyboard = device_id
-                self.keyboard_var.set(str(device_id))
-                self.status_var.set(f'Keyboard set to device {device_id}')
-                print(f'[✓] Keyboard recalibrated: {device_id}')
-                # Save for next startup
-                save_devices(device_id, interception.inputs.mouse)
+                if is_keyboard:
+                    device_id = interception.listen_to_keyboard()
+                    interception.inputs.keyboard = device_id
+                else:
+                    device_id = interception.listen_to_mouse()
+                    interception.inputs.mouse = device_id
+                var.set(str(device_id))
+                self.status_var.set(f'{device_type.title()} set to device {device_id}')
+                print(f'[✓] {device_type.title()} recalibrated: {device_id}')
+                save_devices(interception.inputs.keyboard, interception.inputs.mouse)
             except Exception as e:
                 self.status_var.set(f'Detection failed: {e}')
             finally:
                 self._detecting = False
-                self.detect_kb_btn.config(state='normal', text='Recalibrate')
+                btn.config(state='normal', text='Recalibrate')
         
         thread = threading.Thread(target=detect, daemon=True)
         thread.start()
     
+    def _detect_keyboard(self):
+        """Start keyboard device detection via key press."""
+        self._detect_device('keyboard')
+    
     def _detect_mouse(self):
         """Start mouse device detection via click."""
-        if self._detecting:
-            return
-        
-        if not self._check_driver_available():
-            return
-        
-        self._detecting = True
-        self.status_var.set('Move your mouse to detect...')
-        self.detect_mouse_btn.config(state='disabled', text='Waiting...')
-        
-        def detect():
-            try:
-                import interception
-                device_id = interception.listen_to_mouse()
-                interception.inputs.mouse = device_id
-                self.mouse_var.set(str(device_id))
-                self.status_var.set(f'Mouse set to device {device_id}')
-                print(f'[✓] Mouse recalibrated: {device_id}')
-                # Save for next startup
-                save_devices(interception.inputs.keyboard, device_id)
-            except Exception as e:
-                self.status_var.set(f'Detection failed: {e}')
-            finally:
-                self._detecting = False
-                self.detect_mouse_btn.config(state='normal', text='Recalibrate')
-        
-        thread = threading.Thread(target=detect, daemon=True)
-        thread.start()
+        self._detect_device('mouse')
     
     def _toggle_freeze(self):
         """Toggle frozen state for device settings."""

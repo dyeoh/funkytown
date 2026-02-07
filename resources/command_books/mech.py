@@ -17,7 +17,6 @@ Timing helper usage:
     t.direction_delay()         # Get delay for direction key
 """
 
-import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump

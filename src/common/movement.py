@@ -43,8 +43,8 @@ Movement Types:
 
 import time
 from enum import Enum
-from dataclasses import dataclass, field
-from typing import Callable, Optional, Any
+from dataclasses import dataclass, replace
+from typing import Callable, Optional
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
 from src.common.command_timing import t  # Adaptive timing helper
@@ -74,17 +74,17 @@ class MovementConfig:
     walk_delay: float = 0.15            # Delay when walking (lets auto-walk happen)
     
     # Teleport-specific
-    teleport_presses: int = 1           # Number of times to press teleport key
+    teleport_presses: int = 1
     
     # Flash jump-specific
-    flash_jump_presses: int = 2         # Number of times to press flash jump key
-    flash_jump_gap: float = 0.0         # Gap between flash jump presses (0 = single press call)
-    jump_before_flash: bool = False     # Press jump before flash jump
-    brake_after_flash: bool = True      # Hold opposite direction after flash to decelerate
-    brake_duration: float = 0.12        # How long to hold brake direction (seconds)
+    flash_jump_presses: int = 2
+    flash_jump_gap: float = 0.0         # 0 = single press call with count
+    jump_before_flash: bool = False
+    brake_after_flash: bool = True      # Hold opposite direction to decelerate
+    brake_duration: float = 0.12
     
     # Vertical movement
-    vertical_tolerance_mult: float = 1.5  # Multiplier for move_tolerance on Y axis
+    vertical_tolerance_mult: float = 1.5
     
     # Stage fright (anti-detection randomization)
     stage_fright_enabled: bool = True
@@ -93,8 +93,8 @@ class MovementConfig:
     stage_fright_delay_max: float = 0.10
     
     # Custom callbacks for special class behavior
-    pre_skill_callback: Optional[Callable] = None   # Called before using skill
-    post_skill_callback: Optional[Callable] = None  # Called after using skill
+    pre_skill_callback: Optional[Callable] = None
+    post_skill_callback: Optional[Callable] = None
 
 
 # Default configs for common movement types
@@ -150,6 +150,19 @@ def _should_walk(distance: float, config: MovementConfig) -> bool:
     """Determine if we should walk instead of using movement skill."""
     threshold = config.skill_distance * config.walk_threshold
     return distance < threshold
+
+
+# Teleport key timing (fast tap)
+_TELEPORT_DOWN_TIME = 0.03
+_TELEPORT_UP_TIME = 0.01
+
+
+def _walk(direction: str, walk_delay: float, settle_time: float = 0.05) -> None:
+    """Walk by holding direction key briefly."""
+    key_down(direction)
+    time.sleep(walk_delay)
+    key_up(direction)
+    time.sleep(settle_time)
 
 
 # =============================================================================
@@ -398,38 +411,24 @@ def _teleport_step(direction: str, target: tuple, skill_key: str, movement_confi
         movement_config.pre_skill_callback()
     
     # HORIZONTAL MOVEMENT
-    if direction in ['left', 'right']:
+    if direction in ('left', 'right'):
         if _should_walk(abs(d_x), movement_config):
-            # Short distance - walk by holding direction key
-            key_down(direction)
-            time.sleep(movement_config.walk_delay)
-            key_up(direction)
-            time.sleep(0.05)  # Brief settle time
+            _walk(direction, movement_config.walk_delay)
         else:
-            # Use teleport
             key_down(direction)
             time.sleep(movement_config.direction_hold)
-            press(skill_key, movement_config.teleport_presses, down_time=0.03, up_time=0.01)
+            press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
             key_up(direction)
             time.sleep(movement_config.post_skill_delay)
     
     # VERTICAL MOVEMENT
-    elif direction == 'up':
+    elif direction in ('up', 'down'):
         if abs(d_y) > settings.move_tolerance * movement_config.vertical_tolerance_mult:
-            press('space', 1)  # Jump
-        key_down('up')
+            press('space', 1 if direction == 'up' else 3)
+        key_down(direction)
         time.sleep(movement_config.direction_hold)
-        press(skill_key, movement_config.teleport_presses, down_time=0.03, up_time=0.01)
-        key_up('up')
-        time.sleep(movement_config.post_skill_delay)
-    
-    elif direction == 'down':
-        if abs(d_y) > settings.move_tolerance * movement_config.vertical_tolerance_mult:
-            press('space', 3)  # Jump down
-        key_down('down')
-        time.sleep(movement_config.direction_hold)
-        press(skill_key, movement_config.teleport_presses, down_time=0.03, up_time=0.01)
-        key_up('down')
+        press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
+        key_up(direction)
         time.sleep(movement_config.post_skill_delay)
     
     # Post-skill callback
@@ -466,13 +465,9 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
             return
     
     # HORIZONTAL MOVEMENT
-    if direction in ['left', 'right']:
+    if direction in ('left', 'right'):
         if _should_walk(abs(d_x), movement_config):
-            # Short distance - walk by holding direction key
-            key_down(direction)
-            time.sleep(movement_config.walk_delay)
-            key_up(direction)
-            time.sleep(0.05)  # Brief settle time
+            _walk(direction, movement_config.walk_delay)
         else:
             # Apply stage fright randomization
             _apply_stage_fright(movement_config)
@@ -557,9 +552,9 @@ def create_step_function(
     # Use default config based on movement type if not provided
     if movement_config is None:
         if movement_type == MovementType.TELEPORT:
-            movement_config = MovementConfig(**TELEPORT_CONFIG.__dict__)
+            movement_config = replace(TELEPORT_CONFIG)
         elif movement_type == MovementType.FLASH_JUMP:
-            movement_config = MovementConfig(**FLASH_JUMP_CONFIG.__dict__)
+            movement_config = replace(FLASH_JUMP_CONFIG)
         else:
             movement_config = MovementConfig()
     
@@ -582,12 +577,8 @@ def create_step_function(
         elif movement_type == MovementType.FLASH_JUMP:
             _flash_jump_step(direction, target, skill_key, jump_key, movement_config)
         elif movement_type == MovementType.ROPE_ONLY:
-            # Just walk - no horizontal skill
-            if direction in ['left', 'right']:
-                key_down(direction)
-                time.sleep(movement_config.walk_delay)
-                key_up(direction)
-                time.sleep(0.05)
+            if direction in ('left', 'right'):
+                _walk(direction, movement_config.walk_delay)
     
     return step
 
@@ -620,7 +611,7 @@ def teleport_step_factory(
         custom_vertical_down: Custom function for moving down  
         **config_overrides: Any MovementConfig fields to override
     """
-    cfg = MovementConfig(**{**TELEPORT_CONFIG.__dict__, **config_overrides})
+    cfg = replace(TELEPORT_CONFIG, **config_overrides)
     return create_step_function(
         MovementType.TELEPORT, 
         teleport_key, 
@@ -674,7 +665,7 @@ def flash_jump_step_factory(
         custom_vertical_down: Custom function for moving down
         **config_overrides: Any MovementConfig fields to override
     """
-    cfg = MovementConfig(**{**FLASH_JUMP_CONFIG.__dict__, **config_overrides})
+    cfg = replace(FLASH_JUMP_CONFIG, **config_overrides)
     return create_step_function(
         MovementType.FLASH_JUMP, 
         flash_jump_key, 
