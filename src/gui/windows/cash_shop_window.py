@@ -41,9 +41,6 @@ from src.gui.windows import (
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-# The ESC-menu "Cash Shop" button that opens the cash shop
-MENU_CS_TEMPLATE = load_template('menu_cs.png')
-
 # In the cash shop: bottom-nav "Cash Storage" tab button
 CASH_STORAGE_BUTTON = load_template('menu_cash_storage.png')
 
@@ -59,14 +56,8 @@ INVENTORY_WINDOW_CASH = load_template('inventory_window_cash.png')
 # Inventory expand arrow
 INVENTORY_EXPAND = load_template('inventory_expand.png')
 
-# Equip menu button (from ESC menu)
-MENU_EQUIP_TEMPLATE = load_template('menu_equip.png')
-
 # Pet tab icon (unselected state)
 PET_UNSELECTED_TEMPLATE = load_template('pet_unselected.png')
-
-# Inventory button (from ESC menu)
-MENU_INVENTORY_TEMPLATE = load_template('menu_inventory.png')
 
 # Menu icon (back in the game world — confirms we left the cash shop)
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
@@ -130,28 +121,24 @@ class CashShopWindow(WindowInterface):
 
     def _do_open(self) -> bool:
         """
-        Open the cash shop via ESC menu → Cash Shop button.
+        Open the cash shop via game menu → Cash Shop button.
 
         Returns True if the open action was performed (does not verify).
         """
+        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
 
-        # Press ESC to bring up the game menu
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(_SERVER_DELAY)
-
-        # Find and click the Cash Shop button in the ESC menu
-        if not self._find_and_click(MENU_CS_TEMPLATE, _TH_MENU, label="Cash Shop menu button"):
+        # Click Cash Shop in the game menu
+        if not game_menu.click_cash_shop_button():
             return False
 
         time.sleep(_SERVER_DELAY)
 
-        # Find and click the deeper Cash Storage button if it appears
-        # (some versions show a sub-menu)
+        # Check if we're already inside cash shop
         cash_storage = self._detect(CASH_STORAGE_BUTTON, _TH_TAB)
         if cash_storage.found:
-            # Already inside cash shop
             return True
 
         # Wait for black screen transition into the cash shop
@@ -291,17 +278,15 @@ class CashShopWindow(WindowInterface):
 
     def _enter_cash_shop(self) -> bool:
         """Enter the cash shop from the game world."""
+        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+
         print(f"[{self.name}] Entering cash shop...")
         release_all_keys()
         time.sleep(0.5)
 
-        # Press ESC to open game menu
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(_SERVER_DELAY)
-
-        # Find and click "Cash Shop" button in the menu
-        if not self._find_and_click(MENU_CS_TEMPLATE, _TH_MENU, label="Cash Shop menu button"):
-            print(f"[{self.name}] Could not find Cash Shop button in ESC menu")
+        # Click Cash Shop in the game menu
+        if not game_menu.click_cash_shop_button():
+            print(f"[{self.name}] Could not find Cash Shop button in menu")
             return False
 
         time.sleep(_SERVER_DELAY)
@@ -378,9 +363,9 @@ class CashShopWindow(WindowInterface):
         print(f"[{self.name}] Unequipping pets...")
         time.sleep(1)
 
-        # Open equip menu via ESC menu
-        if not self._open_esc_menu_and_click(MENU_EQUIP_TEMPLATE, _TH_MENU,
-                                              label="Equip menu"):
+        # Open equip menu via game menu
+        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        if not game_menu.click_equip():
             print(f"[{self.name}] Could not open equip menu for unequipping")
             return
 
@@ -424,9 +409,9 @@ class CashShopWindow(WindowInterface):
         print(f"[{self.name}] Equipping pets...")
         time.sleep(1)
 
-        # Open inventory via ESC menu
-        if not self._open_esc_menu_and_click(MENU_INVENTORY_TEMPLATE, _TH_MENU,
-                                              label="Inventory"):
+        # Open inventory via game menu
+        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        if not game_menu.click_inventory():
             print(f"[{self.name}] Could not open inventory")
             return
 
@@ -759,24 +744,6 @@ class CashShopWindow(WindowInterface):
         if not found and label:
             print(f"[{self.name}] Timed out waiting for {label}")
         return found
-
-    def _open_esc_menu_and_click(self, template, threshold: float,
-                                   label: str = "") -> bool:
-        """Press ESC to open the game menu, then find and click a button."""
-        for _ in range(3):
-            operational_press('esc', 1, down_time=0.5)
-            time.sleep(_SERVER_DELAY)
-
-            result = self._detect(template, threshold)
-            if result.found and result.position is not None:
-                target = self._to_screen(result.position)
-                operational_click(target, button='left')
-                return True
-            time.sleep(0.5)
-
-        if label:
-            print(f"[{self.name}] Could not find {label} in ESC menu")
-        return False
 
     def _to_screen(self, frame_pos: tuple) -> tuple:
         """Convert frame-relative position to screen-absolute position."""

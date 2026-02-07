@@ -433,6 +433,7 @@ class WindowInterface(ABC):
 
 # Import window implementations for easy access
 from src.gui.windows.ardent_window import ArdentWindow, ardent_window
+from src.gui.windows.game_menu_window import GameMenuWindow, game_menu_window
 from src.gui.windows.cash_shop_window import CashShopWindow, cash_shop_window
 
 __all__ = [
@@ -443,6 +444,8 @@ __all__ = [
     'WindowInterface',
     'ArdentWindow',
     'ardent_window',
+    'GameMenuWindow',
+    'game_menu_window',
     'CashShopWindow',
     'cash_shop_window',
 ]

@@ -6,32 +6,20 @@ import numpy as np
 
 from src.common.vkeys import operational_click, operational_press
 from src.common import config, utils
+from src.gui.windows.game_menu_window import game_menu_window as game_menu, MENU_ICON, MENU_ADVENTURE_HEADER
 
 
-MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
-MENU_GUIDE_TEMPLATE = cv2.imread('assets/menu_guide.png', 0)
 GUIDE_HENESYS = cv2.imread('assets/guide_henesys.png', 0)
 BOOKMARK_ICON = cv2.imread('assets/icon_bookmark.png', 0)
 BOOKMARK_HEADER = cv2.imread('assets/header_bookmark.png', 0)
-MENU_ADVENTURE_HEADER = cv2.imread('assets/menu_adventure_header.png', 0)
 
 def travel_henesys():
     print("Traveling to Henesys...")
 
-    menu_guide = None
-    while not menu_guide:
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.6)
-        menu_guide = utils.multi_match(config.capture.frame,
-                                MENU_GUIDE_TEMPLATE,
-                                threshold=0.9)
-        time.sleep(0.6)
-    menu_guide_pos = min(menu_guide, key=lambda p: p[0])
-    target = (
-        round(menu_guide_pos[0] + config.capture.window['left']),
-        round(menu_guide_pos[1] + config.capture.window['top'])
-    )
-    operational_click(target, button='left')
+    # Open game menu and click Guide
+    if not game_menu.click_guide():
+        print("[!] Could not open Guide. Aborting travel to Henesys.")
+        return
 
     time.sleep(0.3)
     guide_henesys = utils.multi_match(config.capture.frame,
@@ -50,36 +38,17 @@ def travel_henesys():
 
 def travel_to_bookmark():
     print("Traveling to bookmark...")
-    retries = 5
-    menu_icon = utils.multi_match(config.capture.frame,
-                                        MENU_ICON,
-                                        threshold=0.8)
-    while not menu_icon and retries > 0:
-        menu_icon = utils.multi_match(config.capture.frame,
-                                MENU_ICON,
-                                threshold=0.9)
-        time.sleep(0.5)
-        retries -= 1
-    menu_icon_pos = min(menu_icon, key=lambda p: p[0])
-    target = (
-        round(menu_icon_pos[0] + config.capture.window['left']),
-        round(menu_icon_pos[1] + config.capture.window['top'])
-    )
-    interception.move_to(target)
 
-    menu_adventure_header = None
-    while not menu_adventure_header:
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.6)
-        menu_adventure_header = utils.multi_match(config.capture.frame,
-                                MENU_ADVENTURE_HEADER,
-                                threshold=0.8)
-        time.sleep(0.6)
-    menu_adventure_position = min(menu_adventure_header, key=lambda p: p[0])
-    target = (
-        round(menu_adventure_position[0] + config.capture.window['left']),
-        round(menu_adventure_position[1] + config.capture.window['top'] + 150)
+    # Open game menu and find Adventure column header
+    pos = game_menu.open_and_get_position(
+        MENU_ADVENTURE_HEADER, label="Adventure"
     )
+    if pos is None:
+        print("[!] Could not find Adventure header. Aborting travel.")
+        return
+
+    # Click World Map (approximately 150px below Adventure header)
+    target = (pos[0], pos[1] + 150)
     operational_click(target, button='left')
     time.sleep(0.5)
     

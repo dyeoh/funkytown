@@ -4,14 +4,13 @@ import interception
 
 from src.common.vkeys import operational_click, operational_press
 from src.common import config, utils
+from src.gui.windows.game_menu_window import game_menu_window as game_menu
 
 SCHEDULER_ICON = cv2.imread('assets/scheduler_icon.png', 0)
 SCHEDULER_HEADER = cv2.imread('assets/scheduler_header.png', 0)
 SCHEDULER_TEXT = cv2.imread('assets/scheduler_text.png', 0)
-MENU_DAILY_GIFT = cv2.imread('assets/menu_daily_gift.png', 0)
 DAILY_GIFT_CLAIM = cv2.imread('assets/daily_gift_claim.png', 0)
 OK_BUTTON = cv2.imread('assets/ok_button.png', 0)
-MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 UNION_RECEIVE_COINS = cv2.imread('assets/union_receive_coins.png', 0)
 END_CHAT = cv2.imread('assets/end_chat.png', 0)
 MAPLE_ADMIN = cv2.imread('assets/maple_admin.png', 0)
@@ -115,20 +114,9 @@ def complete_dailies():
     
     time.sleep(1)
 
-    menu_daily_gift = None
-    while not menu_daily_gift:
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.6)
-        menu_daily_gift = utils.multi_match(config.capture.frame,
-                                MENU_DAILY_GIFT,
-                                threshold=0.9)
-        time.sleep(0.6)
-    menu_daily_gift_pos = min(menu_daily_gift, key=lambda p: p[0])
-    target = (
-        round(menu_daily_gift_pos[0] + config.capture.window['left']),
-        round(menu_daily_gift_pos[1] + config.capture.window['top'])
-    )
-    operational_click(target, button='left')
+    if not game_menu.click_daily_gift():
+        print("\n[!] Could not open Daily Gift. Skipping.")
+        return
 
     time.sleep(1)
 
@@ -207,20 +195,9 @@ def toggle_scheduler():
 
 def collect_union_coins():
     print("\n[~] Collecting union coins...")
-    menu_character_header = None
-    while not menu_character_header:
-        operational_press('esc', 1, down_time=0.5)
-        time.sleep(0.6)
-        menu_character_header = utils.multi_match(config.capture.frame,
-                                MENU_CHARACTER_HEADER,
-                                threshold=0.8)
-        time.sleep(0.6)
-    menu_character_position = min(menu_character_header, key=lambda p: p[0])
-    target = (
-        round(menu_character_position[0] + config.capture.window['left']),
-        round(menu_character_position[1] + config.capture.window['top'] + 125)
-    )
-    operational_click(target, button='left')
+    if not game_menu.click_maple_union():
+        print("\n[!] Could not open Maple Union. Skipping.")
+        return
     time.sleep(0.3)
 
     union_receive_coins = None

@@ -6,9 +6,8 @@ import time
 from src.modules.enter_pin import enter_pin
 from src.common import config, utils
 from src.common.vkeys import operational_click, operational_press
+from src.gui.windows.game_menu_window import game_menu_window as game_menu
 
-MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
-MENU_CHANGE_CHARACTER = cv2.imread('assets/menu_change_character.png', 0)
 CHARACTER_SWITCH_HEADER = cv2.imread('assets/character_switch_header.png', 0)
 PASSWORD_HEADER = cv2.imread('assets/password_header.png', 0)
 YES_BUTTON = cv2.imread('assets/yes_button.png', 0)
@@ -19,33 +18,10 @@ def _perform_swap(next_preset):
     config.gui.view.status._load_preset(next_preset)
     time.sleep(1)
 
-    menu_icon = utils.multi_match(config.capture.frame,
-                                        MENU_ICON,
-                                        threshold=0.8)
-    while not menu_icon:
-        menu_icon = utils.multi_match(config.capture.frame,
-                                MENU_ICON,
-                                threshold=0.9)
-        time.sleep(0.5)
-    menu_icon_pos = min(menu_icon, key=lambda p: p[0])
-    target = (
-        round(menu_icon_pos[0] + config.capture.window['left']),
-        round(menu_icon_pos[1] + config.capture.window['top'])
-    )
-    operational_click(target, button='left')
-
-    change_char = None
-    while not change_char:
-        change_char = utils.multi_match(config.capture.frame,
-                                MENU_CHANGE_CHARACTER,
-                                threshold=0.9)
-        time.sleep(0.5)
-    change_char_pos = min(change_char, key=lambda p: p[0])
-    target = (
-        round(change_char_pos[0] + config.capture.window['left']),
-        round(change_char_pos[1] + config.capture.window['top'])
-    )
-    operational_click(target, button='left')
+    # Open game menu and click Change Character
+    if not game_menu.click_change_character():
+        print("[!] Could not click Change Character. Aborting swap.")
+        return
 
     character_switch_header = None
     while not character_switch_header:
