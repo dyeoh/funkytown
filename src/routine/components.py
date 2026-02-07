@@ -8,6 +8,7 @@ from src.common.bot_state import BotState
 from src.common.vkeys import (
     key_down, key_up, press,
     hold_mobbing_key, release_mobbing_key,
+    release_all_mobbing_keys, restore_all_mobbing_keys,
 )
 from src.common.timing import timing, adaptive_sleep
 from src.common.action_types import ActionType, ACTION_TIMING
@@ -769,6 +770,9 @@ class Adjust(Command):
         """
         self._release_direction()
         
+        # Release mobbing keys so character can rope jump
+        release_all_mobbing_keys()
+        
         last_pos = config.player_pos
         last_y = last_pos[1]
         self._log(f"  Move {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}")
@@ -802,6 +806,9 @@ class Adjust(Command):
                 threshold=self._POST_VERTICAL_THRESHOLD,
                 required_stable=3,
             )
+        
+        # Restore mobbing keys after vertical movement completes
+        restore_all_mobbing_keys()
         
         new_y = config.player_pos[1]
         self._log(f"    → {new_y:.4f}")
