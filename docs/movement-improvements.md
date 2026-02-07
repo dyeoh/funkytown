@@ -37,6 +37,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 20. [Rope Accuracy & Step Stabilization](#20-rope-accuracy--step-stabilization)
 21. [X Oscillation Dead-Band & Reversal Reset](#21-x-oscillation-dead-band--reversal-reset)
 22. [Stabilisation Timing Hardening](#22-stabilisation-timing-hardening)
+23. [Post-Settle Verification](#23-post-settle-verification)
 
 ---
 
@@ -1834,6 +1835,51 @@ VM threshold: `timing.multiplier >= 2.5` triggers the 4-read requirement.
 
 ---
 
+## 23. Post-Settle Verification
+
+### Problem
+
+After rope, ~36% of adjusts to the upper-middle platform (Y=0.135) fail, ending at Y=0.118 or Y=0.122. The character overshoots the rope slightly past 0.135 and enters a rope-disconnect float phase. During this float, Y position appears stable (changes <0.002) for 200ms+ at an intermediate position. `_wait_for_y_stable` detects 4 consecutive stable polls and exits, but the character hasn't actually reached the 0.135 platform. It settles to 0.135 naturally ~100-200ms later.
+
+### Root Cause
+
+The `_wait_for_y_stable` observation window (4 × 50ms = 200ms) fits entirely within the rope-disconnect float phase for longer floats. The float phase can produce 200ms+ of apparent Y stability at an intermediate position (e.g., 0.118) before the character resumes settling to the actual platform. The subsequent 150ms adaptive_sleep sometimes catches the settling, but not always — the float can outlast the combined 350ms window.
+
+### Solution
+
+Add a post-settle verification step in `_do_vertical_move()`: after `_wait_for_y_stable` returns stable, wait one additional check window (~100ms) and re-read the Y position. If it has changed beyond the threshold, the initial stabilization was false-positive — run a secondary, shorter stabilization wait.
+
+### Implementation
+
+In `_do_vertical_move()` after the primary `_wait_for_y_stable` call:
+
+```python
+# Post-settle verification: catch rope-disconnect float false-stable
+pre_verify_y = config.player_pos[1]
+time.sleep(post_vertical_poll * 2)  # ~100ms
+post_verify_y = config.player_pos[1]
+if abs(post_verify_y - pre_verify_y) > self._POST_VERTICAL_THRESHOLD:
+    self._wait_for_y_stable(
+        max_checks=10,
+        poll_interval=post_vertical_poll,
+        threshold=self._POST_VERTICAL_THRESHOLD,
+        required_stable=3,
+    )
+```
+
+### Timing Cost
+
+| Case | Additional Time | Total Post-Vertical |
+|------|----------------|-------------------| 
+| Normal (position stable) | +100ms verification | ~450ms |
+| False-stable detected | +100ms verify + ~300ms secondary wait | ~750ms |
+
+### Files Changed
+
+- `src/routine/components.py` — added post-settle verification in `_do_vertical_move()`
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1863,3 +1909,4 @@ These improvements result in:
 - **X oscillation fix** — dead-band at minimap pixel resolution, reversal tracking reset after rope
 - **Stabilisation hardening** — increased required_stable reads at all transition points, dynamic scaling for VMs, prevents premature actions after rope/flash jump- **Y oscillation fix** — detects vertical oscillation between platforms when target is unreachable from current position; accepts with relaxed tolerance (1.5×) after first overshoot, unconditionally after second
 - **Single-press jump-down** — reduced `_move_down` from 3 presses to 1 across all command books; prevents dropping through intermediate platforms when a second JUMP fires while briefly landing on a platform between current and target
+- **Post-settle verification** — extra 100ms check after rope stabilization catches false-stable during rope-disconnect float; secondary wait triggers only when position is still settling

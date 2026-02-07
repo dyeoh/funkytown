@@ -435,8 +435,10 @@ class Adjust(Command):
         """
         Execute vertical movement (up/down) and wait for stabilization.
         
-        Uses increased required_stable (3, or 4 on VMs) to outlast rope-disconnect
+        Uses required_stable (4, or 5 on VMs) to outlast rope-disconnect
         float phases where Y appears stable mid-air for 2-4 frames.
+        Includes a post-settle verification step to catch false-stable at
+        intermediate positions during longer float phases.
         
         Returns:
             (moved_correct_direction, new_d_y): Whether movement was in the
@@ -463,6 +465,20 @@ class Adjust(Command):
             threshold=self._POST_VERTICAL_THRESHOLD,
             required_stable=post_vertical_stable,
         )
+        
+        # Post-settle verification: rope-disconnect float can produce 200ms+ of
+        # apparent Y stability at an intermediate position before the character
+        # finishes settling to the actual platform. One extra check catches this.
+        pre_verify_y = config.player_pos[1]
+        time.sleep(post_vertical_poll * 2)
+        post_verify_y = config.player_pos[1]
+        if abs(post_verify_y - pre_verify_y) > self._POST_VERTICAL_THRESHOLD:
+            self._wait_for_y_stable(
+                max_checks=10,
+                poll_interval=post_vertical_poll,
+                threshold=self._POST_VERTICAL_THRESHOLD,
+                required_stable=3,
+            )
         
         new_y = config.player_pos[1]
         self._log(f"    → {new_y:.4f}")
