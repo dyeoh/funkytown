@@ -69,4 +69,4 @@ class BotStateManager:
     
     def is_active(self) -> bool:
         """Check if bot is in any active state (not idle)."""
-        return self._state in (BotState.ENABLED, BotState.ARDENT)
+        return self._state in (BotState.ENABLED, BotState.ARDENT, BotState.CASH_SHOP)

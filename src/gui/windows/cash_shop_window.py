@@ -526,13 +526,21 @@ class CashShopWindow(WindowInterface):
         interception.left_click(1)
         time.sleep(_SERVER_DELAY)
 
-        # Select items in the inventory grid
+        # Select items in the inventory grid (4-column layout)
         twin_coupons = self._get_twin_coupons()
         total_items = twin_coupons + 3  # twin coupons + 3 pets
+        grid_width = 4
+        col_spacing = 45
+        row_spacing = 45
+        base_x = target[0]
+        base_y = target[1] + 120
 
         for i in range(total_items):
-            item_pos = (target[0] + (i * 45), target[1] + 120)
-            interception.move_to(item_pos[0], item_pos[1])
+            row = i // grid_width
+            col = i % grid_width
+            x_pos = base_x + (col * col_spacing)
+            y_pos = base_y + (row * row_spacing)
+            interception.move_to(x_pos, y_pos)
             time.sleep(0.2)
             interception.left_click(1)
             time.sleep(_CLICK_DELAY)
@@ -586,13 +594,21 @@ class CashShopWindow(WindowInterface):
         interception.left_click(1)
         time.sleep(_SERVER_DELAY)
 
-        # Select items in the storage grid
+        # Select items in the storage grid (4-column layout)
         twin_coupons = self._get_twin_coupons()
         total_items = twin_coupons + 3
+        grid_width = 4
+        col_spacing = 50
+        row_spacing = 50
+        base_x = target[0] - 15
+        base_y = target[1] + 125
 
         for i in range(total_items):
-            item_pos = (target[0] - 15 + (i * 50), target[1] + 125)
-            interception.move_to(item_pos[0], item_pos[1])
+            row = i // grid_width
+            col = i % grid_width
+            x_pos = base_x + (col * col_spacing)
+            y_pos = base_y + (row * row_spacing)
+            interception.move_to(x_pos, y_pos)
             time.sleep(0.2)
             interception.left_click(1)
             time.sleep(_CLICK_DELAY)
