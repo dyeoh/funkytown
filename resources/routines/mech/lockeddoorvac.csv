@@ -20,9 +20,9 @@
 *, x=0.435, y=0.135, frequency=1, skip=False, adjust=False
     SolJanus
     Walk, direction=left, duration=0.25
-*, x=0.409, y=0.135, frequency=1, skip=False, adjust=True
+*, x=0.420, y=0.135, frequency=1, skip=False, adjust=True
     JumpSplashF, direction=left
-*, x=0.274, y=0.135, frequency=1, skip=False, adjust=False
+*, x=0.274, y=0.135, frequency=1, skip=False, adjust=True
     SolJanus
     JumpDown
 *, x=0.274, y=0.190, frequency=1, skip=False, adjust=False

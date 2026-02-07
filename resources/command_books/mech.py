@@ -409,11 +409,11 @@ class PressUp(Command):
 
 
 class JumpDown(Command):
-    """Uses 'Up' once."""
+    """Drops through the current platform."""
 
     def main(self):
         key_down('down')
-        time.sleep(utils.rand_float(0.15, 0.25))
+        time.sleep(utils.rand_float(0.20, 0.30))
         press(Key.JUMP, 1, down_time=t.key_hold(0.4))
         key_up('down')
         time.sleep(utils.rand_float(0.3, 0.5))
