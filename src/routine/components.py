@@ -698,9 +698,30 @@ class Adjust(Command):
                     # If we've tried Y recovery too many times, accept current position and continue
                     if y_recovery_attempts > _MAX_Y_RECOVERY_ATTEMPTS:
                         self._log(f"  ⚠ Y recovery limit reached ({y_recovery_attempts} attempts), accepting current Y")
-                        y_settled = True
+                        remaining_y_error = abs(self.target[1] - config.player_pos[1])
+                        if remaining_y_error <= self._PLATFORM_Y_TOLERANCE:
+                            # Y is close enough to target — truly settled
+                            y_settled = True
+                        else:
+                            # Y is still far from target — recovery failed because we're at wrong X
+                            # Don't permanently mark settled; allow Priority 3 to retry rope
+                            # after X is corrected on the current platform
+                            self._log(f"  → Y error still large ({remaining_y_error:.4f}), will retry rope after X correction")
+                            y_settled = False
                         edge_fall_direction = None
                         edge_hits = 0
+                        y_recovery_attempts = 0  # Reset so future recovery attempts are possible
+                        continue
+                    
+                    # If we need to go UP (rope) but we're far from target X,
+                    # skip the rope — it will likely fail because there's no
+                    # platform above at the current X position.
+                    # Instead, let Priority 2 walk to target X first, then rope.
+                    if d_y < 0 and abs(d_x) > settings.adjust_tolerance * 4:
+                        self._log(f"  ⊘ Too far from target X ({abs(d_x):.4f}) to rope, walking to target X first")
+                        edge_fall_direction = None  # Clear so X walk isn't blocked
+                        edge_hits = 0
+                        y_recovery_attempts = 0
                         continue
                     
                     self._log(f"  ↻ Y recovery needed (fell {edge_fall_direction}, d_y={d_y:.4f})")

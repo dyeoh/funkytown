@@ -33,6 +33,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 16. [Precision Walking & Overshoot Prevention](#16-precision-walking--overshoot-prevention)
 17. [Flash Jump Braking & Rope Cancel Fix](#17-flash-jump-braking--rope-cancel-fix)
 18. [VM Performance Profile](#18-vm-performance-profile)
+19. [Y Recovery Rope Position Fix](#19-y-recovery-rope-position-fix)
 
 ---
 
@@ -83,6 +84,86 @@ The Adjust class now scales key parameters based on timing profile:
 | Re-tap attempts | 1 | 2 | More retries before giving up |
 | Y recovery attempts | 2 | 3 | More platform recovery attempts |
 | Input registration delay | 50ms | 175ms | Wait for key press to register |
+
+---
+
+## 19. Y Recovery Rope Position Fix
+
+### Problem
+
+When Adjust targets a position on an upper platform (e.g., target `(0.713, 0.135)` from `(0.722, 0.236)`), the sequence can fail:
+
+1. **Priority 2 (X walk)** fires first because X needs adjustment
+2. Walking toward target X hits a **platform edge** → character falls to lower platform
+3. After falling, character drifts to wrong X position (e.g., X=0.806)
+4. **Y recovery** triggers and attempts rope from the wrong X
+5. **Rope fails** — no upper platform exists above X=0.806
+6. After max recovery attempts, `y_settled = True` is set permanently
+7. X walk succeeds (reaches target X on lower platform)
+8. **Bug:** `y_settled = True` blocks Priority 3 from firing → character never ropes up
+
+Log signature of this failure:
+```
+↻ Y recovery needed (fell left, d_y=-0.1139)
+Move ↑: 0.2489
+  → 0.2489          ← Rope didn't move (no platform above at current X)
+⚠ Y recovery limit reached (3 attempts), accepting current Y
+...
+[Adjust] ✗ Final: (0.713, 0.249), Error: 0.1139
+```
+
+### Root Cause
+
+Two issues in `Adjust.main()` (Priority 1 / Y recovery):
+
+1. **Futile rope attempts**: Y recovery always tries rope immediately, even when the character has drifted far from target X where no upper platform exists
+2. **Permanent `y_settled`**: When recovery fails after max attempts, `y_settled = True` is set unconditionally, permanently blocking all future Y adjustment — even after X is corrected
+
+### Solution
+
+**Fix 1 — Skip rope when too far from target X:**
+Before attempting rope in Y recovery, check if `abs(d_x) > 4× adjust_tolerance`. If so, clear edge state and let Priority 2 handle X correction first. This avoids wasting 2–3 steps on futile rope attempts.
+
+**Fix 2 — Conditional `y_settled` on recovery failure:**
+When recovery attempts are exhausted, only set `y_settled = True` if Y error is within `_PLATFORM_Y_TOLERANCE` (0.025). If Y error is still large, keep `y_settled = False` and clear edge state so the loop flows: X walk → Priority 3 rope from correct X.
+
+### Implementation
+
+File: `src/routine/components.py`, `Adjust.main()` Priority 1 block:
+
+```python
+# Fix 2: Conditional y_settled on recovery limit
+if y_recovery_attempts > _MAX_Y_RECOVERY_ATTEMPTS:
+    remaining_y_error = abs(self.target[1] - config.player_pos[1])
+    if remaining_y_error <= self._PLATFORM_Y_TOLERANCE:
+        y_settled = True   # Close enough — truly settled
+    else:
+        y_settled = False  # Still far — retry after X correction
+    edge_fall_direction = None
+    edge_hits = 0
+    y_recovery_attempts = 0
+    continue
+
+# Fix 1: Skip rope from wrong X position
+if d_y < 0 and abs(d_x) > settings.adjust_tolerance * 4:
+    edge_fall_direction = None
+    edge_hits = 0
+    y_recovery_attempts = 0
+    continue
+```
+
+### Expected Behavior After Fix
+
+```
+Step 1: walk left → edge detected, falls to Y=0.249
+Step 2: Y recovery needed, but X error 0.093 > 4×tolerance
+  ⊘ Too far from target X, walking to target X first
+Step 3: walk left on lower platform → X=0.755
+Step 4: walk left → X=0.713
+Step 5: X within tolerance, Y not settled → Priority 3: rope ↑
+  Move ↑: 0.249 → 0.135  ← rope succeeds from correct X
+[Adjust] ✓ Final: (0.713, 0.135)
+```
 
 ---
 
@@ -1613,4 +1694,5 @@ These improvements result in:
 - **Precision walking** — immediate key release prevents overshoot, correction walks allowed
 - **Flash jump braking** — holds opposite direction mid-air to prevent sliding off platform edges
 - **Safe rope cancellation** — uses rope key instead of jump to avoid triggering flash jump
+- **Y recovery rope position fix** — skips futile rope from wrong X position, retries after X correction
 
