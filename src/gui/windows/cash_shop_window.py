@@ -36,7 +36,6 @@ from src.gui.windows import (
     DetectionResult,
     CursorSafety,
 )
-from src.modules.notifier import is_black_screen, wait_black_screen
 
 
 # ---------------------------------------------------------------------------
@@ -621,6 +620,9 @@ class CashShopWindow(WindowInterface):
         Sequence: game world → black screen → cash shop loaded.
         Confirms cash shop is loaded by detecting the Cash Storage tab.
         """
+        # Lazy import to avoid circular dependency (notifier imports cash_shop_window)
+        from src.modules.notifier import is_black_screen, wait_black_screen
+
         start = time.time()
 
         # Phase 1: Wait for black screen to appear (transition starting)
@@ -662,6 +664,9 @@ class CashShopWindow(WindowInterface):
         Confirms return by detecting the menu icon or by the
         cash shop elements disappearing.
         """
+        # Lazy import to avoid circular dependency (notifier imports cash_shop_window)
+        from src.modules.notifier import is_black_screen, wait_black_screen
+
         start = time.time()
 
         # Phase 1: Wait for black screen (transition starting)
