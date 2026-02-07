@@ -81,8 +81,7 @@ class DeviceCalibrationPopup:
         on_complete: Callback when calibration finishes (detected or skipped)
     """
 
-    POPUP_WIDTH = 420
-    POPUP_HEIGHT = 320
+    POPUP_MIN_WIDTH = 420
     POLL_MS = 500
     ANIM_MS = 400
     SUCCESS_DELAY_MS = 1500
@@ -101,6 +100,7 @@ class DeviceCalibrationPopup:
         self._anim_frame = 0
         self._anim_id = None
         self._closed = False
+        self._shown = False
 
         self._build_popup()
 
@@ -167,12 +167,7 @@ class DeviceCalibrationPopup:
         )
         self._skip_btn.pack()
 
-        # Position centered on parent and show
-        self._popup.update_idletasks()
-        x = self._root.winfo_rootx() + (self._root.winfo_width() - self.POPUP_WIDTH) // 2
-        y = self._root.winfo_rooty() + (self._root.winfo_height() - self.POPUP_HEIGHT) // 2
-        self._popup.geometry(f'{self.POPUP_WIDTH}x{self.POPUP_HEIGHT}+{x}+{y}')
-        self._popup.deiconify()
+        # Size/position set by _update_popup_geometry() after step content is built
 
         # Modal behavior
         self._popup.transient(self._root)
@@ -188,6 +183,26 @@ class DeviceCalibrationPopup:
         x = self._popup.winfo_x() + event.x - self._drag_x
         y = self._popup.winfo_y() + event.y - self._drag_y
         self._popup.geometry(f'+{x}+{y}')
+
+    def _update_popup_geometry(self):
+        """Auto-size popup to fit content and center on parent window."""
+        self._popup.update_idletasks()
+        width = max(self.POPUP_MIN_WIDTH, self._popup.winfo_reqwidth())
+        height = self._popup.winfo_reqheight()
+        parent_x = self._root.winfo_rootx()
+        parent_y = self._root.winfo_rooty()
+        parent_w = self._root.winfo_width()
+        parent_h = self._root.winfo_height()
+        x = parent_x + (parent_w - width) // 2
+        y = parent_y + (parent_h - height) // 2
+        screen_w = self._popup.winfo_screenwidth()
+        screen_h = self._popup.winfo_screenheight()
+        x = max(0, min(x, screen_w - width))
+        y = max(0, min(y, screen_h - height))
+        self._popup.geometry(f'{width}x{height}+{x}+{y}')
+        if not self._shown:
+            self._popup.deiconify()
+            self._shown = True
 
     def _clear_content(self):
         """Clear the content area for a new step."""
@@ -246,6 +261,7 @@ class DeviceCalibrationPopup:
             font=Theme.FONTS['small']
         ).pack(side='left')
 
+        self._update_popup_geometry()
         self._start_animation()
         self._start_detection(device_type)
 
@@ -315,6 +331,8 @@ class DeviceCalibrationPopup:
             font=Theme.FONTS['default']
         ).pack()
 
+        self._update_popup_geometry()
+
         # Auto-close after delay
         self._popup.after(self.SUCCESS_DELAY_MS, self._close)
 
@@ -326,8 +344,9 @@ class DeviceCalibrationPopup:
             bg=Theme.COLORS['bg'],
             fg=Theme.COLORS['error'],
             font=Theme.FONTS['default'],
-            wraplength=350
+            wraplength=self.POPUP_MIN_WIDTH - 70
         ).pack(pady=20)
+        self._update_popup_geometry()
 
     # ---- Animation ----
 

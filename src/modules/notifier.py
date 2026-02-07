@@ -24,6 +24,7 @@ import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
 from src.gui.windows import ardent_window as ardent_win
+from src.gui.windows import cash_shop_window as cash_shop_win
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -195,10 +196,10 @@ class Notifier(Configurable):
                     time.sleep(5)
                     #Store pets and meso
                     store_meso()
-                    Listener.store_pets()
+                    cash_shop_win.store_pets()
                     #Swap to first character
                     swap_to_first()
-                    Listener.retrieve_pets()
+                    cash_shop_win.retrieve_pets()
                     start_dailies()
                     travel_to_bookmark()
                     time.sleep(1.5)
@@ -222,12 +223,12 @@ class Notifier(Configurable):
                         time.sleep(5)
                         swap_char = auto_settings.swap_char.get()
                         if swap_char:
-                            Listener.store_pets()
+                            cash_shop_win.store_pets()
                             complete_dailies()
                             collect_union_coins()
                             store_meso()
                             swap_character()
-                            Listener.retrieve_pets()
+                            cash_shop_win.retrieve_pets()
                             start_dailies()
                             travel_to_bookmark()
                             time.sleep(1.5)

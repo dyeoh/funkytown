@@ -9,6 +9,7 @@ class BotState(Enum):
     IDLE = "Idle"
     ENABLED = "Enabled"
     ARDENT = "Ardent"
+    CASH_SHOP = "Cash Shop"
     BLACK_SCREEN = "Black Screen"
     REVIVING = "Reviving"
     CHANGING_CHANNELS = "Changing Channels"
@@ -57,11 +58,11 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        if self._state in (BotState.ARDENT, BotState.REVIVING, BotState.CHANGING_CHANNELS):
+        if self._state in (BotState.ARDENT, BotState.CASH_SHOP, BotState.REVIVING, BotState.CHANGING_CHANNELS):
             return False
         # Grace period after leaving certain states to avoid false triggers
-        # (e.g., lingering dark frames after ardent teleport or revival)
-        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.CHANGING_CHANNELS):
+        # (e.g., lingering dark frames after ardent teleport, cash shop exit, or revival)
+        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.CASH_SHOP, BotState.CHANGING_CHANNELS):
             if time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD:
                 return False
         return True
