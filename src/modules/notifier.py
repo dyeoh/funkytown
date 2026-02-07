@@ -145,11 +145,9 @@ class Notifier(Configurable):
                 # Uses is_black_screen helper with stricter threshold for detection
                 if config.state_manager.should_check_black_screen():
                     if is_black_screen(frame, threshold=self.room_change_threshold):
-                        config.state_manager.set_state(BotState.TRANSITIONING)
                         print("Black screen detected.")
                         if not wait_black_screen(timeout=30):
                             print("[!] Black screen wait timed out, resuming anyway")
-                            config.state_manager.set_state(BotState.ENABLED)
                             continue
                         print("Black screen ended.")
 
