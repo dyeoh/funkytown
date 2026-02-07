@@ -47,7 +47,7 @@ jobs:
           # This prevents failures when a merge overwrites the CI's bump commit
           LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
           if [ -n "$LATEST_TAG" ]; then
-            CURRENT_VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+            CURRENT_VERSION=$(grep -m1 '^version' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
             echo "Latest tag: $LATEST_TAG, pyproject.toml version: $CURRENT_VERSION"
             if [ "$LATEST_TAG" != "$CURRENT_VERSION" ]; then
               echo "⚠ Version mismatch detected! Updating pyproject.toml from $CURRENT_VERSION to $LATEST_TAG"
