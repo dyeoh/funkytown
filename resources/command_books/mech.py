@@ -210,12 +210,16 @@ class RockAndShopTopAdjust(Command):
             print(f"[RnS-Top] After drop: ({pos[0]:.3f}, {pos[1]:.3f})")
             Dash('left').main()
             time.sleep(utils.rand_float(0.3, 0.5))
+            pos = config.player_pos
+            print(f"[RnS-Top] After dash-L: ({pos[0]:.3f}, {pos[1]:.3f})")
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.3, 0.5))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
+            pos = config.player_pos
+            print(f"[RnS-Top] After dash-RR: ({pos[0]:.3f}, {pos[1]:.3f})")
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 
@@ -250,12 +254,16 @@ class RockAndShopDoubleTopAdjust(Command):
             print(f"[RnS-DblTop] After drop 2: ({pos[0]:.3f}, {pos[1]:.3f})")
             Dash('left').main()
             time.sleep(utils.rand_float(0.3, 0.5))
+            pos = config.player_pos
+            print(f"[RnS-DblTop] After dash-L: ({pos[0]:.3f}, {pos[1]:.3f})")
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.4, 0.6))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
             Dash('right').main()
             time.sleep(utils.rand_float(0.3, 0.5))
+            pos = config.player_pos
+            print(f"[RnS-DblTop] After dash-RR: ({pos[0]:.3f}, {pos[1]:.3f})")
             press(Key.ROCK_N_SHOCK, 2, down_time=t.skill_delay())
             self.cd_time = now
 

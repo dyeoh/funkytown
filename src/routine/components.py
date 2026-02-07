@@ -216,7 +216,7 @@ class Command(Component):
     id = 'Command Superclass'
 
     # Brief settle before each command to ensure character is grounded/stable
-    _PRE_COMMAND_SETTLE = 0.05
+    _PRE_COMMAND_SETTLE = 0.015
 
     def __init__(self, *args):
         super().__init__(*args)
