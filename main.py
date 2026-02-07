@@ -5,7 +5,17 @@ import os
 import sys
 import time
 import ctypes
+import atexit
 from typing import List, Tuple
+
+# Set high-resolution timer on Windows (1ms granularity instead of default ~15ms).
+# This makes all time.sleep() calls accurate, which is critical for:
+# - 5ms walk poll intervals (were rounding up to 15ms)
+# - 10/25ms probe timings (were unpredictable)
+# - All movement timing across the entire codebase
+if sys.platform == 'win32':
+    ctypes.windll.winmm.timeBeginPeriod(1)
+    atexit.register(ctypes.windll.winmm.timeEndPeriod, 1)
 
 # Hide console window on Windows (logs will show in GUI)
 if sys.platform == 'win32':

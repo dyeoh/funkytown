@@ -748,13 +748,19 @@ class Adjust(Command):
                 # Check if Y needs adjustment (used to determine X strictness)
                 y_needs_adjust = abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled
                 
-                # X adjustment threshold: use standard tolerance
-                # The minimap has discrete pixel positions (~0.0042 apart). Demanding better
-                # than one pixel (via stricter threshold) causes oscillation because the
-                # velocity predictor can't stop within one pixel at micro-distances.
-                # Accept within tolerance and let post-rope correction handle any X displacement.
+                # X adjustment threshold with quantization-aware dead-band.
+                # The minimap has discrete pixel positions (~0.0042 apart). At sub-pixel
+                # distances, walking will overshoot because the velocity predictor cannot
+                # control movement below the position quantum. If error is within 1.5 pixels
+                # (0.0063), the character is already on the nearest achievable pixel —
+                # further correction will only oscillate.
+                PIXEL_QUANTUM = 0.0042  # ~1/238 minimap pixels
                 x_threshold = settings.adjust_tolerance
-                x_needs_adjust = abs(d_x) > x_threshold
+                if abs(d_x) < PIXEL_QUANTUM * 1.5:
+                    # Dead-band: within 1.5 pixels of target — best achievable position
+                    x_needs_adjust = False
+                else:
+                    x_needs_adjust = abs(d_x) > x_threshold
                 x_direction = 'left' if d_x < 0 else 'right'
                 
                 # After falling off an edge, we need to recover Y before trying same direction again
