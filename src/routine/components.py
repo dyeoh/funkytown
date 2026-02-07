@@ -415,9 +415,16 @@ class Adjust(Command):
             key_up(self._held_direction)
             self._held_direction = None
 
+    # Post-vertical stabilisation: outlast rope-disconnect float phase
+    _POST_VERTICAL_MAX_CHECKS = 15
+    _POST_VERTICAL_THRESHOLD = 0.002
+
     def _do_vertical_move(self, d_y):
         """
         Execute vertical movement (up/down) and wait for stabilization.
+        
+        Uses increased required_stable (3, or 4 on VMs) to outlast rope-disconnect
+        float phases where Y appears stable mid-air for 2-4 frames.
         
         Returns:
             (moved_correct_direction, new_d_y): Whether movement was in the
@@ -432,11 +439,18 @@ class Adjust(Command):
         if d_y < 0:
             self._move_up(target_y=self.target[1])
             self._wait_for_position_update(last_pos)
-            self._wait_for_y_stable()
         else:
             self._move_down()
             self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
-            self._wait_for_y_stable()
+        
+        post_vertical_stable = 3 if timing.multiplier < 2.5 else 4
+        post_vertical_poll = max(0.05, timing.get('position_update') * 1.5)
+        self._wait_for_y_stable(
+            max_checks=self._POST_VERTICAL_MAX_CHECKS,
+            poll_interval=post_vertical_poll,
+            threshold=self._POST_VERTICAL_THRESHOLD,
+            required_stable=post_vertical_stable,
+        )
         
         new_y = config.player_pos[1]
         self._log(f"    → {new_y:.4f}")
@@ -680,9 +694,9 @@ class Adjust(Command):
         self._held_direction = None
         
         # Wait for character to land/stabilize before reading position
-        # Prevents mid-air position reads from previous movement actions
-        # (e.g., flash jump attacks, moonlight slash leave character airborne)
-        self._wait_for_y_stable(max_checks=12, poll_interval=0.04, threshold=0.003, required_stable=3)
+        entry_stable = 3 if timing.multiplier < 2.5 else 4
+        entry_poll = max(0.04, timing.get('position_update') * 1.2)
+        self._wait_for_y_stable(max_checks=15, poll_interval=entry_poll, threshold=0.003, required_stable=entry_stable)
         
         # Track which direction caused edge falls (to avoid repeating same mistake)
         edge_fall_direction = None

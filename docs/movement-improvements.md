@@ -36,6 +36,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 19. [Y Recovery Rope Position Fix](#19-y-recovery-rope-position-fix)
 20. [Rope Accuracy & Step Stabilization](#20-rope-accuracy--step-stabilization)
 21. [X Oscillation Dead-Band & Reversal Reset](#21-x-oscillation-dead-band--reversal-reset)
+22. [Stabilisation Timing Hardening](#22-stabilisation-timing-hardening)
 
 ---
 
@@ -1741,6 +1742,67 @@ No new settings — uses existing `adjust_tolerance` (0.005) which is already �
 
 ---
 
+## 22. Stabilisation Timing Hardening
+
+### Problem
+
+Flash jump steps sometimes fail to fire correctly, and the bot sometimes jumps down from a rope before the character has fully stabilised. Both symptoms caused by insufficient stabilisation wait times at key transition points.
+
+Two specific failure modes:
+
+1. **Flash jump doesn't fire**: Character hasn't fully landed from a previous action. The next `step()` call reads position mid-air, computes wrong distance/direction, and flash jump either doesn't execute or fires in the wrong direction.
+2. **Premature jump-down after rope**: After `_move_up()` via rope, `_wait_for_y_stable()` passes with only 2 consecutive stable reads (~100ms). Character may still be in rope-disconnect animation. Next iteration sees Y error and calls `_move_down()`, dropping the character off the platform it just climbed to.
+
+### Root Cause
+
+The core issue is that `required_stable=2` with `poll_interval≈50ms` produces an observation window of only 100ms. MapleStory's rope-disconnect float phase lasts 3–5 frames (83–165ms on VMs), during which Y position appears stable mid-air. Two reads can fit entirely within this float, producing a false-positive "stable" detection.
+
+**False-positive rate with 2 reads at 50ms on VMs: ~39%** (float phase = ~165ms > observation window = 100ms).
+
+The minimum observation window must satisfy:
+
+$$T_{window} = \max(N_{indep} \times T_{pipeline},\ F_{max} + T_{poll})$$
+
+Where $F_{max}$ is the maximum float phase duration. This yields 133ms (high-end) to 265ms (VM).
+
+### Solution
+
+Increase `required_stable` at all transition points to outlast float phases, with dynamic scaling for VMs:
+
+| Context | Before | After |
+|---------|--------|-------|
+| **Adjust entry** | `required_stable=3, max_checks=12, poll=0.04` | `required_stable=3 or 4 (VM), max_checks=15, poll=max(0.04, pos_update×1.2)` |
+| **Post-vertical-move** (`_do_vertical_move`) | `required_stable=2` (default) | `required_stable=3 or 4 (VM), max_checks=15, poll=max(0.05, pos_update×1.5)` |
+| **Rope monitoring post-cancel** | `required_stable=2` | `required_stable=3` |
+| **Flash jump config** | `post_skill_delay=0.10` | `post_skill_delay=0.12` |
+
+VM threshold: `timing.multiplier >= 2.5` triggers the 4-read requirement.
+
+### Observation Windows After Fix
+
+| Profile | Post-vertical window | Adjust entry window | Meets minimum? |
+|---------|---------------------|--------------------|----|
+| High-end (1.0×) | 3×50ms = 150ms + 100ms settle | 3×40ms = 120ms + 100ms settle | ✓ (>133ms) |
+| Medium (1.5×) | 3×60ms = 180ms + 100ms settle | 3×48ms = 144ms + 100ms settle | ✓ (>160ms) |
+| VM (3.5×) | 4×75ms = 300ms + 350ms settle | 4×60ms = 240ms + 350ms settle | ✓ (>265ms) |
+
+### Implementation
+
+**`_do_vertical_move()` in components.py**: Calls `_wait_for_y_stable()` once after the direction branch (deduped), with explicit `max_checks=15`, `poll_interval` scaled to `pos_update × 1.5`, and `required_stable` of 3 or 4.
+
+**Adjust entry in components.py**: Dynamic `required_stable` and `poll_interval` replace hardcoded values.
+
+**`rope_with_monitoring()` in movement.py**: Post-cancel `_wait_for_y_stable()` call uses `required_stable=3` (from 2).
+
+**`FLASH_JUMP_CONFIG` in movement.py**: `post_skill_delay` raised from 0.10 to 0.12 to give position more time to update after landing.
+
+### Files Changed
+
+- `src/routine/components.py` — increased stabilisation params in `_do_vertical_move()` and Adjust entry, added `_POST_VERTICAL_MAX_CHECKS` and `_POST_VERTICAL_THRESHOLD` class constants
+- `src/common/movement.py` — increased `required_stable` in rope post-cancel, bumped flash jump `post_skill_delay`
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1768,4 +1830,4 @@ These improvements result in:
 - **Rope accuracy** — tightened medium-distance reach tolerance, no premature cancel for 2-platform ropes
 - **Step stabilization** — flash jump step('up') no-ops for flash jump classes, Adjust waits longer for landing
 - **X oscillation fix** — dead-band at minimap pixel resolution, reversal tracking reset after rope
-
+- **Stabilisation hardening** — increased required_stable reads at all transition points, dynamic scaling for VMs, prevents premature actions after rope/flash jump

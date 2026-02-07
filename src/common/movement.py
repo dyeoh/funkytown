@@ -111,7 +111,7 @@ FLASH_JUMP_CONFIG = MovementConfig(
     skill_distance=0.15,
     walk_threshold=0.75,             # Walk more often (up to 0.11 distance) to avoid edge overshoots
     direction_hold=0.035,
-    post_skill_delay=0.10,
+    post_skill_delay=0.12,           # Allow position to update after landing (100ms too short on VMs)
     flash_jump_presses=2,
     flash_jump_gap=0.0,              # No delay between presses by default
     stage_fright_enabled=True,
@@ -348,7 +348,7 @@ def rope_with_monitoring(
         
         if reached:
             press(cancel_key, 1, down_time=0.05)
-            _wait_for_y_stable(poll_interval, stopped_threshold, 2, 0.5, settle_time)
+            _wait_for_y_stable(poll_interval, stopped_threshold, 3, 0.5, settle_time)
             return True
         
         # Direction-aware movement check: only count movement in the CORRECT direction
