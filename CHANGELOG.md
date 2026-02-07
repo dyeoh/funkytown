@@ -1,3 +1,10 @@
+## 1.12.3 (2026-02-07)
+
+### Fix
+
+- **len**: release mobbing keys before skill casts\n\nAdded release_all_mobbing_keys/restore_all_mobbing_keys around\nArtfulBlade, ErdaShower, and SolJanus skill casts. Without this,\nPlum Blossom hold state was dropped when skills fired concurrently,\ncausing premature keydown cancellation.\n\nMatches WH's JaguarRush pattern for clean key sequencing."
+- **adjust**: add post-walk momentum settle and fix short rope tolerance\n\nAdded _wait_for_x_stable() to Adjust's finally block to prevent\ncharacter drift (~0.010) between Adjust completion and the next\ncommand. Polls X at ~5ms intervals until stable (2 consecutive\nchecks, max ~40ms).\n\nReduced rope_with_monitoring reach_tolerance for short distances\nfrom 0.8/0.4 to 0.25 multiplier. Previously, very short ropes\n(<0.08) cancelled after 20% travel — now requires ~75%, preventing\npremature cancel on platforms one apart.\n\nRelated-to: docs/movement-improvements.md §25"
+
 ## 1.12.2 (2026-02-07)
 
 ### Refactor
