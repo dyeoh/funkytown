@@ -23,8 +23,8 @@ import numpy as np
 import keyboard as kb
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
-from src.gui.windows import ardent_window as ardent_win
-from src.gui.windows import cash_shop_window as cash_shop_win
+from src.game.windows import ardent_window as ardent_win
+from src.game.windows import cash_shop_window as cash_shop_win
 from src.common.interfaces import Configurable
 
 # A rune's symbol on the minimap
@@ -144,7 +144,7 @@ class Notifier(Configurable):
                 # Uses is_black_screen helper with stricter threshold for detection
                 if config.state_manager.should_check_black_screen():
                     if is_black_screen(frame, threshold=self.room_change_threshold):
-                        config.state_manager.set_state(BotState.BLACK_SCREEN)
+                        config.state_manager.set_state(BotState.TRANSITIONING)
                         print("Black screen detected.")
                         if not wait_black_screen(timeout=30):
                             print("[!] Black screen wait timed out, resuming anyway")

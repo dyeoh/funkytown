@@ -13,9 +13,7 @@ Bottom bar quick actions:
     Cash Shop, Maple Auction, CH. Channel, Change Character,
     HotKey, Game Settings, Exit Game
 
-Restrictions:
-    - Only available while in the game world
-    - Cannot be accessed from Cash Shop or login screen states
+Valid states: IDLE, ENABLED, ARDENT (any in-game state)
 """
 
 import time
@@ -25,9 +23,8 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.gui.windows import (
+from src.game.windows import (
     WindowInterface,
-    GameContext,
     DetectionResult,
     CursorSafety,
 )
@@ -85,11 +82,11 @@ class GameMenuWindow(WindowInterface):
         click_guide(), click_daily_gift(), click_change_character(),
         click_maple_union()
 
-    State restrictions: Cannot be used while in Cash Shop state.
+    State restrictions: Only available in-game (IDLE, ENABLED, ARDENT).
     """
 
-    # Bot states where the game menu is NOT accessible
-    _BLOCKED_STATES = (BotState.CASH_SHOP,)
+    # Game menu is available in any in-game state
+    VALID_STATES = frozenset({BotState.IDLE, BotState.ENABLED, BotState.ARDENT})
 
     def __init__(self):
         super().__init__(name="GameMenu")
@@ -97,10 +94,6 @@ class GameMenuWindow(WindowInterface):
     # ------------------------------------------------------------------
     # WindowInterface ABC
     # ------------------------------------------------------------------
-
-    def get_valid_contexts(self):
-        """Menu is available in-game (town or hunting)."""
-        return [GameContext.IN_GAME_TOWN, GameContext.IN_GAME_HUNTING]
 
     def _detect_open(self) -> DetectionResult:
         """Detect the menu by looking for the Character column header."""
@@ -112,9 +105,6 @@ class GameMenuWindow(WindowInterface):
 
     def _do_open(self) -> bool:
         """Open the menu by clicking the hamburger icon in the quickslot bar."""
-        if self._is_blocked():
-            return False
-
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
 
@@ -159,7 +149,7 @@ class GameMenuWindow(WindowInterface):
         Returns:
             True if the menu is now open
         """
-        if self._is_blocked():
+        if not self._check_state():
             return False
 
         if self.is_open(use_cache=False):
@@ -196,7 +186,7 @@ class GameMenuWindow(WindowInterface):
         Returns:
             True if the template was found and clicked
         """
-        if self._is_blocked():
+        if not self._check_state():
             print(f"[{self.name}] Cannot open menu in current state")
             return False
 
@@ -241,7 +231,7 @@ class GameMenuWindow(WindowInterface):
         Returns:
             (x, y) screen position tuple, or None if not found
         """
-        if self._is_blocked():
+        if not self._check_state():
             return None
 
         for attempt in range(max_attempts):
@@ -308,18 +298,6 @@ class GameMenuWindow(WindowInterface):
             return False
         matches = utils.multi_match(frame, MENU_ICON, threshold=_TH_ICON)
         return bool(matches)
-
-    # ------------------------------------------------------------------
-    # Internal Helpers
-    # ------------------------------------------------------------------
-
-    def _is_blocked(self) -> bool:
-        """Check if the menu cannot be opened in the current state."""
-        state = config.state_manager.state
-        if state in self._BLOCKED_STATES:
-            print(f"[{self.name}] Menu not available in {state.value} state")
-            return True
-        return False
 
 
 # Singleton instance

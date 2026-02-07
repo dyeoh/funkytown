@@ -5,12 +5,11 @@ Ardent Window Implementation
 Window interface for the Ardentmill travel menu.
 Handles detection, opening, closing, and travel to/from Ardentmill.
 
-The Ardent window can only be opened while in-game (town or hunting).
-It provides quick travel to Ardentmill for crafting/profession activities.
+The Ardent window can only be opened while the bot is actively running
+(ENABLED or ARDENT states).
 """
 
 import time
-from typing import List
 
 from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
@@ -18,10 +17,8 @@ from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
-from src.gui.windows import (
-    WindowInterface, 
-    WindowState, 
-    GameContext, 
+from src.game.windows import (
+    WindowInterface,
     DetectionResult,
     CursorSafety
 )
@@ -57,7 +54,10 @@ class ArdentWindow(WindowInterface, Configurable):
         # Full travel sequence
         ardent.visit_ardent()  # Opens, travels, waits, returns
     """
-    
+
+    # Ardent can only be opened while the bot is actively running
+    VALID_STATES = frozenset({BotState.ENABLED, BotState.ARDENT})
+
     DEFAULT_CONFIG = {
         'Ardentmill': 'b',  # Key to toggle ardent menu
     }
@@ -80,10 +80,6 @@ class ArdentWindow(WindowInterface, Configurable):
     def ardent_key(self) -> str:
         """Get the configured ardent menu key."""
         return self.config.get('Ardentmill', 'b')
-    
-    def get_valid_contexts(self) -> List[GameContext]:
-        """Ardent window can be opened in-game only."""
-        return [GameContext.IN_GAME_TOWN, GameContext.IN_GAME_HUNTING]
     
     def _detect_open(self) -> DetectionResult:
         """

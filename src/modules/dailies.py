@@ -4,7 +4,7 @@ import interception
 
 from src.common.vkeys import operational_click, operational_press
 from src.common import config, utils
-from src.gui.windows.game_menu_window import game_menu_window as game_menu
+from src.game.windows.game_menu_window import game_menu_window as game_menu
 
 SCHEDULER_ICON = cv2.imread('assets/scheduler_icon.png', 0)
 SCHEDULER_HEADER = cv2.imread('assets/scheduler_header.png', 0)

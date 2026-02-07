@@ -15,7 +15,7 @@ from src.common.timing import timing, adaptive_sleep
 from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.modules.character_swap import swap_character
-from src.gui.windows import cash_shop_window
+from src.game.windows import cash_shop_window
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {

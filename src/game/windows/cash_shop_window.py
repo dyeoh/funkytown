@@ -19,8 +19,6 @@ Screenshots reference:
 """
 
 import time
-import cv2
-from typing import List, Optional
 
 import interception
 
@@ -29,10 +27,8 @@ from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.gui.windows import (
+from src.game.windows import (
     WindowInterface,
-    WindowState,
-    GameContext,
     DetectionResult,
     CursorSafety,
 )
@@ -62,9 +58,6 @@ PET_UNSELECTED_TEMPLATE = load_template('pet_unselected.png')
 # Menu icon (back in the game world — confirms we left the cash shop)
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
-# Exit cash storage confirmation button (if exists)
-EXIT_CS_BUTTON = load_template('exit_cash_storage_button.png')
-
 # Thresholds
 _TH_MENU = 0.80        # ESC-menu buttons
 _TH_TAB = 0.85         # Cash shop tab buttons
@@ -92,7 +85,12 @@ class CashShopWindow(WindowInterface):
 
     All interactions use generous delays because the cash shop UI is
     server-sided and inputs take noticeable time to register.
+
+    VALID_STATES restricts entry to IDLE only — the bot must be in town
+    and not actively running a routine.
     """
+
+    VALID_STATES = frozenset({BotState.IDLE})
 
     def __init__(self):
         super().__init__(name="CashShop")
@@ -100,10 +98,6 @@ class CashShopWindow(WindowInterface):
     # ------------------------------------------------------------------
     # WindowInterface ABC Implementation
     # ------------------------------------------------------------------
-
-    def get_valid_contexts(self) -> List[GameContext]:
-        """Cash shop can be entered from town."""
-        return [GameContext.IN_GAME_TOWN]
 
     def _detect_open(self) -> DetectionResult:
         """
@@ -125,7 +119,7 @@ class CashShopWindow(WindowInterface):
 
         Returns True if the open action was performed (does not verify).
         """
-        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu_window import game_menu_window as game_menu
 
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
@@ -186,9 +180,10 @@ class CashShopWindow(WindowInterface):
         """
         print(f"[{self.name}] Starting pet storage sequence")
 
-        # Set state
-        prev_state = config.state_manager.state
-        config.state_manager.set_state(BotState.CASH_SHOP)
+        if not self._check_state():
+            return False
+
+        config.state_manager.set_state(BotState.IN_CASH_SHOP)
 
         try:
             # Step 1: Unequip pets in the game world
@@ -196,31 +191,31 @@ class CashShopWindow(WindowInterface):
 
             # Step 2: Enter cash shop
             if not self._enter_cash_shop():
-                self._abort("Failed to enter cash shop", prev_state)
+                self._abort("Failed to enter cash shop")
                 return False
 
             # Step 3: Navigate to Cash Storage tab
             if not self._navigate_to_cash_storage():
-                self._abort("Failed to navigate to Cash Storage", prev_state)
+                self._abort("Failed to navigate to Cash Storage")
                 return False
 
             # Step 4: Store items
             if not self._store_items_in_cash_storage():
-                self._abort("Failed to store items", prev_state)
+                self._abort("Failed to store items")
                 return False
 
             # Step 5: Exit cash shop
             if not self._exit_cash_shop():
-                self._abort("Failed to exit cash shop", prev_state)
+                self._abort("Failed to exit cash shop")
                 return False
 
             print(f"[{self.name}] Pet storage completed successfully")
-            self._restore_state(prev_state)
+            self._restore_state()
             return True
 
         except Exception as e:
             print(f"[{self.name}] Error during pet storage: {e}")
-            self._abort(str(e), prev_state)
+            self._abort(str(e))
             return False
 
     def retrieve_pets(self) -> bool:
@@ -236,40 +231,42 @@ class CashShopWindow(WindowInterface):
         """
         print(f"[{self.name}] Starting pet retrieval sequence")
 
-        prev_state = config.state_manager.state
-        config.state_manager.set_state(BotState.CASH_SHOP)
+        if not self._check_state():
+            return False
+
+        config.state_manager.set_state(BotState.IN_CASH_SHOP)
 
         try:
             # Step 1: Enter cash shop
             if not self._enter_cash_shop():
-                self._abort("Failed to enter cash shop", prev_state)
+                self._abort("Failed to enter cash shop")
                 return False
 
             # Step 2: Navigate to Cash Storage tab
             if not self._navigate_to_cash_storage():
-                self._abort("Failed to navigate to Cash Storage", prev_state)
+                self._abort("Failed to navigate to Cash Storage")
                 return False
 
             # Step 3: Retrieve items
             if not self._retrieve_items_from_cash_storage():
-                self._abort("Failed to retrieve items", prev_state)
+                self._abort("Failed to retrieve items")
                 return False
 
             # Step 4: Exit cash shop
             if not self._exit_cash_shop():
-                self._abort("Failed to exit cash shop", prev_state)
+                self._abort("Failed to exit cash shop")
                 return False
 
             # Step 5: Equip pets in the game world
             self._equip_pets()
 
             print(f"[{self.name}] Pet retrieval completed successfully")
-            self._restore_state(prev_state)
+            self._restore_state()
             return True
 
         except Exception as e:
             print(f"[{self.name}] Error during pet retrieval: {e}")
-            self._abort(str(e), prev_state)
+            self._abort(str(e))
             return False
 
     # ------------------------------------------------------------------
@@ -278,7 +275,7 @@ class CashShopWindow(WindowInterface):
 
     def _enter_cash_shop(self) -> bool:
         """Enter the cash shop from the game world."""
-        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu_window import game_menu_window as game_menu
 
         print(f"[{self.name}] Entering cash shop...")
         release_all_keys()
@@ -364,7 +361,7 @@ class CashShopWindow(WindowInterface):
         time.sleep(1)
 
         # Open equip menu via game menu
-        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu_window import game_menu_window as game_menu
         if not game_menu.click_equip():
             print(f"[{self.name}] Could not open equip menu for unequipping")
             return
@@ -410,7 +407,7 @@ class CashShopWindow(WindowInterface):
         time.sleep(1)
 
         # Open inventory via game menu
-        from src.gui.windows.game_menu_window import game_menu_window as game_menu
+        from src.game.windows.game_menu_window import game_menu_window as game_menu
         if not game_menu.click_inventory():
             print(f"[{self.name}] Could not open inventory")
             return
@@ -767,7 +764,7 @@ class CashShopWindow(WindowInterface):
         except Exception:
             return 3
 
-    def _abort(self, reason: str, prev_state: BotState):
+    def _abort(self, reason: str):
         """Clean up after a failed operation."""
         print(f"[{self.name}] Aborting: {reason}")
         release_all_keys()
@@ -779,13 +776,12 @@ class CashShopWindow(WindowInterface):
             time.sleep(_TRANSITION_DELAY)
         except Exception:
             pass
-        self._restore_state(prev_state)
+        self._restore_state()
 
-    def _restore_state(self, prev_state: BotState):
-        """Restore bot state, but only if still in CASH_SHOP state."""
-        if config.state_manager.state == BotState.CASH_SHOP:
-            target = prev_state if prev_state != BotState.CASH_SHOP else BotState.IDLE
-            config.state_manager.set_state(target)
+    def _restore_state(self):
+        """Restore bot state to IDLE after leaving the cash shop."""
+        if config.state_manager.state == BotState.IN_CASH_SHOP:
+            config.state_manager.set_state(BotState.IDLE)
 
 
 # Singleton instance

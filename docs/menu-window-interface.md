@@ -34,11 +34,11 @@ This led to:
 
 ### Solution
 
-Created a **Window Interface System** in `src/gui/windows/` that:
+Created a **Window Interface System** in `src/game/windows/` that:
 1. **Manages window lifecycle** (open, close, detect)
 2. **Handles cursor safety** (move cursor before detection)
 3. **Provides consistent API** for all window interactions
-4. **Adapts behavior** based on game context
+4. **Enforces state rules** via `VALID_STATES` per window
 
 ---
 
@@ -47,9 +47,11 @@ Created a **Window Interface System** in `src/gui/windows/` that:
 ### File Structure
 
 ```
-src/gui/windows/
-├── __init__.py          # WindowInterface ABC, CursorSafety, base classes
-└── ardent_window.py     # ArdentWindow implementation
+src/game/windows/
+├── __init__.py              # WindowInterface ABC, CursorSafety, base classes
+├── ardent_window.py         # ArdentWindow implementation
+├── game_menu_window.py      # GameMenuWindow (ESC menu)
+└── cash_shop_window.py      # CashShopWindow (pet storage)
 ```
 
 ### Component Overview
@@ -95,15 +97,10 @@ class WindowState(Enum):
     OPENING = auto()     # Window is in transition to open
     OPEN = auto()        # Window is definitely open
     CLOSING = auto()     # Window is in transition to close
-    BLOCKED = auto()     # Window cannot be opened (wrong game state)
+    BLOCKED = auto()     # Window cannot be opened (wrong bot state)
 
-class GameContext(Enum):
-    IN_GAME_TOWN = auto()      # Safe zone, can open most menus
-    IN_GAME_HUNTING = auto()   # Combat zone, limited menu access
-    CASH_SHOP = auto()         # Cash shop open
-    LOGIN_SCREEN = auto()      # At login/character select
-    LOADING = auto()           # Map transition
-    UNKNOWN = auto()
+# GameContext has been removed — replaced by VALID_STATES on each window.
+# BotState (in src/common/bot_state.py) is the single source of truth.
 
 @dataclass
 class DetectionResult:
@@ -141,7 +138,7 @@ SAFE_CORNERS = {
 ### Usage
 
 ```python
-from src.gui.windows import CursorSafety
+from src.game.windows import CursorSafety
 
 # Move cursor to safe position
 CursorSafety.move_cursor_safe('top_left')
@@ -176,12 +173,16 @@ def _do_open(self) -> bool:
 def _do_close(self) -> bool:
     """Perform actions to close this window."""
     pass
-
-@abstractmethod
-def get_valid_contexts(self) -> List[GameContext]:
-    """Return game contexts where this window can be opened."""
-    pass
 ```
+
+Each window also declares a class variable:
+
+```python
+# Which bot states allow this window to operate
+VALID_STATES: FrozenSet[BotState] = frozenset()  # empty = no restriction
+```
+
+The base class `_check_state()` method enforces this before `open()` proceeds.
 
 ### Provided Methods
 
@@ -201,10 +202,10 @@ The base class provides these ready-to-use methods:
 
 The `ArdentWindow` class implements the interface for the Ardentmill travel menu.
 
-### Valid Contexts
+### Valid States
 
-- `IN_GAME_TOWN` - Can open in towns
-- `IN_GAME_HUNTING` - Can open while hunting
+- `BotState.ENABLED` - Can open while routine is running
+- `BotState.ARDENT` - Can open during Ardent visits
 
 ### Templates
 
@@ -251,7 +252,7 @@ ardent.reset_timer()          # Reset visit timer
 ### Basic Window Detection
 
 ```python
-from src.gui.windows import ArdentWindow
+from src.game.windows import ArdentWindow
 
 ardent = ArdentWindow()
 
@@ -278,7 +279,7 @@ if ardent.open(timeout=5.0, max_attempts=5):
 ### Full Ardent Visit
 
 ```python
-from src.gui.windows import ardent_window  # Singleton instance
+from src.game.windows import ardent_window  # Singleton instance
 
 # Check if it's time
 if ardent_window.should_visit():
@@ -291,7 +292,7 @@ if ardent_window.should_visit():
 ### Using Cursor Safety Directly
 
 ```python
-from src.gui.windows import CursorSafety
+from src.game.windows import CursorSafety
 
 # Before any manual template detection
 CursorSafety.move_cursor_safe('top_left')
@@ -326,15 +327,15 @@ Planned window implementations following the same pattern:
 ### Implementation Template
 
 ```python
-from src.gui.windows import WindowInterface, WindowState, GameContext, DetectionResult
+from src.game.windows import WindowInterface, WindowState, DetectionResult
+from src.common.bot_state import BotState
 
 class MyWindow(WindowInterface):
+    VALID_STATES = frozenset({BotState.IDLE, BotState.ENABLED})
+
     def __init__(self):
         super().__init__(name="MyWindow")
         self.template = load_template('ui/game/window/mywindow/header.png')
-    
-    def get_valid_contexts(self) -> List[GameContext]:
-        return [GameContext.IN_GAME_TOWN]
     
     def _detect_open(self) -> DetectionResult:
         return self.detect_template(self.template, threshold=0.8)
@@ -357,7 +358,7 @@ class MyWindow(WindowInterface):
 The old `ArdentManager` in `src/modules/ardent.py` has been removed. Use `ArdentWindow` instead:
 
 ```python
-from src.gui.windows import ardent_window
+from src.game.windows import ardent_window
 
 ardent_window.visit_ardent()
 ```

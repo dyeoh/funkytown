@@ -5,14 +5,39 @@ from enum import Enum
 
 
 class BotState(Enum):
-    """Enumeration of possible bot states."""
-    IDLE = "Idle"
-    ENABLED = "Enabled"
-    ARDENT = "Ardent"
-    CASH_SHOP = "Cash Shop"
-    BLACK_SCREEN = "Black Screen"
-    REVIVING = "Reviving"
-    CHANGING_CHANNELS = "Changing Channels"
+    """
+    Unified bot state machine.
+
+    Represents both what the bot is doing AND where the game client is.
+    Used by WindowInterface.VALID_STATES to enforce which windows can
+    open in which states.
+
+    State transitions::
+
+        LOGIN ──► IDLE ──► ENABLED
+                    ▲          │
+                    │   ┌──────┼──────────────┐
+                    │   ▼      ▼              ▼
+                  IDLE◄─ IN_CASH_SHOP   ARDENT  TRANSITIONING
+                    ▲         │           │          │
+                    │         ▼           ▼          │
+                    └─────────┴───────────┴──────────┘
+                          REVIVING ──► ENABLED
+                   CHANGING_CHANNELS ──► ENABLED
+    """
+    # --- Startup / inactive ---
+    LOGIN = "Login"                      # At login / character select (future)
+    IDLE = "Idle"                        # In-game, bot not running
+
+    # --- Active ---
+    ENABLED = "Enabled"                  # Bot running routine
+    ARDENT = "Ardent"                    # Visiting Ardentmill
+
+    # --- Transitions (cannot interact with game menus) ---
+    IN_CASH_SHOP = "In Cash Shop"        # Inside the Cash Shop UI
+    TRANSITIONING = "Transitioning"      # Loading / black screen
+    REVIVING = "Reviving"                # Death detected, reviving
+    CHANGING_CHANNELS = "Changing Channels"  # Channel swap in progress
 
 
 class BotStateManager:
@@ -58,15 +83,15 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        if self._state in (BotState.ARDENT, BotState.CASH_SHOP, BotState.REVIVING, BotState.CHANGING_CHANNELS):
+        if self._state in (BotState.ARDENT, BotState.IN_CASH_SHOP, BotState.REVIVING, BotState.CHANGING_CHANNELS):
             return False
         # Grace period after leaving certain states to avoid false triggers
         # (e.g., lingering dark frames after ardent teleport, cash shop exit, or revival)
-        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.CASH_SHOP, BotState.CHANGING_CHANNELS):
+        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.IN_CASH_SHOP, BotState.CHANGING_CHANNELS):
             if time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD:
                 return False
         return True
     
     def is_active(self) -> bool:
         """Check if bot is in any active state (not idle)."""
-        return self._state in (BotState.ENABLED, BotState.ARDENT, BotState.CASH_SHOP)
+        return self._state in (BotState.ENABLED, BotState.ARDENT, BotState.IN_CASH_SHOP)
