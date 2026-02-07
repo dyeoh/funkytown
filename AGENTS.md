@@ -51,10 +51,10 @@ Every agent task must follow this 6-step process to maintain code quality and do
 └──────────────┬──────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────────────────────────────────┐
-│ 4. IMPLEMENT & SIMPLIFY CODE                            │
+│ 4. REVIEW SKILLS, IMPLEMENT & SIMPLIFY CODE             │
+│    - Run skill-architect on command book changes          │
 │    - Write the implementation                            │
 │    - Run code-simplifier on modified files               │
-│    - Ensure clear separation of concerns                 │
 │    - Follow project coding standards                     │
 └──────────────┬──────────────────────────────────────────┘
                │
@@ -117,12 +117,15 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 |-----|--------|
 | `action-type-timing-system.md` | Centralized action categorization, grounded check, per-command timing, mech migration |
 | `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
-| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
-| `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
-| `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
+| `codebase-simplification.md` | Code cleanup decisions, dead code removal, refactoring rationale |
 | `gui-theme-updates.md` | GUI styling and theming |
 | `menu-window-interface.md` | Menu/window GUI components |
+| `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
+| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
+| `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
+| `startup-optimizations.md` | Init sequence, device setup, freeze prevention |
+| `x-axis-oscillation-analysis.md` | X-axis oscillation root cause, dead-band analysis |
 
 > **Rule:** If you find a related doc, reference it in your problem statement and link to the specific section. If no doc exists for the affected system, note that a new doc may be needed in Step 3.
 
@@ -290,11 +293,25 @@ Which do you prefer?
 
 ---
 
-## Step 4: Implement & Simplify Code
+## Step 4: Review Skills, Implement & Simplify Code
+
+### Skill Design Review (skill-architect plugin)
+
+Run the `skill-architect` plugin on affected files **before writing the implementation**. This ensures the design follows state machine, timing, and error recovery best practices, so the implementation is planned correctly from the start.
+
+```
+Use skill-architect to review [file/skill].
+Context: [what will change and why].
+Focus on: [state machine / timing / error recovery / key management].
+```
+
+The skill-architect returns: assessment vs. best practices, prioritized recommendations, suggested code structure, state diagrams, and test scenarios. Use these outputs to guide your implementation.
+
+Skip when changes are purely cosmetic (rename, formatting).
 
 ### Implementation
 
-Write the implementation following the chosen solution from Step 3. Ensure:
+Write the implementation following the chosen solution from Step 3 and the skill-architect's recommendations (if applicable). Ensure:
 
 - Clear separation of concerns — each function/class has a single responsibility
 - Consistent naming — descriptive variable and function names
@@ -330,11 +347,12 @@ After writing or modifying code, **always run the code-simplifier** on all modif
 ### Example
 
 ```
-After implementing the fix:
-1. Run code-simplifier on src/routine/components.py
-2. Run code-simplifier on src/common/movement.py
-3. Verify functionality is preserved
-4. Proceed to Step 5 (documentation)
+1. Run skill-architect on resources/command_books/mech.py (if skills changed)
+2. Write the implementation using skill-architect's recommendations
+3. Run code-simplifier on src/routine/components.py
+4. Run code-simplifier on src/common/movement.py
+5. Verify functionality is preserved
+6. Proceed to Step 5 (documentation)
 ```
 
 ---
@@ -516,7 +534,8 @@ Agent plugins live in `/claude-plugins/` and extend the workflow with specialize
 | Plugin | File | Purpose | Used In |
 |--------|------|---------|---------|
 | **research-analyst** | `claude-plugins/research-analyst.md` | Deep research on unfamiliar domains, algorithm design, control theory, cross-platform analysis | Step 2: Research Solutions |
-| **code-simplifier** | `claude-plugins/code-simplifier.md` | Simplify code for clarity, consistency, and maintainability while preserving functionality | Step 4: Implement & Simplify |
+| **skill-architect** | `claude-plugins/subagent-skills/skill-architect.md` | State machine design, timing, error recovery, and key management best practices for command book skills | Step 4: Review Skills, Implement & Simplify |
+| **code-simplifier** | `claude-plugins/code-simplifier.md` | Simplify code for clarity, consistency, and maintainability while preserving functionality | Step 4: Review Skills, Implement & Simplify |
 
 ### research-analyst
 
@@ -530,6 +549,22 @@ Use when you need to:
 - Research control theory, signal processing, or game engine patterns
 - Analyze logs to identify statistical patterns
 - Evaluate cross-platform trade-offs (VM vs high-end)
+
+### skill-architect
+
+**Model:** Opus (high quality for architectural review)  
+**Tools:** Read, Grep, Glob  
+**Invocation:** Via subagent on command book files or skill classes
+
+Use when you need to:
+- Plan implementation before writing code
+- Design a new skill with proper state machine, cooldown tracking, and error recovery
+- Audit existing code for anti-patterns (orphaned keys, unbounded waits, silent failures)
+- Refactor timing to use the action type system instead of hardcoded sleeps
+- Review skill composition (combos, sequential casts, interruptible chains)
+- Ensure key management safety (paired press/release, direction key conflicts)
+
+Returns: assessment vs. best practices, prioritized recommendations, suggested code structure, state diagrams, test scenarios.
 
 ### code-simplifier
 
@@ -568,12 +603,17 @@ Then reference it in this guide under the appropriate workflow step.
 
 ```
 docs/
+├── action-type-timing-system.md     # Centralized action categorization, per-command timing
+├── ardent-revival-state-fix.md      # Ardent/revival race condition, state overwrite
+├── codebase-simplification.md       # Code cleanup decisions, dead code removal
 ├── gui-theme-updates.md             # GUI styling and theming
 ├── menu-window-interface.md         # Menu/window GUI components
-├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal
-├── performance-optimizations.md     # CV pipeline, frame capture, template matching, rune solving
+├── mobbing-key-management.md        # Mobbing key hold/release, direction key safety
+├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection
+├── performance-optimizations.md     # CV pipeline, frame capture, template matching
 ├── smooth-cursor-movement.md        # Cursor interpolation and smoothing
 ├── startup-optimizations.md         # Init sequence, device setup, freeze prevention
+├── x-axis-oscillation-analysis.md   # X-axis oscillation root cause, dead-band analysis
 ```
 
 ### Guidelines for New Docs
@@ -695,7 +735,8 @@ Before marking a task complete, verify:
 - [ ] **Problem identified** - Clear problem statement with context and doc references
 - [ ] **Research done** - Used research-analyst for complex/unfamiliar problems (or justified skipping)
 - [ ] **Solution chosen** - Selected approach documented, compared against past implementations
-- [ ] **Code implemented** - Changes follow project style and patterns
+- [ ] **Skills reviewed** - Ran skill-architect on affected files before implementing
+- [ ] **Code implemented** - Changes follow project style, patterns, and skill-architect recommendations
 - [ ] **Code simplified** - Ran code-simplifier on all modified files
 - [ ] **Docs updated** - New/updated doc in `/docs/` with problem + solution
 - [ ] **Docs organized** - Related docs reviewed for consolidation/improvement
