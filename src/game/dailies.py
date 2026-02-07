@@ -16,7 +16,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult
+from src.game import GameInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -34,7 +34,6 @@ MAPLE_ADMIN = load_template('maple_admin.png')
 _START_BUTTON_OFFSET = (200, 75)
 _COMPLETE_BUTTON_OFFSET = (250, 75)
 _TEXT_CLICK_OFFSET = (-50, 40)
-_CURSOR_AWAY_OFFSET = 200
 
 
 class Dailies(GameInterface):
@@ -199,8 +198,8 @@ class Dailies(GameInterface):
         operational_click(target, button='left')
         time.sleep(0.3)
 
-        # Move cursor away from icon
-        operational_click((target[0], target[1] + _CURSOR_AWAY_OFFSET), button='left', clicks=0)
+        # Move cursor away so template matching can retry
+        CursorSafety.move_cursor_safe()
         return True
 
     def _handle_scheduler_text(self):
@@ -268,8 +267,8 @@ class Dailies(GameInterface):
             operational_click(target, button='left')
             time.sleep(1)
 
-            # Move cursor away to avoid covering next OK button
-            operational_click((target[0], target[1] + _CURSOR_AWAY_OFFSET), button='left', clicks=0)
+            # Move cursor away so next OK button can be detected
+            CursorSafety.move_cursor_safe()
             time.sleep(1)
 
             ok_pos = self._find_with_retries(OK_BUTTON, retries=1)

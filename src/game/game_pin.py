@@ -16,7 +16,6 @@ import os
 import time
 from typing import Optional, Tuple
 
-import interception
 import numpy as np
 
 from src.common import config, utils
@@ -411,10 +410,9 @@ class GamePin(GameInterface):
         operational_click(pos, button='left')
 
     def _move_to_header(self):
-        """Move cursor to the header area (safe anchor point between clicks)."""
-        if self._header_pos is not None:
-            interception.move_to(self._header_pos[0], self._header_pos[1])
-            adaptive_sleep(0.1)
+        """Move cursor to a safe position between clicks so keys remain visible."""
+        CursorSafety.move_cursor_safe()
+        adaptive_sleep(0.1)
 
     # ------------------------------------------------------------------
     # Internal — Verification

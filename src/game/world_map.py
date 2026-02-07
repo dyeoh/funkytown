@@ -18,7 +18,7 @@ from src.common.timing import adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult
+from src.game import GameInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -202,8 +202,8 @@ class WorldMap(GameInterface):
         operational_click(target, button='left')
         time.sleep(0.5)
 
-        # Move cursor away from icon
-        interception.move_to(target[0], target[1] - 100)
+        # Move cursor away so template matching can find the icon again
+        CursorSafety.move_cursor_safe()
 
     def _wait_for_map_load(self):
         """Wait for the game map to finish loading (menu icon reappears)."""
