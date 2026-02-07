@@ -570,6 +570,9 @@ class KeyUpMob(Command):
 class Move(Command):
     """Moves to a given position using the shortest path based on the current Layout."""
 
+    # step() manages all movement timing internally (post_skill_delay, brake, etc.)
+    ACTION_TYPE = ActionType.RAW
+
     def __init__(self, x, y, max_steps=15):
         super().__init__(locals())
         self.target = (float(x), float(y))
@@ -648,6 +651,9 @@ class Adjust(Command):
     
     Debug: Set config.debug_adjust = True for detailed logging.
     """
+
+    # Micro-walk manages all timing internally (continuous key hold with polling)
+    ACTION_TYPE = ActionType.RAW
     
     # ===========================================
     # Class-level constants (calculated once)
