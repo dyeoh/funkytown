@@ -215,9 +215,20 @@ SYMBOLS = {
 class Command(Component):
     id = 'Command Superclass'
 
+    # Brief settle before each command to ensure character is grounded/stable
+    _PRE_COMMAND_SETTLE = 0.05
+
     def __init__(self, *args):
         super().__init__(*args)
         self.id = self.__class__.__name__
+
+    @utils.run_if_enabled
+    def execute(self):
+        """Execute command with pre-settle delay and position logging."""
+        pos = config.player_pos
+        print(f"[Cmd] {self.id} at ({pos[0]:.3f}, {pos[1]:.3f})")
+        time.sleep(self._PRE_COMMAND_SETTLE)
+        self.main()
 
     def __str__(self):
         variables = self.__dict__
