@@ -82,7 +82,7 @@ class Adjust(BaseAdjust):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
@@ -142,7 +142,7 @@ class Teleport(Command):
         x, y = config.player_pos
         # Handle jump for platform dropping
         if self.jump and self.direction == 'down':
-            press(Key.JUMP, 3, down_time=0.1)
+            press(Key.JUMP, 1, down_time=0.1)
         elif self.jump:
             press(Key.JUMP, 1)
         # Use step factory for teleport

@@ -670,7 +670,7 @@ class Adjust(Command):
         """
         key_down('down')
         time.sleep(timing.get('input_registration'))
-        press('space', 3, down_time=0.1)
+        press('space', 1, down_time=0.1)
         key_up('down')
         # Wait for landing — too short causes double-jump
         adaptive_sleep(0.5, min_time=0.35, max_time=1.5)
@@ -683,6 +683,7 @@ class Adjust(Command):
         y_settled = False  # Track if Y has been accepted (prevents oscillation)
         y_recovery_attempts = 0  # Track Y recovery attempts to prevent infinite oscillation
         _MAX_Y_RECOVERY_ATTEMPTS = 3 if timing.multiplier >= 2.0 else 2  # More attempts for slow systems
+        y_sign_flips = 0  # Track vertical oscillation (d_y sign changes between platforms)
         
         # Log start (always shown - useful summary)
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
@@ -845,6 +846,19 @@ class Adjust(Command):
                     if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                         self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
                         y_settled = True
+                    elif moved_correct:
+                        # Detect vertical oscillation: rope overshoots up, jump-down overshoots down
+                        # (d_y sign flips = landed on opposite side of target)
+                        new_d_y_signed = self.target[1] - config.player_pos[1]
+                        if d_y * new_d_y_signed < 0:
+                            y_sign_flips += 1
+                            relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
+                            if new_d_y <= relaxed_tol:
+                                self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
+                                y_settled = True
+                            elif y_sign_flips >= 2:
+                                self._log(f"  ⊘ Y oscillation ({y_sign_flips} overshoots), accepting position (error {new_d_y:.4f})")
+                                y_settled = True
                     
                     # Reset oscillation tracking — rope/drop displaces X
                     direction_reversals = 0

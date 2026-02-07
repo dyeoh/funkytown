@@ -91,7 +91,7 @@ class Adjust(BaseAdjust):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
@@ -193,7 +193,7 @@ class Teleport(Command):
             time.sleep(utils.rand_float(0.04, 0.06))
         if self.jump:
             if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=t.skill_delay())
+                press(Key.JUMP, 1, down_time=t.skill_delay())
             else:
                 press(Key.JUMP, 1, down_time=t.skill_delay())
         if self.direction == 'up':

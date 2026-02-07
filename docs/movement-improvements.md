@@ -1861,4 +1861,5 @@ These improvements result in:
 - **Rope accuracy** — tightened medium-distance reach tolerance, no premature cancel for 2-platform ropes
 - **Step stabilization** — flash jump step('up') no-ops for flash jump classes, Adjust waits longer for landing
 - **X oscillation fix** — dead-band at minimap pixel resolution, reversal tracking reset after rope
-- **Stabilisation hardening** — increased required_stable reads at all transition points, dynamic scaling for VMs, prevents premature actions after rope/flash jump
+- **Stabilisation hardening** — increased required_stable reads at all transition points, dynamic scaling for VMs, prevents premature actions after rope/flash jump- **Y oscillation fix** — detects vertical oscillation between platforms when target is unreachable from current position; accepts with relaxed tolerance (1.5×) after first overshoot, unconditionally after second
+- **Single-press jump-down** — reduced `_move_down` from 3 presses to 1 across all command books; prevents dropping through intermediate platforms when a second JUMP fires while briefly landing on a platform between current and target

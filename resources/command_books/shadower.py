@@ -82,7 +82,7 @@ class Adjust(BaseAdjust):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()  # Wait for direction to register
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
@@ -204,7 +204,7 @@ class ShadowAssault(Command):
         
         if self.jump:
             if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+                press(Key.JUMP, 1, down_time=t.key_hold(0.1))
             else:
                 press(Key.JUMP, 1)
         

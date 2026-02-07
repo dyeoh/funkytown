@@ -94,7 +94,7 @@ class Adjust(BaseAdjust):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.skill_delay())
+        press(Key.JUMP, 1, down_time=t.skill_delay())
         key_up('down')
 
 
