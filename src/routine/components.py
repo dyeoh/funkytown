@@ -224,9 +224,10 @@ class Command(Component):
 
     @utils.run_if_enabled
     def execute(self):
-        """Execute command with pre-settle delay and position logging."""
-        pos = config.player_pos
-        print(f"[Cmd] {self.id} at ({pos[0]:.3f}, {pos[1]:.3f})")
+        """Execute command with pre-settle delay and optional position logging."""
+        if config.debug_adjust:
+            pos = config.player_pos
+            print(f"[Cmd] {self.id} at ({pos[0]:.3f}, {pos[1]:.3f})")
         time.sleep(self._PRE_COMMAND_SETTLE)
         self.main()
 
