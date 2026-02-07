@@ -305,15 +305,16 @@ def rope_with_monitoring(
     base_fast_poll = timing.get('position_update') * 0.5  # ~0.015 at 1x, ~0.0225 at 1.5x
     
     if y_distance < 0.08:
-        # VERY SHORT rope (<0.08): Use wide reach tolerance, accept overshoot
-        # Y recovery will handle correcting position after rope completes
+        # VERY SHORT rope (<0.08): Use fast polling but conservative tolerance.
+        # The character must travel most of the distance before cancel triggers.
+        # Stopped detection handles landing naturally for platforms close together.
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.8)  # 80% window - very forgiving
+        reach_tolerance = max(reach_tolerance, y_distance * 0.25)  # 25% window — cancel near target
         min_start_delay = 0.08 + timing.multiplier * 0.02  # ~0.11s at 1.5x - let rope travel
     elif y_distance < 0.10:
-        # SHORT rope: Still use fast polling but moderate tolerance
+        # SHORT rope: Fast polling, moderate tolerance
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.4)
+        reach_tolerance = max(reach_tolerance, y_distance * 0.25)
         min_start_delay = min(min_start_delay, 0.06 + timing.multiplier * 0.02)  # ~0.09s at 1.5x
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger

@@ -1,7 +1,7 @@
 # Movement System Improvements
 
 **Date:** February 5, 2026  
-**Last Updated:** February 7, 2026  
+**Last Updated:** February 8, 2026  
 **Branch:** `feature/adaptive-timing`
 
 ## Overview
@@ -39,6 +39,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 22. [Stabilisation Timing Hardening](#22-stabilisation-timing-hardening)
 23. [Post-Settle Verification](#23-post-settle-verification)
 24. [Precision Trio: Sub-Pixel Matching, High-Res Timer, Dead-Band](#24-precision-trio-sub-pixel-matching-high-res-timer-dead-band)
+25. [Post-Adjust Momentum Settle & Short Rope Tolerance](#25-post-adjust-momentum-settle--short-rope-tolerance)
 
 ---
 
@@ -2012,3 +2013,79 @@ Together they address all three legs of the control loop: **sense → decide →
 | `src/common/utils.py` | Added `_subpixel_refine()`, integrated into `multi_match()`, updated `convert_to_relative()` for float coords |
 | `main.py` | Added `timeBeginPeriod(1)` / `timeEndPeriod(1)` |
 | `src/routine/components.py` | Added `PIXEL_QUANTUM` dead-band in `Adjust.main()` X threshold |
+
+---
+
+## 25. Post-Adjust Momentum Settle & Short Rope Tolerance
+
+### Problem A: Post-Adjust Momentum Drift
+
+After Adjust completes its final micro-walk and releases the direction key, the character still has in-game deceleration momentum. The velocity predictor accounts for ~12ms of decel time, but the actual game slide lasts longer. With only an 8ms pause after key release and no settling in the `finally` block, the next command executes while the character is still sliding — causing ~0.010 position drift.
+
+**Symptom:** Character position changes between Adjust completion and the first post-Adjust command:
+```
+[Adjust] ✓ Final: (0.681, 0.222), Error: 0.0038
+[Cmd] ErdaShower (SUMMON) at (0.681, 0.222)
+[Cmd] PressUp (UTILITY) at (0.671, 0.222)   ← drifted 0.010 left
+```
+
+### Solution A: X Stabilization Wait
+
+Added `_wait_for_x_stable()` method to the Adjust class, called in the `finally` block after releasing direction keys. Polls X position at ~5ms intervals and returns once X hasn't changed for 2 consecutive checks (max 8 checks, ~40ms worst case). On most systems it resolves in 2-3 polls (~10-15ms).
+
+**File:** `src/routine/components.py` — `Adjust._wait_for_x_stable()` and `Adjust.main()` finally block
+
+```python
+def _wait_for_x_stable(self, max_checks: int = 8, threshold: float = 0.002,
+                       required_stable: int = 2) -> bool:
+    poll_interval = max(0.005, timing.get('position_update') * 0.5)
+    stable_count = 0
+    for _ in range(max_checks):
+        prev_x = config.player_pos[0]
+        time.sleep(poll_interval)
+        curr_x = config.player_pos[0]
+        if abs(curr_x - prev_x) < threshold:
+            stable_count += 1
+            if stable_count >= required_stable:
+                return True
+        else:
+            stable_count = 0
+    return False
+```
+
+```python
+finally:
+    self._release_direction()
+    self._wait_for_x_stable()  # Wait for deceleration to complete
+```
+
+### Problem B: Premature Rope Cancel on Short Platforms
+
+For short rope distances (< 0.08, i.e., platforms one apart), `reach_tolerance` was set to `y_distance * 0.8` — an 80% window. For a 0.04 distance rope, this meant `reach_tolerance = 0.032`, so rope cancel triggered after moving only 0.008 (20% of the distance). The character barely left the starting platform.
+
+**Symptom:** Adjust's `_move_up` rope barely lifts the character, landing back on the same or intermediate platform.
+
+### Solution B: Conservative Rope Tolerance
+
+Reduced the tolerance multiplier from 0.8 to 0.25 for very short ropes and from 0.4 to 0.25 for short ropes. Now the character must travel ~75% of the distance before the position-based cancel fires. Stopped detection (3 consecutive stable polls near target) acts as natural backup.
+
+**File:** `src/common/movement.py` — `rope_with_monitoring()` short distance handling
+
+| Distance | Before (tolerance) | After (tolerance) | Min travel before cancel |
+|----------|--------------------|--------------------|-------------------------|
+| 0.04 (very short) | 0.032 (80%) | 0.015 (25%) | 62% vs 20% |
+| 0.08 (short) | 0.032 (40%) | 0.020 (25%) | 75% vs 60% |
+
+```python
+if y_distance < 0.08:
+    reach_tolerance = max(reach_tolerance, y_distance * 0.25)  # 25% window
+elif y_distance < 0.10:
+    reach_tolerance = max(reach_tolerance, y_distance * 0.25)
+```
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added `_wait_for_x_stable()`, called in `Adjust.main()` finally block |
+| `src/common/movement.py` | Reduced short rope reach_tolerance multiplier from 0.8/0.4 to 0.25 |

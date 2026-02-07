@@ -736,6 +736,34 @@ class Adjust(Command):
                 stable_count = 0
         return False
 
+    def _wait_for_x_stable(self, max_checks: int = 8, threshold: float = 0.002,
+                           required_stable: int = 2) -> bool:
+        """
+        Wait for X position to stabilize after releasing direction key.
+        
+        Prevents post-walk momentum drift from displacing the character
+        between Adjust completion and the next command. Polls at ~5ms
+        intervals and returns once X hasn't changed for required_stable
+        consecutive checks.
+        
+        Returns:
+            True if stable, False if timed out still moving
+        """
+        # Floor at 5ms to avoid busy-spinning on fast-timing profiles
+        poll_interval = max(0.005, timing.get('position_update') * 0.5)
+        stable_count = 0
+        for _ in range(max_checks):
+            prev_x = config.player_pos[0]
+            time.sleep(poll_interval)
+            curr_x = config.player_pos[0]
+            if abs(curr_x - prev_x) < threshold:
+                stable_count += 1
+                if stable_count >= required_stable:
+                    return True
+            else:
+                stable_count = 0
+        return False
+
     def _update_direction(self, new_direction):
         """
         Update held direction key. Only changes key state if direction changed.
@@ -1270,6 +1298,10 @@ class Adjust(Command):
         finally:
             # ALWAYS release direction key when adjust completes (success or error)
             self._release_direction()
+            # Wait for character to fully decelerate after last walk.
+            # Without this, residual game momentum causes ~0.01 drift
+            # during the first command after Adjust.
+            self._wait_for_x_stable()
         
         final_error = utils.distance(config.player_pos, self.target)
         status = '✓' if final_error <= settings.adjust_tolerance else '✗'
