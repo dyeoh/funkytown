@@ -852,13 +852,19 @@ class Adjust(Command):
                         new_d_y_signed = self.target[1] - config.player_pos[1]
                         if d_y * new_d_y_signed < 0:
                             y_sign_flips += 1
-                            relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
-                            if new_d_y <= relaxed_tol:
-                                self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
+                            if y_sign_flips == 1 and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+                                # First overshoot within normal tolerance — likely same platform
+                                self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < {self._PLATFORM_Y_TOLERANCE:.3f})")
                                 y_settled = True
                             elif y_sign_flips >= 2:
-                                self._log(f"  ⊘ Y oscillation ({y_sign_flips} overshoots), accepting position (error {new_d_y:.4f})")
-                                y_settled = True
+                                # Proven oscillation — accept with relaxed tolerance or unconditionally
+                                relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
+                                if new_d_y <= relaxed_tol:
+                                    self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
+                                    y_settled = True
+                                elif y_sign_flips >= 3:
+                                    self._log(f"  ⊘ Y oscillation ({y_sign_flips} overshoots), accepting position (error {new_d_y:.4f})")
+                                    y_settled = True
                     
                     # Reset oscillation tracking — rope/drop displaces X
                     direction_reversals = 0
