@@ -34,6 +34,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 17. [Flash Jump Braking & Rope Cancel Fix](#17-flash-jump-braking--rope-cancel-fix)
 18. [VM Performance Profile](#18-vm-performance-profile)
 19. [Y Recovery Rope Position Fix](#19-y-recovery-rope-position-fix)
+20. [Rope Accuracy & Step Stabilization](#20-rope-accuracy--step-stabilization)
 
 ---
 
@@ -1695,4 +1696,6 @@ These improvements result in:
 - **Flash jump braking** — holds opposite direction mid-air to prevent sliding off platform edges
 - **Safe rope cancellation** — uses rope key instead of jump to avoid triggering flash jump
 - **Y recovery rope position fix** — skips futile rope from wrong X position, retries after X correction
+- **Rope accuracy** — tightened medium-distance reach tolerance, no premature cancel for 2-platform ropes
+- **Step stabilization** — flash jump step('up') no-ops for flash jump classes, Adjust waits longer for landing
 

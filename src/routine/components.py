@@ -653,7 +653,8 @@ class Adjust(Command):
         
         # Wait for character to land/stabilize before reading position
         # Prevents mid-air position reads from previous movement actions
-        self._wait_for_y_stable(max_checks=6, poll_interval=0.04, threshold=0.003, required_stable=2)
+        # (e.g., flash jump attacks, moonlight slash leave character airborne)
+        self._wait_for_y_stable(max_checks=12, poll_interval=0.04, threshold=0.003, required_stable=3)
         
         # Track which direction caused edge falls (to avoid repeating same mistake)
         edge_fall_direction = None

@@ -297,10 +297,10 @@ def rope_with_monitoring(
         poll_interval = min(poll_interval, base_fast_poll)
         reach_tolerance = max(reach_tolerance, y_distance * 0.8)  # 80% window - very forgiving
         min_start_delay = 0.08 + timing.multiplier * 0.02  # ~0.11s at 1.5x - let rope travel
-    elif y_distance < 0.12:
-        # SHORT rope: Still use fast polling but forgiving tolerance
+    elif y_distance < 0.10:
+        # SHORT rope: Still use fast polling but moderate tolerance
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.6)
+        reach_tolerance = max(reach_tolerance, y_distance * 0.4)
         min_start_delay = min(min_start_delay, 0.06 + timing.multiplier * 0.02)  # ~0.09s at 1.5x
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
@@ -455,12 +455,15 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
     if movement_config.pre_skill_callback:
         movement_config.pre_skill_callback()
     
-    # Handle vertical movement first
+    # Handle vertical movement
     if abs(d_y) > settings.move_tolerance * movement_config.vertical_tolerance_mult:
         if direction == 'down':
             press(jump_key, 3)
         elif direction == 'up':
-            press(jump_key, 1)
+            # Regular jump can't reach upper platforms for flash jump classes.
+            # Vertical positioning is handled by Adjust._move_up() via rope/teleport.
+            # Pressing jump here causes mid-air drift and wastes Move steps.
+            return
     
     # HORIZONTAL MOVEMENT
     if direction in ['left', 'right']:
