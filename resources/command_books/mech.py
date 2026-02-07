@@ -79,8 +79,6 @@ step = flash_jump_step_factory(Key.FLASH_JUMP)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
     
-    # Skip walk probes to prevent triggering double-tap dash
-    _skip_walk_probes = True
 
     def _move_up(self, target_y=None):
         """Use Rope Connect with active position monitoring."""

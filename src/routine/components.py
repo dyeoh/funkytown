@@ -330,7 +330,6 @@ class Adjust(Command):
     _WALK_STUCK = 2
     
     _edge_hit_count = 0               # Track edge hits for smarter recovery (class-level)
-    _skip_walk_probes = False         # Override to True for classes with dash-on-double-tap (e.g., Mechanic)
 
     def __init__(self, x, y, max_steps=8):
         super().__init__(locals())
@@ -468,10 +467,11 @@ class Adjust(Command):
         
         Uses distance-based behavior:
         - Long distance (>0.06): Fast continuous walk, skip probes for speed
-        - Medium distance (0.03-0.06): Standard walk with probes
+        - Medium distance (0.03-0.06): Probe with opposite-direction braking, then walk
         - Short distance (<0.03): Fine-tuning with small cautious steps
         
-        For classes with double-tap dash, set _skip_walk_probes = True to skip probes.
+        Probes use a continuous direction hold with opposite-direction braking
+        to prevent triggering double-tap dash on classes like Mechanic.
         
         Returns:
             _WALK_OK (0): Reached target normally
@@ -482,42 +482,43 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Use class constants for thresholds
-        # Skip probes for: dash classes, long distances, OR short distances (micro-adjustments)
-        skip_probes = self._skip_walk_probes or distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
+        # Skip probes for long distances (speed) and short distances (micro-adjustments)
+        skip_probes = distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
         
         if skip_probes:
             walk_start_x = start_x
             walk_start_y = start_y
-            # For short distances, always do a fresh key press to avoid held-key stuck state
-            # The game may stop responding to a continuously-held key without a fresh press
+            # For short distances, fresh key press to avoid held-key stuck state
             if distance < self._SHORT_DISTANCE and self._held_direction == direction:
                 key_up(direction)
                 time.sleep(0.008)
                 key_down(direction)
-                # _held_direction stays the same, no need to update
             else:
                 self._update_direction(direction)
         else:
-            # SAFETY CHECK: Detect if we're already at platform edge
+            # Probe: continuous hold + opposite-direction brake (prevents double-tap dash)
+            opposite = 'right' if direction == 'left' else 'left'
+            
             key_down(direction)
-            time.sleep(0.010)  # Minimal movement
-            key_up(direction)
-            time.sleep(0.015)
+            time.sleep(0.010)  # Safety checkpoint
             
-            safety_probe_y = config.player_pos[1]
-            
-            # If even a tiny movement causes a drop, we're at an edge
-            if safety_probe_y - start_y > self._EDGE_Y_THRESHOLD_STRICT:
+            # Early edge detection while still holding direction key
+            safety_y = config.player_pos[1]
+            if safety_y - start_y > self._EDGE_Y_THRESHOLD_STRICT:
+                key_up(direction)
                 Adjust._edge_hit_count += 1
-                self._log(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_probe_y:.4f}")
+                self._log(f"  ⚠ Platform edge detected! Safety check Y fell from {start_y:.4f} to {safety_y:.4f}")
                 return self._WALK_EDGE
             
-            # PROBE STEP: Test for immediate edges before full walk
-            key_down(direction)
+            # Continue holding for probe (total hold: ~35ms)
             time.sleep(0.025)
             key_up(direction)
-            time.sleep(0.025)
+            
+            # Opposite-direction brake: decelerate before main walk
+            key_down(opposite)
+            time.sleep(0.008)
+            key_up(opposite)
+            time.sleep(0.015)  # Settle for position update
             
             probe_x = config.player_pos[0]
             probe_y = config.player_pos[1]
@@ -606,8 +607,7 @@ class Adjust(Command):
                 should_stop = (direction == 'left' and current_x <= target_x) or \
                               (direction == 'right' and current_x >= target_x)
             if should_stop:
-                # Release key immediately to stop momentum - prevents overshoot
-                # Direction reversal doesn't trigger dash, so releasing is safe
+                # Release key immediately to stop momentum
                 self._release_direction()
                 break
             

@@ -146,7 +146,7 @@ Step 4: Walk RIGHT for fine-tune → direction_reversals=2, ABORT
 | Post-rope X walk | `src/routine/components.py` | L874-888 | X correction after rope, also no reversal reset |
 | Distance thresholds | `src/routine/components.py` | L319-320 | `_LONG_DISTANCE = 0.06`, `_SHORT_DISTANCE = 0.03` |
 | Short-distance probe skip | `src/routine/components.py` | L444 | `distance < _SHORT_DISTANCE` skips probes |
-| Mech skip probes | `resources/command_books/mech.py` | L84 | `_skip_walk_probes = True` |
+| Mech probe braking | `src/routine/components.py` | L500-520 | Continuous hold + opposite-direction brake |
 | Timing multipliers | `src/common/timing.py` | L55-60 | Profile multiplier table |
 | Position update timing | `src/common/timing.py` | L48 | `position_update: 0.03` base value |
 | Input registration timing | `src/common/timing.py` | L49 | `input_registration: 0.05` base value |
@@ -450,7 +450,7 @@ The dead-band approach is more appropriate: it recognizes the **irreducible erro
 - Flash jump braking (`movement.py`, `brake_after_flash`) — this works because flash jump has significant airborne momentum that persists after key release. Walking does not.
 
 **Risks of opposite-direction tap before micro-walk:**
-1. **Double-tap dash trigger:** For classes like Mechanic (`_skip_walk_probes = True`), a LEFT tap followed by LEFT walk could trigger double-tap. A RIGHT-then-LEFT sequence is safe, but adds unnecessary complexity.
+1. **Double-tap dash trigger:** Previously handled by `_skip_walk_probes = True`, now solved at the probe level with continuous direction hold + opposite-direction braking. A same-direction double-tap is no longer possible during probes.
 2. **Added input lag:** ~25-40ms for the tap + settle, on every micro-walk
 3. **Position regression:** The brake tap itself causes a small movement AWAY from target, increasing the required correction distance
 4. **Game physics inconsistency:** Some maps have different friction/speed; a brake tap might cause noticeable regression on low-friction maps

@@ -847,6 +847,37 @@ if current_y - walk_start_y > EDGE_Y_THRESHOLD:
 
 Increased the anticipation buffer from 0.001 to 0.005 to stop walking earlier before the target, reducing momentum-triggered overshoots that can cause direction changes and potential dash triggers.
 
+### Probe Opposite-Direction Braking
+
+The original probe implementation used separate key taps for the safety check (10ms) and probe step (25ms). For classes with double-tap dash (e.g., Mechanic), two rapid same-direction taps triggered the dash ability. This was previously worked around with `_skip_walk_probes = True`, which skipped probes entirely and lost edge detection.
+
+**Root cause:** Two separate `key_down(direction)` calls within ~50ms = double-tap pattern.
+
+**Solution:** Merged safety check and probe into a single continuous direction hold, followed by an opposite-direction brake:
+
+```python
+# Probe: continuous hold + opposite-direction brake (prevents double-tap dash)
+opposite = 'right' if direction == 'left' else 'left'
+
+key_down(direction)
+time.sleep(0.010)       # Safety checkpoint — check Y for edge
+time.sleep(0.025)       # Probe checkpoint — continue hold (~35ms total)
+key_up(direction)
+
+# Opposite-direction brake: decelerate before main walk
+key_down(opposite)
+time.sleep(0.008)
+key_up(opposite)
+time.sleep(0.015)       # Settle for position update
+```
+
+**Why it works:**
+- Single `key_down(direction)` for the entire probe phase — no double-tap possible
+- Opposite-direction input between probe and main walk resets the game's double-tap detection
+- Braking also decelerates the character for more accurate position reading
+
+**Result:** `_skip_walk_probes` removed. All classes get probe-based edge detection, including Mechanic.
+
 ---
 
 ## 9.2 Rope Connect Optimization
@@ -1082,10 +1113,10 @@ Implemented distance-based walk behavior in `Adjust._micro_walk()`:
 
 ### Key Changes
 
-**1. Skip probes for long distances:**
+**1. Skip probes for long/short distances:**
 ```python
-# Skip probes for fast movement on long distances
-skip_probes = self._skip_walk_probes or distance > LONG_DISTANCE
+# Skip probes for long distances (speed) and short distances (micro-adjustments)
+skip_probes = distance > LONG_DISTANCE or distance < SHORT_DISTANCE
 ```
 
 **2. Scaled cautious mode:**

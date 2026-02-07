@@ -445,8 +445,8 @@ Follow the interactive prompts:
    - Reference the doc or problem statement
    - Example:
      ```
-     Added _skip_walk_probes flag to Adjust class to skip safety
-     check and probe steps for classes with double-tap dash mechanics.
+     Merged safety check and probe into continuous direction hold with
+     opposite-direction braking to prevent double-tap dash.
      
      This prevents Mechanic (and similar classes) from triggering
      dash ability during position adjustment.
@@ -464,8 +464,8 @@ $ cz commit
 Type [feat|fix]: fix
 Scope (optional): [adjust]: adjust
 Subject: prevent double-tap dash triggering during micro-walk
-Body: Added _skip_walk_probes class attribute to allow skipping probe
-steps. Mechanic now sets this to True to avoid double-tap detection.
+Body: Merged probe into continuous direction hold with opposite-direction
+braking. Removes _skip_walk_probes workaround for Mechanic.
 Breaking: n
 ```
 
@@ -473,8 +473,8 @@ Result:
 ```
 fix(adjust): prevent double-tap dash triggering during micro-walk
 
-Added _skip_walk_probes class attribute to allow skipping probe
-steps. Mechanic now sets this to True to avoid double-tap detection.
+Merged probe into continuous direction hold with opposite-direction
+braking. Removes _skip_walk_probes workaround for Mechanic.
 ```
 
 #### Example B: Feature Addition
@@ -669,13 +669,13 @@ docs: update timing configuration guide
 ```
 fix(adjust): prevent double-tap dash triggering micro-walk
 
-Added _skip_walk_probes flag to Adjust class to skip safety check
-and probe steps. Classes with double-tap dash mechanics (Mechanic)
-now set this to True to avoid unwanted dash triggering.
+Merged safety check and probe into continuous direction hold with
+opposite-direction braking. Removes _skip_walk_probes workaround.
 
 The probe steps were causing multiple direction key taps, which
-triggered the double-tap dash ability. A single continuous walk
-achieves the same edge detection while avoiding the problem.
+triggered the double-tap dash ability. A single continuous hold
+with opposite-direction braking achieves edge detection while
+preventing dash triggers for all classes.
 
 Tested with Mechanic on various platforms. Edge detection still works
 during the main continuous walk phase.
@@ -714,18 +714,18 @@ multiple direction taps triggering double-tap dash ability.
 
 ### Solutions Listed
 ```
-A) Skip probes for double-tap classes
-B) Use longer key holds
-C) Implement custom input method
-→ CHOOSE: A (simplest, most effective)
+A) Continuous direction hold + opposite-direction brake
+B) Use longer key holds between taps
+C) Skip probes entirely (workaround)
+→ CHOOSE: A (most effective, preserves edge detection)
 ```
 
 ### Doc Updated
-Created `docs/double-tap-dash-prevention.md` explaining:
-- Root cause: probe steps trigger dash
-- Solution: _skip_walk_probes flag
-- Implementation: set to True in Mechanic Adjust class
-- Usage: other classes can use same pattern
+Updated `docs/movement-improvements.md` §9 explaining:
+- Root cause: separate probe taps trigger double-tap dash
+- Solution: continuous hold + opposite-direction braking
+- Implementation: merged safety+probe into single key press
+- Usage: works for all classes automatically
 
 ### Commit Created
 ```bash
