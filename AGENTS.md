@@ -115,6 +115,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 
 | Doc | Covers |
 |-----|--------|
+| `action-type-timing-system.md` | Centralized action categorization, grounded check, per-command timing, mech migration |
 | `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
 | `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |

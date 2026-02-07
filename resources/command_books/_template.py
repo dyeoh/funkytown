@@ -12,22 +12,35 @@ The centralized movement system handles:
 - Custom vertical movement (Shadow Leap, Upper Charge, etc.)
 - VM-optimized flash jump (separate presses with gap)
 
+ACTION TYPE SYSTEM:
+Each command declares an ACTION_TYPE to get automatic pre/post timing:
+    ActionType.SKILL        - Generic skill (default, 0.15s post-delay)
+    ActionType.ATTACK       - Stationary attack (0.12s post-delay)
+    ActionType.BUFF         - Buff activation (0.40s post-delay)
+    ActionType.JUMP_ATTACK  - Flash jump + attack (grounded check + 0.35s)
+    ActionType.FLASH_JUMP   - Flash jump only (grounded check + 0.12s)
+    ActionType.SUMMON       - Placement skill (0.30s post-delay)
+    ActionType.COMBO        - Multi-step sequence (0.20s post-delay)
+    ActionType.DROP         - Platform drop (0.10s post-delay)
+    ActionType.UTILITY      - Non-combat (0.10s post-delay)
+    ActionType.RAW          - No framework timing (manual control)
+
+Override POST_DELAY to customize post-delay for specific commands:
+    class SlowSkill(Command):
+        ACTION_TYPE = ActionType.ATTACK
+        POST_DELAY = 0.50  # Longer than default 0.12s
+
 QUICK START:
 1. Copy this file to resources/command_books/yourclass.py
 2. Update the Key class with your keybindings
 3. Choose one of the step options (teleport or flash jump)
 4. Customize Adjust, Buff, and Attack commands
-
-EXAMPLE CONFIGURATIONS:
-- Teleport class: step = teleport_step_factory(Key.TELEPORT)
-- Flash jump class: step = flash_jump_step_factory(Key.FLASH_JUMP)  
-- Kanna (double teleport): step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
-- Night Lord (Shadow Leap): step = flash_jump_step_factory(Key.FLASH_JUMP, custom_vertical_up=shadow_leap)
-- VM-optimized: step = flash_jump_step_factory(Key.FLASH_JUMP, flash_jump_gap=0.09)
+5. Set ACTION_TYPE on each command class
 """
 
 import time
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.vkeys import press, key_down, key_up
 from src.common.command_timing import t
 from src.common.movement import teleport_step_factory, flash_jump_step_factory, rope_with_monitoring
@@ -137,6 +150,7 @@ class Buff(Command):
     Handles all buff management.
     Tracks cooldowns and applies buffs when ready.
     """
+    ACTION_TYPE = ActionType.RAW  # Buffs have complex internal timing
 
     def __init__(self):
         super().__init__(locals())
@@ -160,6 +174,7 @@ class Buff(Command):
 
 class Attack(Command):
     """Basic attack command."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction=None, attacks=2):
         super().__init__(locals())

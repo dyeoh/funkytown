@@ -2,10 +2,12 @@
 
 import math
 import time
+from random import uniform
 from src.common import config, settings, utils
 from src.common.bot_state import BotState
 from src.common.vkeys import key_down, key_up, press, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.timing import timing, adaptive_sleep
+from src.common.action_types import ActionType, ACTION_TIMING
 
 
 #################################
@@ -215,8 +217,13 @@ SYMBOLS = {
 class Command(Component):
     id = 'Command Superclass'
 
-    # Brief settle before each command to ensure character is grounded/stable
-    _PRE_COMMAND_SETTLE = 0.015
+    # Default action type — override in subclasses for category-specific timing.
+    # See src/common/action_types.py for available types and their timing profiles.
+    ACTION_TYPE = ActionType.SKILL
+
+    # Override to customize post-delay for a specific command (in seconds, base).
+    # Set to None to use the category default from ACTION_TIMING table.
+    POST_DELAY = None
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -224,12 +231,63 @@ class Command(Component):
 
     @utils.run_if_enabled
     def execute(self):
-        """Execute command with pre-settle delay and optional position logging."""
+        """Execute command with category-appropriate pre-conditions and post-delays.
+        
+        Timing behavior is determined by ACTION_TYPE:
+          - JUMP_ATTACK/FLASH_JUMP: waits for grounded state before executing
+          - BUFF: applies scaled post-delay for animation completion
+          - SKILL/ATTACK: applies standard scaled post-delay
+          - RAW: no framework timing (manual control in main())
+        
+        All post-delays include ±15% jitter for anti-detection and are scaled
+        by the system performance profile (1.0× high-end to 3.5× VM).
+        """
+        timing_cfg = ACTION_TIMING[self.ACTION_TYPE]
+
         if config.debug_adjust:
             pos = config.player_pos
-            print(f"[Cmd] {self.id} at ({pos[0]:.3f}, {pos[1]:.3f})")
-        time.sleep(self._PRE_COMMAND_SETTLE)
+            print(f"[Cmd] {self.id} ({self.ACTION_TYPE.name}) at ({pos[0]:.3f}, {pos[1]:.3f})")
+
+        # --- Pre-condition ---
+        if timing_cfg.needs_grounded:
+            self._wait_grounded()
+        elif timing_cfg.pre_settle > 0:
+            time.sleep(timing_cfg.pre_settle * timing.multiplier)
+
+        # --- Execute the command ---
         self.main()
+
+        # --- Post-delay (jittered + scaled) ---
+        base_delay = self.POST_DELAY if self.POST_DELAY is not None else timing_cfg.post_delay
+        if base_delay > 0 and timing_cfg.jitter > 0:
+            jittered = base_delay * uniform(1.0 - timing_cfg.jitter, 1.0 + timing_cfg.jitter)
+            time.sleep(jittered * timing.multiplier)
+        elif base_delay > 0:
+            time.sleep(base_delay * timing.multiplier)
+
+    @staticmethod
+    def _wait_grounded(timeout: float = 0.5):
+        """Wait until Y-position is stable (character has landed).
+        
+        Polls player Y-position at ~40Hz. Returns when Y hasn't changed
+        by more than 0.002 for 2 consecutive polls (~50ms stable).
+        Times out after timeout × profile multiplier to prevent hangs.
+        """
+        start = time.time()
+        stable_count = 0
+        last_y = config.player_pos[1]
+        max_wait = timeout * timing.multiplier
+
+        while time.time() - start < max_wait:
+            time.sleep(0.025)
+            current_y = config.player_pos[1]
+            if abs(current_y - last_y) < 0.002:
+                stable_count += 1
+                if stable_count >= 2:
+                    return
+            else:
+                stable_count = 0
+            last_y = current_y
 
     def __str__(self):
         variables = self.__dict__

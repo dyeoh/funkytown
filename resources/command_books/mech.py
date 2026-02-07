@@ -6,18 +6,24 @@ Mechanic Command Book
 =====================
 A collection of all commands that Mechanic can use to interact with the game.
 
-This command book uses adaptive timing that automatically scales based on
-system performance (high-end PC, VM, low-end hardware).
+This command book uses the centralized action type system for timing.
+Each command declares an ACTION_TYPE to get automatic, profile-scaled
+pre-conditions and post-delays.
 
-Timing helper usage:
-    from src.common.command_timing import t
-    
-    t.sleep_after_skill()       # After using a skill
-    t.sleep_after_flash_jump()  # After flash jumping
-    t.direction_delay()         # Get delay for direction key
+Action types:
+    ActionType.JUMP_ATTACK  - Waits for grounded state, then executes
+    ActionType.ATTACK       - Stationary attack with standard post-delay
+    ActionType.BUFF         - Buff with long animation post-delay
+    ActionType.SKILL        - Generic skill (default)
+    ActionType.SUMMON       - Placement skill with position stability
+    ActionType.COMBO        - Multi-step sequence
+    ActionType.DROP         - Platform drop
+    ActionType.UTILITY      - Non-combat actions
+    ActionType.RAW          - No framework timing
 """
 
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
@@ -93,8 +99,8 @@ class Adjust(BaseAdjust):
 
 
 class Buff(Command):
-
-    """Uses each of Adele's buffs once."""
+    """Uses each of Mechanic's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -159,6 +165,7 @@ class Buff(Command):
 
 class FlashJump(Command):
     """Performs a flash jump in the given direction."""
+    ACTION_TYPE = ActionType.FLASH_JUMP
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -167,13 +174,13 @@ class FlashJump(Command):
     def main(self):
         key_down(self.direction)
         time.sleep(0.035)
-        do_flash_jump(Key.FLASH_JUMP)
+        do_flash_jump(Key.FLASH_JUMP, gap=0.02)
         key_up(self.direction)
 
 
 class Dash(Command):
-
     """Uses 'Dash' once."""
+    ACTION_TYPE = ActionType.COMBO
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -186,6 +193,7 @@ class Dash(Command):
 
 class RockAndShopTopAdjust(Command):
     """Adjust to position, place Rock'n'Shock, drop down, dash left/right placing more."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, x, y):
         super().__init__(locals())
@@ -218,6 +226,7 @@ class RockAndShopTopAdjust(Command):
 
 class RockAndShopDoubleTopAdjust(Command):
     """Adjust to position, place Rock'n'Shock, drop down 2 platforms, dash left/right placing more."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, x, y):
         super().__init__(locals())
@@ -250,43 +259,36 @@ class RockAndShopDoubleTopAdjust(Command):
             self.cd_time = now
 
 class RM7(Command):
+    """Places RM7 summon (70s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 70:
+        if self.cd == 0 or now - self.cd > 70:
             press(Key.RM7, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class BotsNTots(Command):
+    """Places Bots'n'Tots summon (70s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 70:
+        if self.cd == 0 or now - self.cd > 70:
             press(Key.BOTS_N_TOTS, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class JumpSplashF(Command):
     """Performs a flash jump followed by Splash F attack."""
+    ACTION_TYPE = ActionType.JUMP_ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -294,17 +296,16 @@ class JumpSplashF(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(utils.rand_float(0.08, 0.14))
-        do_flash_jump(Key.FLASH_JUMP)
+        t.sleep_between_inputs()
+        do_flash_jump(Key.FLASH_JUMP, gap=0.02)
         press(Key.SPLASH_F, 1, down_time=t.skill_delay())
-        time.sleep(utils.rand_float(0.08, 0.14))
+        t.sleep_between_inputs()
         press(Key.HOMING_MISSILE, 1, down_time=t.skill_delay())
         key_up(self.direction)
-        time.sleep(utils.rand_float(0.3, 0.5))
 
 class SplashF(Command):
-
-    """Uses 'SplashF' once."""
+    """Uses Splash F attack in a direction."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -312,79 +313,64 @@ class SplashF(Command):
 
     def main(self):
         key_down(self.direction)
-        time.sleep(utils.rand_float(0.08, 0.14))
+        t.sleep_between_inputs()
         press(Key.SPLASH_F, 1, down_time=t.key_hold(0.35))
         press(Key.HOMING_MISSILE, 1, down_time=t.key_hold(0.25))
         key_up(self.direction)
-        t.sleep_normal()
 
 class ErdaShower(Command):
+    """Places Erda Shower (56s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd60_buff_time = 0
 
     def main(self):
         now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
+        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
+    """Uses Sol Janus (25s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
 
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 25:
+        if self.cd == 0 or now - self.cd > 25:
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class MicroMissiles(Command):
+    """Uses Micro Missiles (25s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
 
-    """x 
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
 
     def main(self):
         now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 25:
+        if self.cd == 0 or now - self.cd > 25:
             press(Key.MICRO_MISSILES, 2, down_time=t.skill_delay())
-            t.sleep_normal()
             self.cd = now
 
 class Infantry(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-             """
+    """Uses Line Infantry."""
+    ACTION_TYPE = ActionType.ATTACK
+    POST_DELAY = 0.50  # Long cast animation
 
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
-        time.sleep(utils.rand_float(0.5, 0.8))
 
 class PressUp(Command):
     """Uses 'Up' once."""
+    ACTION_TYPE = ActionType.UTILITY
 
     def main(self):
         press('up', 2, down_time=t.key_hold(0.3))
@@ -392,10 +378,10 @@ class PressUp(Command):
 
 class JumpDown(Command):
     """Drops through the current platform."""
+    ACTION_TYPE = ActionType.DROP
 
     def main(self):
         key_down('down')
-        time.sleep(utils.rand_float(0.20, 0.30))
+        t.sleep_between_inputs()
         press(Key.JUMP, 1, down_time=t.key_hold(0.4))
         key_up('down')
-        time.sleep(utils.rand_float(0.3, 0.5))
