@@ -79,37 +79,19 @@ jobs:
             echo "Commitizen bump failed or found nothing to bump"
           fi
 
-      - name: Generate changelog and prepend to existing
+      - name: Generate full changelog
         if: steps.bump.outputs.bump_success == 'true'
         run: |
           VERSION="${{ steps.bump.outputs.version }}"
+          echo "Regenerating full changelog for $VERSION"
           
-          # Get the previous tag (second most recent) to scope changelog to this release only
-          PREV_TAG=$(git tag --sort=-v:refname | sed -n '2p' || echo "")
+          # Regenerate the entire changelog from tag history (overwrites the file)
+          cz changelog --file-name CHANGELOG.md
           
-          if [ -n "$PREV_TAG" ]; then
-            echo "Generating changelog for $VERSION (since $PREV_TAG)"
-            NEW_CHANGELOG=$(cz changelog --dry-run --start-rev "$PREV_TAG" --unreleased-version "$VERSION" 2>/dev/null || echo "")
-          else
-            echo "No previous tag found, generating full changelog"
-            NEW_CHANGELOG=$(cz changelog --dry-run --unreleased-version "$VERSION" 2>/dev/null || echo "")
-          fi
-          
-          if [ -n "$NEW_CHANGELOG" ]; then
-            echo "Generated changelog for $VERSION"
-            # Create temp file with new changelog + existing
-            echo "$NEW_CHANGELOG" > /tmp/new_changelog.md
-            echo "" >> /tmp/new_changelog.md
-            cat CHANGELOG.md >> /tmp/new_changelog.md
-            mv /tmp/new_changelog.md CHANGELOG.md
-            git add CHANGELOG.md
-            # Use a separate commit (not --amend) to avoid changing the tagged commit's SHA
-            git commit -m "docs(changelog): update for $VERSION" --no-verify
-            # Move the tag to include the changelog commit
-            git tag -f "$VERSION"
-          else
-            echo "No new changelog entries generated"
-          fi
+          git add CHANGELOG.md
+          git commit -m "docs(changelog): update for $VERSION" --no-verify
+          # Move the tag to include the changelog commit
+          git tag -f "$VERSION"
 
       - name: Push changes and tags
         if: steps.bump.outputs.bump_success == 'true'
