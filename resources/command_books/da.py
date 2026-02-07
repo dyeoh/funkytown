@@ -60,6 +60,7 @@ class Key:
     ARACHNID = 'r'
     ERDA_SHOWER = 'j'
     SOL_JANUS = 'j'
+    SUSANOO = 'q'
     MASTEMA = 'z'
 
     #Potions

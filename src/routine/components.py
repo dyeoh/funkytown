@@ -7,7 +7,6 @@ from src.common import config, settings, utils
 from src.common.bot_state import BotState
 from src.common.vkeys import (
     key_down, key_up, press,
-    release_all_mobbing_keys, restore_all_mobbing_keys,
     hold_mobbing_key, release_mobbing_key,
 )
 from src.common.timing import timing, adaptive_sleep
@@ -88,13 +87,11 @@ class Point(Component):
         """Executes the set of actions associated with this Point."""
 
         if self.counter == 0:
-            release_all_mobbing_keys()
             move = config.bot.command_book['move']
             move(*self.location).execute()
             if self.adjust:
                 adjust = config.bot.command_book['adjust']      # TODO: adjust using step('up')?
                 adjust(*self.location).execute()
-            restore_all_mobbing_keys()
             for command in self.commands:
                 command.execute()
         self._increment_counter()
