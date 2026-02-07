@@ -23,7 +23,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
+from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
 
 from PIL import ImageGrab
@@ -99,7 +99,9 @@ class Bot(Configurable):
                     continue  # Re-check state before running routine
                 
                 # Buff and feed pets
+                release_all_mobbing_keys()
                 self.command_book.buff.main()
+                restore_all_mobbing_keys()
                 pet_settings = config.gui.settings.pets
                 auto_feed = pet_settings.auto_feed.get()
                 num_pets = pet_settings.num_pets.get()
@@ -116,7 +118,9 @@ class Bot(Configurable):
                 element = config.routine[config.routine.index]
                 if self.rune_active and isinstance(element, Point) \
                         and element.location == self.rune_closest_pos:
+                    release_all_mobbing_keys()
                     self._solve_rune()
+                    restore_all_mobbing_keys()
                 element.execute()
                 config.routine.step()
             else:

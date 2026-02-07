@@ -23,7 +23,7 @@ from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
-from src.common.vkeys import press, key_down, key_up
+from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key, release_all_mobbing_keys, restore_all_mobbing_keys
 
 
 # List of key mappings
@@ -65,6 +65,10 @@ class Key:
     DOUBLE_EXP = '0'
 
 
+# Keys held continuously during mobbing (auto-released before Buff/Adjust/Rune)
+MOBBING_KEYS = [Key.WAB]
+
+
 #########################
 #       Commands        #
 ######################## # d
@@ -78,10 +82,6 @@ step = flash_jump_step_factory(Key.FLASH_JUMP)
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
-
-    def main(self):
-        key_up(Key.WAB)
-        super().main()
 
     def _move_up(self, target_y=None):
         """Use Rope Connect with active position monitoring."""
@@ -108,7 +108,6 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            key_up(Key.WAB)
             press('j', 1, down_time=t.buff_delay())
             t.sleep_normal()
             press('8', 1, down_time=t.buff_delay())
@@ -118,7 +117,6 @@ class Buff(Command):
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            key_up(Key.WAB)
             press(Key.PG_UP, 1, down_time=t.buff_delay())
             press(Key.HOME, 1, down_time=t.buff_delay())
             press(Key.END, 1, down_time=t.buff_delay())
@@ -128,20 +126,17 @@ class Buff(Command):
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            key_up(Key.WAB)
             press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
             press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
             self.cd250_buff_time = now
 
         if self.cd150_buff_time == 0 or now - self.cd150_buff_time \
             > 150:
-            key_up(Key.WAB)
             press('q', 2, down_time=t.buff_delay())
             self.cd150_buff_time = now
 
         if self.wealth == 0 or now - self.wealth \
             > 30.5 * 60:
-            key_up(Key.WAB)
             t.sleep_fast()
             press('a', 1, down_time=t.skill_delay())
             time.sleep(utils.rand_float(5.4, 5.6))
@@ -326,24 +321,16 @@ class WAB(Command):
         t.sleep_fast()
 
 class KeyDownWAB(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+    """Starts holding the WAB mobbing key."""
 
     def main(self):
-        key_down(Key.WAB)
+        hold_mobbing_key(Key.WAB)
 
 class KeyUpWAB(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+    """Stops holding the WAB mobbing key."""
 
     def main(self):
-        key_up(Key.WAB)
+        release_mobbing_key(Key.WAB)
 
 class Grenade(Command):
 
@@ -368,18 +355,15 @@ class RAND_EXPRESSION(Command):
         key_down('f%d' % exp)
         
 class JaguarRush(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-             """
+    """Dashes forward with Jaguar Rush, temporarily releasing mobbing keys."""
 
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        key_up(Key.WAB)
+        release_all_mobbing_keys()
         press(self.direction, 1, down_time=t.buff_delay())
         press(Key.JAGUAR_RUSH, 1, down_time=t.buff_delay())
         t.sleep_normal()
+        restore_all_mobbing_keys()

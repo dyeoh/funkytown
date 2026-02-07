@@ -19,7 +19,7 @@ from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import flash_jump_step_factory, rope_with_monitoring, do_flash_jump
 import time
 from src.routine.components import Command, Adjust as BaseAdjust
-from src.common.vkeys import press, key_down, key_up
+from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key
 
 
 # List of key mappings
@@ -47,6 +47,10 @@ class Key:
     UNION_MESO = '7'
 
 
+# Keys held continuously during mobbing (auto-released before Buff/Adjust/Rune)
+MOBBING_KEYS = [Key.PLUM_BLOSSOM]
+
+
 #########################
 #       Commands        #
 #########################
@@ -59,10 +63,6 @@ step = flash_jump_step_factory(Key.FLASH_JUMP)
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
-
-    def main(self):
-        key_up(Key.PLUM_BLOSSOM)
-        super().main()
 
     def _move_up(self, target_y=None):
         """Use Rope Connect with active position monitoring."""
@@ -106,7 +106,6 @@ class Buff(Command):
             self.wealth = time.time()
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            key_up(Key.PLUM_BLOSSOM)
             press(Key.SEQUENCE, 1, down_time=t.buff_delay())
             t.sleep_normal()
             self.cd120_buff_time = now
@@ -132,24 +131,16 @@ class FlashJump(Command):
 
 
 class KeyDownPB(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+    """Starts holding the Plum Blossom mobbing key."""
 
     def main(self):
-        key_down(Key.PLUM_BLOSSOM)
+        hold_mobbing_key(Key.PLUM_BLOSSOM)
 
 class KeyUpPB(Command):
-
-    """
-    Impale in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
+    """Stops holding the Plum Blossom mobbing key."""
 
     def main(self):
-        key_up(Key.PLUM_BLOSSOM)
+        release_mobbing_key(Key.PLUM_BLOSSOM)
 
 class ArtfulBlade(Command):
     def __init__(self):

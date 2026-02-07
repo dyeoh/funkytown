@@ -8,6 +8,9 @@ from src.routine import components
 from src.common.interfaces import Configurable
 
 
+from src.common.vkeys import clear_mobbing_keys
+
+
 CB_KEYBINDING_DIR = os.path.join('resources', 'keybindings')
 
 
@@ -15,6 +18,7 @@ class CommandBook(Configurable):
     def __init__(self, file):
         self.name = splitext(basename(file))[0]
         self.buff = components.Buff()
+        self.mobbing_keys = []
         self.DEFAULT_CONFIG = {}
         result = self.load_commands(file)
         if result is None:
@@ -98,6 +102,11 @@ class CommandBook(Configurable):
         if required_found and (step_found or movement_found):
             self.buff = new_cb['buff']()
             components.step = new_step
+            # Load mobbing keys and reset any previously held keys
+            clear_mobbing_keys()
+            self.mobbing_keys = getattr(module, 'MOBBING_KEYS', [])
+            if self.mobbing_keys:
+                print(f" ~  Mobbing keys registered: {self.mobbing_keys}")
             config.gui.menu.file.enable_routine_state()
             config.gui.view.status.set_cb(basename(file))
             config.routine.clear()

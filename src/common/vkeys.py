@@ -327,6 +327,61 @@ def smooth_click_enabled(position, button='left', speed='normal', duration=None)
     smooth_click(position, button, speed, duration)
 
 
+# =====================================================================
+# Mobbing key management — tracks keys held for continuous attacks
+# (e.g., Len's Plum Blossom, WH's WAB). Auto-released before Buff,
+# Move/Adjust, and Rune solving, then restored after.
+# =====================================================================
+_active_mobbing_keys = set()   # Keys the user intends to hold for mobbing
+_suppress_count = 0            # Nesting counter for release/restore pairs
+
+
+def hold_mobbing_key(key):
+    """Start holding a mobbing key (user intent — e.g., KeyDownPB)."""
+    key_down(key)
+    _active_mobbing_keys.add(key)
+
+
+def release_mobbing_key(key):
+    """Stop holding a mobbing key (user intent — e.g., KeyUpPB)."""
+    key_up(key)
+    _active_mobbing_keys.discard(key)
+
+
+def release_all_mobbing_keys():
+    """Temporarily release all held mobbing keys (system action).
+    
+    Nesting-safe: only physically releases on the outermost call.
+    Call restore_all_mobbing_keys() when the interrupting action completes.
+    """
+    global _suppress_count
+    if _suppress_count == 0 and _active_mobbing_keys:
+        for key in _active_mobbing_keys:
+            key_up(key)
+    _suppress_count += 1
+
+
+def restore_all_mobbing_keys():
+    """Re-press all mobbing keys after a temporary release.
+    
+    Nesting-safe: only physically restores on the outermost call.
+    """
+    global _suppress_count
+    _suppress_count = max(0, _suppress_count - 1)
+    if _suppress_count == 0 and _active_mobbing_keys:
+        for key in _active_mobbing_keys:
+            key_down(key)
+
+
+def clear_mobbing_keys():
+    """Reset mobbing key state (e.g., on command book reload or bot stop)."""
+    global _suppress_count
+    for key in _active_mobbing_keys:
+        key_up(key)
+    _active_mobbing_keys.clear()
+    _suppress_count = 0
+
+
 def check_held_keys():
     """Check what keys are currently held down."""
     held_keys = []
