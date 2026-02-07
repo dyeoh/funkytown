@@ -97,8 +97,10 @@ class GUI:
         except tk.TclError:
             self._icon = None
         
-        # Allow resizing and set minimum size
-        self.root.minsize(600, 600)
+        # Allow resizing and set minimum size (scaled for resolution)
+        min_w = int(600 * Theme.SCALE)
+        min_h = int(600 * Theme.SCALE)
+        self.root.minsize(min_w, min_h)
         
         # Configure root window grid for proper resizing
         # Row 0: Title bar, Row 1: Menu bar, Row 2: Content
@@ -150,7 +152,8 @@ class GUI:
     
     def _create_title_bar(self):
         """Create custom title bar with Gruvbox theme."""
-        self.title_bar = tk.Frame(self.root, bg=Theme.COLORS['bg_secondary'], height=32)
+        title_height = int(32 * Theme.SCALE)
+        self.title_bar = tk.Frame(self.root, bg=Theme.COLORS['bg_secondary'], height=title_height)
         self.title_bar.grid(row=0, column=0, sticky='ew')
         self.title_bar.grid_columnconfigure(1, weight=1)
         
@@ -333,8 +336,9 @@ class GUI:
             self._normal_geometry = self.root.geometry()
             screen_width = self.root.winfo_screenwidth()
             screen_height = self.root.winfo_screenheight()
-            # Account for taskbar (approximately 40 pixels)
-            self.root.geometry(f'{screen_width}x{screen_height-40}+0+0')
+            # Account for taskbar (approximately 40 pixels, scaled)
+            taskbar = int(40 * Theme.SCALE)
+            self.root.geometry(f'{screen_width}x{screen_height-taskbar}+0+0')
             self.max_btn.config(text='❐')
             self._maximized = True
     
@@ -355,8 +359,9 @@ class GUI:
     
     def _setup_resize_handles(self):
         """Setup window resize handles on edges and corners."""
-        # Create invisible resize grips
-        grip_size = 8
+        grip_size = max(4, int(8 * Theme.SCALE))
+        edge_size = max(2, int(4 * Theme.SCALE))
+        title_height = int(32 * Theme.SCALE)
         
         # Bottom-right corner grip (main resize handle)
         self.resize_grip = tk.Frame(self.root, bg=Theme.COLORS['bg_tertiary'], 
@@ -366,14 +371,15 @@ class GUI:
         self.resize_grip.bind('<B1-Motion>', self._on_resize)
         
         # Right edge
-        self.resize_right = tk.Frame(self.root, width=4, cursor='size_we')
-        self.resize_right.place(relx=1.0, y=32, relheight=1.0, height=-40, anchor='ne')
+        self.resize_right = tk.Frame(self.root, width=edge_size, cursor='size_we')
+        self.resize_right.place(relx=1.0, y=title_height, relheight=1.0, 
+                               height=-(title_height + grip_size), anchor='ne')
         self.resize_right.bind('<Button-1>', self._start_resize_right)
         self.resize_right.bind('<B1-Motion>', self._on_resize_right)
         
         # Bottom edge
-        self.resize_bottom = tk.Frame(self.root, height=4, cursor='size_ns')
-        self.resize_bottom.place(x=0, rely=1.0, relwidth=1.0, width=-8, anchor='sw')
+        self.resize_bottom = tk.Frame(self.root, height=edge_size, cursor='size_ns')
+        self.resize_bottom.place(x=0, rely=1.0, relwidth=1.0, width=-grip_size, anchor='sw')
         self.resize_bottom.bind('<Button-1>', self._start_resize_bottom)
         self.resize_bottom.bind('<B1-Motion>', self._on_resize_bottom)
         
@@ -393,8 +399,9 @@ class GUI:
         """Handle corner resize."""
         delta_x = event.x_root - self._resize_start_x
         delta_y = event.y_root - self._resize_start_y
-        new_width = max(600, self._resize_start_width + delta_x)
-        new_height = max(600, self._resize_start_height + delta_y)
+        min_dim = int(600 * Theme.SCALE)
+        new_width = max(min_dim, self._resize_start_width + delta_x)
+        new_height = max(min_dim, self._resize_start_height + delta_y)
         self.root.geometry(f'{new_width}x{new_height}')
     
     def _start_resize_right(self, event):
@@ -405,7 +412,8 @@ class GUI:
     def _on_resize_right(self, event):
         """Handle right edge resize."""
         delta_x = event.x_root - self._resize_start_x
-        new_width = max(600, self._resize_start_width + delta_x)
+        min_w = int(600 * Theme.SCALE)
+        new_width = max(min_w, self._resize_start_width + delta_x)
         self.root.geometry(f'{new_width}x{self.root.winfo_height()}')
     
     def _start_resize_bottom(self, event):
@@ -416,7 +424,8 @@ class GUI:
     def _on_resize_bottom(self, event):
         """Handle bottom edge resize."""
         delta_y = event.y_root - self._resize_start_y
-        new_height = max(600, self._resize_start_height + delta_y)
+        min_h = int(600 * Theme.SCALE)
+        new_height = max(min_h, self._resize_start_height + delta_y)
         self.root.geometry(f'{self.root.winfo_width()}x{new_height}')
 
     def set_routine(self, arr):
@@ -474,26 +483,17 @@ class GUI:
         """
         Calculate window sizes based on screen resolution.
         
-        On high resolution displays (4K), the base sizes are scaled up
-        proportionally so the GUI takes up a similar percentage of
-        screen space as it would on 1080p.
+        Uses Theme.SCALE (derived from screen height / 1080) to scale
+        base sizes proportionally. Ensures the GUI takes up a similar
+        percentage of screen space on any resolution.
         
         Returns:
             dict: Resolution strings for each window mode
         """
-        # Get screen dimensions
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
+        scale = Theme.SCALE
         
-        # Reference resolution (1080p) - base sizes are designed for this
-        ref_width = 1920
-        ref_height = 1080
-        
-        # Calculate scale factor based on screen height
-        # This keeps the GUI proportionally sized on any resolution
-        scale = screen_height / ref_height
-        
-        # Apply scale to base resolutions
         resolutions = {}
         for name, (width, height) in self.BASE_RESOLUTIONS.items():
             scaled_width = int(width * scale)

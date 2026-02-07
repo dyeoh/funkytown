@@ -101,10 +101,11 @@ class Theme:
     }
     
     # =========================================================================
-    # SCALING - DPI Awareness
+    # SCALING - Resolution Awareness
     # =========================================================================
-    SCALE = 1.0  # Will be calculated based on system DPI
+    SCALE = 1.0  # Calculated from screen height relative to 1080p
     BASE_DPI = 96  # Standard DPI baseline
+    BASE_RESOLUTION_HEIGHT = 1080  # Reference resolution height
     
     # =========================================================================
     # FONTS - Scaled based on DPI
@@ -176,10 +177,6 @@ class Theme:
         handle all scaling automatically, which makes the GUI look the same
         on 4K displays as it does on 1080p - Windows will scale the entire
         app appropriately.
-        
-        If we enabled DPI awareness, Tkinter would render at native resolution
-        which often causes elements to appear too large or require manual
-        scaling that's difficult to get right across all display configurations.
         """
         # Intentionally not calling any DPI awareness APIs
         # This lets Windows scale the entire app uniformly
@@ -188,16 +185,20 @@ class Theme:
     @classmethod
     def _calculate_scale(cls, root: tk.Tk) -> None:
         """
-        Calculate the DPI scaling factor.
+        Calculate the resolution scaling factor.
         
-        Since we're letting Windows handle DPI scaling, we keep our
-        internal scale at 1.0. All manual scaling is disabled.
+        Computes a scale factor relative to 1080p (the baseline resolution
+        for all hardcoded sizes). This ensures widgets scale down on smaller
+        screens (720p, 768p, 900p) and scale up on larger ones (1440p, 4K).
+        
+        Windows still handles DPI scaling externally; this factor only
+        adjusts our internal widget dimensions proportionally.
         
         Args:
             root: The root Tk window instance
         """
-        # Keep scale at 1.0 - Windows handles DPI scaling for us
-        cls.SCALE = 1.0
+        screen_height = root.winfo_screenheight()
+        cls.SCALE = screen_height / cls.BASE_RESOLUTION_HEIGHT
     
     @classmethod
     def _scale_fonts(cls) -> None:

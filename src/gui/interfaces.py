@@ -282,9 +282,10 @@ class KeyBindings(LabelFrame):
     
     def _create_scrollable_container(self):
         """Create a scrollable container for long keybinding lists."""
-        # Calculate scaled dimensions
+        # Calculate scaled dimensions, capping height to 60% of screen
         container_width = int(354 * Theme.SCALE)
-        container_height = int(650 * Theme.SCALE)
+        max_screen_height = self.winfo_screenheight()
+        container_height = min(int(650 * Theme.SCALE), int(max_screen_height * 0.6))
         
         self.container = Frame(self, width=container_width, height=container_height)
         self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, 

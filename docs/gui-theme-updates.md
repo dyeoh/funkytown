@@ -1,7 +1,7 @@
 # GUI Theme and Scaling Updates
 
 **Date:** February 5, 2026  
-**Last Updated:** February 5, 2026  
+**Last Updated:** February 6, 2026  
 **Branch:** `feature/gui-updates`
 
 ## Overview
@@ -60,35 +60,61 @@ Replaced the previous dark theme with **Gruvbox**, a retro groove color scheme d
 ## 2. Resolution-Based Scaling
 
 ### Problem
-The GUI was designed for 1080p displays and didn't scale properly on 4K displays (3840x2160), causing elements to appear too small or overflow the window.
+The GUI was designed for 1080p displays. On sub-1080p screens (720p, 768p, 900p), widgets overflowed and the window couldn't fit. On 4K displays, window sizes scaled but internal widget dimensions did not because `Theme.SCALE` was hardcoded to `1.0`, making all font/padding/dimension scaling a no-op.
+
+### Root Cause
+`Theme._calculate_scale()` always returned `1.0` instead of computing a scale factor from the screen height. The window-level `_calculate_resolutions()` method in `gui.py` duplicated its own scaling logic, but internal widgets (fonts, padding, titles, popups, containers) all relied on the broken `Theme.SCALE`.
 
 ### Solution
-Implemented automatic window scaling based on screen resolution:
+Fixed `Theme._calculate_scale()` to compute the scale from screen resolution:
 
 ```python
-def _calculate_resolutions(self):
-    screen_width = self.root.winfo_screenwidth()
-    screen_height = self.root.winfo_screenheight()
-    
-    # Reference: 1080p (base sizes designed for this)
-    ref_height = 1080
-    scale = screen_height / ref_height
-    
-    # Scale window sizes proportionally
-    for name, (width, height) in self.BASE_RESOLUTIONS.items():
-        scaled_width = int(width * scale)
-        scaled_height = int(height * scale)
-        resolutions[name] = f"{scaled_width}x{scaled_height}"
+BASE_RESOLUTION_HEIGHT = 1080  # Reference resolution
+
+@classmethod
+def _calculate_scale(cls, root):
+    screen_height = root.winfo_screenheight()
+    cls.SCALE = screen_height / cls.BASE_RESOLUTION_HEIGHT
+```
+
+This single fix propagates through the entire theme system since `_scale_fonts()` and `_scale_padding()` already multiply by `SCALE`. Additionally, all hardcoded pixel values in the GUI were updated to use `Theme.SCALE`:
+
+- **`gui.py`**: `minsize`, title bar height, resize handles, grip sizes, taskbar offset, all resize minimums unified via `_calculate_resolutions()` using `Theme.SCALE`
+- **`view/main.py`**, **`edit/main.py`**: Added `rowconfigure(0, weight=1)` for vertical expansion
+- **`interfaces.py`**: Scrollable container height capped to `min(650 * SCALE, screen_height * 0.6)` preventing overflow on sub-1080p screens
+- **`settings/devices.py`**: Popup title bar, content padding, and `wraplength` values all scale with `Theme.SCALE`; `POPUP_WIDTH` changed to `POPUP_BASE_WIDTH` with runtime scaling to avoid class-variable-evaluated-before-init bug
+- **`menu/update.py`**: Dialog made horizontally resizable
+
+### Class Variable Timing Caveat
+Class-level constants like `POPUP_WIDTH = int(420 * Theme.SCALE)` are evaluated at import time, before `Theme.init()` runs, so `SCALE` is still `1.0`. Solution: store the **base** value as a class constant and scale at runtime:
+
+```python
+POPUP_BASE_WIDTH = 420  # unscaled
+
+def _fit_and_show(self):
+    min_w = int(self.POPUP_BASE_WIDTH * Theme.SCALE)  # scaled at runtime
 ```
 
 ### Behavior
-| Screen Resolution | Default Window | Edit Window |
-|-------------------|---------------|-------------|
-| 1080p (1920x1080) | 800x800 | 1400x800 |
-| 1440p (2560x1440) | 1067x1067 | 1867x1067 |
-| 4K (3840x2160) | 1600x1600 | 2800x1600 |
+| Screen Resolution | Scale | Default Window | Edit Window | Fonts |
+|-------------------|-------|---------------|-------------|-------|
+| 720p (1280×720) | 0.67 | 533×533 | 933×533 | Scaled down |
+| 768p (1366×768) | 0.71 | 569×569 | 996×569 | Scaled down |
+| 900p (1600×900) | 0.83 | 667×667 | 1167×667 | Scaled down |
+| 1080p (1920×1080) | 1.00 | 800×800 | 1400×800 | Baseline |
+| 1440p (2560×1440) | 1.33 | 1067×1067 | 1867×1067 | Scaled up |
+| 4K (3840×2160) | 2.00 | 1600×1600 | 2800×1600 | Scaled up |
 
-The GUI now takes up the same relative screen space regardless of resolution.
+### Files Changed
+| File | What Changed |
+|------|-------------|
+| `src/gui/theme.py` | `_calculate_scale()` computes from screen height; added `BASE_RESOLUTION_HEIGHT` |
+| `src/modules/gui.py` | `minsize`, title bar, resize handles, taskbar offset, `_calculate_resolutions()` all use `Theme.SCALE` |
+| `src/gui/view/main.py` | Added row weight for vertical expansion |
+| `src/gui/edit/main.py` | Added row weight for vertical expansion |
+| `src/gui/interfaces.py` | Scrollable container capped to 60% screen height |
+| `src/gui/settings/devices.py` | Popup auto-sizing, scaled padding/wraplength, title bar height |
+| `src/gui/menu/update.py` | Horizontal resize enabled |
 
 ---
 
@@ -415,14 +441,21 @@ Each GUI module now includes:
 
 ## Testing Notes
 
+### Sub-1080p Displays (720p, 768p, 900p)
+- Window and all widgets scale down proportionally
+- Scrollable container height capped to 60% of screen to prevent overflow
+- Fonts remain readable at reduced sizes
+- Popup auto-sizes from content instead of using fixed geometry
+
 ### 1080p Display
-- All elements fit within default window size
+- All elements fit within default window size (baseline)
 - Settings tab scrolls if window is resized smaller
 - Fonts and padding are readable
 
 ### 4K Display (3840x2160)
 - Window scales to 1600x1600 by default
 - Same relative proportions as 1080p
+- Internal widgets (fonts, padding, dimensions) now also scale correctly
 - All content visible without overflow
 
 ### Theme Consistency

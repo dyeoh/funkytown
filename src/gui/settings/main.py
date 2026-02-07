@@ -58,7 +58,7 @@ class Settings(Tab):
 
         # ----- Left Column (Scrollable) -----
         self.left_scroll = ScrollableFrame(self)
-        self.left_scroll.grid(row=0, column=1, sticky='nsew', 
+        self.left_scroll.grid(row=0, column=1, sticky='nsew',
                               padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
         
         # Use the interior frame for content

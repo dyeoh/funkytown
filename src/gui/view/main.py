@@ -43,9 +43,10 @@ class View(Tab):
 
         # Configure grid for centered two-column layout
         self.grid_columnconfigure(0, weight=1)  # Left spacer
-        self.grid_columnconfigure(1, weight=0)  # Routine column (fixed)
-        self.grid_columnconfigure(2, weight=0)  # Info column (fixed)
+        self.grid_columnconfigure(1, weight=0)  # Routine column
+        self.grid_columnconfigure(2, weight=0)  # Info column
         self.grid_columnconfigure(3, weight=1)  # Right spacer
+        self.grid_rowconfigure(0, weight=1)      # Allow vertical expansion
 
         # ----- Right Column Container -----
         right_column = Frame(self)
