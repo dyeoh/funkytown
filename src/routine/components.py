@@ -675,10 +675,12 @@ class Adjust(Command):
                 # Check if Y needs adjustment (used to determine X strictness)
                 y_needs_adjust = abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled
                 
-                # X adjustment threshold: stricter when Y also needs adjustment
-                # This ensures X is precisely positioned BEFORE rope (reduces post-rope X correction)
-                # Use 0.75× tolerance (was 0.5×) to avoid oscillation on systems with discrete movement
-                x_threshold = settings.adjust_tolerance * 0.75 if y_needs_adjust else settings.adjust_tolerance
+                # X adjustment threshold: use standard tolerance
+                # The minimap has discrete pixel positions (~0.0042 apart). Demanding better
+                # than one pixel (via stricter threshold) causes oscillation because the
+                # velocity predictor can't stop within one pixel at micro-distances.
+                # Accept within tolerance and let post-rope correction handle any X displacement.
+                x_threshold = settings.adjust_tolerance
                 x_needs_adjust = abs(d_x) > x_threshold
                 x_direction = 'left' if d_x < 0 else 'right'
                 
@@ -758,6 +760,11 @@ class Adjust(Command):
                         edge_fall_direction = None  # Clear fall direction after successful recovery
                         edge_hits = max(0, edge_hits - 1)  # Reduce edge hit count after recovery
                         y_recovery_attempts = 0  # Reset counter on successful recovery
+                    
+                    # Reset oscillation tracking after vertical movement — pre-rope and
+                    # post-rope X corrections are independent contexts
+                    direction_reversals = 0
+                    last_walk_direction = None
                 
                 # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
                 # X is adjusted MORE strictly before allowing Y movement
@@ -845,6 +852,11 @@ class Adjust(Command):
                     if moved_correct_direction and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                         self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
                         y_settled = True  # Mark Y as done - no more vertical adjustments
+                    
+                    # Reset oscillation tracking after vertical movement — rope/drop
+                    # displaces X, so pre-rope walk directions are irrelevant
+                    direction_reversals = 0
+                    last_walk_direction = None
                     
                     # After vertical movement, re-check X position
                     # Skip X re-adjustment if within 2× tolerance to prevent falls on narrow platforms

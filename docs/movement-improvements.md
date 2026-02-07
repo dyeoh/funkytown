@@ -35,6 +35,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 18. [VM Performance Profile](#18-vm-performance-profile)
 19. [Y Recovery Rope Position Fix](#19-y-recovery-rope-position-fix)
 20. [Rope Accuracy & Step Stabilization](#20-rope-accuracy--step-stabilization)
+21. [X Oscillation Dead-Band & Reversal Reset](#21-x-oscillation-dead-band--reversal-reset)
 
 ---
 
@@ -1672,6 +1673,74 @@ FLASH_JUMP_CONFIG = MovementConfig(
 
 ---
 
+## 21. X Oscillation Dead-Band & Reversal Reset
+
+### Problem
+
+At target X=0.713 (Y=0.249), the character oscillates between minimap positions 0.7089 and 0.7173 (one pixel either side of target 0.7131) instead of converging. Two independent causes:
+
+1. **Sub-pixel x_threshold**: When Y needs adjustment, `x_threshold = adjust_tolerance × 0.75 = 0.00375`. The minimap pixel quantum is ~0.0042. From an adjacent pixel (error 0.0041), the threshold forces a walk attempt that the velocity predictor can't resolve — it needs 3+ samples over ~15ms to estimate speed, but the character traverses a single pixel in ~5-10ms. Result: systematic overshoot by one pixel.
+
+2. **Reversal counter persists across rope**: `direction_reversals` and `last_walk_direction` are initialized once in `main()` and never reset after vertical movement. Pre-rope correction walks (e.g., right→left to land on 0.7131) carry over into post-rope context, falsely triggering the 2-reversal oscillation abort:
+
+```
+Step 1: Walk right 0.7046 → 0.7173 (overshoot)
+Step 2: Correction left 0.7173 → 0.7131 ✓ (reversal #1)
+Step 3: Rope fires
+Step 4: Post-rope X=0.705, walk right needed (reversal #2) → FALSE ABORT
+```
+
+### Root Cause
+
+**Minimap quantization**: The minimap represents positions as discrete pixels (~0.0042 apart). The velocity-based predictive stopping works well at distances > 0.010 (2+ pixels) where multiple velocity samples can be collected, but fails at sub-pixel distances because position feedback is too coarse for the predictor.
+
+**Context bleed**: Pre-rope and post-rope are fundamentally different positioning contexts (different platform, different X displacement from rope), but the oscillation tracker treats them as continuous.
+
+### Solution
+
+#### A. Remove stricter x_threshold before rope (dead-band)
+
+Use standard `adjust_tolerance` (0.005) for X regardless of Y state. Since one minimap pixel ≈ 0.0042, errors below tolerance are already at the closest achievable pixel — attempting to close the gap only creates overshoot.
+
+```python
+# Before (demands sub-pixel precision, causes oscillation)
+x_threshold = settings.adjust_tolerance * 0.75 if y_needs_adjust else settings.adjust_tolerance
+
+# After (respects minimap pixel resolution)
+x_threshold = settings.adjust_tolerance
+```
+
+Effect: At error 0.0041 (one pixel off), `x_needs_adjust = False` → skip walk → proceed directly to rope. Saves 1-3 steps per rope transition.
+
+#### B. Reset reversal tracking after vertical movement
+
+Reset `direction_reversals` and `last_walk_direction` after any rope or drop-down (both Priority 1 Y recovery and Priority 3 normal vertical movement). Post-rope X corrections start with a clean slate.
+
+```python
+# After vertical movement in Priority 1 and Priority 3:
+direction_reversals = 0
+last_walk_direction = None
+```
+
+### Alternatives Considered
+
+| Approach | Precision | Input Lag | Cross-Platform | Verdict |
+|----------|-----------|-----------|----------------|---------|
+| **A+B: Dead-band + reversal reset** | High | None | Excellent | **Chosen** |
+| Micro-tap (8ms key press) | Higher | Low (+8ms) | Good | Unnecessary with dead-band |
+| Opposite-direction braking | Same | Medium (+25ms) | Risk dash | Rejected — overshoot is quantization, not momentum |
+| Dynamic pixel quantum detection | Highest | None | Excellent | Future enhancement, adds complexity |
+
+### Configuration
+
+No new settings — uses existing `adjust_tolerance` (0.005) which is already ≥ one minimap pixel (0.0042).
+
+### Files Changed
+
+- `src/routine/components.py` — removed 0.75× x_threshold multiplier, added reversal reset after vertical movement in Priority 1 and Priority 3
+
+---
+
 ## Summary
 
 These improvements result in:
@@ -1698,4 +1767,5 @@ These improvements result in:
 - **Y recovery rope position fix** — skips futile rope from wrong X position, retries after X correction
 - **Rope accuracy** — tightened medium-distance reach tolerance, no premature cancel for 2-platform ropes
 - **Step stabilization** — flash jump step('up') no-ops for flash jump classes, Adjust waits longer for landing
+- **X oscillation fix** — dead-band at minimap pixel resolution, reversal tracking reset after rope
 
