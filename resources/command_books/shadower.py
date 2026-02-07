@@ -291,6 +291,7 @@ class MesoExplosion(Command):
 
     def main(self):
         press(Key.MESO_EXPLOSION, 1, up_time=t.key_delay())
+        t.sleep_fast()
 
 
 class CruelStabRandomDirection(Command):
@@ -298,6 +299,7 @@ class CruelStabRandomDirection(Command):
 
     def main(self):
         press(Key.CRUEL_STAB, 1, up_time=t.key_delay())
+        t.sleep_fast()
         
 class DarkFlare(Command):
     """Uses 'DarkFlare' in a given direction (57s cooldown)."""
@@ -434,6 +436,7 @@ class Arachnid(Command):
 
     def main(self):
         press(Key.ARACHNID, 3)
+        t.sleep_normal()
 
 
 class TrickBlade(Command):
@@ -457,6 +460,7 @@ class TrickBlade(Command):
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.2))
             press(Key.TRICKBLADE, 3)
+            t.sleep_normal()
             self.trickblade_cd = now
 
 
@@ -465,6 +469,7 @@ class SlashShadowFormation(Command):
 
     def main(self):
         press(Key.SLASH_SHADOW_FORMATION, 3)
+        t.sleep_normal()
 
 
 class SonicBlow(Command):
@@ -472,6 +477,7 @@ class SonicBlow(Command):
 
     def main(self):
         press(Key.SONIC_BLOW, 3)
+        t.sleep_normal()
 
 
 class RAND_EXPRESSION(Command):

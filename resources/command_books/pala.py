@@ -187,6 +187,7 @@ class DivineCharge(Command):
         for _ in range(self.repetitions):
             press(Key.DIVINE_CHARGE, self.attacks, down_time=t.key_hold(0.6))
         key_up(self.direction)
+        t.sleep_fast()
 
 class JumpDivineCharge(Command):
     """Performs a flash jump followed by Divine Charge attack."""
@@ -210,18 +211,21 @@ class BlessedHammer(Command):
 
     def main(self):
         press(Key.BLESSED_HAMMER, 1, up_time=0.05)
+        t.sleep_fast()
 
 class MightyMjolnir(Command):
     """Uses 'MightyMjolnir' once."""
 
     def main(self):
         press(Key.MIGHTY_MJOLNIR, 3, down_time=t.skill_delay())
+        t.sleep_fast()
 		
 class Sanctuary(Command):
     """Uses 'Sanctuary' once."""
 
     def main(self):
         press(Key.SANCTUARY, 3, down_time=t.skill_delay())
+        t.sleep_fast()
 
 class ErdaShower(Command):
     def __init__(self):
@@ -245,6 +249,7 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
             press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 

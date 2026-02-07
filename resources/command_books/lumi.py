@@ -170,6 +170,7 @@ class Reflection(Command):
         press(Key.REFLECTION, 1, down_time=t.skill_delay())
         if(self.direction is not None):
             key_up(self.direction)
+        t.sleep_fast()
 
 class UpJump(Command):
     def main(self):
@@ -189,6 +190,7 @@ class Fountain(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 50:
             press(Key.FOUNTAIN, 2, down_time=t.skill_delay()) 
+            t.sleep_normal()
             self.cd = now  
 
 class ErdaShower(Command):

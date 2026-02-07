@@ -271,6 +271,7 @@ class RM7(Command):
         if self.cd == 0 or now - self.cd \
             > 70:
             press(Key.RM7, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class BotsNTots(Command):
@@ -288,6 +289,7 @@ class BotsNTots(Command):
         if self.cd == 0 or now - self.cd \
             > 70:
             press(Key.BOTS_N_TOTS, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class JumpSplashF(Command):
@@ -321,6 +323,7 @@ class SplashF(Command):
         press(Key.SPLASH_F, 1, down_time=t.key_hold(0.35))
         press(Key.HOMING_MISSILE, 1, down_time=t.key_hold(0.25))
         key_up(self.direction)
+        t.sleep_normal()
 
 class ErdaShower(Command):
 
@@ -337,6 +340,7 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -354,6 +358,7 @@ class SolJanus(Command):
         if self.cd == 0 or now - self.cd \
             > 25:
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class MicroMissiles(Command):
@@ -371,6 +376,7 @@ class MicroMissiles(Command):
         if self.cd == 0 or now - self.cd \
             > 25:
             press(Key.MICRO_MISSILES, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class Infantry(Command):

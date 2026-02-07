@@ -245,6 +245,7 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -262,6 +263,7 @@ class SolJanus(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 60:
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd60_buff_time = now
 
 class PressUp(Command):

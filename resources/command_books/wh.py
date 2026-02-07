@@ -226,6 +226,7 @@ class AHU(Command):
         press(self.direction, 1, down_time=t.buff_delay())
         t.sleep_fast()
         press(Key.ASSISTANT_HUNTING_UNIT, 1, down_time=utils.rand_float(0.32, 0.38))
+        t.sleep_normal()
 
 class ErdaShower(Command):
 
@@ -246,6 +247,7 @@ class ErdaShower(Command):
             t.sleep_fast()
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
             key_up('down')
+            t.sleep_normal()
             self.cd60_buff_time = now
         press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
         press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
@@ -265,6 +267,7 @@ class DrillContainer(Command):
     def main(self):
         press(self.direction, 1, down_time=utils.rand_float(0.22, 0.28))
         press(Key.DRILL_CONTAINER, 2, down_time=t.skill_delay())
+        t.sleep_normal()
 
 class Infantry(Command):
 
@@ -275,6 +278,7 @@ class Infantry(Command):
 
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
+        t.sleep_normal()
 
 class CALL_HUNTER(Command):
 
@@ -291,6 +295,7 @@ class CALL_HUNTER(Command):
         if self.cd_time == 0 or now - self.cd_time \
             > 60:
             press(Key.CALL_HUNTER, 2, down_time=utils.rand_float(0.28, 0.32))
+            t.sleep_normal()
             self.cd_time = now
         
 class Dash(Command):
@@ -303,7 +308,7 @@ class Dash(Command):
     def main(self):
         key_up(Key.DASH)
         press(Key.DASH, 1, down_time=t.buff_delay())
-         
+        t.sleep_fast()
 
 
 class WAB(Command):
@@ -318,6 +323,7 @@ class WAB(Command):
         key_down(Key.WAB)
         time.sleep(utils.rand_float(0.22, 0.28))
         key_up(Key.WAB)
+        t.sleep_fast()
 
 class KeyDownWAB(Command):
 
@@ -348,6 +354,7 @@ class Grenade(Command):
 
     def main(self):
         press(Key.GRENADE, 2, down_time=t.skill_delay())
+        t.sleep_fast()
 
 class RAND_EXPRESSION(Command):
 
@@ -375,3 +382,4 @@ class JaguarRush(Command):
         key_up(Key.WAB)
         press(self.direction, 1, down_time=t.buff_delay())
         press(Key.JAGUAR_RUSH, 1, down_time=t.buff_delay())
+        t.sleep_normal()

@@ -261,6 +261,7 @@ class Susanoo(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SUSANOO, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class SengokuAlly(Command):
@@ -278,6 +279,7 @@ class SengokuAlly(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SENGOKU_ALLY, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class ErdaShower(Command):

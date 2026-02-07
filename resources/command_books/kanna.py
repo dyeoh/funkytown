@@ -163,6 +163,7 @@ class ErdaShower(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -177,6 +178,7 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:
             press(Key.SOL_JANUS, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class Teleport(Command):
@@ -253,6 +255,7 @@ class Tengu(Command):
 
     def main(self):
         press(Key.TENGU, 1, up_time=t.key_delay())
+        t.sleep_fast()
 
 
 class CharacterJump(Command):
@@ -280,6 +283,7 @@ class LucidSoul(Command):
             auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
             press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
         press(Key.LUCID_SOUL, 3, down_time=t.skill_delay())
+        t.sleep_normal()
 
 
 class Yaksha(Command):
@@ -304,6 +308,7 @@ class Yaksha(Command):
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             press(Key.YAKSHA, 3, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
         
 class YakshaFineTuned(Command):
@@ -332,6 +337,7 @@ class YakshaFineTuned(Command):
                 auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
                 press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
             press(Key.YAKSHA, 3, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -357,6 +363,7 @@ class Kishin(Command):
         if self.cd == 0 or now - self.cd > 60:
             press(Key.BALANCE, 2, down_time=t.skill_delay())
             press(Key.KISHIN, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -375,6 +382,7 @@ class KishinFineTuned(Command):
             Adjust(self.x, self.y).main()
             press(Key.BALANCE, 2, down_time=t.skill_delay())
             press(Key.KISHIN, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -383,6 +391,7 @@ class NineTails(Command):
 
     def main(self):
         press(Key.NINE_TAILS, 3, down_time=t.skill_delay())
+        t.sleep_fast()
 
 
 class Arachnid(Command):
@@ -396,6 +405,7 @@ class Arachnid(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 180:
             press(Key.ARACHNID, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -410,6 +420,7 @@ class Exorcist(Command):
         if self.jump:
             press(Key.JUMP, 1, down_time=t.key_hold(0.1), up_time=t.key_hold(0.15))
         press(Key.YIN_YANG, 2, up_time=t.key_delay())
+        t.sleep_fast()
 
 
 class Domain(Command):
@@ -424,6 +435,7 @@ class Domain(Command):
         if self.cd == 0 or now - self.cd > 196:
             press(Key.BALANCE, 2, down_time=t.skill_delay())
             press(Key.DOMAIN, 3, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -432,6 +444,7 @@ class Legion(Command):
 
     def main(self):
         press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
+        t.sleep_fast()
 
 
 class BlossomBarrier(Command):
@@ -439,6 +452,7 @@ class BlossomBarrier(Command):
 
     def main(self):
         press(Key.BLOSSOM_BARRIER, 2, down_time=t.skill_delay())
+        t.sleep_normal()
 
 
 class Yukimusume(Command):
@@ -446,6 +460,7 @@ class Yukimusume(Command):
 
     def main(self):
         press(Key.YUKIONA, 2, down_time=t.buff_delay())
+        t.sleep_fast()
 
 
 class Balance(Command):
@@ -453,6 +468,7 @@ class Balance(Command):
 
     def main(self):
         press(Key.BALANCE, 2, down_time=t.skill_delay())
+        t.sleep_fast()
 
 
 class Charm(Command):
@@ -460,3 +476,4 @@ class Charm(Command):
 
     def main(self):
         press(Key.CHARM, 2, down_time=t.skill_delay())
+        t.sleep_fast()

@@ -232,6 +232,7 @@ class ThunderBreak(Command):
             press(Key.THUNDER_BREAK, 2, down_time=t.skill_delay())
             if valid_direction:
                 key_up(self.direction)
+            t.sleep_normal()
             self.cd = now
 
 
@@ -346,6 +347,7 @@ class IceAuraTurret(Command):
             t.sleep_normal()
             press(Key.ICE_AURA, 2, down_time=t.skill_delay())
             key_up('down')  
+            t.sleep_normal()
             self.cd = now  
 
 class PressUp(Command):

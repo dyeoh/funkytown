@@ -192,6 +192,7 @@ class Piercing(Command):
         t.sleep_fast()
         press(Key.PIERCING, 1, down_time=utils.rand_float(0.30, 0.40))
         key_up(self.direction)
+        t.sleep_fast()
 
 class ErdaShower(Command):
 

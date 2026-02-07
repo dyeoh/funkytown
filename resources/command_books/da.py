@@ -252,6 +252,7 @@ class Susanoo(Command):
         if self.cd == 0 or now - self.cd \
             > 120:
             press(Key.SUSANOO, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class ErdaShower(Command):
@@ -264,6 +265,7 @@ class ErdaShower(Command):
         if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
             > 56:
             press(Key.ERDA_SHOWER, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd60_buff_time = now
 
 class SolJanus(Command):
@@ -275,6 +277,7 @@ class SolJanus(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 60:  # 60 second cooldown
             press(Key.SOL_JANUS, 1, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 class ThousandSword(Command):
@@ -287,6 +290,7 @@ class ThousandSword(Command):
         if self.thousand_sword_cd == 0 or now - self.thousand_sword_cd \
             > 8:
             press(Key.THOUSAND_SWORD, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.thousand_sword_cd = now
 
 class PressUp(Command):

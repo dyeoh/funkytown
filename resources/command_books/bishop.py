@@ -261,6 +261,7 @@ class Fountain(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 50:
             press(Key.FOUNTAIN, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 
@@ -305,6 +306,7 @@ class Arachnid(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 180:
             press(Key.ARACHNID, 2, down_time=t.skill_delay())
+            t.sleep_normal()
             self.cd = now
 
 

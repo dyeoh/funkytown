@@ -203,6 +203,7 @@ class FourSeasons(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 14:
             press(Key.FOUR_SEASONS, 2, down_time=t.key_hold(0.2))
+            t.sleep_normal()
             self.cd = now
 
 
