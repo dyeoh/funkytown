@@ -24,7 +24,7 @@ from src.routine.components import (
     JumpDown as BaseJumpDown,
     KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
 )
-from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key
+from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.action_types import ActionType
 
 
@@ -138,20 +138,35 @@ class KeyUpPB(BaseKeyUpMob):
     MOB_KEY = Key.PLUM_BLOSSOM
 
 class ArtfulBlade(CooldownSkill):
-    """Uses 'Artful Blade' (10s cooldown)."""
+    """Uses 'Artful Blade' (10s cooldown). Releases mobbing keys during cast."""
     SKILL_KEY = Key.ARTFUL_BLADE
     COOLDOWN = 10
     ACTION_TYPE = ActionType.SKILL
 
+    def main(self):
+        release_all_mobbing_keys()
+        super().main()
+        restore_all_mobbing_keys()
+
 class ErdaShower(CooldownSkill):
-    """Uses 'Erda Shower' (56s cooldown)."""
+    """Uses 'Erda Shower' (56s cooldown). Releases mobbing keys during cast."""
     SKILL_KEY = Key.ERDA_SHOWER
     COOLDOWN = 56
 
+    def main(self):
+        release_all_mobbing_keys()
+        super().main()
+        restore_all_mobbing_keys()
+
 class SolJanus(CooldownSkill):
-    """Uses 'Sol Janus' (60s cooldown)."""
+    """Uses 'Sol Janus' (60s cooldown). Releases mobbing keys during cast."""
     SKILL_KEY = Key.SOL_JANUS
     COOLDOWN = 60
+
+    def main(self):
+        release_all_mobbing_keys()
+        super().main()
+        restore_all_mobbing_keys()
 
 
 class JumpDown(BaseJumpDown):
