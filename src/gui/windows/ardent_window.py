@@ -10,7 +10,7 @@ It provides quick travel to Ardentmill for crafting/profession activities.
 """
 
 import time
-from typing import List, Optional
+from typing import List
 
 from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
@@ -195,35 +195,50 @@ class ArdentWindow(WindowInterface, Configurable):
         """
         Wait for map to load after teleporting.
         
-        Waits for black screen to clear, then for menu icon to appear.
-        
-        Args:
-            timeout: Maximum time to wait (uses adaptive default if None)
-        
-        Returns:
-            True if map loaded successfully
+        Two-phase detection to prevent false positives:
+        1. Wait for black screen to APPEAR (confirms teleport started)
+        2. Wait for black screen to CLEAR (map rendering)
+        3. Wait for menu icon (map fully loaded and interactive)
         """
         if timeout is None:
-            timeout = timing.get('teleport_wait') * 2
-            timeout = max(8, min(20, timeout))
+            timeout = max(10, min(25, timing.get('teleport_wait') * 2))
         
-        print(f"[{self.name}] Waiting for black screen to clear...")
         # Lazy import to avoid circular dependency
-        from src.modules.notifier import wait_black_screen
-        if not wait_black_screen(timeout=timeout):
+        from src.modules.notifier import is_black_screen, wait_black_screen
+        poll_interval = timing.get('frame_stabilize')
+        start_time = time.time()
+        
+        # Phase 1: Wait for black screen to APPEAR (teleport starting)
+        appear_timeout = min(timeout * 0.4, 5)
+        
+        def _check_black():
+            frame = config.capture.frame
+            return frame is not None and is_black_screen(frame, threshold=0.5)
+        
+        print(f"[{self.name}] Waiting for teleport...")
+        saw_black = wait_with_timeout(_check_black, appear_timeout, poll_interval)
+        
+        if not saw_black:
+            print(f"[{self.name}] No black screen within {appear_timeout:.1f}s - teleport may not have triggered")
+            return False
+        
+        print(f"[{self.name}] Black screen detected after {time.time() - start_time:.2f}s")
+        
+        # Phase 2: Wait for black screen to CLEAR
+        remaining = max(timeout - (time.time() - start_time), 5)
+        if not wait_black_screen(timeout=remaining):
             print(f"[{self.name}] Black screen clear timeout")
             return False
         
         print(f"[{self.name}] Black screen cleared")
         
-        # Wait for menu icon (indicates map fully loaded)
-        if not self._wait_for_menu_icon(timeout=timeout):
-            print(f"[{self.name}] Menu icon timeout")
+        # Phase 3: Wait for menu icon (map fully loaded)
+        icon_timeout = max(timeout - (time.time() - start_time), 5)
+        if not self._wait_for_menu_icon(timeout=icon_timeout):
+            print(f"[{self.name}] Menu icon timeout - map may not be fully loaded")
             return False
         
         print(f"[{self.name}] Map loaded successfully")
-        
-        # Brief stabilization before continuing
         adaptive_sleep(timing.get('ui_transition'))
         return True
     
@@ -298,24 +313,31 @@ class ArdentWindow(WindowInterface, Configurable):
         
         return True
     
-    def return_from_ardent(self) -> bool:
+    def return_from_ardent(self, max_attempts: int = 3) -> bool:
         """
         Return from Ardentmill to previous location.
         
-        Uses upward navigation and ardent key to return.
-        
-        Returns:
-            True if successfully returned
+        Closes stray windows, then uses ardent key + up to trigger return.
+        Retries if teleport doesn't trigger.
         """
-        key_delay = timing.get('key_down') * 4
-        operational_press(self.ardent_key, 1, down_time=max(0.3, key_delay))
-        operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
+        for attempt in range(max_attempts):
+            if attempt > 0:
+                print(f"[{self.name}] Return attempt {attempt + 1}/{max_attempts}")
+            
+            self.ensure_closed()
+            adaptive_sleep(timing.get('frame_stabilize'))
+            
+            key_delay = timing.get('key_down') * 4
+            operational_press(self.ardent_key, 1, down_time=max(0.3, key_delay))
+            adaptive_sleep(timing.get('ui_transition'))
+            operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
+            
+            if self.wait_for_map_load():
+                return True
+            
+            print(f"[{self.name}] Return teleport not detected")
         
-        # Wait for return teleport
-        if not self.wait_for_map_load():
-            return False
-        
-        return True
+        return False
     
     @utils.run_if_enabled
     def visit_ardent(self) -> bool:
@@ -345,6 +367,9 @@ class ArdentWindow(WindowInterface, Configurable):
                 print(f"[{self.name}] Visit aborted - bot state changed")
                 self._abort_visit()
                 return False
+            
+            # Close any stray windows before returning
+            self.ensure_closed()
             
             # Navigate and return
             if not self.return_from_ardent():

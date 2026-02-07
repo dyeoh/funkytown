@@ -103,3 +103,29 @@ config.state_manager.set_state(BotState.ENABLED)
 - Session log at `logs/session.log` shows exact race condition timeline
 - Related: `docs/movement-improvements.md` — movement system context
 - Related: `docs/startup-optimizations.md` — state management patterns
+
+---
+
+## Fix 4: Two-Phase Black Screen Detection (2026-02-08)
+
+### Problem
+
+`wait_for_map_load()` had a race condition: it called `wait_black_screen()` (which waits for a black screen to *clear*) immediately after clicking OK. If the game hadn't started the teleport yet, the function would see 3 consecutive non-black frames (the normal game screen still showing) and return True immediately (~0.21s). The subsequent `_wait_for_menu_icon()` would also pass since the menu icon was still visible.
+
+This caused the bot to think the teleport completed before it even started, then `return_from_ardent()` would fire in the original map. The real teleport's black screen would be caught by the return's `wait_for_map_load()`, leaving the character stuck in Ardentmill.
+
+### Solution
+
+Rewrote `wait_for_map_load()` with three phases matching `UIInteraction.wait_for_map_load()`:
+
+1. **Phase 1: Wait for black screen to APPEAR** (up to 5s, threshold=0.5) — confirms teleport actually started
+2. **Phase 2: Wait for black screen to CLEAR** — existing `wait_black_screen()` logic
+3. **Phase 3: Wait for menu icon** — confirms map fully loaded and interactive
+
+If Phase 1 times out without seeing a black screen, returns False immediately (teleport didn't trigger).
+
+Additional changes:
+- `return_from_ardent()` now retries up to 3 times with `ensure_closed()` before each attempt
+- `visit_ardent()` calls `ensure_closed()` after arriving in Ardentmill before attempting return
+- Increased timeout range from `[8,20]` to `[10,25]` seconds
+- Used `wait_with_timeout()` utility for Phase 1 polling (consistent with `_wait_for_menu_icon`)
