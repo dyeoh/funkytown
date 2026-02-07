@@ -389,7 +389,7 @@ class Adjust(Command):
                 stable_count += 1
                 if stable_count >= required_stable:
                     # Settled - add brief settle time scaled to timing
-                    adaptive_sleep(timing.get('input_registration') * 2, min_time=0.1, max_time=0.4)
+                    adaptive_sleep(timing.get('input_registration') * 2, min_time=0.15, max_time=0.5)
                     return True
             else:
                 stable_count = 0
@@ -444,7 +444,7 @@ class Adjust(Command):
             self._move_down()
             self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
         
-        post_vertical_stable = 3 if timing.multiplier < 2.5 else 4
+        post_vertical_stable = 4 if timing.multiplier < 2.5 else 5
         post_vertical_poll = max(0.05, timing.get('position_update') * 1.5)
         self._wait_for_y_stable(
             max_checks=self._POST_VERTICAL_MAX_CHECKS,
