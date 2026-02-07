@@ -284,18 +284,22 @@ Restructured startup sequence so the GUI opens immediately:
 ## 8. Device Settings Panel
 
 ### Description
-Added a Device Settings panel in the Settings tab to configure Interception driver device IDs without needing to edit the `.env` file manually.
+Added a Device Settings panel in the Settings tab to recalibrate Interception driver device IDs if the auto-detected devices are incorrect.
 
 ### Problem Solved
-Previously, if `KDEVICE` and `MDEVICE` environment variables weren't set, the app would call `interception.listen_to_keyboard()` and `interception.listen_to_mouse()`, which **block** waiting for user input. This caused the GUI to never appear on systems where the Interception driver wasn't working (e.g., Hyper-V VMs).
+Previously, if device detection failed or selected the wrong device, users had no way to reconfigure without manually editing files. This caused input issues on systems with multiple keyboards/mice or when switching between main PC and VM.
 
 ### Solution
-- **Default Device IDs**: Now uses defaults (keyboard=1, mouse=11) instead of blocking
-- **GUI Configuration**: Device Settings panel allows users to:
-  - View current device IDs
+- **Auto-Detection**: Devices are automatically detected on startup by scanning hardware IDs
+- **Recalibration**: Device Settings panel allows users to:
+  - View current device IDs (auto-detected)
   - Manually enter device IDs
-  - Click "Detect" to find devices by pressing a key or clicking
-  - Save settings to `.env` file
+  - Click "Recalibrate" to detect devices by pressing a key or clicking
+  - Save settings to `.settings/devices.json`
+- **Freeze Settings**: Lock device IDs to skip auto-detection on restart:
+  - Enable "Freeze Settings" checkbox after successful calibration
+  - Frozen settings persist across restarts
+  - Use "Reset to Auto-Detect" to clear frozen settings (useful for VMs)
 
 ### Location
 Settings Tab → Scroll down → Device Settings panel
@@ -303,33 +307,49 @@ Settings Tab → Scroll down → Device Settings panel
 ### Features
 | Feature | Description |
 |---------|-------------|
-| Keyboard ID field | Enter numeric device ID for keyboard |
-| Mouse ID field | Enter numeric device ID for mouse |
-| Detect buttons | Automatically detect device by pressing key/clicking |
-| Save & Apply | Saves to `.env` and applies immediately |
+| Keyboard ID field | Shows numeric device ID for keyboard |
+| Mouse ID field | Shows numeric device ID for mouse |
+| Recalibrate buttons | Detect device by pressing key/clicking |
+| Freeze Settings checkbox | Lock current IDs and skip auto-detect on restart |
+| Reset to Auto-Detect | Clear saved settings and re-enable auto-detection |
 | Status display | Shows detection progress and results |
+
+### Use Cases
+| Scenario | Recommended Setting |
+|----------|---------------------|
+| Main PC (stable devices) | Calibrate once, then Freeze |
+| Virtual Machine | Keep unfrozen (auto-detect) |
+| Multi-keyboard setup | Calibrate specific device, then Freeze |
+| Switching between PC/VM | Use Reset to clear before switching |
 
 ### Implementation
 ```python
-# vkeys.py - Non-blocking device initialization
-DEFAULT_KEYBOARD_DEVICE = 1
-DEFAULT_MOUSE_DEVICE = 11
-
-def get_device_id(env_var, default_value):
-    value = os.getenv(env_var)
-    if value and value.isdigit():
-        return int(value)
-    return default_value  # Use default instead of blocking
-
-# Initialize without blocking
-kdevice, mdevice = configure_devices()
+# inputs.py - Auto-detect devices on startup
+def initialize_devices():
+    """Initialize device IDs on module load."""
+    config_file = '.settings/devices.json'
+    
+    # Check for frozen settings first
+    if os.path.exists(config_file):
+        config = json.load(open(config_file))
+        if config.get('frozen') and config.get('keyboard_id'):
+            keyboard = config['keyboard_id']
+            mouse = config['mouse_id']
+            print(f"[✓] Devices (frozen): keyboard={keyboard}, mouse={mouse}")
+            return
+    
+    # Auto-detect devices by scanning hardware IDs
+    keyboard, mouse = auto_detect_devices()
 ```
 
-### Environment Variables
-Users can also configure via `.env` file:
-```bash
-KDEVICE=1
-MDEVICE=11
+### Configuration Storage
+Device settings are saved to `.settings/devices.json`:
+```json
+{
+  "keyboard_id": 1,
+  "mouse_id": 11,
+  "frozen": true
+}
 ```
 
 ---

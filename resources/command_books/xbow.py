@@ -17,13 +17,17 @@ Timing helper usage:
     t.direction_delay()         # Get delay for direction key
 """
 
-import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -74,22 +78,22 @@ step = flash_jump_step_factory(Key.FLASH_JUMP)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
 
-    def _move_up(self):
-        """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=t.key_hold(1.0))
-        t.sleep_after_rope()
+    def _move_up(self, target_y=None):
+        """Use Rope Connect with active position monitoring."""
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.ROPE)
 
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
 class Buff(Command):
 
     """Uses each of Adele's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -102,11 +106,11 @@ class Buff(Command):
 
     def main(self):
         if self.pre_buff_enabled:
-            press('8', 1, down_time=0.4)
-            time.sleep(0.5)
-            press(Key.SPIDER_EYE, 2, down_time=0.4)
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(3)
+            press('8', 1, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.4, 0.6))
+            press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(2.8, 3.2))
             self.cd250_buff_time = time.time()
             self.pre_buff_enabled = False
 
@@ -116,136 +120,78 @@ class Buff(Command):
             > 30.5 * 60:
             potions = [Key.WEALTH, Key.UNION_MESO]
             for potion in potions:
-                press(potion, 1, down_time=0.2)
-                time.sleep(0.5)
+                press(potion, 1, down_time=utils.rand_float(0.15, 0.25))
+                time.sleep(utils.rand_float(0.4, 0.6))
             self.wealth = time.time()
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
-            press(Key.SEQUENCE, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.SEQUENCE, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd120_buff_time = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:
-            press(Key.SPIDER_EYE, 2, down_time=0.4)
-            press(Key.CREST_OF_SOLAR, 2, down_time=0.4)
-            time.sleep(1)
+            press(Key.SPIDER_EYE, 2, down_time=t.buff_delay())
+            press(Key.CREST_OF_SOLAR, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.9, 1.1))
             self.cd250_buff_time = now
 
         if self.cd360_buff_time == 0 or now - self.cd360_buff_time \
             > 360:
-            press(Key.FREEZER, 2, down_time=0.4)
-            time.sleep(0.8)
+            press(Key.FREEZER, 2, down_time=t.buff_delay())
+            time.sleep(utils.rand_float(0.7, 0.9))
             self.cd360_buff_time = now
 
-class FlashJump(Command):
-
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
+    FJ_KEY = Key.FLASH_JUMP
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.2)
-        press(Key.FLASH_JUMP, 1)
-        if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1)
-        else:
-            press(Key.FLASH_JUMP, 1)
-        key_up(self.direction)
-
-
-class Rope(Command):
-
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=0.4)
-        time.sleep(1)
 
 class Dash(Command):
 
     """Uses 'Dash' once."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        press(self.direction, 1)
-        press(Key.SWIFT_SURGE, 1)
-        time.sleep(0.1)
+        press(self.direction, 1, down_time=utils.rand_float(0.08, 0.12))
+        press(Key.SWIFT_SURGE, 1, down_time=t.skill_delay())
 
-class JumpPiercing(Command):
+class JumpPiercing(JumpAttack):
+    """Performs a flash jump followed by Piercing attack."""
+    ATTACK_KEY = Key.PIERCING
+    FJ_KEY = Key.FLASH_JUMP
+    FJ_PRESSES = 3
+    ATTACK_DOWN_TIME = 0.35
+    POST_DELAY = 0.60
 
-    """Uses 'JumpPiercing' once."""
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.FLASH_JUMP, 3)
-        press(Key.PIERCING, 1, down_time=0.35)
-        key_up(self.direction)
-        time.sleep(0.6)
-
-class Piercing(Command):
-
+class Piercing(DirectionalAttack):
     """Uses 'Piercing' once."""
+    ATTACK_KEY = Key.PIERCING
+    ATTACK_DOWN_TIME = 0.35
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        time.sleep(0.1)
-        press(Key.PIERCING, 1, down_time=0.35)
-        key_up(self.direction)
-
-class ErdaShower(Command):
-
+class ErdaShower(CooldownSkill):
     """Uses 'ErdaShower' once."""
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 56
 
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time \
-            > 56:
-            press(Key.ERDA_SHOWER, 2, down_time=0.2)
-            time.sleep(0.5)
-            self.cd60_buff_time = now
-
-class SolJanus(Command):
-
-    """x 
-    Sol Janus
-    """
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 60:
-            press(Key.SOL_JANUS, 2, down_time=0.2)
-            time.sleep(0.5)
-            self.cd = now
+class SolJanus(CooldownSkill):
+    """Sol Janus (60s cooldown)."""
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 class ArrowIllusion(Command):
 
     """
     Arrow Illusion
     """
+    ACTION_TYPE = ActionType.SUMMON
+    POST_DELAY = 0.80
+
     def __init__(self):
         super().__init__(locals())
         self.cd = 0
@@ -254,23 +200,14 @@ class ArrowIllusion(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd \
             > 30:
-            press(Key.ARROW_ILLUSION, 2, down_time=0.2)
-            time.sleep(0.8)
+            press(Key.ARROW_ILLUSION, 2, down_time=utils.rand_float(0.15, 0.25))
             self.cd = now
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Uses 'Up' once."""
-
-    def main(self):
-        press('up', 2, down_time = 0.3)
+    pass
 
 
-class JumpDown(Command):
-    """Uses 'Up' once."""
-
-    def main(self):
-        key_down('down')
-        time.sleep(0.2)
-        press(Key.JUMP, 1, down_time=0.4)
-        key_up('down')
-        time.sleep(0.6)
+class JumpDown(BaseJumpDown):
+    """Drops down through a platform."""
+    pass

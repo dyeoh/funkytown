@@ -2,7 +2,6 @@
 
 import time
 import interception
-import os
 from src.common import utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
@@ -11,53 +10,6 @@ import keyboard
 
 load_dotenv()
 
-# Default device IDs (common values, may not work for all systems)
-DEFAULT_KEYBOARD_DEVICE = 1
-DEFAULT_MOUSE_DEVICE = 11
-
-# Flag to track if devices are properly configured
-devices_configured = False
-
-def get_device_id(env_var, default_value):
-    """
-    Get device ID from environment variable or use default.
-    
-    Does NOT block waiting for user input - uses defaults if env var not set.
-    Users can configure device IDs through the GUI Settings > Device Settings panel.
-    
-    Args:
-        env_var: Environment variable name (KDEVICE or MDEVICE)
-        default_value: Default device ID to use if not configured
-        
-    Returns:
-        Device ID as integer
-    """
-    value = os.getenv(env_var)
-    if value and value.isdigit():
-        return int(value)
-    print(f"[vkeys] {env_var} not configured, using default: {default_value}")
-    print(f"[vkeys] Configure in Settings > Device Settings or add {env_var}={default_value} to .env")
-    return default_value
-
-def configure_devices():
-    """
-    Configure interception device IDs.
-    
-    Call this to re-read device IDs from environment after they've been changed.
-    """
-    global devices_configured
-    kdevice = get_device_id("KDEVICE", DEFAULT_KEYBOARD_DEVICE)
-    mdevice = get_device_id("MDEVICE", DEFAULT_MOUSE_DEVICE)
-    
-    interception.inputs.keyboard = kdevice
-    interception.inputs.mouse = mdevice
-    
-    # Mark as configured if env vars were set
-    devices_configured = bool(os.getenv('KDEVICE')) and bool(os.getenv('MDEVICE'))
-    return kdevice, mdevice
-
-# Initialize devices on module load (non-blocking)
-kdevice, mdevice = configure_devices()
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
 KEY_MAP = {
@@ -166,8 +118,6 @@ def key_down(key):
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
-            # x = Input(type=INPUT_KEYBOARD, ki=KeyboardInput(wVk=KEY_MAP[key]))
-            # user32.SendInput(1, ctypes.byref(x), ctypes.sizeof(x))
             interception.key_down(key, None, 2)
         else:
             interception.key_down(key)
@@ -187,8 +137,6 @@ def key_up(key):
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
-            # x = Input(type=INPUT_KEYBOARD, ki=KeyboardInput(wVk=KEY_MAP[key], dwFlags=KEYEVENTF_KEYUP))
-            # user32.SendInput(1, ctypes.byref(x), ctypes.sizeof(x))
             interception.key_up(key, None, 3)
         else:
             interception.key_up(key)
@@ -269,7 +217,7 @@ def operational_press(key, n=1, down_time=None, up_time=None):
         time.sleep(actual_up * (0.8 + 0.4 * random()))
 
 
-def operational_click(position, button='left', pre_delay=None, post_delay=None):
+def operational_click(position, button='left', pre_delay=None, post_delay=None, clicks=1):
     """
     Simulate a mouse click with BUTTON at POSITION.
     Only works when Auto Maple is disabled. Uses adaptive timing for reliable UI clicks.
@@ -278,6 +226,7 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None):
     :param button:      Either the left or right mouse button.
     :param pre_delay:   Delay before clicking after moving cursor. Uses adaptive timing if None.
     :param post_delay:  Delay after clicking. Uses adaptive timing if None.
+    :param clicks:      Number of clicks to perform (e.g. 2 for double-click).
     :return:            None
     """ 
     if button not in ['left', 'right']:
@@ -291,11 +240,126 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None):
         
         interception.move_to(position[0], position[1])
         time.sleep(actual_pre)
-        if button == 'left':
-            interception.left_click(1)
-        else:
-            interception.right_click(1)
+        for i in range(clicks):
+            if button == 'left':
+                interception.left_click(1)
+            else:
+                interception.right_click(1)
+            if i < clicks - 1:
+                time.sleep(0.05)
         time.sleep(actual_post)
+
+
+def smooth_click(position, button='left', speed='fast', duration=None):
+    """
+    Simulate a smooth, human-like mouse movement and click at POSITION.
+    Uses Bézier curves and easing for natural-looking cursor movement.
+    Only works when Auto Maple is disabled.
+    
+    :param position:    The (x, y) position at which to click.
+    :param button:      Either the left or right mouse button.
+    :param speed:       'fast' (0.08-0.25s), 'normal' (0.15-0.8s), or 'slow' (0.4-1.0s)
+    :param duration:    Explicit duration in seconds (overrides speed preset if set)
+    :return:            None
+    """
+    if button not in ['left', 'right']:
+        print(f"'{button}' is not a valid mouse button.")
+        return
+    
+    from src.common.smooth_cursor import (
+        smooth_move_to,
+        FAST_CONFIG, DEFAULT_CONFIG, PRECISE_CONFIG
+    )
+    
+    config_map = {
+        'fast': FAST_CONFIG,
+        'normal': DEFAULT_CONFIG,
+        'slow': PRECISE_CONFIG
+    }
+    config = config_map.get(speed, FAST_CONFIG)
+    
+    # Smooth move to position
+    smooth_move_to(position[0], position[1], config=config, duration=duration)
+    
+    # Small delay before click (human reaction time)
+    time.sleep(timing.get('input_registration'))
+    
+    # Perform click
+    if button == 'left':
+        interception.left_click(1)
+    else:
+        interception.right_click(1)
+
+
+@utils.run_if_enabled
+def smooth_click_enabled(position, button='left', speed='normal', duration=None):
+    """
+    Same as smooth_click but only works when bot is enabled.
+    Uses human-like cursor movement with Bézier curves.
+    
+    :param position:    The (x, y) position at which to click.
+    :param button:      Either the left or right mouse button.
+    :param speed:       'fast', 'normal', or 'slow'
+    :param duration:    Explicit duration in seconds
+    :return:            None
+    """
+    smooth_click(position, button, speed, duration)
+
+
+# =====================================================================
+# Mobbing key management — tracks keys held for continuous attacks
+# (e.g., Len's Plum Blossom, WH's WAB). Auto-released before Buff,
+# Move/Adjust, and Rune solving, then restored after.
+# =====================================================================
+_active_mobbing_keys = set()   # Keys the user intends to hold for mobbing
+_suppress_count = 0            # Nesting counter for release/restore pairs
+
+
+def hold_mobbing_key(key):
+    """Start holding a mobbing key (user intent — e.g., KeyDownPB)."""
+    key_down(key)
+    _active_mobbing_keys.add(key)
+
+
+def release_mobbing_key(key):
+    """Stop holding a mobbing key (user intent — e.g., KeyUpPB)."""
+    key_up(key)
+    _active_mobbing_keys.discard(key)
+
+
+def release_all_mobbing_keys():
+    """Temporarily release all held mobbing keys (system action).
+    
+    Nesting-safe: only physically releases on the outermost call.
+    Call restore_all_mobbing_keys() when the interrupting action completes.
+    """
+    global _suppress_count
+    if _suppress_count == 0 and _active_mobbing_keys:
+        for key in _active_mobbing_keys:
+            key_up(key)
+    _suppress_count += 1
+
+
+def restore_all_mobbing_keys():
+    """Re-press all mobbing keys after a temporary release.
+    
+    Nesting-safe: only physically restores on the outermost call.
+    """
+    global _suppress_count
+    _suppress_count = max(0, _suppress_count - 1)
+    if _suppress_count == 0 and _active_mobbing_keys:
+        for key in _active_mobbing_keys:
+            key_down(key)
+
+
+def clear_mobbing_keys():
+    """Reset mobbing key state (e.g., on command book reload or bot stop)."""
+    global _suppress_count
+    for key in _active_mobbing_keys:
+        key_up(key)
+    _active_mobbing_keys.clear()
+    _suppress_count = 0
+
 
 def check_held_keys():
     """Check what keys are currently held down."""

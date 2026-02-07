@@ -16,15 +16,6 @@ _gray_cache = {
     'gray': None       # cached grayscale version
 }
 
-# Cache for resized templates (reduces memory allocations)
-_template_cache = {}
-
-# Cache for ROI extractions
-_roi_cache = {
-    'frame_id': None,
-    'rois': {}  # (y1, y2, x1, x2) -> cropped region
-}
-
 
 def get_gray_frame(frame):
     """
@@ -123,10 +114,49 @@ def single_match(frame, template, gray=None):
     return top_left, bottom_right
 
 
+def _subpixel_refine(result, py, px):
+    """
+    Parabolic sub-pixel refinement around a correlation peak.
+    Fits a parabola to the 3-point neighborhood in X and Y independently,
+    returning the sub-pixel offset of the true peak.
+    
+    This is a standard CV technique (used in optical flow, stereo, feature detection)
+    that costs ~6 float ops and yields ~0.1-0.3 pixel accuracy.
+    
+    :param result:  The correlation matrix from cv2.matchTemplate.
+    :param py:      The integer Y coordinate of the peak.
+    :param px:      The integer X coordinate of the peak.
+    :return:        (sub_x, sub_y) — refined floating-point coordinates.
+    """
+    h, w = result.shape
+    sub_x, sub_y = float(px), float(py)
+    
+    # Refine X: fit parabola to (px-1, px, px+1)
+    if 0 < px < w - 1:
+        left = float(result[py, px - 1])
+        center = float(result[py, px])
+        right = float(result[py, px + 1])
+        denom = 2.0 * (left - 2.0 * center + right)
+        if abs(denom) > 1e-7:
+            sub_x = px - (left - right) / denom
+    
+    # Refine Y: fit parabola to (py-1, py, py+1)
+    if 0 < py < h - 1:
+        top = float(result[py - 1, px])
+        center = float(result[py, px])
+        bottom = float(result[py + 1, px])
+        denom = 2.0 * (top - 2.0 * center + bottom)
+        if abs(denom) > 1e-7:
+            sub_y = py - (top - bottom) / denom
+    
+    return sub_x, sub_y
+
+
 def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     """
     Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
     Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
+    Applies parabolic sub-pixel refinement to the best match for higher precision.
     
     :param frame:           The image in which to search.
     :param template:        The template to match with.
@@ -134,6 +164,8 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     :param gray:            Optional pre-computed grayscale frame (for batch matching).
     :param nms_threshold:   Distance threshold for NMS (pixels). Matches closer than this are merged.
     :return:                An array of matches that exceed THRESHOLD.
+                            The first (best) match uses sub-pixel refinement and returns floats;
+                            subsequent matches use integer coordinates.
     """
     if template is None or frame is None:
         return []
@@ -168,7 +200,7 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
         points = points[points[:, 2].argsort()[::-1]]
         
         kept = []
-        for p in points:
+        for i, p in enumerate(points):
             px, py = p[0], p[1]
             # Check if this point is too close to any kept point
             is_duplicate = False
@@ -177,10 +209,21 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
                     is_duplicate = True
                     break
             if not is_duplicate:
-                kept.append((int(px), int(py)))
+                if i == 0:
+                    # Best match: apply sub-pixel refinement for higher precision
+                    raw_x = int(p[0]) - half_w
+                    raw_y = int(p[1]) - half_h
+                    sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
+                    kept.append((sub_x + half_w, sub_y + half_h))
+                else:
+                    kept.append((int(px), int(py)))
         return kept
     
-    return [(int(xs[i]), int(ys[i])) for i in range(len(xs))]
+    # Single match: apply sub-pixel refinement
+    raw_x = int(xs[0]) - half_w
+    raw_y = int(ys[0]) - half_h
+    sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
+    return [(sub_x + half_w, sub_y + half_h)]
 
 
 def convert_to_relative(point, frame):
@@ -188,13 +231,14 @@ def convert_to_relative(point, frame):
     Converts POINT into relative coordinates in the range [0, 1] based on FRAME.
     Normalizes the units of the vertical axis to equal those of the horizontal
     axis by using config.mm_ratio.
-    :param point:   The point in absolute coordinates.
+    Accepts both integer and float (sub-pixel) coordinates.
+    :param point:   The point in absolute coordinates (int or float).
     :param frame:   The image to use as a reference.
     :return:        The given point in relative coordinates.
     """
 
-    x = point[0] / frame.shape[1]
-    y = point[1] / config.capture.minimap_ratio / frame.shape[0]
+    x = float(point[0]) / frame.shape[1]
+    y = float(point[1]) / config.capture.minimap_ratio / frame.shape[0]
     return x, y
 
 

@@ -39,14 +39,14 @@ class File:
         # New Routine - creates empty routine (requires command book)
         parent.add_command(
             label='New Routine',
-            command=utils.async_callback(self, File._new_routine),
+            command=utils.async_callback(parent, File._new_routine),
             state=tk.DISABLED
         )
         
         # Save Routine - save current routine to CSV (requires command book)
         parent.add_command(
             label='Save Routine',
-            command=utils.async_callback(self, File._save_routine),
+            command=utils.async_callback(parent, File._save_routine),
             state=tk.DISABLED
         )
         
@@ -55,13 +55,13 @@ class File:
         # Load Command Book - always available
         parent.add_command(
             label='Load Command Book', 
-            command=utils.async_callback(self, File._load_commands)
+            command=utils.async_callback(parent, File._load_commands)
         )
         
         # Load Routine - load routine CSV (requires command book)
         parent.add_command(
             label='Load Routine',
-            command=utils.async_callback(self, File._load_routine),
+            command=utils.async_callback(parent, File._load_routine),
             state=tk.DISABLED
         )
 

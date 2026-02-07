@@ -15,6 +15,7 @@ import json
 import asyncio
 import ctypes
 from ctypes import wintypes
+from random import uniform, gauss
 
 from src.modules.notifier import wait_black_screen
 from src.common import config, utils
@@ -22,7 +23,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
 from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys
+from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
 
 from PIL import ImageGrab
@@ -36,7 +37,7 @@ user32.SetProcessDPIAware()
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
-MENU_ICON = cv2.imread('assets/menu_icon.png', 0)
+MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
 
@@ -91,13 +92,16 @@ class Bot(Configurable):
                 # Check if ardent should run before continuing routine
                 auto_settings = config.gui.settings.auto
                 auto_ardent = auto_settings.auto_ardent.get()
-                if auto_ardent and config.ardent and config.ardent.should_visit_ardent():
+                if auto_ardent and config.ardent and config.ardent.should_visit():
                     print("[Bot] Pausing routine for ardent visit")
                     config.ardent.visit_ardent()
                     print("[Bot] Resuming routine after ardent visit")
+                    continue  # Re-check state before running routine
                 
                 # Buff and feed pets
+                release_all_mobbing_keys()
                 self.command_book.buff.main()
+                restore_all_mobbing_keys()
                 pet_settings = config.gui.settings.pets
                 auto_feed = pet_settings.auto_feed.get()
                 num_pets = pet_settings.num_pets.get()
@@ -114,7 +118,9 @@ class Bot(Configurable):
                 element = config.routine[config.routine.index]
                 if self.rune_active and isinstance(element, Point) \
                         and element.location == self.rune_closest_pos:
+                    release_all_mobbing_keys()
                     self._solve_rune()
+                    restore_all_mobbing_keys()
                 element.execute()
                 config.routine.step()
             else:
@@ -125,13 +131,16 @@ class Bot(Configurable):
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
-        Uses adaptive timing for reliable interaction on all systems.
         
-        Safety features:
-        - Verifies position after adjust to detect edge falls
-        - Re-attempts adjust if position drifted significantly
+        Positioning is fully handled by Adjust (edge detection, oscillation,
+        Y tolerance, velocity-based stopping). This method just orchestrates:
+        move → adjust → interact → solve.
         :return:        None
         """
+        # Enable detailed adjust logging during rune solving
+        original_debug = getattr(config, 'debug_adjust', False)
+        config.debug_adjust = True
+        
         move = self.command_book['move']
         move(*self.rune_pos).execute()
         
@@ -140,53 +149,59 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
-        # Try adjust up to 3 times in case of edge issues
-        for attempt in range(3):
-            pre_adjust_pos = config.player_pos
+        print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
+        
+        # Single adjust attempt - Adjust handles all positioning logic internally
+        # (edge detection, oscillation, Y tolerance, velocity-based stopping)
+        adjust(*self.rune_pos).execute()
+        time.sleep(0.05)  # Brief settle for position to update
+        
+        post_pos = config.player_pos
+        x_error = abs(post_pos[0] - self.rune_pos[0])
+        y_error = abs(post_pos[1] - self.rune_pos[1])
+        error = utils.distance(post_pos, self.rune_pos)
+        print(f"[Rune] Post-adjust: ({post_pos[0]:.3f}, {post_pos[1]:.3f}) | "
+              f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Total: {error:.4f}")
+        
+        # Only re-attempt if position is completely wrong (fell off map, landed far away)
+        # Small errors are fine - Adjust already did its best within 8 steps
+        MAJOR_ERROR = 0.05  # >5% screen distance = something went very wrong
+        if error > MAJOR_ERROR:
+            print(f"[Rune] ⚠ Position far off ({error:.4f}), moving back and retrying...")
+            move(*self.rune_pos).execute()
+            adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
             adjust(*self.rune_pos).execute()
-            post_adjust_pos = config.player_pos
-            
-            # Check if we fell off an edge (Y change indicates fall)
-            y_drift = abs(post_adjust_pos[1] - pre_adjust_pos[1])
-            x_error = abs(post_adjust_pos[0] - self.rune_pos[0])
-            y_error = abs(post_adjust_pos[1] - self.rune_pos[1])
-            
-            if y_drift > 0.025:  # Y changed significantly - likely fell
-                print(f"[Rune] ⚠ Detected fall during adjust (Y drift: {y_drift:.3f}), moving back...")
-                move(*self.rune_pos).execute()
-                adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
-                continue
-            elif y_error > 0.03:  # Not on the right Y level
-                print(f"[Rune] Wrong Y level (error: {y_error:.3f}), moving back...")
-                move(*self.rune_pos).execute()
-                adaptive_sleep(0.2, min_time=0.1, max_time=0.4)
-                continue
-            elif x_error > 0.015:  # X position still off
-                print(f"[Rune] X position off by {x_error:.3f}, fine-tuning...")
-                continue
-            else:
-                print(f"[Rune] ✓ Position OK (X err: {x_error:.4f}, Y err: {y_error:.4f})")
-                break  # Position looks good
+            time.sleep(0.05)
+            post_pos = config.player_pos
+            print(f"[Rune] Retry result: ({post_pos[0]:.3f}, {post_pos[1]:.3f})")
         
-        # Store position before interact
-        pre_interact_pos = config.player_pos
+        # Release all keys and interact
+        release_all_keys()
+        print(f"Keys currently held: []")
+        time.sleep(uniform(0.05, 0.10))  # Brief settle
         
-        # Adaptive wait before interact
-        adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
+        # Final position before interact
+        final_pos = config.player_pos
+        print(f"[Rune] Interacting at: ({final_pos[0]:.3f}, {final_pos[1]:.3f})")
         
-        # Use very short interact press to minimize movement risk on edge platforms
-        # Quick tap is better than holding down for edge cases
-        press(self.config['Interact'], 2, down_time=0.05)
+        # Use proper interact timing - too short fails to register on edges
+        # Human-like variance prevents detection
+        interact_down = uniform(0.08, 0.12)
+        press(self.config['Interact'], 2, down_time=interact_down)
         
-        # Brief wait then check if we drifted during interact
-        time.sleep(0.1)
+        # Wait for rune activation animation to start
+        time.sleep(uniform(0.15, 0.25))
         post_interact_pos = config.player_pos
-        if post_interact_pos and pre_interact_pos:
-            y_drift = post_interact_pos[1] - pre_interact_pos[1]
-            if y_drift > 0.02:  # Fell during interact
-                print(f'[Rune] ⚠ Fell during interact (Y drift: {y_drift:.3f}), aborting')
-                self.rune_active = False
-                return
+        if post_interact_pos and final_pos:
+            y_drift = abs(post_interact_pos[1] - final_pos[1])
+            x_drift = abs(post_interact_pos[0] - final_pos[0])
+            if y_drift > 0.03 or x_drift > 0.03:  # Significant movement after interact
+                print(f"[Rune] ⚠ Position changed after interact: ({post_interact_pos[0]:.3f}, {post_interact_pos[1]:.3f}) | "
+                      f"Drift X: {x_drift:.4f}, Y: {y_drift:.4f}")
+                if y_drift > 0.05:  # Fell during interact
+                    print(f"[Rune] ⚠ Likely fell during interact, still attempting solve...")
+            else:
+                print(f"[Rune] ✓ Position stable after interact")
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
@@ -197,14 +212,9 @@ class Bot(Configurable):
             else:
                 adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
             
-            # Check position before each solve attempt - abort if we fell
-            current_pos = config.player_pos
-            if current_pos and pre_interact_pos:
-                y_drift = current_pos[1] - pre_interact_pos[1]
-                if y_drift > 0.02:
-                    print(f'[Rune] ⚠ Fell while waiting (Y drift: {y_drift:.3f}), aborting')
-                    self.rune_active = False
-                    return
+            # Note: We don't check Y drift during solving anymore.
+            # If we got here, interact was successful and rune UI should be showing.
+            # Checking Y drift caused false aborts on edge platforms after teleport.
             
             directions = asyncio.run(runesolver3())
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
@@ -236,11 +246,14 @@ class Bot(Configurable):
             pre_solve_pos = config.player_pos
             
             for arrow in directions:
-                # Use very short taps - rune UI only needs a brief press
-                # Longer presses risk moving the character if UI isn't capturing input
-                press(arrow, 1, down_time=0.05)
-                # Small delay between arrows to prevent input buffering/acceleration
-                time.sleep(0.08)
+                # Human-like timing: use gaussian distribution for natural variance
+                # Base down_time of 0.08-0.15s with variance to avoid detection
+                down_time = max(0.06, gauss(0.11, 0.025))
+                press(arrow, 1, down_time=down_time)
+                # Variable delay between arrows (0.12-0.28s range, gaussian centered at 0.18s)
+                # Humans have natural pauses between keypresses
+                inter_key_delay = max(0.10, gauss(0.18, 0.04))
+                time.sleep(inter_key_delay)
             
             # Check if we accidentally moved (arrow keys moved character instead of solving)
             post_solve_pos = config.player_pos
@@ -268,6 +281,9 @@ class Bot(Configurable):
                     )
                     interception.move_to(target)
             break
+        
+        # Restore original debug setting
+        config.debug_adjust = original_debug
         self.rune_active = False
 
     def load_commands(self, file):
@@ -621,27 +637,8 @@ async def runesolver3():
             r.close()
             del r
     
-    directions = []
-    for i in range(len(sms)):
-        # print(sms[i:i+1])
-        # PressKey(captchadict[sms[i:i+1]])
-        if sms[i:i+1] == 'u':
-            # print('up')
-            directions.append("up")
-            # press('up', 1, down_time=0.1)
-        if sms[i:i+1] == 'd':
-            # print('down')
-            directions.append("down")
-            # press('down', 1, down_time=0.1)
-        if sms[i:i+1] == 'l':
-            # print('left')
-            # press('left', 1, down_time=0.1)
-            directions.append("left")
-        if sms[i:i+1] == 'r':
-            # print('right')
-            # press('right', 1, down_time=0.1)
-            directions.append("right")
-        time.sleep(0.001)
+    _DIRECTION_MAP = {'u': 'up', 'd': 'down', 'l': 'left', 'r': 'right'}
+    directions = [_DIRECTION_MAP[c] for c in sms if c in _DIRECTION_MAP]
     return directions
 
 

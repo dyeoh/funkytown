@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from src.routine.routine import Routine
     from src.routine.layout import Layout
     from src.modules.bot import Bot
-    from src.modules.ardent import ArdentManager
+    from src.game.ardent import Ardent
     from src.modules.capture import Capture
     from src.modules.listener import Listener
     from src.modules.gui import GUI
@@ -31,6 +31,15 @@ enabled: bool = False
 # If there is another player in the map, Auto Maple will purposely make random human-like mistakes
 stage_fright: bool = False
 
+
+#################################
+#       Debug Flags             #
+#################################
+# Enable detailed Adjust logging (walk steps, edge detection, etc.)
+# Set to True for debugging position issues, False for production
+debug_adjust: bool = False
+
+
 # Represents the current shortest path that the bot is taking
 path: List[Tuple[float, float]] = []
 
@@ -51,7 +60,7 @@ layout: Optional['Layout'] = None
 bot: Optional['Bot'] = None
 
 # Shares the ardent manager
-ardent: Optional['ArdentManager'] = None
+ardent: Optional['Ardent'] = None
 
 # Shares the video capture loop
 capture: Optional['Capture'] = None
@@ -61,6 +70,9 @@ listener: Optional['Listener'] = None
 
 # Shares the gui to all modules
 gui: Optional['GUI'] = None
+
+# 2nd password / PIN (set by Security settings, read by GamePin)
+pin: str = ''
 
 #############################
 #       Bot State System    #

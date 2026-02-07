@@ -6,9 +6,7 @@
 *, x=0.627, y=0.399, frequency=1, skip=False, adjust=False
     Walk, direction=right, duration=1
 *, x=0.710, y=0.399, frequency=1, skip=False, adjust=True
-    LongRope
-    Wait, duration=0.3
-*, x=0.710, y=0.171, frequency=1, skip=False, adjust=False
+*, x=0.710, y=0.171, frequency=1, skip=False, adjust=True
     JumpDivineCharge, direction=right
     Walk, direction=left, duration=0.5
 *, x=0.720, y=0.223, frequency=1, skip=False, adjust=True

@@ -13,7 +13,6 @@
 *, x=0.796, y=0.339, frequency=1, skip=False, adjust=False
     Walk, direction=right, duration=0.4
 *, x=0.882, y=0.339, frequency=1, skip=False, adjust=True
-    LongRope
 *, x=0.866, y=0.188, frequency=1, skip=False, adjust=True
     JumpRaiSanrenzan, direction=left, attacks=2
 *, x=0.742, y=0.188, frequency=1, skip=False, adjust=True

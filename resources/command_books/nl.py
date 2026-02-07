@@ -17,13 +17,17 @@ Timing helper usage:
     t.direction_delay()         # Get delay for direction key
 """
 
-import random
 from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
-from src.common.movement import flash_jump_step_factory
+from src.common.movement import flash_jump_step_factory, rope_with_monitoring
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
+from src.common.action_types import ActionType
 
 
 # List of key mappings
@@ -87,21 +91,21 @@ step = flash_jump_step_factory(
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
 
-    def _move_up(self):
-        """Use Rope to move upward."""
-        press(Key.ROPE, 2, down_time=t.buff_delay())
-        t.sleep_after_rope()
+    def _move_up(self, target_y=None):
+        """Use Rope Connect with active position monitoring."""
+        rope_with_monitoring(Key.ROPE, target_y, cancel_key=Key.ROPE)
 
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()
-        press(Key.JUMP, 3, down_time=t.skill_delay())
+        press(Key.JUMP, 1, down_time=t.skill_delay())
         key_up('down')
 
 
 class Buff(Command):
     """Uses each of Night Lord's buffs once."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -138,42 +142,23 @@ class Buff(Command):
             self.cd180_buff_time = now
 
 
-class FlashJump(Command):
+class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_normal()
-        press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        if self.direction == 'up':
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        else:
-            press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        key_up(self.direction)
-
-
-class Rope(Command):
-    """Uses 'Rope' once."""
-
-    def main(self):
-        press(Key.ROPE, 1, down_time=t.key_hold(0.7))
-        time.sleep(1)  # Wait for rope animation
+    FJ_KEY = Key.FLASH_JUMP
 
 
 class ShadowLeap(Command):
     """Uses 'Shadow Leap' once."""
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 0.50
 
     def main(self):
         press(Key.SHADOW_LEAP, 1, down_time=t.key_hold(0.7))
-        t.sleep_after_buff()
 
 
 class DarkFlare(Command):
     """Uses 'Dark Flare' in a given direction (60s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self, direction):
         super().__init__(locals())
@@ -187,12 +172,13 @@ class DarkFlare(Command):
             t.sleep_fast()
             press(Key.DARK_FLARE, 2, down_time=t.key_hold(0.2))
             key_up(self.direction)
-            t.sleep(0.3)
             self.cd = now
 
 
 class FumaShuriken(Command):
     """Uses 'Fuma Shuriken' (25s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 0.30
 
     def __init__(self):
         super().__init__(locals())
@@ -202,12 +188,12 @@ class FumaShuriken(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 25:
             press(Key.FUMA, 2, down_time=t.key_hold(0.2))
-            t.sleep(0.3)
             self.cd = now
 
 
 class FourSeasons(Command):
     """Uses 'Four Seasons' (14s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
 
     def __init__(self):
         super().__init__(locals())
@@ -222,6 +208,8 @@ class FourSeasons(Command):
 
 class DarkLordScroll(Command):
     """Uses 'Dark Lord Scroll' (90s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 0.30
 
     def __init__(self):
         super().__init__(locals())
@@ -231,85 +219,46 @@ class DarkLordScroll(Command):
         now = time.time()
         if self.cd == 0 or now - self.cd > 90:
             press(Key.DARK_LORD_SCROLL, 2, down_time=t.key_hold(0.2))
-            t.sleep(0.3)
             self.cd = now
 
 
-class JumpShowdown(Command):
+class JumpShowdown(JumpAttack):
     """Performs a flash jump followed by Showdown attack."""
+    ATTACK_KEY = Key.SHOWDOWN
+    FJ_KEY = Key.FLASH_JUMP
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
+    def _pre_flash_jump(self):
         t.sleep_normal()
+
+    def _do_flash_jump(self):
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
         t.sleep_fast()
         press(Key.FLASH_JUMP, 1, down_time=utils.rand_float(0.18, 0.25))
-        press(Key.SHOWDOWN, 1, down_time=utils.rand_float(0.18, 0.25))
-        key_up(self.direction)
-        t.sleep_normal()
 
 
-class Showdown(Command):
+class Showdown(DirectionalAttack):
     """Uses 'Showdown' in a given direction."""
-
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-
-    def main(self):
-        key_down(self.direction)
-        t.sleep_fast()
-        press(Key.SHOWDOWN, 1, down_time=t.skill_delay())
-        key_up(self.direction)
-        t.sleep(0.3)
+    ATTACK_KEY = Key.SHOWDOWN
+    POST_DELAY = 0.30
 
 
-class ErdaShower(Command):
+class ErdaShower(CooldownSkill):
     """Uses 'Erda Shower' (60s cooldown)."""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=t.key_hold(0.2))
-            self.cd60_buff_time = now
-            t.sleep(0.3)
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 60
 
 
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
     """Uses 'Sol Janus' (60s cooldown)."""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd60_buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd60_buff_time == 0 or now - self.cd60_buff_time > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.key_hold(0.2))
-            t.sleep_normal()
-            self.cd60_buff_time = now
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
 
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Presses the up key briefly."""
-
-    def main(self):
-        press('up', 2, down_time=t.skill_delay())
+    pass
 
 
-class JumpDown(Command):
+class JumpDown(BaseJumpDown):
     """Drops down through a platform."""
-
-    def main(self):
-        key_down('down')
-        t.sleep_normal()
-        press(Key.JUMP, 1, down_time=t.skill_delay())
-        key_up('down')
+    JUMP_KEY = Key.JUMP

@@ -15,8 +15,6 @@
     RockAndShopDoubleTopAdjust, x=0.599, y=0.188
 *, x=0.655, y=0.244, frequency=1, skip=False, adjust=True
 *, x=0.695, y=0.244, frequency=1, skip=False, adjust=True
-    Rope
-    Wait, duration=0.3
 *, x=0.706, y=0.091, frequency=1, skip=False, adjust=True
 *, x=0.766, y=0.091, frequency=1, skip=False, adjust=True
     BotsNTots

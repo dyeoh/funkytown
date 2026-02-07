@@ -43,10 +43,7 @@ class Update:
         dialog = tk.Toplevel()
         dialog.title("Check for Updates")
         
-        # Scale dialog size for DPI
-        dialog_width = int(400 * Theme.SCALE)
-        dialog_height = int(200 * Theme.SCALE)
-        dialog.geometry(f"{dialog_width}x{dialog_height}")
+        dialog_min_width = int(400 * Theme.SCALE)
         dialog.resizable(False, False)
         dialog.transient()
         dialog.grab_set()
@@ -61,12 +58,6 @@ class Update:
             dialog._icon = icon  # Prevent garbage collection
         except:
             pass
-        
-        # Center the dialog on screen
-        dialog.update_idletasks()
-        x = (dialog.winfo_screenwidth() // 2) - (dialog_width // 2)
-        y = (dialog.winfo_screenheight() // 2) - (dialog_height // 2)
-        dialog.geometry(f"{dialog_width}x{dialog_height}+{x}+{y}")
         
         # Result variable
         result = tk.StringVar()
@@ -115,6 +106,14 @@ class Update:
         proceed_btn.focus_set()
         dialog.bind('<Return>', lambda e: proceed_btn.invoke())
         dialog.bind('<Escape>', lambda e: cancel_btn.invoke())
+        
+        # Auto-size and center after content is built
+        dialog.update_idletasks()
+        width = max(dialog_min_width, dialog.winfo_reqwidth())
+        height = dialog.winfo_reqheight()
+        x = (dialog.winfo_screenwidth() // 2) - (width // 2)
+        y = (dialog.winfo_screenheight() // 2) - (height // 2)
+        dialog.geometry(f"{width}x{height}+{x}+{y}")
         
         # Wait for dialog to close
         dialog.wait_window()

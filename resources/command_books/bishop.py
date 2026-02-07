@@ -15,10 +15,15 @@ Timing helper usage:
 """
 
 from src.common import config, settings, utils
+from src.common.action_types import ActionType
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import teleport_step_factory
 import time
-from src.routine.components import Command, Adjust as BaseAdjust
+from src.routine.components import (
+    Command, Adjust as BaseAdjust,
+    Teleport as BaseTeleport, CooldownSkill,
+    UpJump as BaseUpJump, PressUp as BasePressUp,
+)
 from src.common.vkeys import press, key_down, key_up
 
 
@@ -74,20 +79,26 @@ step = teleport_step_factory(Key.TELEPORT)
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Teleport for vertical movement."""
 
-    def _move_up(self):
-        """Use Teleport to move upward."""
+    def _move_up(self, target_y=None):
+        """
+        Use Teleport to move upward.
+        
+        Args:
+            target_y: Target Y position (unused for teleport - instant movement)
+        """
         Teleport('up').main()
 
     def _move_down(self):
         """Drop down through platform."""
         key_down('down')
         t.sleep_fast()  # Wait for direction to register
-        press(Key.JUMP, 3, down_time=t.key_hold(0.1))
+        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
         key_up('down')
 
 
 class Buff(Command):
     """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
@@ -162,56 +173,18 @@ class Buff(Command):
             self.cd360_buff_time = now
 
 
-class Teleport(Command):
+class Teleport(BaseTeleport):
     """
     Teleports in a given direction, jumping if specified.
     Uses adaptive timing for reliable input registration.
     """
-
-    def __init__(self, direction, jump='False'):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        num_presses = 1
-        dir_delay = t.direction_delay()  # Adaptive delay
-        
-        t.sleep_fast()  # Initial stabilization
-        
-        if self.direction in ['up', 'down']:
-            num_presses = 2
-        
-        # Hold direction before teleport (except 'up')
-        if self.direction != 'up':
-            key_down(self.direction)
-            time.sleep(dir_delay)
-        
-        # Optional jump for platform interaction
-        if self.jump:
-            if self.direction == 'down':
-                press(Key.JUMP, 3, down_time=t.key_hold(0.1))
-            else:
-                press(Key.JUMP, 1)
-        
-        # 'Up' direction is held after jump
-        if self.direction == 'up':
-            key_down(self.direction)
-            time.sleep(dir_delay)
-        
-        # Execute teleport
-        press(Key.TELEPORT, num_presses)
-        key_up(self.direction)
-        
-        # Wait for teleport to complete
-        t.sleep_after_teleport()
-        
-        if settings.record_layout:
-            config.layout.add(*config.player_pos)
+    JUMP_KEY = Key.JUMP
 
 
 class BigBang(Command):
     """Attacks using 'Big Bang', optionally with a jump."""
+    ACTION_TYPE = ActionType.ATTACK
+    POST_DELAY = 0.30
 
     def __init__(self, jump=False):
         super().__init__(locals())
@@ -222,11 +195,11 @@ class BigBang(Command):
             t.sleep_fast()
             press(Key.JUMP, 1, down_time=t.skill_delay())
         press(Key.BIG_BANG, 1, down_time=t.key_hold(0.25))
-        t.sleep(0.3)
 
 
 class PeaceMaker(Command):
     """Uses 'Peace Maker' once."""
+    ACTION_TYPE = ActionType.ATTACK
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -234,36 +207,25 @@ class PeaceMaker(Command):
 
     def main(self):
         press(Key.PEACE_MAKER, 2, down_time=utils.rand_float(0.35, 0.4))
-        t.sleep_fast()
 
 
-class Genesis(Command):
+class Genesis(CooldownSkill):
     """Uses 'Genesis' (30s cooldown)."""
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 30:
-            press(Key.GENESIS, 2, down_time=t.key_hold(0.2))
-            t.sleep(0.3)
-            self.cd = now
+    SKILL_KEY = Key.GENESIS
+    COOLDOWN = 30
+    SKILL_DOWN_TIME = 0.2
+    ACTION_TYPE = ActionType.SKILL
+    POST_DELAY = 0.30
 
 
-class UpJump(Command):
+class UpJump(BaseUpJump):
     """Performs an upward jump."""
-
-    def main(self):
-        t.sleep_fast()
-        key_down('up')
-        press(Key.JUMP, 2, down_time=t.skill_delay())
-        key_up('up')
+    pass
 
 
 class Fountain(Command):
     """Uses 'Holy Fountain' (50s cooldown)."""
+    ACTION_TYPE = ActionType.SUMMON
 
     def __init__(self):
         super().__init__(locals())
@@ -276,38 +238,23 @@ class Fountain(Command):
             self.cd = now
 
 
-class ErdaShower(Command):
+class ErdaShower(CooldownSkill):
     """Uses 'Erda Shower' (60s cooldown)."""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.ERDA_SHOWER, 2, down_time=t.key_hold(0.2))
-            self.cd = now
-            t.sleep(0.3)
+    SKILL_KEY = Key.ERDA_SHOWER
+    COOLDOWN = 60
+    SKILL_DOWN_TIME = 0.2
 
 
-class SolJanus(Command):
+class SolJanus(CooldownSkill):
     """Uses 'Sol Janus' (60s cooldown)."""
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.SOL_JANUS, 2, down_time=t.key_hold(0.2))
-            self.cd = now
-            t.sleep(0.25)
+    SKILL_KEY = Key.SOL_JANUS
+    COOLDOWN = 60
+    SKILL_DOWN_TIME = 0.2
 
 
 class Arachnid(Command):
     """Uses 'True Arachnid Reflection' (180s cooldown)."""
+    ACTION_TYPE = ActionType.BUFF
 
     def __init__(self, direction=None):
         super().__init__(locals())
@@ -320,9 +267,6 @@ class Arachnid(Command):
             self.cd = now
 
 
-class PressUp(Command):
+class PressUp(BasePressUp):
     """Presses the up key briefly."""
-
-    def main(self):
-        t.sleep_normal()
-        press('up', 2, down_time=t.key_hold(0.2))
+    pass
