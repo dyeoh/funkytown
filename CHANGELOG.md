@@ -1,3 +1,9 @@
+## 1.13.0 (2026-02-08)
+
+### Feat
+
+- **debug**: add timing breakdown logs to Point, execute(), and Move
+
 ## 1.12.10 (2026-02-08)
 
 ### Fix
