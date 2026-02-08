@@ -11,7 +11,7 @@
     Shikigami, direction=right, attacks=2, repetitions=1, jump=False
 *, x=0.689, y=0.328, frequency=1, skip=False, adjust=False
     Shikigami, direction=right, attacks=2, repetitions=1, jump=False
-*, x=0.83, y=0.328, frequency=1, skip=False, adjust=True
+*, x=0.81, y=0.328, frequency=1, skip=False, adjust=True
     Teleport, direction=up, jump=False
     Wait, duration=0.3
 *, x=0.836, y=0.257, frequency=1, skip=False, adjust=False
