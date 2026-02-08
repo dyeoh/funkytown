@@ -245,7 +245,7 @@ class Command(Component):
         
         Mobbing keys (e.g., WAB, Plum Blossom) are automatically released
         before executing and restored after for all action types except
-        RAW and FLASH_JUMP (which work fine during keydown holds).
+        RAW, FLASH_JUMP, and DROP (which work fine during keydown holds).
         
         All post-delays include ±15% jitter for anti-detection and are scaled
         by the system performance profile (1.0× high-end to 3.5× VM).
@@ -262,8 +262,8 @@ class Command(Component):
         elif timing_cfg.pre_settle > 0:
             time.sleep(timing_cfg.pre_settle * timing.multiplier)
 
-        # --- Release mobbing keys for non-flash-jump, non-raw actions ---
-        needs_release = self.ACTION_TYPE not in (ActionType.RAW, ActionType.FLASH_JUMP)
+        # --- Release mobbing keys for non-flash-jump, non-raw, non-drop actions ---
+        needs_release = self.ACTION_TYPE not in (ActionType.RAW, ActionType.FLASH_JUMP, ActionType.DROP)
         if needs_release:
             release_all_mobbing_keys()
 

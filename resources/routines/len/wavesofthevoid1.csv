@@ -21,7 +21,5 @@
     Walk, direction=left, duration=0.6
 *, x=0.181, y=0.247, frequency=1, skip=False, adjust=True
     ErdaShower
-    JumpDown
-*, x=0.157, y=0.337, frequency=1, skip=False, adjust=False
+*, x=0.157, y=0.337, frequency=1, skip=False, adjust=True
     KeyDownPB
-    JumpDown
