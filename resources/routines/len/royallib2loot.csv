@@ -45,10 +45,8 @@
     KeyDownPB
     Walk, direction=right, duration=0.4
 *, x=0.819, y=0.120, frequency=1, skip=False, adjust=True
-    JumpDown
-*, x=0.819, y=0.229, frequency=1, skip=False, adjust=False
-    JumpDown
-*, x=0.819, y=0.343, frequency=1, skip=False, adjust=False
+*, x=0.819, y=0.229, frequency=1, skip=False, adjust=True
+*, x=0.819, y=0.343, frequency=1, skip=False, adjust=True
     KeyDownPB
     FlashJump, direction=left
 *, x=0.608, y=0.343, frequency=1, skip=False, adjust=False
