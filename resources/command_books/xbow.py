@@ -151,7 +151,7 @@ class FlashJump(BaseFlashJump):
 class Dash(Command):
 
     """Uses 'Dash' once."""
-    ACTION_TYPE = ActionType.SKILL
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, direction):
         super().__init__(locals())

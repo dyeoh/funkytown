@@ -88,6 +88,8 @@ class Point(Component):
         """Executes the set of actions associated with this Point."""
 
         if self.counter == 0:
+            if config.debug_adjust:
+                print(f"[Point] → ({self.x:.3f}, {self.y:.3f}) adj={self.adjust} cmds={[c.id for c in self.commands]}")
             move = config.bot.command_book['move']
             move(*self.location).execute()
             if self.adjust:
@@ -258,29 +260,50 @@ class Command(Component):
 
         # --- Pre-condition ---
         if timing_cfg.needs_grounded:
+            if config.debug_adjust:
+                t0 = time.time()
             self._wait_grounded()
+            if config.debug_adjust:
+                print(f"  [exec] wait_grounded: {(time.time()-t0)*1000:.0f}ms")
         elif timing_cfg.pre_settle > 0:
-            time.sleep(timing_cfg.pre_settle * timing.multiplier)
+            settle = timing_cfg.pre_settle * timing.multiplier
+            if config.debug_adjust:
+                print(f"  [exec] pre_settle: {settle*1000:.0f}ms")
+            time.sleep(settle)
 
         # --- Release mobbing keys for non-flash-jump, non-raw, non-drop actions ---
         needs_release = self.ACTION_TYPE not in (ActionType.RAW, ActionType.FLASH_JUMP, ActionType.DROP)
         if needs_release:
+            if config.debug_adjust:
+                print(f"  [exec] releasing mobbing keys")
             release_all_mobbing_keys()
 
         # --- Execute the command ---
+        if config.debug_adjust:
+            t0 = time.time()
         self.main()
+        if config.debug_adjust:
+            print(f"  [exec] main(): {(time.time()-t0)*1000:.0f}ms")
 
         # --- Restore mobbing keys ---
         if needs_release:
+            if config.debug_adjust:
+                print(f"  [exec] restoring mobbing keys")
             restore_all_mobbing_keys()
 
         # --- Post-delay (jittered + scaled) ---
         base_delay = self.POST_DELAY if self.POST_DELAY is not None else timing_cfg.post_delay
         if base_delay > 0 and timing_cfg.jitter > 0:
             jittered = base_delay * uniform(1.0 - timing_cfg.jitter, 1.0 + timing_cfg.jitter)
-            time.sleep(jittered * timing.multiplier)
+            actual = jittered * timing.multiplier
+            if config.debug_adjust:
+                print(f"  [exec] post_delay: {actual*1000:.0f}ms (base={base_delay:.3f} jitter={timing_cfg.jitter})")
+            time.sleep(actual)
         elif base_delay > 0:
-            time.sleep(base_delay * timing.multiplier)
+            actual = base_delay * timing.multiplier
+            if config.debug_adjust:
+                print(f"  [exec] post_delay: {actual*1000:.0f}ms (base={base_delay:.3f})")
+            time.sleep(actual)
 
     @staticmethod
     def _wait_grounded(timeout: float = 0.5):
@@ -546,7 +569,7 @@ class JumpDown(Command):
 
 class PressUp(Command):
     """Press up key briefly (for ladders/portals)."""
-    ACTION_TYPE = ActionType.UTILITY
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         press('up', 2, down_time=t.skill_delay())
@@ -554,7 +577,7 @@ class PressUp(Command):
 
 class UpJump(Command):
     """Up-jump (teleport classes)."""
-    ACTION_TYPE = ActionType.UTILITY
+    ACTION_TYPE = ActionType.RAW
     JUMP_KEY = 'space'
 
     def main(self):
@@ -608,11 +631,15 @@ class Move(Command):
     def main(self):
         counter = self.max_steps
         path = config.layout.shortest_path(config.player_pos, self.target)
+        if config.debug_adjust:
+            print(f"[Move] target=({self.target[0]:.3f}, {self.target[1]:.3f}) pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) path={len(path)} nodes")
         for i, point in enumerate(path):
             toggle = True
             self.prev_direction = ''
             local_error = utils.distance(config.player_pos, point)
             global_error = utils.distance(config.player_pos, self.target)
+            if config.debug_adjust:
+                print(f"  [Move] node {i}: ({point[0]:.3f}, {point[1]:.3f}) local_err={local_error:.4f} global_err={global_error:.4f}")
             while config.state_manager.state == BotState.ENABLED and counter > 0 and \
                     local_error > settings.move_tolerance and \
                     global_error > settings.move_tolerance:
@@ -624,7 +651,11 @@ class Move(Command):
                         else:
                             key = 'right'
                         self._new_direction(key)
+                        if config.debug_adjust:
+                            t0 = time.time()
                         step(key, point)
+                        if config.debug_adjust:
+                            print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
                         config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
@@ -638,7 +669,11 @@ class Move(Command):
                         else:
                             key = 'down'
                         self._new_direction(key)
+                        if config.debug_adjust:
+                            t0 = time.time()
                         step(key, point)
+                        if config.debug_adjust:
+                            print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
                         config.layout.add(*config.player_pos)
                         counter -= 1
                         if i < len(path) - 1:
@@ -1393,6 +1428,7 @@ class Fall(Command):
 
 class Buff(Command):
     """Undefined 'buff' command for the default command book."""
+    ACTION_TYPE = ActionType.RAW
 
     def main(self):
         print("\n[!] 'Buff' command not implemented in current command book, aborting process.")
