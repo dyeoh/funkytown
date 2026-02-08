@@ -1,14 +1,10 @@
 *, x=0.241, y=0.316, frequency=1, skip=False, adjust=True
     KeyDownWAB
-*, x=0.336, y=0.316, frequency=1, skip=False, adjust=False
-    KeyDownWAB
-*, x=0.431, y=0.316, frequency=1, skip=False, adjust=False
+*, x=0.391, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
 *, x=0.542, y=0.316, frequency=1, skip=False, adjust=False
     DrillContainer, direction=right
-*, x=0.652, y=0.316, frequency=1, skip=False, adjust=False
-    KeyDownWAB
-*, x=0.759, y=0.316, frequency=1, skip=False, adjust=False
+*, x=0.692, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
 *, x=0.854, y=0.316, frequency=1, skip=False, adjust=True
     JaguarRush, direction=left

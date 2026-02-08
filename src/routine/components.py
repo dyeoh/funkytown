@@ -616,9 +616,10 @@ class Move(Command):
     # step() manages all movement timing internally (post_skill_delay, brake, etc.)
     ACTION_TYPE = ActionType.RAW
 
-    # Below this horizontal distance, use smooth continuous walk instead of step().
-    # Prevents stutter from repeated key press/release in step()'s walk mode.
-    # Above this threshold, step() is called for flash jumps (fast traversal).
+    # Default walk threshold: use smooth continuous walk for distances below this.
+    # Overridden at runtime by step function's walk_threshold attribute if available,
+    # so Move uses continuous walk exactly when step() would walk internally,
+    # and calls step() exactly when it would flash jump / teleport.
     WALK_THRESHOLD = 0.12
 
     def __init__(self, x, y, max_steps=15):
@@ -689,6 +690,10 @@ class Move(Command):
 
     def main(self):
         counter = self.max_steps
+        # Read walk threshold from step function if available (set by movement factories).
+        # This ensures Move uses continuous walk only when step() would walk internally,
+        # and calls step() when it would flash jump / teleport.
+        walk_threshold = getattr(step, 'walk_threshold', self.WALK_THRESHOLD)
         path = config.layout.shortest_path(config.player_pos, self.target)
         if config.debug_adjust:
             print(f"[Move] target=({self.target[0]:.3f}, {self.target[1]:.3f}) pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) path={len(path)} nodes")
@@ -711,7 +716,7 @@ class Move(Command):
                             key = 'right'
                         if config.debug_adjust:
                             t0 = time.time()
-                        if abs(d_x) < self.WALK_THRESHOLD:
+                        if abs(d_x) < walk_threshold:
                             # Smooth continuous walk for short distances
                             self._continuous_walk_to(key, point[0])
                             if config.debug_adjust:

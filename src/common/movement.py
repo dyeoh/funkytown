@@ -581,6 +581,9 @@ def create_step_function(
             if direction in ('left', 'right'):
                 _walk(direction, movement_config.walk_delay)
     
+    # Attach walk threshold so Move can read it and decide
+    # continuous walk vs step() (flash jump) appropriately.
+    step.walk_threshold = movement_config.skill_distance * movement_config.walk_threshold
     return step
 
 
