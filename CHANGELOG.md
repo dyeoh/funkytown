@@ -1,3 +1,9 @@
+## 1.13.1 (2026-02-08)
+
+### Fix
+
+- **move**: replace walk step cycles with continuous walk\n\nThe Move class was stuttering during horizontal movement because\n_walk() does key_down→150ms→key_up→50ms per call (200ms), plus\nadaptive_sleep(0.1) between steps. Each cycle moves only 0.012-0.016\nunits, requiring 6-8 cycles for 0.08 units = ~1.8s of choppy movement.\n\nAdded _continuous_walk_to() that holds the direction key continuously\nand polls position at 10ms intervals, releasing when target is reached.\nMove.main() now uses continuous walk for distances < WALK_THRESHOLD\n(0.12) and step() only for flash jumps.\n\nPerformance: Walk 0.08 units goes from ~1.8s to ~800ms. Key events\nreduced from 12+ to 2. Step counter consumption reduced from 6 to 1."
+
 ## 1.13.0 (2026-02-08)
 
 ### Feat
