@@ -499,6 +499,8 @@ class Teleport(Command):
             step('up', (x, y - 0.5))
         else:
             step('down', (x, y + 0.5))
+        # Wait for character to land and stabilize after teleport
+        self._wait_grounded(timeout=0.6)
         config.layout.add(*config.player_pos)
 
 
