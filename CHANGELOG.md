@@ -1,3 +1,9 @@
+## 1.12.10 (2026-02-08)
+
+### Fix
+
+- **components**: set Wait and Fall to RAW action type
+
 ## 1.12.9 (2026-02-08)
 
 ### Fix
