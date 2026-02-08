@@ -66,7 +66,6 @@ _TH_ICON = thresholds.MENU_ICON
 
 # How long to wait between server-sided interactions (mouse move, click)
 _SERVER_DELAY = 1.2     # Base delay for server-registered interactions
-_CLICK_DELAY = 0.8      # Delay between sequential clicks in a grid
 _MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
@@ -387,7 +386,7 @@ class CashShop(GameInterface):
         operational_click(target, button='left')
         time.sleep(_SERVER_DELAY)
 
-        # Double-click pet slots to unequip them
+        # Double-click pet slots to unequip them (server-sided)
         # Pets appear in a row below and to the left of the tab icon
         num_pets = self._get_num_pets()
         for i in range(num_pets):
@@ -396,7 +395,7 @@ class CashShop(GameInterface):
             interception.move_to(pet_target[0], pet_target[1])
             time.sleep(_MOVE_DELAY)
             interception.left_click(2)
-            time.sleep(_CLICK_DELAY)
+            time.sleep(_SERVER_DELAY)
 
         # Close equip menu
         print(f"[{self.name}] Pets unequipped")
@@ -524,9 +523,9 @@ class CashShop(GameInterface):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
             interception.move_to(x_pos, y_pos)
-            time.sleep(0.2)
+            time.sleep(_MOVE_DELAY)
             interception.left_click(1)
-            time.sleep(_CLICK_DELAY)
+            time.sleep(_SERVER_DELAY)
 
         time.sleep(_SERVER_DELAY)
 
@@ -589,9 +588,9 @@ class CashShop(GameInterface):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
             interception.move_to(x_pos, y_pos)
-            time.sleep(0.2)
+            time.sleep(_MOVE_DELAY)
             interception.left_click(1)
-            time.sleep(_CLICK_DELAY)
+            time.sleep(_SERVER_DELAY)
 
         time.sleep(_SERVER_DELAY)
 
