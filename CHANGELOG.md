@@ -1,3 +1,9 @@
+## 1.12.7 (2026-02-08)
+
+### Fix
+
+- **teleport**: add post-teleport stabilization wait
+
 ## 1.12.6 (2026-02-08)
 
 ### Fix
