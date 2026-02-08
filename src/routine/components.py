@@ -606,10 +606,20 @@ class KeyUpMob(Command):
 
 
 class Move(Command):
-    """Moves to a given position using the shortest path based on the current Layout."""
+    """Moves to a given position using the shortest path based on the current Layout.
+    
+    Uses continuous walking for short distances (smooth key hold with position
+    polling) and step() for long distances (flash jump / teleport).
+    This eliminates the stuttering caused by repeated press-release walk cycles.
+    """
 
     # step() manages all movement timing internally (post_skill_delay, brake, etc.)
     ACTION_TYPE = ActionType.RAW
+
+    # Below this horizontal distance, use smooth continuous walk instead of step().
+    # Prevents stutter from repeated key press/release in step()'s walk mode.
+    # Above this threshold, step() is called for flash jumps (fast traversal).
+    WALK_THRESHOLD = 0.12
 
     def __init__(self, x, y, max_steps=15):
         super().__init__(locals())
@@ -627,6 +637,55 @@ class Move(Command):
                 key_up(self.prev_direction)
             key_down(new)
             self.prev_direction = new
+
+    def _release_direction(self):
+        """Release any held direction key and reset state."""
+        if self.prev_direction:
+            key_up(self.prev_direction)
+            self.prev_direction = ''
+
+    def _continuous_walk_to(self, direction, target_x):
+        """Walk smoothly to target X by holding direction key continuously.
+        
+        Holds direction key and polls position at ~10ms intervals for smooth
+        uninterrupted movement. Releases key when target is reached, character
+        gets stuck, or timeout expires.
+        
+        This replaces step()'s _walk() which does key_down → 150ms hold →
+        key_up → 50ms settle per call, causing visible stutter when called
+        repeatedly in Move's loop.
+        """
+        self._new_direction(direction)
+        start = time.time()
+        last_x = config.player_pos[0]
+        stuck_time = start
+        max_time = 2.0 * timing.multiplier
+
+        while time.time() - start < max_time:
+            time.sleep(0.010)
+
+            if config.state_manager.state != BotState.ENABLED:
+                break
+
+            current_x = config.player_pos[0]
+
+            # Reached or overshot target
+            if (direction == 'left' and current_x <= target_x) or \
+               (direction == 'right' and current_x >= target_x):
+                break
+
+            # Stuck detection every 250ms
+            now = time.time()
+            if now - stuck_time > 0.25:
+                if abs(current_x - last_x) < 0.002:
+                    if config.debug_adjust:
+                        print(f"    [Move] walk stuck at {current_x:.3f}")
+                    break
+                last_x = current_x
+                stuck_time = now
+
+        # Release key to stop momentum
+        self._release_direction()
 
     def main(self):
         counter = self.max_steps
@@ -650,17 +709,24 @@ class Move(Command):
                             key = 'left'
                         else:
                             key = 'right'
-                        self._new_direction(key)
                         if config.debug_adjust:
                             t0 = time.time()
-                        step(key, point)
-                        if config.debug_adjust:
-                            print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
+                        if abs(d_x) < self.WALK_THRESHOLD:
+                            # Smooth continuous walk for short distances
+                            self._continuous_walk_to(key, point[0])
+                            if config.debug_adjust:
+                                print(f"    [Move] walk({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
+                        else:
+                            # Flash jump / teleport for long distances
+                            self._new_direction(key)
+                            step(key, point)
+                            if config.debug_adjust:
+                                print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
+                            if i < len(path) - 1:
+                                # Brief pause after flash jump for position to settle
+                                adaptive_sleep(0.1, min_time=0.05, max_time=0.3)
                         config.layout.add(*config.player_pos)
                         counter -= 1
-                        if i < len(path) - 1:
-                            # Adaptive timing for movement pauses
-                            adaptive_sleep(0.1, min_time=0.05, max_time=0.3)
                 else:
                     d_y = point[1] - config.player_pos[1]
                     if abs(d_y) > settings.move_tolerance / math.sqrt(2):
