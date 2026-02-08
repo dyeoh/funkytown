@@ -817,14 +817,13 @@ class Adjust(Command):
         """
         self._release_direction()
         
-        # Release mobbing keys so character can rope jump
-        release_all_mobbing_keys()
-        
         last_pos = config.player_pos
         last_y = last_pos[1]
         self._log(f"  Move {'↑' if d_y < 0 else '↓'}: {last_pos[1]:.4f}")
         
         if d_y < 0:
+            # Release mobbing keys only for rope (move up)
+            release_all_mobbing_keys()
             self._move_up(target_y=self.target[1])
             self._wait_for_position_update(last_pos)
         else:
@@ -854,8 +853,9 @@ class Adjust(Command):
                 required_stable=3,
             )
         
-        # Restore mobbing keys after vertical movement completes
-        restore_all_mobbing_keys()
+        # Restore mobbing keys after rope movement
+        if d_y < 0:
+            restore_all_mobbing_keys()
         
         new_y = config.player_pos[1]
         self._log(f"    → {new_y:.4f}")
