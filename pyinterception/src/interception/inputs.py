@@ -485,14 +485,22 @@ def key_down(key: str, delay: Optional[float] = None, keyState = KeyState.KEY_DO
     If you want to hold a key while performing an action, please use
     `hold_key`, which offers a context manager.
     """
-    stroke = KeyStroke(KEYBOARD_MAPPING[key], keyState, 0)
+    code = KEYBOARD_MAPPING[key]
+    if code >= 1024:
+        code = (code - 1024) & 0x7F  # Strip extended marker, convert break→make code
+        keyState = keyState | KeyState.KEY_E0
+    stroke = KeyStroke(code, keyState, 0)
     interception.send(keyboard, stroke)
 
 
 @requires_driver
 def key_up(key: str, delay: Optional[float] = None, keyState = KeyState.KEY_UP) -> None:
     """Releases a key."""
-    stroke = KeyStroke(KEYBOARD_MAPPING[key], keyState, 0)
+    code = KEYBOARD_MAPPING[key]
+    if code >= 1024:
+        code = (code - 1024) & 0x7F  # Strip extended marker, convert break→make code
+        keyState = keyState | KeyState.KEY_E0
+    stroke = KeyStroke(code, keyState, 0)
     interception.send(keyboard, stroke)
 
 
