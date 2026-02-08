@@ -1,3 +1,9 @@
+## 1.12.9 (2026-02-08)
+
+### Fix
+
+- **walk**: set Walk ACTION_TYPE to RAW
+
 ## 1.12.8 (2026-02-08)
 
 ### Fix
