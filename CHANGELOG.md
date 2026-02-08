@@ -1,3 +1,9 @@
+## 1.12.4 (2026-02-08)
+
+### Fix
+
+- **movement**: centralize mobbing key release in Command.execute()
+
 ## 1.12.3 (2026-02-07)
 
 ### Fix
