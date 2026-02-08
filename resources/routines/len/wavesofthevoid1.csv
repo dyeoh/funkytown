@@ -5,10 +5,8 @@
 *, x=0.608, y=0.428, frequency=1, skip=False, adjust=False
     KeyDownPB
 *, x=0.819, y=0.428, frequency=1, skip=False, adjust=True
-    KeyUpPB
 *, x=0.819, y=0.337, frequency=1, skip=False, adjust=True
 *, x=0.819, y=0.337, frequency=1, skip=False, adjust=False
-    KeyUpPB
     Walk, direction=left, duration=0.1
     ArtfulBlade
 *, x=0.843, y=0.247, frequency=1, skip=False, adjust=True
@@ -22,9 +20,7 @@
     KeyDownPB
     Walk, direction=left, duration=0.6
 *, x=0.181, y=0.247, frequency=1, skip=False, adjust=True
-    KeyUpPB
     ErdaShower
-    KeyDownPB
     JumpDown
 *, x=0.157, y=0.337, frequency=1, skip=False, adjust=False
     KeyDownPB

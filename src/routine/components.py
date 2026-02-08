@@ -243,6 +243,10 @@ class Command(Component):
           - SKILL/ATTACK: applies standard scaled post-delay
           - RAW: no framework timing (manual control in main())
         
+        Mobbing keys (e.g., WAB, Plum Blossom) are automatically released
+        before executing and restored after for all action types except
+        RAW and FLASH_JUMP (which work fine during keydown holds).
+        
         All post-delays include ±15% jitter for anti-detection and are scaled
         by the system performance profile (1.0× high-end to 3.5× VM).
         """
@@ -258,8 +262,17 @@ class Command(Component):
         elif timing_cfg.pre_settle > 0:
             time.sleep(timing_cfg.pre_settle * timing.multiplier)
 
+        # --- Release mobbing keys for non-flash-jump, non-raw actions ---
+        needs_release = self.ACTION_TYPE not in (ActionType.RAW, ActionType.FLASH_JUMP)
+        if needs_release:
+            release_all_mobbing_keys()
+
         # --- Execute the command ---
         self.main()
+
+        # --- Restore mobbing keys ---
+        if needs_release:
+            restore_all_mobbing_keys()
 
         # --- Post-delay (jittered + scaled) ---
         base_delay = self.POST_DELAY if self.POST_DELAY is not None else timing_cfg.post_delay
