@@ -40,6 +40,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 23. [Post-Settle Verification](#23-post-settle-verification)
 24. [Precision Trio: Sub-Pixel Matching, High-Res Timer, Dead-Band](#24-precision-trio-sub-pixel-matching-high-res-timer-dead-band)
 25. [Post-Adjust Momentum Settle & Short Rope Tolerance](#25-post-adjust-momentum-settle--short-rope-tolerance)
+26. [Move Continuous Walk (Stutter Fix)](#26-move-continuous-walk-stutter-fix)
 
 ---
 
@@ -2089,3 +2090,71 @@ elif y_distance < 0.10:
 |------|--------|
 | `src/routine/components.py` | Added `_wait_for_x_stable()`, called in `Adjust.main()` finally block |
 | `src/common/movement.py` | Reduced short rope reach_tolerance multiplier from 0.8/0.4 to 0.25 |
+
+---
+
+## 26. Move Continuous Walk (Stutter Fix)
+
+### Problem
+
+The `Move` class called `step()` repeatedly for short horizontal distances. When distance was below the walk threshold (~0.11), `step()` used `_walk()` which does:
+
+1. `key_down(direction)` — press key
+2. `time.sleep(0.15)` — hold 150ms
+3. `key_up(direction)` — release key  
+4. `time.sleep(0.05)` — settle 50ms
+
+Each cycle: ~200ms, moving only 0.012-0.016 units. Move then added `adaptive_sleep(0.1)` (~100ms) between steps. **Total per walk step: ~300ms** for <0.016 units of movement.
+
+**Symptom:** Visible stuttering — character walks in jerky press-release-pause-press-release-pause pattern. To traverse 0.08 units horizontally required ~6 walk steps × 300ms = ~1.8 seconds of choppy movement.
+
+Observed in WH logs:
+```
+[Move] step(right) 201ms pos=(0.261, 0.316)   # moved 0.016
+[Move] step(right) 201ms pos=(0.273, 0.316)   # moved 0.012
+[Move] step(right) 201ms pos=(0.285, 0.316)   # moved 0.012
+[Move] step(right) 202ms pos=(0.308, 0.316)   # moved 0.023
+```
+
+### Root Cause
+
+Three compounding delays:
+1. **`_walk()` press-release**: 150ms hold + 50ms settle = 200ms per step
+2. **`adaptive_sleep(0.1)`**: ~100ms pause between steps for position to update
+3. **Low displacement**: Walking speed ~0.08-0.10 units/sec, but only 150ms of actual movement per 300ms cycle
+
+### Solution
+
+Added `_continuous_walk_to()` method to `Move` that holds the direction key continuously and polls position at ~10ms intervals. When horizontal distance is below `WALK_THRESHOLD` (0.12), Move uses this smooth walk instead of calling `step()`.
+
+**Before (stuttery):**
+```
+key_down → 150ms → key_up → 50ms settle → 100ms pause → key_down → 150ms → key_up → ...
+```
+
+**After (smooth):**
+```
+key_down → poll 10ms → poll 10ms → ... → reached target → key_up
+```
+
+Key points:
+- `WALK_THRESHOLD = 0.12`: below this, continuous walk; above, `step()` for flash jump/teleport
+- 10ms poll interval: ~0.001 units resolution, well within tolerance
+- Stuck detection every 250ms: breaks out if character isn't moving
+- `adaptive_sleep` only applied after flash jump steps, not walks
+- Key released via `_release_direction()` on walk completion for clean state
+
+### Performance Impact
+
+| Metric | Before | After |
+|--------|--------|-------|
+| Walk 0.08 units | 6 steps × 300ms = ~1.8s | ~800ms continuous |
+| Key events per walk | 12+ (6 presses + 6 releases) | 2 (1 press + 1 release) |
+| Step counter usage | 6 steps consumed | 1 step consumed |
+| Movement smoothness | Choppy (press-release cycles) | Smooth (continuous hold) |
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added `Move.WALK_THRESHOLD`, `_release_direction()`, `_continuous_walk_to()`. Modified `main()` to use continuous walk for short X distances, `step()` only for flash jumps. Removed `adaptive_sleep` after walk steps. |
