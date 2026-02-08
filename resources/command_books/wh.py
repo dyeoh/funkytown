@@ -81,8 +81,9 @@ MOBBING_KEYS = [Key.WAB]
 # =============================================================================
 # MOVEMENT - Using centralized movement system
 # =============================================================================
-# Wild Hunter uses standard flash jump with stage fright.
-step = flash_jump_step_factory(Key.FLASH_JUMP)
+# Wild Hunter flash jump covers ~0.12 distance (shorter than default 0.15).
+# Lower walk_threshold ratio so step() flash jumps at shorter distances.
+step = flash_jump_step_factory(Key.FLASH_JUMP, skill_distance=0.12, walk_threshold=0.45)
 
 
 class Adjust(BaseAdjust):
