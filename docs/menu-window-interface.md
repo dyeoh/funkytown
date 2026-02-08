@@ -239,6 +239,12 @@ game_menu.click_maple_union()
 
 Manages Cash Shop interactions (pet storage/retrieve).
 
+All grid interactions (selecting items, equipping/unequipping pets) use
+`_SERVER_DELAY` (1.2s) after each click because the Cash Shop UI is fully
+server-sided. Navigation clicks also use server delays unless the result
+is confirmed by template detection. The `_MOVE_DELAY` (0.6s) is applied
+before every click to ensure the cursor position registers server-side.
+
 ```python
 from src.game import cash_shop
 
