@@ -1349,6 +1349,7 @@ class Wait(Command):
 
 class Walk(Command):
     """Walks in the given direction for a set amount of time."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, direction, duration):
         super().__init__(locals())
