@@ -1,3 +1,9 @@
+## 1.12.6 (2026-02-08)
+
+### Fix
+
+- **adjust**: only release mobbing keys for rope (move up), not move down
+
 ## 1.12.5 (2026-02-08)
 
 ### Fix
