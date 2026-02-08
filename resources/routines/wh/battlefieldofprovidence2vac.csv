@@ -5,9 +5,7 @@
 *, x=0.431, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
 *, x=0.542, y=0.316, frequency=1, skip=False, adjust=False
-    KeyUpWAB
     DrillContainer, direction=right
-    KeyDownWAB
 *, x=0.652, y=0.316, frequency=1, skip=False, adjust=False
     KeyDownWAB
 *, x=0.759, y=0.316, frequency=1, skip=False, adjust=False
@@ -22,16 +20,13 @@
     Wait, duration=0.3
     Walk, direction=right, duration=0.4
 *, x=0.605, y=0.221, frequency=1, skip=False, adjust=True
-    KeyUpWAB
     Wait, duration=0.2
     Infantry
-    KeyDownWAB
 *, x=0.462, y=0.221, frequency=1, skip=False, adjust=False
     KeyDownWAB
     Walk, direction=right, duration=0.25
     FlashJump, direction=left
 *, x=0.348, y=0.229, frequency=1, skip=False, adjust=True
-    KeyUpWAB
     Wait, duration=0.2
     ErdaShower
     FlashJump, direction=left
@@ -40,6 +35,4 @@
     Walk, direction=left, duration=0.3
 *, x=0.233, y=0.202, frequency=1, skip=False, adjust=True
 *, x=0.22, y=0.269, frequency=1, skip=False, adjust=True
-    KeyUpWAB
     AHU, direction=right
-    KeyDownWAB

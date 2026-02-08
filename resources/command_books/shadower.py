@@ -174,7 +174,6 @@ class DiagShadowAssault(Command):
         press(Key.MESO_EXPLOSION, 1, down_time=utils.rand_float(0.24, 0.3))
         key_up(self.direction)
         key_up('up')
-        config.layout.add(*config.player_pos)
 			
 class ShadowAssault(Command):
     """
@@ -213,7 +212,6 @@ class ShadowAssault(Command):
         
         press(Key.SHADOW_ASSAULT, 1, down_time=utils.rand_float(0.3, 0.4))
         key_up(self.direction)
-        config.layout.add(*config.player_pos)
 
 
 class FlashJumpCruelStab(JumpAttack):
@@ -382,7 +380,6 @@ class ErdaShower(Command):
             
             press(Key.ERDA_SHOWER, num_presses, down_time=utils.rand_float(0.2, 0.3))
             key_up(self.direction)
-            config.layout.add(*config.player_pos)
             self.erda_shower_cd = now
 
 

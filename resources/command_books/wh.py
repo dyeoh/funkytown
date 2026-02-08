@@ -205,7 +205,6 @@ class Teleport(Command):
         time.sleep(utils.rand_float(0.95, 1.05))
         key_up(self.direction)
         key_up(self.orientation)
-        config.layout.add(*config.player_pos)
 
 
 class AHU(Command):
@@ -364,7 +363,7 @@ class RAND_EXPRESSION(Command):
         key_down('f%d' % exp)
         
 class JaguarRush(Command):
-    """Dashes forward with Jaguar Rush, temporarily releasing mobbing keys."""
+    """Dashes forward with Jaguar Rush."""
 
     ACTION_TYPE = ActionType.SKILL
 
@@ -373,8 +372,6 @@ class JaguarRush(Command):
         self.direction = settings.validate_arrows(direction)
 
     def main(self):
-        release_all_mobbing_keys()
         press(self.direction, 1, down_time=t.buff_delay())
         press(Key.JAGUAR_RUSH, 1, down_time=t.buff_delay())
         t.sleep_normal()
-        restore_all_mobbing_keys()
