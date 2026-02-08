@@ -1,3 +1,9 @@
+## 1.12.5 (2026-02-08)
+
+### Fix
+
+- **movement**: limit mobbing release to rope-up only, remove JumpDown from Len routines
+
 ## 1.12.4 (2026-02-08)
 
 ### Fix
