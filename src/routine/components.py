@@ -1338,6 +1338,7 @@ def step(direction, target):
 
 class Wait(Command):
     """Waits for a set amount of time."""
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, duration):
         super().__init__(locals())
@@ -1368,6 +1369,7 @@ class Fall(Command):
     Performs a down-jump and then free-falls until the player exceeds a given distance
     from their starting position.
     """
+    ACTION_TYPE = ActionType.RAW
 
     def __init__(self, distance=settings.move_tolerance / 2):
         super().__init__(locals())
