@@ -1,7 +1,10 @@
+## 1.13.2 (2026-02-08)
+
 ## 1.13.1 (2026-02-08)
 
 ### Fix
 
+- **movement**: dynamic walk threshold so WH flash jumps between points\n\nMove.WALK_THRESHOLD was a fixed 0.12 that forced continuous walk for\nall distances below it, preventing flash jumps even when the step\nfunction would have used them. Now the step function carries its own\nwalk_threshold attribute (skill_distance * walk_threshold_ratio),\nand Move reads it at runtime via getattr().\n\nThis means Move uses continuous walk exactly when step() would walk\ninternally, and calls step() exactly when it would flash jump or\nteleport. No class ever hits step()'s stuttery _walk() mode.\n\nWH-specific changes:\n- Lowered skill_distance from 0.15 to 0.12 (actual jump distance)\n- Lowered walk_threshold ratio from 0.75 to 0.45 (walk < 0.054)\n- Routine bottom row: 7 points (0.095 spacing) → 5 points (0.150\n  spacing) so each segment gets a flash jump instead of 1.5s walk\n\nEstimated bottom row: 4 flash jumps × 400ms = 1.6s vs 6 walks × 1.5s = 9s."
 - **move**: replace walk step cycles with continuous walk\n\nThe Move class was stuttering during horizontal movement because\n_walk() does key_down→150ms→key_up→50ms per call (200ms), plus\nadaptive_sleep(0.1) between steps. Each cycle moves only 0.012-0.016\nunits, requiring 6-8 cycles for 0.08 units = ~1.8s of choppy movement.\n\nAdded _continuous_walk_to() that holds the direction key continuously\nand polls position at 10ms intervals, releasing when target is reached.\nMove.main() now uses continuous walk for distances < WALK_THRESHOLD\n(0.12) and step() only for flash jumps.\n\nPerformance: Walk 0.08 units goes from ~1.8s to ~800ms. Key events\nreduced from 12+ to 2. Step counter consumption reduced from 6 to 1."
 
 ## 1.13.0 (2026-02-08)
