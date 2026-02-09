@@ -16,6 +16,7 @@ from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.game.character_swap import character_swap
 from src.game import cash_shop
+from src.login.login_flow import login_flow
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
@@ -25,7 +26,8 @@ class Listener(Configurable):
         'Store pets': 'f8',
         'Retrieve pets': 'f9',
         'Travel and start': 'f5',
-        'Swap next character': 'f4'
+        'Swap next character': 'f4',
+        'Login': 'f3'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
 
@@ -77,6 +79,8 @@ class Listener(Configurable):
                     Listener.toggle_enabled()
                 elif self.restricted_pressed('Swap next character'):
                     character_swap.swap_character()
+                elif self.restricted_pressed('Login'):
+                    Listener.start_login()
             # Adaptive polling interval
             time.sleep(timing.get('position_update'))
 
@@ -162,3 +166,32 @@ class Listener(Configurable):
         time.sleep(1.5)
         operational_press('enter', 2, down_time=0.5)
         time.sleep(5)
+
+    @staticmethod
+    def start_login():
+        """Set state to LOGIN and run the login flow on a background thread."""
+        if config.state_manager.state == BotState.ENABLED:
+            print('\n[!] Cannot use "Login" while Auto Maple is enabled')
+            return
+
+        print('\n[~] Starting login flow...')
+        config.state_manager.set_state(BotState.LOGIN)
+
+        winsound.Beep(587, 200)     # D5
+        winsound.Beep(784, 200)     # G5
+
+        thread = threading.Thread(target=Listener._run_login_flow, daemon=True)
+        thread.start()
+
+    @staticmethod
+    def _run_login_flow():
+        """Execute login flow in background thread."""
+        success = login_flow.full_login()
+        if success:
+            print('\n[~] Login flow completed successfully')
+            winsound.Beep(784, 200)     # G5
+            winsound.Beep(988, 200)     # B5
+            winsound.Beep(1175, 200)    # D6
+        else:
+            print('\n[!] Login flow failed')
+            winsound.Beep(392, 500)     # G4 (low tone for failure)

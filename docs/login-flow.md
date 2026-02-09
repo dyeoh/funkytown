@@ -24,6 +24,7 @@ This document describes the architecture for the login flow controller system th
     - [State Transition Diagram](#state-transition-diagram)
   - [Controllers](#controllers)
     - [LoginScreen](#loginscreen)
+    - [LoginOtp](#loginotp)
     - [ChannelSelector](#channelselector)
     - [CharacterSelect](#characterselect)
     - [LoginPin](#loginpin)
@@ -369,14 +370,18 @@ class BotState(Enum):
 **Base Class:** `ScreenInterface`  
 **Valid States:** `{BotState.LOGIN}`
 
-Handles the initial login screen where username and password are entered. Includes popup dismissal and MFA authentication.
+Handles the initial login screen where username and password are entered. Includes popup dismissal and delegates OTP authentication to the `LoginOtp` controller.
 
-**MFA Handling:**
-- Detects MFA prompt after successful username/password login
-- Extracts TOTP code from authenticator (e.g., pyotp library)
-- Automatically enters 6-digit code into MFA field
-- Only triggered if MFA is enabled on the account
-- Non-blocking: Skips if MFA prompt doesn't appear
+**Credential Entry:**
+- Uses the login button as an anchor point (distinctive visuals for reliable template matching)
+- Clicks at known pixel offsets to reach username field (~94px above button) and password field (~54px above button)
+- Selects all existing text before typing (Ctrl+A) to handle pre-filled fields
+- Types characters one at a time with configurable delay
+
+**OTP Handling:**
+- After login button click, delegates OTP detection and entry to `LoginOtp` controller
+- `LoginOtp` is a `WindowInterface` (popup dialog) — separate from `LoginScreen` (screen)
+- Non-blocking: If OTP popup doesn't appear, login continues normally
 
 **Popup Handling:**
 - Detects "change password" reminder popup (appears when password hasn't been updated in a long time)
@@ -384,13 +389,8 @@ Handles the initial login screen where username and password are entered. Includ
 - Non-blocking: Continues login if popup doesn't appear
 
 **Templates Required:**
-- `login_header.png` — Login screen header for detection
-- `login_button.png` — Login button to click
-- `username_field.png` — Username input field
-- `password_field.png` — Password input field
-- `mfa_prompt.png` — MFA verification prompt (appears if MFA enabled)
-- `mfa_code_field.png` — MFA code input field
-- `mfa_submit_button.png` — Submit button for MFA code
+- `login_button.png` — Login button (anchor for field positioning + detection)
+- `wrong_password_dialog.png` — Wrong password error detection
 - `password_change_reminder.png` — "Please update your password" popup
 - `later_button.png` — "Later" or "Skip" button for password change reminder
 
@@ -398,38 +398,7 @@ Handles the initial login screen where username and password are entered. Includ
 ```python
 class LoginScreen(ScreenInterface):
     def _detect(self) -> DetectionResult:
-        """Detect if login screen is visible."""
-    
-    def _do_open(self) -> bool:
-        """Login screen opens when game client starts."""
-    
-    def detect_password_change_reminder(self) -> bool:
-        """Detect if password change reminder popup is shown."""
-    
-    def dismiss_password_change_reminder(self) -> bool:
-        """Click 'Later' or 'Skip' to dismiss password change reminder."""
-    
-    def detect_mfa_prompt(self) -> bool:
-        """Detect if MFA verification prompt is shown."""
-    
-    def get_mfa_code(self, secret: str) -> str:
-        """Generate TOTP code from MFA secret using pyotp."""
-    
-    def enter_mfa_code(self, code: str) -> bool:
-        """Enter 6-digit MFA code into the input field."""
-    
-    def submit_mfa(self) -> bool:
-        """Click submit button for MFA verification."""
-    
-    def handle_mfa(self, mfa_secret: str = None) -> bool:
-        """
-        Full MFA sequence if prompt appears.
-        
-        1. Check for MFA prompt
-        2. If present: generate TOTP code from secret
-        3. Enter code and submit
-        4. Return True if MFA succeeds or not required
-        """
+        """Detect if login screen is visible via login button."""
     
     def enter_credentials(self, username: str, password: str) -> bool:
         """Enter username and password into fields."""
@@ -437,24 +406,96 @@ class LoginScreen(ScreenInterface):
     def click_login(self) -> bool:
         """Click the login button."""
     
-    def login(self, username: str, password: str, mfa_secret: str = None) -> bool:
+    def detect_password_change_reminder(self) -> bool:
+        """Detect if password change reminder popup is shown."""
+    
+    def dismiss_password_change_reminder(self) -> bool:
+        """Click 'Later' or 'Skip' to dismiss password change reminder."""
+    
+    def login(self, username: str, password: str, otp_secret: str = None) -> bool:
         """
-        Full login sequence with MFA and popup dismissal.
+        Full login sequence with popup dismissal and OTP.
         
         Handles:
         1. Enter credentials + click login
         2. Check for password change reminder popup → dismiss if present
-        3. Check for MFA prompt → generate and enter TOTP code if present
+        3. Delegate OTP to LoginOtp controller (handles if popup appears)
         4. Wait for transition to channel select screen
-        5. Return True if reaches channel select, False otherwise
         
         Args:
             username: Account username
             password: Account password
-            mfa_secret: TOTP secret key for MFA (from config if None)
+            otp_secret: TOTP secret key for OTP (from config if None)
         
-        Flow: Login → Password Reminder → MFA → Channel Select
+        Flow: Login → Password Reminder → OTP → Channel Select
         """
+```
+
+---
+
+### LoginOtp
+
+**File:** `src/login/login_otp.py`  
+**Singleton:** `login_otp`  
+**Base Class:** `WindowInterface`  
+**Valid States:** `{BotState.LOGIN}`
+
+Handles the OTP (One-Time Password) popup dialog that appears after successful credential entry when the account has two-factor authentication enabled. The popup shows "Please enter OTP Number." with an input field, OK and CANCEL buttons.
+
+**OTP Generation:**
+- Uses `pyotp` library to generate TOTP codes (RFC 6238)
+- Compatible with Microsoft Authenticator, Google Authenticator, Authy, and all TOTP-based apps
+- Requires Base32-encoded secret key (the key shown/scanned during authenticator setup)
+- Generates standard 6-digit time-based codes with 30-second rotation
+
+**Configuration:**
+- OTP secret is configured in **Settings → Security → OTP Secret** field
+- Masked by default with Show/Hide toggle and Clear button
+- Also available via `OTP_SECRET` environment variable (fallback)
+- Persisted to `.settings/security` via pickle (same as other credentials)
+- Runtime access via `config.otp_secret`
+
+**Behavior:**
+- Appears as a popup window over the login screen after credentials are accepted
+- Detects popup via `enter_otp_header.png` template (header text area)
+- Uses header position as anchor for input field and button offsets
+- Clicks input field, types 6-digit code, clicks OK
+- Detects "Incorrect OTP Number. Please try again." error dialog via `incorrect_otp_header.png`
+- Dismisses error dialog by clicking OK, sends Twilio SMS alert, then retries
+- Retry logic: up to 3 attempts with code regeneration
+- Returns True if OTP popup doesn't appear (non-blocking)
+
+**Templates Required:**
+- `enter_otp_header.png` — OTP popup header ("Please enter OTP Number." text area)
+- `incorrect_otp_header.png` — Error dialog header ("Incorrect OTP Number. Please try again.")
+
+**Key Methods:**
+```python
+class LoginOtp(WindowInterface):
+    def _detect(self) -> DetectionResult:
+        """Detect if OTP popup is visible via header template."""
+    
+    def _do_open(self) -> bool:
+        """OTP dialog opened by game (not user action)."""
+    
+    def _do_close(self) -> bool:
+        """Close by clicking Cancel or pressing ESC."""
+    
+    def handle_otp(self, otp_secret: str = None) -> bool:
+        """
+        Handle OTP popup if it appears.
+        
+        1. Check if OTP popup is visible
+        2. If not visible: return True (OTP not required)
+        3. Generate TOTP code from secret
+        4. Enter code and click OK
+        5. Check for "Incorrect OTP Number" error → dismiss + SMS alert
+        6. Verify popup dismissed (code accepted)
+        7. Retry up to 3 times if needed
+        """
+    
+    def generate_otp_code(self, secret: str) -> Optional[str]:
+        """Generate 6-digit TOTP code from Base32 secret using pyotp."""
 ```
 
 ---
@@ -590,36 +631,26 @@ High-level orchestrator that chains all login steps together for robust login au
 **Key Methods:**
 ```python
 class LoginFlow:
-    def full_login(
-        self,
-        username: str = None,      # From config if None
-        password: str = None,      # From config if None
-        mfa_secret: str = None,    # TOTP secret for MFA (from config if None)
-        world: int = 1,            # Target world number
-        channel: int = 1,          # Target channel number
-        character_slot: int = 1,   # Which character to select
-        pin: str = None            # From config if None
-    ) -> bool:
+    def should_login(self) -> bool:
         """
-        Execute full login sequence:
-        1. LoginScreen: Enter credentials, handle popups, and MFA
-           → Transitions to channel select after successful authentication
-        2. ChannelSelector: Select world → wait for channel popup → select channel
-           → Transitions to character select screen
-        3. CharacterSelect: Select character
-           → LoginPin popup may appear here (if enabled)
-        4. Wait for game world to load (IDLE state)
-        
-        Returns True if login succeeds, False if any step fails.
-        
-        Flow: Login → Password Reminder → MFA → World Select → Channel Select → Character Select
+        Check if login flow should run.
+        Returns True when bot state is LOGIN and login screen is visible,
+        or when in a later login sub-state (flow already in progress).
         """
-    
-    def wait_for_game_world(self, timeout: float = 30.0) -> bool:
-        """Wait for game world to load after login."""
-    
-    def is_logged_in(self) -> bool:
-        """Check if currently in-game (not at login screens)."""
+
+    def run(self, username=None, password=None, otp_secret=None) -> bool:
+        """
+        Execute login flow from current state.
+        Inspects bot state and runs appropriate steps.
+        Can be called repeatedly — picks up from wherever the flow left off.
+        """
+
+    def full_login(self, username=None, password=None,
+                   otp_secret=None, max_attempts=3) -> bool:
+        """
+        Full login with retry logic (up to max_attempts).
+        Resets to LOGIN state between retries.
+        """
 ```
 
 ---
@@ -630,15 +661,11 @@ class LoginFlow:
 
 | Category | Template | Description |
 |----------|----------|-------------|
-| **Login Screen** | `login/login_header.png` | Login screen header for detection |
-| | `login/login_button.png` | Login button |
-| | `login/username_field.png` | Username input field |
-| | `login/password_field.png` | Password input field |
-| | `login/mfa_prompt.png` | MFA verification prompt (if enabled) |
-| | `login/mfa_code_field.png` | MFA code input field |
-| | `login/mfa_submit_button.png` | Submit button for MFA |
+| **Login Screen** | `login/login_button.png` | Login button (anchor for field positioning + detection) |
+| | `login/wrong_password_dialog.png` | Wrong password error detection |
 | | `login/password_change_reminder.png` | "Please update password" popup |
 | | `login/later_button.png` | "Later"/"Skip" for password reminder |
+| **OTP** | `login/enter_otp_header.png` | OTP popup header ("Please enter OTP Number.") |
 | **World/Channel Select** | `login/world_select_header.png` | World selection screen header |
 | | `login/world_slot.png` | World slot for offset calc |
 | | `login/channel_popup_header.png` | Channel selector popup header |
@@ -662,10 +689,10 @@ class LoginFlow:
 | Aspect | In-Game (`src/game/`) | Login Flow (`src/login/`) |
 |--------|-------------------|------------------|
 | **Folder** | `src/game/` | `src/login/` |
-| **Controller Count** | 10 controllers | 5 controllers (planned) |
+| **Controller Count** | 10 controllers | 6 controllers (planned) |
 | **Phase** | Post-login, in-game world | Pre-game authentication |
 | **Bot States** | `IDLE`, `ENABLED`, `ARDENT` | `LOGIN`, `LOGIN_CHANNEL_SELECT`, `LOGIN_CHARACTER_SELECT` |
-| **Interface Types** | 9 Windows, 1 Screen | 3 Screens + 1 Window (LoginPin popup) |
+| **Interface Types** | 9 Windows, 1 Screen | 3 Screens + 2 Windows (LoginOtp + LoginPin popups) |
 | **Base Classes** | `WindowInterface` or `ScreenInterface` | Primarily `ScreenInterface` |
 | **PIN UI** | `GamePin` (WindowInterface) | `LoginPin` (Window or Screen, TBD) |
 | **Character Select** | `CharacterSwap` (Window, preset slots) | `CharacterSelect` (Screen, full selection) |
@@ -698,12 +725,13 @@ class LoginFlow:
 | `src/login/` folder | ✅ DONE | Created new directory |
 | `BotState` updates | ✅ DONE | Added LOGIN_CHANNEL_SELECT, LOGIN_CHARACTER_SELECT |
 | `src/login/login_screen.py` | ✅ DONE | Extends `ScreenInterface` |
+| `src/login/login_otp.py` | ✅ DONE | Extends `WindowInterface`, OTP popup handler |
 | `src/login/channel_selector.py` | ⬜ TODO | Extends `ScreenInterface` |
 | `src/login/character_select.py` | ⬜ TODO | Extends `ScreenInterface` |
 | `src/login/login_pin.py` | ⬜ TODO | Extends `WindowInterface`, popup over character select |
-| `src/login/login_flow.py` | ⬜ TODO | Orchestrator |
+| `src/login/login_flow.py` | ✅ DONE | Orchestrator — runs implemented steps, skips unimplemented |
 | Login templates (`assets/login/`) | ⬜ TODO | Capture all required assets |
-| `src/login/__init__.py` | ✅ DONE | Exports login_screen singleton |
+| `src/login/__init__.py` | ✅ DONE | Exports login_screen, login_otp, login_flow singletons |
 | Documentation | ✅ DONE | This document |
 
 ---
@@ -730,10 +758,14 @@ class LoginFlow:
    - Note: World → Channel flow is confirmed (two-step process handled by ChannelSelector)
 
 4. **How should MFA secret be stored?**
-   - Environment variable (like `MFA_SECRET`)
-   - GUI settings (encrypted storage)
-   - Config file (with encryption)
+   - ~~Environment variable (like `MFA_SECRET`)~~ → **RESOLVED**: Stored in GUI Security panel
+   - ~~GUI settings (encrypted storage)~~ → **RESOLVED**: Stored via `SecuritySettings(Configurable)` in `.settings/security`
+   - ~~Config file (with encryption)~~
    - Security consideration: TOTP secrets are sensitive
+   - **Implementation**: `OTP_SECRET` env var as fallback, GUI Security panel as primary
+   - GUI provides Show/Hide toggle + Clear button for the OTP secret field
+   - Runtime access via `config.otp_secret`
+   - `pyotp` library added to `requirements.txt` for TOTP code generation
 
 5. **How should other credentials be stored?**
    - Environment variables (like current `2ND_PASSWORD`)
@@ -748,6 +780,55 @@ class LoginFlow:
 
 ## Changelog
 
+- **2026-02-10**: Implemented LoginFlow orchestrator (`src/login/login_flow.py`)
+  - Created `LoginFlow` class with `should_login()`, `run()`, and `full_login()` methods
+  - `should_login()`: checks bot state + login screen visibility to decide if flow should run
+  - `run()`: executes login steps from current state (picks up mid-flow if interrupted)
+  - `full_login()`: retry wrapper — attempts full sequence up to N times with state reset
+  - Step 1 (LoginScreen): fully implemented — credentials, password reminder, OTP
+  - Step 2 (ChannelSelector): placeholder — logs message, waits for manual state advance
+  - Step 3 (CharacterSelect): placeholder — logs message, waits for manual state advance
+  - Singleton: `login_flow` exported from `src/login/__init__.py`
+  - Usage: `from src.login import login_flow; login_flow.run()`
+- **2026-02-10**: Added F3 hotkey to trigger login flow from listener
+  - Added `'Login': 'f3'` to `Listener.DEFAULT_CONFIG` in `src/modules/listener.py`
+  - F3 sets bot state to `LOGIN` and runs `login_flow.full_login()` on a background thread
+  - Restricted when bot is enabled (same pattern as Store/Retrieve pets)
+  - Audio feedback: ascending beep on start, ascending chord on success, low tone on failure
+  - Import: `from src.login.login_flow import login_flow`
+- **2026-02-10**: Added incorrect OTP detection and Twilio alerting
+  - Loads `incorrect_otp_header.png` template for "Incorrect OTP Number. Please try again." dialog
+  - After clicking OK on OTP entry, checks for error dialog before checking acceptance
+  - Dismisses error dialog by clicking its OK button (with Enter fallback)
+  - Sends Twilio SMS alert via `notify_number()` on each incorrect OTP attempt
+  - Alert message: "Incorrect OTP number (attempt N/3)"
+  - After dismissal, waits for OTP entry dialog to reappear, then retries
+  - Twilio import is lazy (try/except) — no crash if Twilio module unavailable
+- **2026-02-10**: Implemented OTP handler and refactored MFA out of LoginScreen
+  - Created `LoginOtp` controller (`src/login/login_otp.py`)
+    - Extends `WindowInterface` (popup dialog over login screen)
+    - Detects "Please enter OTP Number." popup via `enter_otp_header.png` template
+    - Generates TOTP codes using `pyotp` library (RFC 6238)
+    - Compatible with Microsoft Authenticator, Google Authenticator, Authy
+    - Clicks input field, types 6-digit code, clicks OK button
+    - Retry logic: up to 3 attempts with code regeneration
+    - Uses header as anchor for input field and button position offsets
+    - Singleton: `login_otp`
+  - Refactored `LoginScreen` to delegate OTP to `LoginOtp`
+    - Removed inline MFA methods (detect_mfa_prompt, get_mfa_code, enter_mfa_code, submit_mfa)
+    - Removed MFA templates (mfa_prompt.png, mfa_code_field.png, mfa_submit_button.png)
+    - `login()` now calls `login_otp.handle_otp()` after password change reminder
+    - Cleaner separation: LoginScreen handles credentials, LoginOtp handles OTP popup
+  - Added OTP secret to GUI Security panel (`src/gui/settings/security.py`)
+    - New "OTP Secret" field with masked input (●●●)
+    - Show/Hide toggle button for visibility
+    - Clear button to remove OTP secret
+    - Persisted via `SecuritySettings(Configurable)` in `.settings/security`
+    - Published to `config.otp_secret` on save and at startup
+    - Falls back to `OTP_SECRET` environment variable
+  - Added `otp_secret` to `config.py` for runtime access
+  - Added `pyotp` to `requirements.txt`
+  - Updated `src/login/__init__.py` to export `login_otp` singleton
 - **2026-02-10**: Updated architecture decisions
   - Separate `src/login/` folder (distinct from `src/game/`) for pre-game authentication
   - Clarified linear flow: LoginScreen → ChannelSelect → CharacterSelect → LoginPin (popup) → IDLE

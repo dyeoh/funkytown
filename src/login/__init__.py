@@ -14,17 +14,25 @@ Architecture:
     - ChannelSelector (ScreenInterface) — world + channel selection (TODO)
     - CharacterSelect (ScreenInterface) — character slot selection (TODO)
     - LoginPin (WindowInterface) — PIN popup over character select (TODO)
-    - LoginFlow — orchestrator chaining all steps (TODO)
+    - LoginFlow — orchestrator chaining all steps
 
 Usage:
-    from src.login import login_screen
-    from src.login.login_flow import login_flow
+    from src.login import login_screen, login_flow
 
-    login_flow.full_login(username, password, world=1, channel=1, character_slot=1)
+    # Check if login is needed and run it
+    if login_flow.should_login():
+        login_flow.run()
+
+    # Or full login with explicit credentials
+    login_flow.full_login(username='user', password='pass')
 """
 
 from src.login.login_screen import login_screen
+from src.login.login_otp import login_otp
+from src.login.login_flow import login_flow
 
 __all__ = [
     'login_screen',
+    'login_otp',
+    'login_flow',
 ]
