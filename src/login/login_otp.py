@@ -34,7 +34,7 @@ import numpy as np
 
 from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep
-from src.common.vkeys import operational_click, operational_press
+from src.common.vkeys import operational_click, operational_press, select_all
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
@@ -346,8 +346,7 @@ class LoginOtp(WindowInterface):
         adaptive_sleep(_FIELD_CLICK_DELAY)
 
         # Select all existing text and clear
-        operational_press('ctrl+a', 1, down_time=0.05)
-        adaptive_sleep(0.05)
+        select_all()
 
         # Type the OTP code digit by digit
         print(f"[{self.name}] Typing OTP code: {code}")
@@ -400,8 +399,7 @@ class LoginOtp(WindowInterface):
         )
         operational_click(input_target, button='left')
         adaptive_sleep(_FIELD_CLICK_DELAY)
-        operational_press('ctrl+a', 1, down_time=0.05)
-        adaptive_sleep(0.05)
+        select_all()
         operational_press('delete', 1, down_time=0.05)
         adaptive_sleep(0.1)
 

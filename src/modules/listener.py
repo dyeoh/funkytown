@@ -30,6 +30,7 @@ class Listener(Configurable):
         'Login': 'f3'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
+    _login_thread = None    # Track login thread to prevent concurrent runs
 
     def __init__(self):
         """Initializes this Listener object's main thread."""
@@ -169,18 +170,30 @@ class Listener(Configurable):
 
     @staticmethod
     def start_login():
-        """Set state to LOGIN and run the login flow on a background thread."""
+        """Detect current login phase and run/resume the login flow."""
         if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Login" while Auto Maple is enabled')
             return
 
+        # Guard against concurrent login threads
+        if (Listener._login_thread is not None
+                and Listener._login_thread.is_alive()):
+            print('\n[!] Login flow already running, ignoring F3 press')
+            return
+
         print('\n[~] Starting login flow...')
-        config.state_manager.set_state(BotState.LOGIN)
+
+        # Only set to LOGIN if not already in a login state.
+        # This allows the flow to resume from the current screen
+        # instead of restarting from scratch.
+        if not config.state_manager.is_in_login_flow():
+            config.state_manager.set_state(BotState.LOGIN)
 
         winsound.Beep(587, 200)     # D5
         winsound.Beep(784, 200)     # G5
 
         thread = threading.Thread(target=Listener._run_login_flow, daemon=True)
+        Listener._login_thread = thread
         thread.start()
 
     @staticmethod

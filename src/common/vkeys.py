@@ -192,6 +192,21 @@ def click(position, button='left', verify_move=True):
             interception.right_click(1)
        
 
+def select_all():
+    """
+    Simulate Ctrl+A (select all) using separate key_down/key_up calls.
+    The interception driver does not accept combo strings like 'ctrl+a'.
+    """
+    key_down('ctrl')
+    time.sleep(0.03)
+    key_down('a')
+    time.sleep(0.05)
+    key_up('a')
+    time.sleep(0.03)
+    key_up('ctrl')
+    time.sleep(0.05)
+
+
 def operational_press(key, n=1, down_time=None, up_time=None):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
