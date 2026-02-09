@@ -11,7 +11,7 @@ templates, and failure modes.
 
 Architecture:
     - LoginScreen (ScreenInterface) — credentials, MFA, popup dismissal
-    - ChannelSelector (ScreenInterface) — world + channel selection (TODO)
+    - ChannelSelector (ScreenInterface) — world + channel selection
     - CharacterSelect (ScreenInterface) — character slot selection (TODO)
     - LoginPin (WindowInterface) — PIN popup over character select (TODO)
     - LoginFlow — orchestrator chaining all steps
@@ -29,10 +29,12 @@ Usage:
 
 from src.login.login_screen import login_screen
 from src.login.login_otp import login_otp
+from src.login.channel_selector import channel_selector
 from src.login.login_flow import login_flow
 
 __all__ = [
     'login_screen',
     'login_otp',
+    'channel_selector',
     'login_flow',
 ]

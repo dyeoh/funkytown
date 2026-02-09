@@ -1,0 +1,298 @@
+"""
+Channel Selector Controller
+=============================
+
+Controller for the world/channel selection screen that appears after
+successful login credentials + OTP.
+
+Handles:
+    - Detecting the world/channel selection screen
+    - Clicking the Bootes world button to show available channels
+    - Selecting a random non-VIP channel from the channel grid
+    - Waiting for confirmation that channel was selected
+
+The channel grid displays CH.1–CH.27 (regular) and CH.VIP 1–3.
+Only regular channels are selected; VIP channels are excluded.
+
+Flow: Login → OTP → Channel Select (this) → Character Select
+
+Channel grid layout (5 columns × 6 rows):
+    Row 0: CH.1   CH.2   CH.3   CH.4   CH.5
+    Row 1: CH.6   CH.7   CH.8   CH.9   CH.10
+    Row 2: CH.11  CH.12  CH.13  CH.14  CH.15
+    Row 3: CH.16  CH.17  CH.18  CH.19  CH.20
+    Row 4: CH.21  CH.22  CH.23  CH.24  CH.25
+    Row 5: CH.26  CH.27  VIP1   VIP2   VIP3
+"""
+
+import os
+import random
+import time
+from typing import Optional
+
+import cv2
+import numpy as np
+
+from src.common import config, utils
+from src.common.timing import timing, adaptive_sleep
+from src.common.vkeys import operational_click
+from src.common.bot_state import BotState
+from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
+
+
+# ---------------------------------------------------------------------------
+# Asset loader (src/login/assets/)
+# ---------------------------------------------------------------------------
+_LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
+
+
+def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+    """Load a template from src/login/assets/."""
+    path = os.path.join(_LOGIN_ASSETS_DIR, filename)
+    flag = 0 if grayscale else cv2.IMREAD_COLOR
+    template = cv2.imread(path, flag)
+    if template is None:
+        print(f"[!] Warning: Failed to load channel template: {filename}")
+    return template
+
+
+# ---------------------------------------------------------------------------
+# Templates – loaded once at import time
+# ---------------------------------------------------------------------------
+BOOTES_WORLD_SELECTOR = _load_login_template('bootes_world_selector.png')
+BOOTES_CHANNEL_HEADER = _load_login_template('bootes_channel_header.png')
+
+# ---------------------------------------------------------------------------
+# Channel Grid Layout
+# ---------------------------------------------------------------------------
+_GRID_COLS = 5
+_TOTAL_REGULAR_CHANNELS = 27
+
+# Offsets from bootes_channel_header center to CH.1 center (pixels).
+# These define the anchor point for the entire channel grid.
+# Tune these if the grid clicks are off-target.
+_CH1_OFFSET_X = -140
+_CH1_OFFSET_Y = 38
+
+# Spacing between channel cell centers
+_COL_STEP = 78
+_ROW_STEP = 32
+
+# ---------------------------------------------------------------------------
+# Thresholds
+# ---------------------------------------------------------------------------
+_TH_WORLD = 0.80
+_TH_HEADER = 0.80
+
+# ---------------------------------------------------------------------------
+# Timing
+# ---------------------------------------------------------------------------
+_WORLD_CLICK_SETTLE = 1.5      # Wait after clicking world for channels to load
+_CHANNEL_GRID_TIMEOUT = 10.0   # Max wait for channel grid to appear
+_CHANNEL_CLICK_SETTLE = 1.0    # Wait after clicking a channel
+
+
+class ChannelSelector(ScreenInterface):
+    """
+    Controller for the world/channel selection screen.
+
+    Detects the Bootes world selector and channel grid, then selects
+    a random non-VIP channel. Uses template matching on the Bootes
+    world button and channel header as detection anchors.
+
+    Usage:
+        from src.login.channel_selector import channel_selector
+
+        if channel_selector.is_active():
+            channel_selector.select_channel()
+    """
+
+    VALID_STATES = frozenset({BotState.LOGIN_CHANNEL_SELECT})
+
+    def __init__(self):
+        super().__init__(name="ChannelSelect")
+
+    # ------------------------------------------------------------------
+    # ScreenInterface implementation
+    # ------------------------------------------------------------------
+
+    def _detect(self) -> DetectionResult:
+        """
+        Detect if the channel selection screen is visible.
+
+        Checks for either the Bootes channel header (channels shown)
+        or the Bootes world selector button (world list shown).
+        """
+        # Prefer channel header (more specific — channels are visible)
+        if BOOTES_CHANNEL_HEADER is not None:
+            result = self.detect_template(
+                BOOTES_CHANNEL_HEADER, threshold=_TH_HEADER
+            )
+            if result.found:
+                return result
+
+        # Fall back to world selector button
+        if BOOTES_WORLD_SELECTOR is not None:
+            result = self.detect_template(
+                BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
+            )
+            if result.found:
+                return result
+
+        return DetectionResult(found=False)
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def select_channel(self) -> bool:
+        """
+        Select Bootes world and a random non-VIP channel.
+
+        Flow:
+            1. Click Bootes world button (if channel grid not visible)
+            2. Wait for channel grid to appear
+            3. Click a random channel (CH.1–CH.27, excluding VIP)
+
+        Returns:
+            True if a channel was clicked successfully.
+        """
+        if not self._check_state():
+            return False
+
+        # Step 1: Ensure channel grid is showing
+        if not self._ensure_channel_grid():
+            return False
+
+        # Step 2: Click a random non-VIP channel
+        return self._click_random_channel()
+
+    # ------------------------------------------------------------------
+    # Internal — World Selection
+    # ------------------------------------------------------------------
+
+    def _ensure_channel_grid(self) -> bool:
+        """
+        Ensure the Bootes channel grid is visible.
+
+        If the grid is already showing (header detected), returns True.
+        Otherwise clicks the Bootes world button and waits for the
+        channel grid to appear.
+
+        Returns:
+            True if channel grid is visible.
+        """
+        # Already showing?
+        if self._detect_channel_header() is not None:
+            print(f"[{self.name}] Channel grid already visible")
+            return True
+
+        # Click Bootes world button
+        if not self._click_bootes_world():
+            return False
+
+        adaptive_sleep(_WORLD_CLICK_SETTLE)
+
+        # Wait for channel grid to appear
+        return self._wait_for_channel_grid()
+
+    def _click_bootes_world(self) -> bool:
+        """Click the Bootes world selector button."""
+        if BOOTES_WORLD_SELECTOR is None:
+            print(f"[{self.name}] Bootes world selector template not loaded")
+            return False
+
+        print(f"[{self.name}] Clicking Bootes world...")
+        if self.click_template(BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD):
+            print(f"[{self.name}] Clicked Bootes world")
+            return True
+
+        print(f"[{self.name}] Could not find Bootes world selector")
+        return False
+
+    def _wait_for_channel_grid(self,
+                               timeout: float = _CHANNEL_GRID_TIMEOUT) -> bool:
+        """Wait for the Bootes channel grid header to appear."""
+        start = time.time()
+        poll = 0.5
+
+        while time.time() - start < timeout:
+            if self._detect_channel_header() is not None:
+                print(f"[{self.name}] Channel grid appeared")
+                return True
+            time.sleep(poll)
+
+        print(f"[{self.name}] Channel grid did not appear "
+              f"within {timeout:.0f}s")
+        return False
+
+    # ------------------------------------------------------------------
+    # Internal — Channel Selection
+    # ------------------------------------------------------------------
+
+    def _click_random_channel(self) -> bool:
+        """
+        Click a random regular channel (CH.1–CH.27).
+
+        Uses the Bootes channel header as an anchor point and computes
+        the pixel position of the target channel cell from grid offsets.
+
+        Returns:
+            True if a channel was clicked.
+        """
+        header_pos = self._detect_channel_header()
+        if header_pos is None:
+            print(f"[{self.name}] Cannot find channel header for positioning")
+            return False
+
+        # Pick a random regular channel (exclude VIP)
+        channel_num = random.randint(1, _TOTAL_REGULAR_CHANNELS)
+
+        # Grid position (0-indexed)
+        idx = channel_num - 1
+        col = idx % _GRID_COLS
+        row = idx // _GRID_COLS
+
+        # Cell center relative to header center
+        cell_x = _CH1_OFFSET_X + col * _COL_STEP
+        cell_y = _CH1_OFFSET_Y + row * _ROW_STEP
+
+        # Convert to screen coordinates
+        window = config.capture.window
+        target = (
+            round(header_pos[0] + window['left'] + cell_x),
+            round(header_pos[1] + window['top'] + cell_y)
+        )
+
+        print(f"[{self.name}] Selecting CH.{channel_num} "
+              f"(row={row}, col={col})")
+        operational_click(target, button='left')
+        adaptive_sleep(_CHANNEL_CLICK_SETTLE)
+
+        print(f"[{self.name}] ✓ Selected CH.{channel_num}")
+        return True
+
+    # ------------------------------------------------------------------
+    # Internal — Detection Helpers
+    # ------------------------------------------------------------------
+
+    def _detect_channel_header(self) -> Optional[tuple]:
+        """
+        Detect the Bootes channel header and return its center position.
+
+        Returns:
+            (x, y) center in frame coordinates, or None if not found.
+        """
+        if BOOTES_CHANNEL_HEADER is None:
+            return None
+
+        result = self.detect_template(
+            BOOTES_CHANNEL_HEADER, threshold=_TH_HEADER
+        )
+        if result.found and result.position:
+            return result.position
+        return None
+
+
+# Singleton instance
+channel_selector = ChannelSelector()

@@ -35,6 +35,14 @@ from src.common.timing import adaptive_sleep
 
 
 # ---------------------------------------------------------------------------
+# Exceptions
+# ---------------------------------------------------------------------------
+class LoginFatalError(Exception):
+    """Raised for non-retryable login failures (e.g. wrong password)."""
+    pass
+
+
+# ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 _MAX_LOGIN_ATTEMPTS = 3
@@ -99,11 +107,12 @@ class LoginFlow:
     def run(self, username: str = None, password: str = None,
             otp_secret: str = None) -> bool:
         """
-        Execute the login flow from the current state.
+        Execute the login flow from the current screen state.
 
-        Inspects the current bot state and runs the appropriate steps.
-        Can be called repeatedly — it picks up from wherever the flow
-        left off.
+        Detects what's currently on screen (login screen, OTP popup,
+        password reminder, etc.) and resumes from that point. This
+        allows pressing F3 at any stage to pick up right where the
+        flow left off — no need to restart from scratch.
 
         Args:
             username:   Account username (from config if None).
@@ -121,13 +130,73 @@ class LoginFlow:
 
         print(f"[{self.name}] Starting login flow from {state.value} state")
 
-        # Step 1: Login screen → credentials + OTP → channel select
-        if state == BotState.LOGIN:
+        # Detect what's actually on screen to support resuming from
+        # any popup or state (OTP dialog, password reminder, etc.)
+        phase = self._detect_current_phase()
+        print(f"[{self.name}] Detected screen phase: {phase}")
+
+        if phase == 'wrong_password':
+            # Wrong password — dismiss, alert, and abort (no retry)
+            from src.login.login_screen import login_screen
+            print(f"[{self.name}] Wrong password detected!")
+            login_screen.dismiss_wrong_password()
+            login_screen._send_wrong_password_alert()
+            raise LoginFatalError("Wrong password")
+
+        if phase == 'incorrect_otp':
+            # Dismiss the error dialog, then handle OTP entry
+            from src.login.login_otp import login_otp
+            print(f"[{self.name}] Dismissing incorrect OTP error...")
+            login_otp._dismiss_incorrect_otp()
+            phase = 'otp'  # Fall through to OTP handling
+
+        if phase == 'otp':
+            # OTP popup is visible — enter code without re-doing credentials
+            from src.login.login_otp import login_otp
+            from src.login.login_screen import login_screen
+            print(f"[{self.name}] Resuming from OTP popup...")
+            if not login_otp.handle_otp(otp_secret):
+                return False
+            print(f"[{self.name}] Waiting for transition past login screen...")
+            if not login_screen._wait_for_login_transition():
+                return False
+            config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
+            state = config.state_manager.state
+
+        elif phase == 'password_reminder':
+            # Password change reminder is showing — dismiss and continue
+            from src.login.login_screen import login_screen
+            from src.login.login_otp import login_otp
+            print(f"[{self.name}] Resuming from password change reminder...")
+            login_screen.dismiss_password_change_reminder()
+            if not login_otp.handle_otp(otp_secret):
+                return False
+            print(f"[{self.name}] Waiting for transition past login screen...")
+            if not login_screen._wait_for_login_transition():
+                return False
+            config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
+            state = config.state_manager.state
+
+        elif phase == 'login_screen':
+            # Full login from credential entry
             if not self._step_login_screen(username, password, otp_secret):
                 return False
             state = config.state_manager.state
 
-        # Step 2: Channel select (not yet implemented)
+        elif phase == 'post_login':
+            # Already past the login screen — advance state
+            print(f"[{self.name}] Already past login screen")
+            if state == BotState.LOGIN:
+                config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
+                state = config.state_manager.state
+
+        elif phase == 'unknown':
+            # Detection race or transitioning — cannot determine screen
+            print(f"[{self.name}] Screen state unknown (not login, "
+                  "not channel select). Possible detection race.")
+            return False
+
+        # Step 2: Channel select
         if state == BotState.LOGIN_CHANNEL_SELECT:
             if not self._step_channel_select():
                 return False
@@ -165,9 +234,13 @@ class LoginFlow:
             for attempt in range(1, max_attempts + 1):
                 print(f"[{self.name}] Login attempt {attempt}/{max_attempts}")
 
-                if self.run(username, password, otp_secret):
-                    adaptive_sleep(_POST_LOGIN_SETTLE)
-                    return True
+                try:
+                    if self.run(username, password, otp_secret):
+                        adaptive_sleep(_POST_LOGIN_SETTLE)
+                        return True
+                except LoginFatalError as e:
+                    print(f"[{self.name}] Fatal login error: {e} — aborting")
+                    return False
 
                 if attempt < max_attempts:
                     print(f"[{self.name}] Retrying in {_RETRY_DELAY}s...")
@@ -185,6 +258,62 @@ class LoginFlow:
             # whether it succeeded or failed
             if config.state_manager.is_in_login_flow():
                 config.state_manager.set_state(BotState.IDLE)
+
+    # ------------------------------------------------------------------
+    # Screen Detection (for resumable login)
+    # ------------------------------------------------------------------
+
+    def _detect_current_phase(self) -> str:
+        """
+        Scan the screen to determine the current login phase.
+
+        Checks for popups and screens from most specific (innermost
+        popup) to most general to determine where in the login flow
+        the game currently is. This enables pressing F3 at any point
+        to resume without restarting.
+
+        Returns:
+            'incorrect_otp'     — Incorrect OTP error dialog visible
+            'otp'               — OTP entry popup visible
+            'wrong_password'    — Wrong password error dialog visible
+            'password_reminder' — Password change reminder visible
+            'login_screen'      — Login screen visible (need credentials)
+            'post_login'        — Past login screen (channel/char select)
+            'unknown'           — No known screen detected (race/transition)
+        """
+        from src.login.login_otp import login_otp
+        from src.login.login_screen import login_screen
+
+        # Check from innermost popup outward (most specific first)
+
+        # 1. "Incorrect OTP Number" error dialog?
+        if login_otp._detect_incorrect_otp():
+            return 'incorrect_otp'
+
+        # 2. OTP entry dialog?
+        if login_otp.is_open(use_cache=False):
+            return 'otp'
+
+        # 3. Wrong password error dialog?
+        if login_screen.detect_wrong_password():
+            return 'wrong_password'
+
+        # 4. Password change reminder popup?
+        if login_screen.detect_password_change_reminder():
+            return 'password_reminder'
+
+        # 5. Login screen (login button visible)?
+        if login_screen.is_active(use_cache=False):
+            return 'login_screen'
+
+        # 6. Check if we're actually at channel select (world/channel visible)
+        from src.login.channel_selector import channel_selector
+        if channel_selector.is_active(use_cache=False):
+            return 'post_login'
+
+        # 7. Nothing matched — detection race or transitioning screen
+        #    Return 'unknown' to avoid incorrectly advancing state
+        return 'unknown'
 
     # ------------------------------------------------------------------
     # Individual Steps
@@ -217,20 +346,27 @@ class LoginFlow:
         """
         Step 2: Handle world/channel selection.
 
-        Not yet implemented — logs a message and returns True to allow
-        manual completion or future automation.
+        Clicks the Bootes world button, waits for the channel grid,
+        and selects a random non-VIP channel (CH.1–CH.27).
         """
-        print(f"[{self.name}] Step 2: Channel select (not yet implemented)")
-        print(f"[{self.name}] Please select world/channel manually, "
-              "then the bot will continue when it reaches IDLE state")
+        from src.login.channel_selector import channel_selector
 
-        # Future: from src.login.channel_selector import channel_selector
-        #         return channel_selector.select(world, channel)
+        print(f"[{self.name}] Step 2: Channel select")
 
-        return self._wait_for_state_advance(
-            BotState.LOGIN_CHANNEL_SELECT,
-            timeout=_STEP_TIMEOUT * 10  # Give user time for manual action
-        )
+        if not channel_selector.is_active(use_cache=False):
+            print(f"[{self.name}] Channel select screen not visible, "
+                  "waiting...")
+            if not channel_selector.wait_for_screen(timeout=_STEP_TIMEOUT):
+                print(f"[{self.name}] Channel select screen did not appear")
+                return False
+
+        if not channel_selector.select_channel():
+            print(f"[{self.name}] Channel selection failed")
+            return False
+
+        print(f"[{self.name}] Channel selected, advancing state")
+        config.state_manager.set_state(BotState.LOGIN_CHARACTER_SELECT)
+        return True
 
     def _step_character_select(self) -> bool:
         """

@@ -179,15 +179,22 @@ class LoginScreen(ScreenInterface):
 
         adaptive_sleep(_POST_LOGIN_DELAY)
 
-        # Step 2: Handle password change reminder (non-blocking)
+        # Step 2: Check for wrong password error
+        if self.detect_wrong_password():
+            self.dismiss_wrong_password()
+            self._send_wrong_password_alert()
+            from src.login.login_flow import LoginFatalError
+            raise LoginFatalError("Wrong password")
+
+        # Step 3: Handle password change reminder (non-blocking)
         self._handle_password_change_reminder()
 
-        # Step 3: Handle OTP (non-blocking if not prompted)
+        # Step 4: Handle OTP (non-blocking if not prompted)
         if not login_otp.handle_otp(otp_secret):
             print(f"[{self.name}] OTP failed")
             return False
 
-        # Step 4: Wait for transition to channel select
+        # Step 5: Wait for transition to channel select
         print(f"[{self.name}] Waiting for channel select screen...")
         if not self._wait_for_login_transition(timeout=_TRANSITION_TIMEOUT):
             print(f"[{self.name}] Did not transition to channel select")
@@ -215,6 +222,40 @@ class LoginScreen(ScreenInterface):
     def click_login(self) -> bool:
         """Click the login button."""
         return self._click_login()
+
+    # ------------------------------------------------------------------
+    # Wrong Password Dialog
+    # ------------------------------------------------------------------
+
+    def detect_wrong_password(self) -> bool:
+        """Detect if the wrong password error dialog is visible."""
+        if WRONG_PASSWORD_DIALOG is None:
+            return False
+        result = self.detect_template(WRONG_PASSWORD_DIALOG, threshold=_TH_POPUP)
+        return result.found
+
+    def dismiss_wrong_password(self) -> bool:
+        """
+        Dismiss the wrong password dialog by pressing Enter/ESC.
+
+        Returns:
+            True if dismissed.
+        """
+        print(f"[{self.name}] ✗ Wrong password detected!")
+        operational_press('enter', 1, down_time=0.3)
+        adaptive_sleep(1.0)
+        return True
+
+    def _send_wrong_password_alert(self):
+        """Send a Twilio SMS alert for wrong password."""
+        try:
+            from src.modules.twilio import notify_number
+            notify_number("Wrong password detected during login. Login flow stopped.")
+            print(f"[{self.name}] SMS alert sent for wrong password")
+        except ImportError:
+            print(f"[{self.name}] Twilio module not available, skipping SMS alert")
+        except Exception as e:
+            print(f"[{self.name}] Failed to send wrong password alert: {e}")
 
     # ------------------------------------------------------------------
     # Password Change Reminder
@@ -286,8 +327,6 @@ class LoginScreen(ScreenInterface):
             operational_click(username_target, button='left')
             adaptive_sleep(_FIELD_CLICK_DELAY)
 
-            operational_press('ctrl+a', 1, down_time=0.05)
-            adaptive_sleep(0.05)
             for char in username:
                 operational_press(char, 1, down_time=0.03)
                 adaptive_sleep(_TYPE_CHAR_DELAY)
@@ -302,9 +341,6 @@ class LoginScreen(ScreenInterface):
         operational_click(password_target, button='left')
         adaptive_sleep(_FIELD_CLICK_DELAY)
 
-        # Clear and type password
-        operational_press('ctrl+a', 1, down_time=0.05)
-        adaptive_sleep(0.05)
         for char in password:
             operational_press(char, 1, down_time=0.03)
             adaptive_sleep(_TYPE_CHAR_DELAY)
