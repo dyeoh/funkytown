@@ -23,7 +23,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult, CursorSafety
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +81,7 @@ _POST_CLICK_DELAY = 0.25
 _PIXEL_DIFF_THRESHOLD = 50  # Sum of absolute pixel differences to detect a change
 
 
-class GamePin(GameInterface):
+class GamePin(WindowInterface):
     """
     Controller for the 2nd password (PIN) entry dialog.
 

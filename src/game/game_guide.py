@@ -14,7 +14,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult
+from src.common.ui_interfaces import WindowInterface, DetectionResult
 
 
 # ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ GUIDE_HENESYS = load_template('guide_henesys.png')
 _TH_DESTINATION = 0.90
 
 
-class GameGuide(GameInterface):
+class GameGuide(WindowInterface):
     """
     Controller for the in-game Guide (quick-travel) UI.
 
@@ -45,10 +45,10 @@ class GameGuide(GameInterface):
         super().__init__(name="GameGuide")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if the Guide window is open.
 

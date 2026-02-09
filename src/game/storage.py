@@ -13,7 +13,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult
+from src.common.ui_interfaces import WindowInterface, DetectionResult
 
 
 # ---------------------------------------------------------------------------
@@ -22,7 +22,7 @@ from src.game import GameInterface, DetectionResult
 STORE_MESO = load_template('store_meso_icon.png')
 
 
-class Storage(GameInterface):
+class Storage(WindowInterface):
     """
     Controller for the meso storage interaction.
 
@@ -41,10 +41,10 @@ class Storage(GameInterface):
         super().__init__(name="Storage")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """Detect if the storage UI is open (store meso button visible)."""
         if STORE_MESO is None:
             return DetectionResult(found=False)

@@ -27,11 +27,7 @@ from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.game import (
-    GameInterface,
-    DetectionResult,
-    CursorSafety,
-)
+from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +67,7 @@ _MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
 
-class CashShop(GameInterface):
+class CashShop(ScreenInterface):
     """
     Controller for the in-game Cash Shop window.
 
@@ -96,10 +92,10 @@ class CashShop(GameInterface):
         super().__init__(name="CashShop")
 
     # ------------------------------------------------------------------
-    # GameInterface ABC Implementation
+    # ScreenInterface ABC Implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if we are inside the cash shop.
 

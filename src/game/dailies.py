@@ -16,7 +16,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult, CursorSafety
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -36,7 +36,7 @@ _COMPLETE_BUTTON_OFFSET = (250, 75)
 _TEXT_CLICK_OFFSET = (-50, 40)
 
 
-class Dailies(GameInterface):
+class Dailies(WindowInterface):
     """
     Controller for daily task automation.
 
@@ -57,10 +57,10 @@ class Dailies(GameInterface):
         super().__init__(name="Dailies")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if the scheduler window is open.
 

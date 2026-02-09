@@ -46,6 +46,14 @@ from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep
 from src.common.bot_state import BotState
 
+# Import new base interfaces from ui_interfaces
+from src.common.ui_interfaces import (
+    WindowInterface,
+    ScreenInterface,
+    DetectionResult as UIDetectionResult,
+    CursorSafety as UICursorSafety,
+)
+
 
 class WindowState(Enum):
     """Possible states for a window."""
@@ -57,85 +65,21 @@ class WindowState(Enum):
     BLOCKED = auto()     # Window cannot be opened (wrong game state, etc.)
 
 
-@dataclass
-class DetectionResult:
-    """Result of a window detection attempt."""
-    found: bool
-    position: Optional[Tuple[int, int]] = None  # Position in frame coords
-    confidence: float = 0.0
-    template_name: str = ""
-
-
-class CursorSafety:
-    """
-    Utility to move cursor out of the way before template detection.
-
-    The cursor can cover UI elements and cause false negatives in detection.
-    This class provides methods to temporarily move the cursor to a safe position.
-    """
-
-    # Safe positions (relative to capture window)
-    SAFE_CORNERS = {
-        'top_left': (50, 50),
-        'top_right': (-50, 50),      # Negative means from right/bottom edge
-        'bottom_left': (50, -50),
-        'bottom_right': (-50, -50),
-        'center': (0.5, 0.5),        # Fraction means relative to window size
-    }
-
-    @staticmethod
-    def get_safe_position(corner: str = 'top_left') -> Tuple[int, int]:
-        """
-        Get absolute screen position for a safe cursor location.
-
-        Args:
-            corner: One of 'top_left', 'top_right', 'bottom_left', 'bottom_right', 'center'
-
-        Returns:
-            (x, y) screen coordinates
-        """
-        window = config.capture.window
-        if window is None:
-            return (100, 100)  # Fallback if no capture window
-
-        offset = CursorSafety.SAFE_CORNERS.get(corner, (50, 50))
-
-        if isinstance(offset[0], float):
-            # Relative position (fraction of window size)
-            x = int(window['left'] + window['width'] * offset[0])
-            y = int(window['top'] + window['height'] * offset[1])
-        else:
-            # Absolute offset
-            if offset[0] < 0:
-                x = window['left'] + window['width'] + offset[0]
-            else:
-                x = window['left'] + offset[0]
-
-            if offset[1] < 0:
-                y = window['top'] + window['height'] + offset[1]
-            else:
-                y = window['top'] + offset[1]
-
-        return (x, y)
-
-    @staticmethod
-    def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
-        """
-        Move cursor to a safe position that won't cover UI elements.
-
-        Args:
-            corner: Safe corner to move to
-            delay: Time to wait after moving (for position to register)
-        """
-        pos = CursorSafety.get_safe_position(corner)
-        interception.move_to(pos[0], pos[1])
-        if delay > 0:
-            time.sleep(delay)
+# Re-export new interfaces for backward compatibility
+# New controllers should import from src.common.ui_interfaces directly
+DetectionResult = UIDetectionResult
+CursorSafety = UICursorSafety
 
 
 class GameInterface(ABC):
     """
+    DEPRECATED: Legacy base class. Use WindowInterface or ScreenInterface instead.
+    
     Abstract base class for in-game controllers (windows, menus, task screens).
+
+    This class is kept for backward compatibility only. New code should use:
+    - WindowInterface for popup windows/dialogs
+    - ScreenInterface for full-screen states
 
     Implementations must define:
         - VALID_STATES: frozenset of BotState values where this controller can activate
@@ -460,11 +404,22 @@ from src.game.world_map import WorldMap, world_map
 from src.game.game_guide import GameGuide, game_guide
 
 __all__ = [
+    # Window states
     'WindowState',
+    
+    # New base interfaces (primary)
+    'WindowInterface',
+    'ScreenInterface',
     'DetectionResult',
     'CursorSafety',
+    
+    # Legacy base class (deprecated)
     'GameInterface',
+    
+    # Bot state
     'BotState',
+    
+    # Controllers (instances)
     'Ardent',
     'ardent',
     'GameMenu',
