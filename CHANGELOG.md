@@ -1,7 +1,11 @@
+## 1.13.4 (2026-02-09)
+
 ## 1.13.3 (2026-02-08)
 
 ### Fix
 
+- **cash_shop**: add server delays to all server-sided click interactions
+- **notifier**: prevent unintended ENABLED→IDLE state transitions\n\nTwo bugs caused the bot to go idle without user input:\n\nA) Auto CC set IDLE and pressed channel-change keys but never\n   restored ENABLED. Now uses CHANGING_CHANNELS state, releases\n   keys, waits for black screen to clear, then restores ENABLED.\n\nB) Black screen recovery called toggle_enabled() while still in\n   ENABLED state, toggling to IDLE. Now uses explicit set_state()\n   for deterministic IDLE→travel→ENABLED transitions."
 - **interception**: fix extended key scan codes for Delete, Insert, Home, End, PgUp, PgDn\n\nExtended keys used +1024 as an internal marker in KEYBOARD_MAPPING but\nkey_down()/key_up() never stripped it or set the KEY_E0 flag. The raw\nvalue (e.g. 1235 for Delete) was sent as the scan code, which is\nmeaningless to the Interception driver. Additionally, the base values\nwere break codes (make|0x80) rather than make codes.\n\nFix: detect code >= 1024, strip the marker, apply & 0x7F to convert\nbreak→make code, and OR in KEY_E0 in the key state.\n\nAlso fixed:\n- Y/Z scan codes were swapped (QWERTZ values in QWERTY mapping)\n- Added 'caps lock'/'num lock'/'scroll lock' aliases (with spaces)\n- Fixed PrintScreen to use correct extended scan code (0x37 + 1024)\n- Removed duplicate key entries\n\nAffects: bishop, icelight, wh, xbow, viper, shadower, kanna, db
 
 ## 1.13.2 (2026-02-08)
