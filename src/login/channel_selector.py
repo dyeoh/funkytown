@@ -176,8 +176,8 @@ class ChannelSelector(ScreenInterface):
         Ensure the Bootes channel grid is visible.
 
         If the grid is already showing (header detected), returns True.
-        Otherwise clicks the Bootes world button and waits for the
-        channel grid to appear.
+        Otherwise clicks the Bootes world button (with retries) and
+        waits for the channel grid to appear.
 
         Returns:
             True if channel grid is visible.
@@ -187,28 +187,49 @@ class ChannelSelector(ScreenInterface):
             print(f"[{self.name}] Channel grid already visible")
             return True
 
-        # Click Bootes world button
-        if not self._click_bootes_world():
-            return False
+        # Try clicking Bootes world up to 3 times
+        for attempt in range(1, 4):
+            if not self._click_bootes_world():
+                return False
 
-        adaptive_sleep(_WORLD_CLICK_SETTLE)
+            adaptive_sleep(_WORLD_CLICK_SETTLE)
 
-        # Wait for channel grid to appear
-        return self._wait_for_channel_grid()
+            # Check if channel grid appeared
+            if self._wait_for_channel_grid(timeout=5.0):
+                return True
+
+            print(f"[{self.name}] Click attempt {attempt}/3 "
+                  "did not open channel grid, retrying...")
+
+        return False
 
     def _click_bootes_world(self) -> bool:
-        """Click the Bootes world selector button."""
+        """Click the Bootes world selector button with debug logging."""
         if BOOTES_WORLD_SELECTOR is None:
             print(f"[{self.name}] Bootes world selector template not loaded")
             return False
 
         print(f"[{self.name}] Clicking Bootes world...")
-        if self.click_template(BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD):
-            print(f"[{self.name}] Clicked Bootes world")
-            return True
 
-        print(f"[{self.name}] Could not find Bootes world selector")
-        return False
+        # Detect position first for debug logging
+        result = self.detect_template(
+            BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
+        )
+        if not result.found or result.position is None:
+            print(f"[{self.name}] Could not find Bootes world selector")
+            return False
+
+        window = config.capture.window
+        target = (
+            round(result.position[0] + window['left']),
+            round(result.position[1] + window['top'])
+        )
+        print(f"[{self.name}] Bootes found at frame={result.position}, "
+              f"window=({window['left']},{window['top']}), "
+              f"click target={target}")
+
+        operational_click(target, button='left')
+        return True
 
     def _wait_for_channel_grid(self,
                                timeout: float = _CHANNEL_GRID_TIMEOUT) -> bool:
