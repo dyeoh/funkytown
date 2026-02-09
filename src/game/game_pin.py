@@ -109,10 +109,10 @@ class GamePin(WindowInterface):
         self._header_pos: Optional[Tuple[int, int]] = None
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """Detect if the PIN dialog is visible via the password header."""
         return self.detect_template(PASSWORD_HEADER, threshold=_TH_HEADER)
 

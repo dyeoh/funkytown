@@ -14,19 +14,25 @@ class BotState(Enum):
 
     State transitions::
 
-        LOGIN ──► IDLE ──► ENABLED
-                    ▲          │
-                    │   ┌──────┼──────────────┐
-                    │   ▼      ▼              ▼
-                  IDLE◄─ IN_CASH_SHOP   ARDENT
-                    ▲         │           │
-                    │         ▼           ▼
-                    └─────────┴───────────┘
-                          REVIVING ──► ENABLED
-                   CHANGING_CHANNELS ──► ENABLED
+        LOGIN ──► LOGIN_CHANNEL_SELECT ──► LOGIN_CHARACTER_SELECT ──► IDLE
+                                                                       │
+        IDLE ──► ENABLED                                               │
+          ▲          │                                                 │
+          │   ┌──────┼──────────────┐                                  │
+          │   ▼      ▼              ▼                                  │
+        IDLE◄─ IN_CASH_SHOP   ARDENT                                   │
+          ▲         │           │                                      │
+          │         ▼           ▼                                      │
+          └─────────┴───────────┘                                      │
+                REVIVING ──► ENABLED                                   │
+             CHANGING_CHANNELS ──► ENABLED
     """
-    # --- Startup / inactive ---
-    LOGIN = "Login"                      # At login / character select (future)
+    # --- Startup / Login Flow ---
+    LOGIN = "Login"                                    # At login screen
+    LOGIN_CHANNEL_SELECT = "ChannelSelect"             # Selecting world/channel
+    LOGIN_CHARACTER_SELECT = "CharacterSelect"         # Selecting character (PIN popup may appear)
+
+    # --- In-game / inactive ---
     IDLE = "Idle"                        # In-game, bot not running
 
     # --- Active ---
@@ -37,6 +43,17 @@ class BotState(Enum):
     IN_CASH_SHOP = "In Cash Shop"        # Inside the Cash Shop UI
     REVIVING = "Reviving"                # Death detected, reviving
     CHANGING_CHANNELS = "Changing Channels"  # Channel swap in progress
+
+    # Convenience sets for state checks
+    _LOGIN_STATES = None  # Populated after class creation
+
+
+# Populate convenience sets (can't reference Enum members inside the class body)
+BotState._LOGIN_STATES = frozenset({
+    BotState.LOGIN,
+    BotState.LOGIN_CHANNEL_SELECT,
+    BotState.LOGIN_CHARACTER_SELECT,
+})
 
 
 class BotStateManager:
@@ -82,7 +99,11 @@ class BotStateManager:
     
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
-        if self._state in (BotState.ARDENT, BotState.IN_CASH_SHOP, BotState.REVIVING, BotState.CHANGING_CHANNELS):
+        # Never check during login flow or transitional states
+        if self._state in (BotState.ARDENT, BotState.IN_CASH_SHOP,
+                           BotState.REVIVING, BotState.CHANGING_CHANNELS):
+            return False
+        if self._state in BotState._LOGIN_STATES:
             return False
         # Grace period after leaving certain states to avoid false triggers
         # (e.g., lingering dark frames after ardent teleport, cash shop exit, or revival)
@@ -92,5 +113,9 @@ class BotStateManager:
         return True
     
     def is_active(self) -> bool:
-        """Check if bot is in any active state (not idle)."""
+        """Check if bot is in any active state (not idle or login)."""
         return self._state in (BotState.ENABLED, BotState.ARDENT, BotState.IN_CASH_SHOP)
+
+    def is_in_login_flow(self) -> bool:
+        """Check if bot is in any login flow state."""
+        return self._state in BotState._LOGIN_STATES

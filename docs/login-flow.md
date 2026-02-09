@@ -695,15 +695,15 @@ class LoginFlow:
 | `Scheduler` (Dailies) → `WindowInterface` | ✅ DONE | Task scheduler window |
 | `CashShop` → `ScreenInterface` | ✅ DONE | Full-screen mode |
 | **Login Flow** | | |
-| `src/login/` folder | ⬜ TODO | Create new directory |
-| `BotState` updates | ⬜ TODO | Add LOGIN, LOGIN_CHANNEL_SELECT, LOGIN_CHARACTER_SELECT |
-| `src/login/login_screen.py` | ⬜ TODO | Extends `ScreenInterface` |
+| `src/login/` folder | ✅ DONE | Created new directory |
+| `BotState` updates | ✅ DONE | Added LOGIN_CHANNEL_SELECT, LOGIN_CHARACTER_SELECT |
+| `src/login/login_screen.py` | ✅ DONE | Extends `ScreenInterface` |
 | `src/login/channel_selector.py` | ⬜ TODO | Extends `ScreenInterface` |
 | `src/login/character_select.py` | ⬜ TODO | Extends `ScreenInterface` |
 | `src/login/login_pin.py` | ⬜ TODO | Extends `WindowInterface`, popup over character select |
 | `src/login/login_flow.py` | ⬜ TODO | Orchestrator |
 | Login templates (`assets/login/`) | ⬜ TODO | Capture all required assets |
-| `src/login/__init__.py` | ⬜ TODO | Export all login controllers |
+| `src/login/__init__.py` | ✅ DONE | Exports login_screen singleton |
 | Documentation | ✅ DONE | This document |
 
 ---
@@ -817,4 +817,22 @@ class LoginFlow:
     - Created `ScreenInterface` (for full-screen states)
     - Refactored from `GameInterface` with proper semantics
     - Note: File named `ui_interfaces.py` to avoid conflict with existing `interfaces.py` (Configurable class)
+  - Fixed migration bugs from base interface refactoring
+    - `game_pin.py`: `_detect_open` → `_detect` (was missed during migration)
+    - `storage.py`: `self._detect_open()` call → `self._detect()` (stale reference)
+    - `cash_shop.py`: utility `_detect(template, threshold)` renamed to `_match()` to stop shadowing ABC `_detect()`
+  - Added `BotState.LOGIN_CHANNEL_SELECT` and `BotState.LOGIN_CHARACTER_SELECT`
+    - Updated state transition diagram in BotState docstring
+    - Added `BotState._LOGIN_STATES` convenience frozenset
+    - `BotStateManager.should_check_black_screen()` now skips login states
+    - Added `BotStateManager.is_in_login_flow()` helper method
+  - Created `src/login/` package with `__init__.py`
+  - Implemented `LoginScreen` controller (`src/login/login_screen.py`)
+    - Extends `ScreenInterface`, VALID_STATES = {BotState.LOGIN}
+    - Credential entry: clicks username/password fields, types characters
+    - Password change reminder: detects popup, clicks "Later" to dismiss
+    - MFA/TOTP: detects prompt, generates code via pyotp, enters and submits
+    - Transition detection: waits for login screen to disappear
+    - Credential sources: config attrs → env vars (LOGIN_USERNAME, LOGIN_PASSWORD, MFA_SECRET)
+    - Templates: login/login_header.png, login_button.png, username_field.png, etc.
 - **2026-02-08**: Initial document created with architecture plan

@@ -81,7 +81,7 @@ class Storage(WindowInterface):
             return
 
         # Find and click the store meso button
-        result = self._detect_open()
+        result = self._detect()
         if not result.found or result.position is None:
             print(f"[{self.name}] Could not find store meso button. Aborting.")
             return
