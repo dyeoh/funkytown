@@ -44,12 +44,9 @@ class BotState(Enum):
     REVIVING = "Reviving"                # Death detected, reviving
     CHANGING_CHANNELS = "Changing Channels"  # Channel swap in progress
 
-    # Convenience sets for state checks
-    _LOGIN_STATES = None  # Populated after class creation
 
-
-# Populate convenience sets (can't reference Enum members inside the class body)
-BotState._LOGIN_STATES = frozenset({
+# Convenience set for login state checks (module-level to avoid Enum member issues)
+LOGIN_STATES = frozenset({
     BotState.LOGIN,
     BotState.LOGIN_CHANNEL_SELECT,
     BotState.LOGIN_CHARACTER_SELECT,
@@ -103,7 +100,7 @@ class BotStateManager:
         if self._state in (BotState.ARDENT, BotState.IN_CASH_SHOP,
                            BotState.REVIVING, BotState.CHANGING_CHANNELS):
             return False
-        if self._state in BotState._LOGIN_STATES:
+        if self._state in LOGIN_STATES:
             return False
         # Grace period after leaving certain states to avoid false triggers
         # (e.g., lingering dark frames after ardent teleport, cash shop exit, or revival)
@@ -118,4 +115,4 @@ class BotStateManager:
 
     def is_in_login_flow(self) -> bool:
         """Check if bot is in any login flow state."""
-        return self._state in BotState._LOGIN_STATES
+        return self._state in LOGIN_STATES

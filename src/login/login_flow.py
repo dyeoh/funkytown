@@ -30,7 +30,7 @@ import time
 from typing import Optional
 
 from src.common import config
-from src.common.bot_state import BotState
+from src.common.bot_state import BotState, LOGIN_STATES
 from src.common.timing import adaptive_sleep
 
 
@@ -84,7 +84,7 @@ class LoginFlow:
         state = config.state_manager.state
 
         # Already past login — nothing to do
-        if state not in BotState._LOGIN_STATES:
+        if state not in LOGIN_STATES:
             return False
 
         # In LOGIN state — check if login screen is actually visible
@@ -115,7 +115,7 @@ class LoginFlow:
         """
         state = config.state_manager.state
 
-        if state not in BotState._LOGIN_STATES:
+        if state not in LOGIN_STATES:
             print(f"[{self.name}] Not in login state ({state.value}), skipping")
             return False
 
