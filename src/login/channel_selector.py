@@ -204,28 +204,47 @@ class ChannelSelector(ScreenInterface):
         return False
 
     def _click_bootes_world(self) -> bool:
-        """Click the Bootes world selector button with debug logging."""
+        """Click the Bootes world selector button in the world list.
+
+        The "Bootes" text appears in two places: the character info card
+        (bottom-left) and the world selector list (top-right). We pick
+        the rightmost match to target the world selector button.
+        """
         if BOOTES_WORLD_SELECTOR is None:
             print(f"[{self.name}] Bootes world selector template not loaded")
             return False
 
         print(f"[{self.name}] Clicking Bootes world...")
 
-        # Detect position first for debug logging
-        result = self.detect_template(
-            BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
+        # Move cursor out of the way before detection
+        from src.common.ui_interfaces import CursorSafety
+        CursorSafety.move_cursor_safe()
+        adaptive_sleep(0.3)
+
+        frame = config.capture.frame
+        if frame is None:
+            print(f"[{self.name}] No frame available")
+            return False
+
+        matches = utils.multi_match(
+            frame, BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
         )
-        if not result.found or result.position is None:
+        if not matches:
             print(f"[{self.name}] Could not find Bootes world selector")
             return False
 
+        # Pick the RIGHTMOST match — the world selector list is on the
+        # right side of the screen, not the character card on the left
+        best = max(matches, key=lambda p: p[0])
+        print(f"[{self.name}] All matches: {[(round(m[0]),round(m[1])) for m in matches]}")
+
         window = config.capture.window
         target = (
-            round(result.position[0] + window['left']),
-            round(result.position[1] + window['top'])
+            round(best[0] + window['left']),
+            round(best[1] + window['top'])
         )
-        print(f"[{self.name}] Bootes found at frame={result.position}, "
-              f"window=({window['left']},{window['top']}), "
+        print(f"[{self.name}] Using rightmost match at frame="
+              f"({round(best[0])},{round(best[1])}), "
               f"click target={target}")
 
         operational_click(target, button='left')
