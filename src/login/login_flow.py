@@ -161,24 +161,30 @@ class LoginFlow:
         Returns:
             True if login succeeded.
         """
-        for attempt in range(1, max_attempts + 1):
-            print(f"[{self.name}] Login attempt {attempt}/{max_attempts}")
+        try:
+            for attempt in range(1, max_attempts + 1):
+                print(f"[{self.name}] Login attempt {attempt}/{max_attempts}")
 
-            if self.run(username, password, otp_secret):
-                adaptive_sleep(_POST_LOGIN_SETTLE)
-                return True
+                if self.run(username, password, otp_secret):
+                    adaptive_sleep(_POST_LOGIN_SETTLE)
+                    return True
 
-            if attempt < max_attempts:
-                print(f"[{self.name}] Retrying in {_RETRY_DELAY}s...")
-                adaptive_sleep(_RETRY_DELAY)
+                if attempt < max_attempts:
+                    print(f"[{self.name}] Retrying in {_RETRY_DELAY}s...")
+                    adaptive_sleep(_RETRY_DELAY)
 
-                # Reset to LOGIN state for a clean retry if we're still
-                # in a login sub-state
-                if config.state_manager.is_in_login_flow():
-                    config.state_manager.set_state(BotState.LOGIN)
+                    # Reset to LOGIN state for a clean retry if we're still
+                    # in a login sub-state
+                    if config.state_manager.is_in_login_flow():
+                        config.state_manager.set_state(BotState.LOGIN)
 
-        print(f"[{self.name}] Login failed after {max_attempts} attempts")
-        return False
+            print(f"[{self.name}] Login failed after {max_attempts} attempts")
+            return False
+        finally:
+            # Always transition to IDLE when login flow ends,
+            # whether it succeeded or failed
+            if config.state_manager.is_in_login_flow():
+                config.state_manager.set_state(BotState.IDLE)
 
     # ------------------------------------------------------------------
     # Individual Steps
