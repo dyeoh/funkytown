@@ -56,6 +56,7 @@ Usage:
 import time
 import interception
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import Optional, Tuple, FrozenSet
 import numpy as np
 
@@ -64,69 +65,68 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.bot_state import BotState
 
 
-# Re-export DetectionResult and CursorSafety from game module for compatibility
-# (These are still needed by both game and login controllers)
-try:
-    from src.game import DetectionResult, CursorSafety
-except ImportError:
-    # Fallback definitions if src.game is not yet refactored
-    from dataclasses import dataclass
+# ---------------------------------------------------------------------------
+# DetectionResult — canonical definition (used by all UI controllers)
+# ---------------------------------------------------------------------------
+@dataclass
+class DetectionResult:
+    """Result of a UI detection attempt."""
+    found: bool
+    position: Optional[Tuple[int, int]] = None  # Position in frame coords
+    confidence: float = 0.0
+    template_name: str = ""
 
-    @dataclass
-    class DetectionResult:
-        """Result of a UI detection attempt."""
-        found: bool
-        position: Optional[Tuple[int, int]] = None  # Position in frame coords
-        confidence: float = 0.0
-        template_name: str = ""
 
-    class CursorSafety:
-        """
-        Utility to move cursor out of the way before template detection.
+# ---------------------------------------------------------------------------
+# CursorSafety — move cursor out of the way before template detection
+# ---------------------------------------------------------------------------
+class CursorSafety:
+    """
+    Utility to move cursor out of the way before template detection.
 
-        The cursor can cover UI elements and cause false negatives in detection.
-        """
+    The cursor can cover UI elements and cause false negatives in detection.
+    """
 
-        SAFE_CORNERS = {
-            'top_left': (50, 50),
-            'top_right': (-50, 50),
-            'bottom_left': (50, -50),
-            'bottom_right': (-50, -50),
-            'center': (0.5, 0.5),
-        }
+    SAFE_CORNERS = {
+        'top_left': (50, 50),
+        'top_right': (-50, 50),
+        'bottom_left': (50, -50),
+        'bottom_right': (-50, -50),
+        'center': (0.5, 0.5),
+    }
 
-        @staticmethod
-        def get_safe_position(corner: str = 'top_left') -> Tuple[int, int]:
-            """Get absolute screen position for a safe cursor location."""
-            window = config.capture.window
-            if window is None:
-                return (100, 100)
+    @staticmethod
+    def get_safe_position(corner: str = 'top_left') -> Tuple[int, int]:
+        """Get absolute screen position for a safe cursor location."""
+        window = config.capture.window
+        if window is None:
+            return (100, 100)
 
-            offset = CursorSafety.SAFE_CORNERS.get(corner, (50, 50))
+        offset = CursorSafety.SAFE_CORNERS.get(corner, (50, 50))
 
-            if isinstance(offset[0], float):
-                x = int(window['left'] + window['width'] * offset[0])
-                y = int(window['top'] + window['height'] * offset[1])
+        if isinstance(offset[0], float):
+            x = int(window['left'] + window['width'] * offset[0])
+            y = int(window['top'] + window['height'] * offset[1])
+        else:
+            if offset[0] < 0:
+                x = window['left'] + window['width'] + offset[0]
             else:
-                if offset[0] < 0:
-                    x = window['left'] + window['width'] + offset[0]
-                else:
-                    x = window['left'] + offset[0]
+                x = window['left'] + offset[0]
 
-                if offset[1] < 0:
-                    y = window['top'] + window['height'] + offset[1]
-                else:
-                    y = window['top'] + offset[1]
+            if offset[1] < 0:
+                y = window['top'] + window['height'] + offset[1]
+            else:
+                y = window['top'] + offset[1]
 
-            return (x, y)
+        return (x, y)
 
-        @staticmethod
-        def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
-            """Move cursor to a safe position that won't cover UI elements."""
-            pos = CursorSafety.get_safe_position(corner)
-            interception.move_to(pos[0], pos[1])
-            if delay > 0:
-                time.sleep(delay)
+    @staticmethod
+    def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
+        """Move cursor to a safe position that won't cover UI elements."""
+        pos = CursorSafety.get_safe_position(corner)
+        interception.move_to(pos[0], pos[1])
+        if delay > 0:
+            time.sleep(delay)
 
 
 class UIInterface(ABC):
