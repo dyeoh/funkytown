@@ -134,16 +134,6 @@ class Security(LabelFrame):
         Theme.apply_to_button(self.toggle_btn)
         self.toggle_btn.pack(side=tk.LEFT, padx=(Theme.PADDING['small'], 0))
 
-        # Save button
-        save_btn = tk.Button(
-            pin_row,
-            text='Save',
-            command=self._on_save,
-            width=5
-        )
-        Theme.apply_to_button(save_btn)
-        save_btn.pack(side=tk.LEFT, padx=(Theme.PADDING['small'], 0))
-
         # ----- OTP Secret -----
         otp_row = Frame(self)
         otp_row.pack(side=tk.TOP, fill='x', expand=True,
@@ -183,6 +173,20 @@ class Security(LabelFrame):
         )
         Theme.apply_to_button(self.otp_clear_btn)
         self.otp_clear_btn.pack(side=tk.LEFT, padx=(Theme.PADDING['small'], 0))
+
+        # ----- Save All Button -----
+        save_row = Frame(self)
+        save_row.pack(side=tk.TOP, fill='x', expand=True,
+                      pady=Theme.PADDING['small'], padx=Theme.PADDING['small'])
+
+        save_btn = tk.Button(
+            save_row,
+            text='Save All',
+            command=self._on_save,
+            width=10
+        )
+        Theme.apply_to_button(save_btn)
+        save_btn.pack(side=tk.RIGHT)
 
         # Publish to config for runtime access
         config.login_username = self.username_var.get()
