@@ -27,11 +27,7 @@ from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.game import (
-    GameInterface,
-    DetectionResult,
-    CursorSafety,
-)
+from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +66,7 @@ _MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
 
-class CashShop(GameInterface):
+class CashShop(ScreenInterface):
     """
     Controller for the in-game Cash Shop window.
 
@@ -95,10 +91,10 @@ class CashShop(GameInterface):
         super().__init__(name="CashShop")
 
     # ------------------------------------------------------------------
-    # GameInterface ABC Implementation
+    # ScreenInterface ABC Implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if we are inside the cash shop.
 
@@ -130,7 +126,7 @@ class CashShop(GameInterface):
         time.sleep(_SERVER_DELAY)
 
         # Check if we're already inside cash shop
-        cash_storage = self._detect(CASH_STORAGE_BUTTON, _TH_TAB)
+        cash_storage = self._match(CASH_STORAGE_BUTTON, _TH_TAB)
         if cash_storage.found:
             return True
 
@@ -377,7 +373,7 @@ class CashShop(GameInterface):
             return
 
         # Click the pet tab
-        pet_pos = self._detect(PET_UNSELECTED_TEMPLATE, _TH_MENU)
+        pet_pos = self._match(PET_UNSELECTED_TEMPLATE, _TH_MENU)
         if not pet_pos.found or pet_pos.position is None:
             operational_press('esc', 1, down_time=0.5)
             return
@@ -426,7 +422,7 @@ class CashShop(GameInterface):
         time.sleep(_TRANSITION_DELAY)
 
         # Click Cash tab
-        cash_tab = self._detect(INVENTORY_WINDOW_CASH, _TH_MENU)
+        cash_tab = self._match(INVENTORY_WINDOW_CASH, _TH_MENU)
         if not cash_tab.found or cash_tab.position is None:
             print(f"[{self.name}] Could not find Cash tab in inventory")
             operational_press('esc', 1, down_time=0.5)
@@ -483,13 +479,13 @@ class CashShop(GameInterface):
         print(f"[{self.name}] Storing items in cash storage...")
 
         # Find inventory header as anchor point
-        inv_header = self._detect(CASH_INVENTORY_HEADER, _TH_HEADER)
+        inv_header = self._match(CASH_INVENTORY_HEADER, _TH_HEADER)
         if not inv_header.found or inv_header.position is None:
             # Try waiting for it
             if not self._wait_for_element(CASH_INVENTORY_HEADER, _TH_HEADER,
                                            timeout=10, label="Inventory header"):
                 return False
-            inv_header = self._detect(CASH_INVENTORY_HEADER, _TH_HEADER)
+            inv_header = self._match(CASH_INVENTORY_HEADER, _TH_HEADER)
             if not inv_header.found or inv_header.position is None:
                 return False
 
@@ -551,12 +547,12 @@ class CashShop(GameInterface):
         print(f"[{self.name}] Retrieving items from cash storage...")
 
         # Find cash storage header as anchor
-        storage_header = self._detect(CASH_STORAGE_HEADER, _TH_HEADER)
+        storage_header = self._match(CASH_STORAGE_HEADER, _TH_HEADER)
         if not storage_header.found or storage_header.position is None:
             if not self._wait_for_element(CASH_STORAGE_HEADER, _TH_HEADER,
                                            timeout=10, label="Cash Storage header"):
                 return False
-            storage_header = self._detect(CASH_STORAGE_HEADER, _TH_HEADER)
+            storage_header = self._match(CASH_STORAGE_HEADER, _TH_HEADER)
             if not storage_header.found or storage_header.position is None:
                 return False
 
@@ -631,7 +627,7 @@ class CashShop(GameInterface):
 
         if not saw_black:
             # Maybe we're already in the cash shop (no black screen)
-            if self._detect(CASH_STORAGE_BUTTON, _TH_TAB).found:
+            if self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
                 return True
             print(f"[{self.name}] No loading screen detected")
             return False
@@ -674,7 +670,7 @@ class CashShop(GameInterface):
 
         if not saw_black:
             # Check if we're already back in the game (no black screen)
-            if not self._detect(CASH_STORAGE_BUTTON, _TH_TAB).found:
+            if not self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
                 return True
             print(f"[{self.name}] Exit transition not detected")
             return False
@@ -710,15 +706,15 @@ class CashShop(GameInterface):
     # Internal — Utility Helpers
     # ------------------------------------------------------------------
 
-    def _detect(self, template, threshold: float) -> DetectionResult:
-        """Detect a template in the current frame."""
+    def _match(self, template, threshold: float) -> DetectionResult:
+        """Match a template in the current frame (utility wrapper)."""
         return self.detect_template(template, threshold=threshold, move_cursor_safe=True)
 
     def _find_and_click(self, template, threshold: float, label: str = "",
                          retries: int = 3) -> bool:
         """Find a template on screen and click it. Retries on failure."""
         for attempt in range(retries):
-            result = self._detect(template, threshold)
+            result = self._match(template, threshold)
             if result.found and result.position is not None:
                 target = self._to_screen(result.position)
                 operational_click(target, button='left')
@@ -736,7 +732,7 @@ class CashShop(GameInterface):
                            label: str = "") -> bool:
         """Wait until a template is visible on screen."""
         def check():
-            return self._detect(template, threshold).found
+            return self._match(template, threshold).found
 
         found = wait_with_timeout(check, timeout, _SERVER_DELAY)
         if not found and label:

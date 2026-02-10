@@ -1,11 +1,11 @@
 """
-Dailies Controller
+Scheduler Controller
 ===================
 
 Controller for in-game daily tasks: scheduler, daily gift, union coins.
-Uses the GameInterface pattern for state validation and template helpers.
+Uses the WindowInterface pattern for state validation and template helpers.
 
-The dailies controller doesn't maintain a persistent window, but wraps
+The scheduler controller doesn't maintain a persistent window, but wraps
 individual daily task flows that each involve opening/closing various
 dialogs.
 """
@@ -16,7 +16,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult, CursorSafety
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -36,12 +36,12 @@ _COMPLETE_BUTTON_OFFSET = (250, 75)
 _TEXT_CLICK_OFFSET = (-50, 40)
 
 
-class Dailies(GameInterface):
+class Dailies(WindowInterface):
     """
     Controller for daily task automation.
 
     Wraps scheduler interaction, daily gift claiming, and union coin
-    collection into a unified GameInterface.
+    collection into a unified controller.
 
     Usage:
         from src.game import dailies
@@ -57,10 +57,10 @@ class Dailies(GameInterface):
         super().__init__(name="Dailies")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if the scheduler window is open.
 
@@ -92,7 +92,7 @@ class Dailies(GameInterface):
             return
 
         # Click the start button (offset from header)
-        result = self._detect_open()
+        result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
             target = (
@@ -118,7 +118,7 @@ class Dailies(GameInterface):
             return
 
         # Click the complete button (offset from header)
-        result = self._detect_open()
+        result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
             target = (

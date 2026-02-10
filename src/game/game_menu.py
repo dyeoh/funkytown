@@ -23,11 +23,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template, thresholds
 from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.game import (
-    GameInterface,
-    DetectionResult,
-    CursorSafety,
-)
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +65,7 @@ _TH_ICON = thresholds.MENU_ICON
 _MENU_SETTLE = 0.8      # Time for menu to render after ESC
 
 
-class GameMenu(GameInterface):
+class GameMenu(WindowInterface):
     """
     Controller for the in-game ESC / hamburger menu.
 
@@ -92,10 +88,10 @@ class GameMenu(GameInterface):
         super().__init__(name="GameMenu")
 
     # ------------------------------------------------------------------
-    # GameInterface ABC
+    # WindowInterface ABC
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """Detect the menu by looking for the Character column header."""
         return self.detect_template(
             MENU_CHARACTER_HEADER,

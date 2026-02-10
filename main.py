@@ -33,6 +33,15 @@ from src.modules.listener import Listener
 from src.modules.gui import GUI
 
 
+# Register cleanup for keyboard hooks and interception driver handles.
+# The `keyboard` library's WH_KEYBOARD_LL hook has a buggy atexit handler
+# (passes callback instead of hook handle to UnhookWindowsHookEx), so we
+# must explicitly call unhook_all(). The interception driver's kernel handles
+# must also be closed to prevent orphaned filters that block keyboard input.
+from src.modules.gui import _cleanup_system_hooks
+atexit.register(_cleanup_system_hooks)
+
+
 #############################
 #     Settings Directory    #
 #############################

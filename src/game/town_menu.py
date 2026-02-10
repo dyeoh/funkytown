@@ -19,7 +19,7 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult, CursorSafety
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ _EXPAND_WAIT = 1.0
 _ITEM_FIND_TIMEOUT = 3.0
 
 
-class TownMenu(GameInterface):
+class TownMenu(WindowInterface):
     """
     Controller for the expandable town sidebar menu.
 
@@ -61,10 +61,10 @@ class TownMenu(GameInterface):
         super().__init__(name="TownMenu")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """
         Detect if the town menu sidebar is expanded.
 

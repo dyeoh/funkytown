@@ -6,7 +6,7 @@ import winsound
 import keyboard as kb
 import cv2
 import interception
-from src.game.dailies import dailies
+from src.game.scheduler import dailies
 from src.game.world_map import world_map
 from src.common.interfaces import Configurable
 from src.common import config, utils
@@ -16,6 +16,7 @@ from datetime import datetime
 from src.common.vkeys import operational_press, operational_click
 from src.game.character_swap import character_swap
 from src.game import cash_shop
+from src.login.login_flow import login_flow
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
@@ -25,9 +26,11 @@ class Listener(Configurable):
         'Store pets': 'f8',
         'Retrieve pets': 'f9',
         'Travel and start': 'f5',
-        'Swap next character': 'f4'
+        'Swap next character': 'f4',
+        'Login': 'f3'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
+    _login_thread = None    # Track login thread to prevent concurrent runs
 
     def __init__(self):
         """Initializes this Listener object's main thread."""
@@ -77,6 +80,8 @@ class Listener(Configurable):
                     Listener.toggle_enabled()
                 elif self.restricted_pressed('Swap next character'):
                     character_swap.swap_character()
+                elif self.restricted_pressed('Login'):
+                    Listener.start_login()
             # Adaptive polling interval
             time.sleep(timing.get('position_update'))
 
@@ -162,3 +167,75 @@ class Listener(Configurable):
         time.sleep(1.5)
         operational_press('enter', 2, down_time=0.5)
         time.sleep(5)
+
+    @staticmethod
+    def start_login():
+        """Detect current login phase and run/resume the login flow."""
+        if config.state_manager.state == BotState.ENABLED:
+            print('\n[!] Cannot use "Login" while Auto Maple is enabled')
+            return
+
+        # Guard against concurrent login threads
+        if (Listener._login_thread is not None
+                and Listener._login_thread.is_alive()):
+            print('\n[!] Login flow already running, ignoring F3 press')
+            return
+
+        print('\n[~] Starting login flow...')
+
+        # Only set to LOGIN if not already in a login state.
+        # This allows the flow to resume from the current screen
+        # instead of restarting from scratch.
+        if not config.state_manager.is_in_login_flow():
+            config.state_manager.set_state(BotState.LOGIN)
+
+        winsound.Beep(587, 200)     # D5
+        winsound.Beep(784, 200)     # G5
+
+        thread = threading.Thread(target=Listener._run_login_flow, daemon=True)
+        Listener._login_thread = thread
+        thread.start()
+
+    @staticmethod
+    def _run_login_flow():
+        """Execute login flow in background thread."""
+        success = login_flow.full_login()
+        if success:
+            print('\n[~] Login flow completed successfully')
+            winsound.Beep(784, 200)     # G5
+            winsound.Beep(988, 200)     # B5
+            winsound.Beep(1175, 200)    # D6
+
+            # Wait for character to load into game, then auto-start
+            Listener._post_login_start()
+        else:
+            print('\n[!] Login flow failed')
+            winsound.Beep(392, 500)     # G4 (low tone for failure)
+
+    @staticmethod
+    def _post_login_start(timeout: float = 30.0, poll: float = 1.0):
+        """Wait for character to load in-game, then travel and start.
+
+        Polls for the town menu expand icon (indicates the character is
+        in a town and the game has fully loaded). Once detected, runs
+        the full F5 flow: dailies → travel to bookmark → start routine.
+        """
+        from src.game.town_menu import town_menu
+
+        print('[~] Waiting for game to load (town menu check)...')
+
+        start = time.time()
+        while time.time() - start < timeout:
+            if town_menu.is_in_town():
+                print('[~] Character is in town, running travel and start...')
+                time.sleep(1.5)  # Brief settle before starting
+                dailies.start_dailies()
+                world_map.travel_to_bookmark()
+                time.sleep(1.5)
+                Listener.toggle_enabled()
+                return
+
+            time.sleep(poll)
+
+        print('[!] Town menu not detected within timeout, '
+              'start manually with F5')

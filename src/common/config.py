@@ -71,8 +71,16 @@ listener: Optional['Listener'] = None
 # Shares the gui to all modules
 gui: Optional['GUI'] = None
 
+# Login credentials (set by Security settings, read by LoginScreen)
+login_username: str = ''
+login_password: str = ''
+login_username_saved: bool = False  # If True, game remembers username; bot skips typing it
+
 # 2nd password / PIN (set by Security settings, read by GamePin)
 pin: str = ''
+
+# OTP / TOTP secret (set by Security settings, read by LoginOtp)
+otp_secret: str = ''
 
 #############################
 #       Bot State System    #

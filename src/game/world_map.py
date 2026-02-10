@@ -18,7 +18,7 @@ from src.common.timing import adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult, CursorSafety
+from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ _MAP_LOAD_TIMEOUT = 7.0
 _BOOKMARK_FIND_TIMEOUT = 10.0
 
 
-class WorldMap(GameInterface):
+class WorldMap(WindowInterface):
     """
     Controller for the World Map bookmark travel UI.
 
@@ -64,10 +64,10 @@ class WorldMap(GameInterface):
         super().__init__(name="WorldMap")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """Detect if the World Map is open via the bookmark header."""
         if BOOKMARK_HEADER is None:
             return DetectionResult(found=False)
@@ -117,7 +117,7 @@ class WorldMap(GameInterface):
             return
 
         # Find the bookmark header and click the first bookmark slot
-        result = self._detect_open()
+        result = self._detect()
         if not result.found or result.position is None:
             print("[!] Lost bookmark header. Aborting travel.")
             self.close()

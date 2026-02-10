@@ -1,7 +1,7 @@
 """A module for detecting and notifying the user of dangerous in-game events."""
 
 from src.game.storage import storage
-from src.game.dailies import dailies
+from src.game.scheduler import dailies
 from src.game.character_swap import character_swap
 from src.modules.twilio import notify_number
 from src.modules.listener import Listener
