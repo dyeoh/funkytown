@@ -419,6 +419,8 @@ class LoginFlow:
 
         elif result == 'game':
             print(f"[{self.name}] Game loading directly (no PIN required)")
+            # Dismiss weak security dialog if it appears (e.g. no OTP set)
+            self._dismiss_weak_security()
             adaptive_sleep(_POST_LOGIN_SETTLE)
 
         elif result == 'timeout':
@@ -432,17 +434,29 @@ class LoginFlow:
     # ------------------------------------------------------------------
 
     def _dismiss_weak_security(self, timeout: float = 3.0):
-        """Dismiss the 'weak security' dialog that may appear after PIN entry.
+        """Dismiss weak-security dialogs that may appear after PIN entry.
 
-        Polls for the dialog template for up to ``timeout`` seconds.
-        If found, presses ESC to dismiss it.
+        Checks for both the standard 'weak security' dialog and the
+        'weak security first password' variant (shown when no OTP is
+        configured).  Polls for up to ``timeout`` seconds and presses
+        ESC to dismiss whichever is found.
         """
         from src.login.character_select import (
-            WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY
+            WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY,
+            WEAK_SECURITY_FIRST_PASSWORD, _TH_WEAK_SECURITY_FIRST_PASSWORD,
         )
         from src.common.vkeys import operational_press
 
-        if WEAK_SECURITY_DIALOG is None:
+        # Build list of (template, threshold, label) to check
+        dialogs = []
+        if WEAK_SECURITY_DIALOG is not None:
+            dialogs.append((WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY,
+                            'Weak security'))
+        if WEAK_SECURITY_FIRST_PASSWORD is not None:
+            dialogs.append((WEAK_SECURITY_FIRST_PASSWORD,
+                            _TH_WEAK_SECURITY_FIRST_PASSWORD,
+                            'Weak security (first password)'))
+        if not dialogs:
             return
 
         start = time.time()
@@ -452,16 +466,16 @@ class LoginFlow:
             frame = config.capture.frame
             if frame is not None:
                 from src.common import utils
-                matches = utils.multi_match(
-                    frame, WEAK_SECURITY_DIALOG,
-                    threshold=_TH_WEAK_SECURITY
-                )
-                if matches:
-                    print(f"[{self.name}] Weak security dialog detected, "
-                          "dismissing...")
-                    operational_press('esc', 1, down_time=0.1)
-                    adaptive_sleep(0.5)
-                    return
+                for template, threshold, label in dialogs:
+                    matches = utils.multi_match(
+                        frame, template, threshold=threshold
+                    )
+                    if matches:
+                        print(f"[{self.name}] {label} dialog detected, "
+                              "dismissing...")
+                        operational_press('esc', 1, down_time=0.1)
+                        adaptive_sleep(0.5)
+                        return
             time.sleep(poll)
 
     def _wait_for_state_advance(self, current_state: BotState,

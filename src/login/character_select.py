@@ -58,12 +58,14 @@ def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.n
 # ---------------------------------------------------------------------------
 START_GAME_BUTTON = _load_login_template('channel_select_start_game.png')
 WEAK_SECURITY_DIALOG = _load_login_template('weak_security_dialog.png')
+WEAK_SECURITY_FIRST_PASSWORD = _load_login_template('weak_security_first_password.png')
 
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
 _TH_START_GAME = 0.80
 _TH_WEAK_SECURITY = 0.80
+_TH_WEAK_SECURITY_FIRST_PASSWORD = 0.80
 
 # ---------------------------------------------------------------------------
 # Timing
