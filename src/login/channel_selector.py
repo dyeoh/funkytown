@@ -71,8 +71,8 @@ _TOTAL_REGULAR_CHANNELS = 27
 # Offsets from bootes_channel_header center to CH.1 center (pixels).
 # These define the anchor point for the entire channel grid.
 # Tune these if the grid clicks are off-target.
-_CH1_OFFSET_X = -140
-_CH1_OFFSET_Y = 38
+_CH1_OFFSET_X = -25
+_CH1_OFFSET_Y = 35
 
 # Spacing between channel cell centers
 _COL_STEP = 78
@@ -306,6 +306,10 @@ class ChannelSelector(ScreenInterface):
 
         print(f"[{self.name}] Selecting CH.{channel_num} "
               f"(row={row}, col={col})")
+        print(f"[{self.name}] Header at frame=({round(header_pos[0])},"
+              f"{round(header_pos[1])}), "
+              f"cell_offset=({cell_x},{cell_y}), "
+              f"click target={target}")
         operational_click(target, button='left')
         adaptive_sleep(_CHANNEL_CLICK_SETTLE)
 
@@ -320,18 +324,44 @@ class ChannelSelector(ScreenInterface):
         """
         Detect the Bootes channel header and return its center position.
 
+        Uses multi_match directly instead of detect_template to avoid
+        the leftmost-match default — the character info card on the left
+        also contains "Bootes" text and could be picked erroneously.
+        Selects the match closest to the horizontal center of the frame
+        (where the channel grid panel appears).
+
         Returns:
             (x, y) center in frame coordinates, or None if not found.
         """
         if BOOTES_CHANNEL_HEADER is None:
             return None
 
-        result = self.detect_template(
-            BOOTES_CHANNEL_HEADER, threshold=_TH_HEADER
+        CursorSafety.move_cursor_safe()
+        adaptive_sleep(timing.get('frame_stabilize'))
+
+        frame = config.capture.frame
+        if frame is None:
+            return None
+
+        matches = utils.multi_match(
+            frame, BOOTES_CHANNEL_HEADER, threshold=_TH_HEADER
         )
-        if result.found and result.position:
-            return result.position
-        return None
+        if not matches:
+            return None
+
+        if len(matches) > 1:
+            # Pick the match closest to the horizontal center of the frame.
+            # The channel grid is centered on screen; the character info
+            # card (also showing "Bootes") is on the far left.
+            frame_center_x = frame.shape[1] / 2
+            best = min(matches, key=lambda p: abs(p[0] - frame_center_x))
+            print(f"[{self.name}] Header matches: "
+                  f"{[(round(m[0]),round(m[1])) for m in matches]}, "
+                  f"picked center-most: ({round(best[0])},{round(best[1])})")
+        else:
+            best = matches[0]
+
+        return best
 
 
 # Singleton instance

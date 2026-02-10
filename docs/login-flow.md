@@ -508,43 +508,45 @@ class LoginOtp(WindowInterface):
 **Valid States:** `{BotState.LOGIN_CHANNEL_SELECT}`
 
 Handles world and channel selection after login. This is a two-step process:
-1. **World selection** — Click on world on the channel select screen
-2. **Channel popup** — After world is selected, channel selector popup appears
-3. **Channel selection** — Click on specific channel in popup
-4. **Wait for character select** — Transitions to character selection screen
+1. **World selection** — Click the Bootes world button (rightmost match in world list)
+2. **Channel grid** — Wait for channel grid popup to appear
+3. **Channel selection** — Click a random non-VIP channel (CH.1–CH.27) using grid offsets from the channel header anchor
 
-**Future Feature:**
-- **Quick Login** — Optional feature to bypass world/channel selection if previously logged in. May be added later if needed.
+**Detection Notes:**
+- "Bootes" text appears in multiple places on screen (character info card on the bottom-left AND world selector list / channel grid header)
+- `_click_bootes_world` uses `multi_match` and picks the **rightmost** match to target the world selector list
+- `_detect_channel_header` uses `multi_match` and picks the match **closest to frame center** to target the channel grid header (not the character card)
+- Both avoid `detect_template`'s default leftmost-match behavior which would select the character card
 
-**Templates Required:**
-- `world_select_header.png` — World selection screen header for detection
-- `world_slot.png` — World slot template (for offset calculations)
-- `channel_popup_header.png` — Channel selector popup header
-- `channel_slot.png` — Individual channel slot in popup (for offset calculations)
+**Templates:**
+- `bootes_world_selector.png` (24×67) — "Bootes" text in the world selector list
+- `bootes_channel_header.png` (118×44) — Scroll icon + "Bootes" text at channel grid header
+
+**Grid Offset Calibration:**
+- `_CH1_OFFSET_X = -25` / `_CH1_OFFSET_Y = 35` — Pixel offset from channel header center to CH.1 center
+- `_COL_STEP = 78` / `_ROW_STEP = 32` — Pixel spacing between channel cell centers
+- Grid layout: 5 columns × 6 rows (CH.1–CH.27 regular + 3 VIP)
 
 **Key Methods:**
 ```python
 class ChannelSelector(ScreenInterface):
     def _detect(self) -> DetectionResult:
-        """Detect if world/channel selection screen is visible."""
-    
-    def detect_channel_popup(self) -> bool:
-        """Detect if channel selector popup has appeared after world selection."""
-    
-    def select_world(self, world_num: int) -> bool:
-        """Click on a specific world slot."""
-    
-    def wait_for_channel_popup(self, timeout: float = 5.0) -> bool:
-        """Wait for channel selector popup to appear after world selection."""
-    
-    def select_channel(self, channel_num: int) -> bool:
-        """Click on a specific channel slot in the popup."""
-    
-    def wait_for_character_select(self, timeout: float = 10.0) -> bool:
-        """Wait for character selection screen to appear after channel selection."""
-    
-    def select_world_and_channel(self, world_num: int, channel_num: int) -> bool:
-        """Full sequence: select world → wait for popup → select channel → wait for character select."""
+        """Detect channel header or world selector button."""
+
+    def select_channel(self) -> bool:
+        """Full flow: ensure grid visible → click random channel."""
+
+    def _ensure_channel_grid(self) -> bool:
+        """Click Bootes world (up to 3 retries) and wait for channel grid."""
+
+    def _click_bootes_world(self) -> bool:
+        """Click rightmost Bootes match (world selector, not character card)."""
+
+    def _click_random_channel(self) -> bool:
+        """Click random CH.1–CH.27 using header anchor + grid offsets."""
+
+    def _detect_channel_header(self) -> Optional[tuple]:
+        """Detect channel header, picking center-most match to avoid character card."""
 ```
 
 ---
