@@ -119,6 +119,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
 | `codebase-simplification.md` | Code cleanup decisions, dead code removal, refactoring rationale |
 | `gui-theme-updates.md` | GUI styling and theming |
+| `keyboard-hook-cleanup.md` | Keyboard hook & interception driver cleanup on exit, WH_KEYBOARD_LL bug |
 | `login-flow.md` | Login sequence, channel/character select, PIN entry, shared PinKeyboard |
 | `menu-window-interface.md` | GameInterface ABC (`src/game/`), VALID_STATES, CursorSafety, state enforcement, 8 controllers, Security GUI |
 | `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
@@ -609,6 +610,7 @@ docs/
 ├── ardent-revival-state-fix.md      # Ardent/revival race condition, state overwrite
 ├── codebase-simplification.md       # Code cleanup decisions, dead code removal
 ├── gui-theme-updates.md             # GUI styling and theming
+├── keyboard-hook-cleanup.md         # Keyboard hook & interception driver cleanup on exit
 ├── menu-window-interface.md         # GameInterface ABC, all game controllers
 ├── mobbing-key-management.md        # Mobbing key hold/release, direction key safety
 ├── movement-improvements.md         # Movement system: adjust, micro-walk, teleport, edge detection
