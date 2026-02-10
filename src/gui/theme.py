@@ -472,11 +472,6 @@ class Theme:
             disabledbackground=cls.COLORS['bg_secondary'],
             disabledforeground=cls.COLORS['text_disabled'],
         )
-        # On some Windows/tkinter configurations, Entry widgets inside a
-        # Canvas.create_window() hierarchy don't receive focus on click.
-        # Explicitly set focus so the widget becomes editable.
-        if not disabled:
-            widget.bind('<Button-1>', lambda e: e.widget.focus_set(), add='+')
     
     @classmethod
     def apply_to_listbox(cls, widget: tk.Listbox) -> None:
