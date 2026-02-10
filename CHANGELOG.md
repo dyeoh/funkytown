@@ -1,3 +1,9 @@
+## 1.14.1 (2026-02-10)
+
+### Perf
+
+- **capture**: zero-copy frame conversion and high-precision timing\n\nSwitch np.array() to np.asarray() for MSS frame conversion, eliminating\na ~4MB memory copy per frame (~2ms savings benchmarked at 1366x768).\nMSS 10+ exposes __array_interface__ enabling true zero-copy wrapping.\n\nReplace time.time() (15.6ms resolution) with time.perf_counter()\n(100ns resolution) for frame pacing, ensuring consistent 60 FPS\nwith sub-millisecond accuracy when combined with timeBeginPeriod(1).\n\nResearch compared maple-bot's custom GDI DLL approach vs our MSS\npipeline. Both use identical GDI BitBlt primitives; the DLL's only\nadvantage was zero-copy numpy wrapping, which np.asarray now matches.\nCapture speed has negligible impact on movement accuracy (0.01 pixel\nat walk speed) since position quantization and input latency dominate." (#18)
+
 ## 1.14.0 (2026-02-10)
 
 ### Feat
