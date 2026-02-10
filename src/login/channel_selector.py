@@ -72,7 +72,7 @@ _TOTAL_REGULAR_CHANNELS = 27
 # These define the anchor point for the entire channel grid.
 # Tune these if the grid clicks are off-target.
 _CH1_OFFSET_X = -25
-_CH1_OFFSET_Y = 35
+_CH1_OFFSET_Y = 40
 
 # Spacing between channel cell centers
 _COL_STEP = 78

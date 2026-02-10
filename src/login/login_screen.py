@@ -58,9 +58,9 @@ LOGIN_BUTTON = _load_login_template('login_button.png')
 # Wrong password dialog
 WRONG_PASSWORD_DIALOG = _load_login_template('wrong_password_dialog.png')
 
-# Password change reminder popup
-PASSWORD_CHANGE_REMINDER = load_template('login/password_change_reminder.png')
-LATER_BUTTON = load_template('login/later_button.png')
+# Password change reminder popup (templates may not exist yet)
+PASSWORD_CHANGE_REMINDER = load_template('login/password_change_reminder.png', quiet=True)
+LATER_BUTTON = load_template('login/later_button.png', quiet=True)
 
 # ---------------------------------------------------------------------------
 # Field offsets relative to LOGIN_BUTTON center (pixels)

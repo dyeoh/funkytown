@@ -38,10 +38,10 @@ OK_BUTTON = load_template('ok_button.png')
 # CASE toggle button
 KEY_CASE = load_template('key_case.png')
 
-# Digit key templates (0-9)
+# Digit key templates (0-9) — loaded quietly, summarized below
 DIGIT_KEYS = {}
 for _d in range(10):
-    _tmpl = load_template(f'key_{_d}.png')
+    _tmpl = load_template(f'key_{_d}.png', quiet=True)
     if _tmpl is not None:
         DIGIT_KEYS[str(_d)] = _tmpl
 
@@ -49,7 +49,7 @@ for _d in range(10):
 LOWER_KEYS = {}
 for _c in range(ord('a'), ord('z') + 1):
     _ch = chr(_c)
-    _tmpl = load_template(f'key_{_ch}.png')
+    _tmpl = load_template(f'key_{_ch}.png', quiet=True)
     if _tmpl is not None:
         LOWER_KEYS[_ch] = _tmpl
 
@@ -57,12 +57,19 @@ for _c in range(ord('a'), ord('z') + 1):
 UPPER_KEYS = {}
 for _c in range(ord('a'), ord('z') + 1):
     _ch = chr(_c)
-    _tmpl = load_template(f'key_{_ch}_upper.png')
+    _tmpl = load_template(f'key_{_ch}_upper.png', quiet=True)
     if _tmpl is not None:
         UPPER_KEYS[_ch.upper()] = _tmpl
 
 # Backspace key template
-KEY_BACKSPACE = load_template('key_backspace.png')
+KEY_BACKSPACE = load_template('key_backspace.png', quiet=True)
+
+# Summarize loaded key templates (avoid 59 individual warnings)
+_loaded = len(DIGIT_KEYS) + len(LOWER_KEYS) + len(UPPER_KEYS) + (1 if KEY_BACKSPACE is not None else 0)
+_expected = 10 + 26 + 26 + 1  # digits + lower + upper + backspace
+if _loaded < _expected:
+    print(f"[GamePin] Key templates: {_loaded}/{_expected} loaded "
+          f"(missing templates won't affect login, only PIN entry)")
 
 # Threshold for key matching
 _TH_HEADER = 0.90
