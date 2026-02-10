@@ -6,7 +6,7 @@ import winsound
 import keyboard as kb
 import cv2
 import interception
-from src.game.dailies import dailies
+from src.game.scheduler import dailies
 from src.game.world_map import world_map
 from src.common.interfaces import Configurable
 from src.common import config, utils

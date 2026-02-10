@@ -1,11 +1,11 @@
 """
-Dailies Controller
+Scheduler Controller
 ===================
 
 Controller for in-game daily tasks: scheduler, daily gift, union coins.
 Uses the GameInterface pattern for state validation and template helpers.
 
-The dailies controller doesn't maintain a persistent window, but wraps
+The scheduler controller doesn't maintain a persistent window, but wraps
 individual daily task flows that each involve opening/closing various
 dialogs.
 """
@@ -92,7 +92,7 @@ class Dailies(WindowInterface):
             return
 
         # Click the start button (offset from header)
-        result = self._detect_open()
+        result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
             target = (
@@ -118,7 +118,7 @@ class Dailies(WindowInterface):
             return
 
         # Click the complete button (offset from header)
-        result = self._detect_open()
+        result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
             target = (

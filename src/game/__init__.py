@@ -399,7 +399,7 @@ from src.game.game_pin import GamePin, game_pin
 from src.game.town_menu import TownMenu, town_menu
 from src.game.character_swap import CharacterSwap, character_swap
 from src.game.storage import Storage, storage
-from src.game.dailies import Dailies, dailies
+from src.game.scheduler import Dailies, dailies
 from src.game.world_map import WorldMap, world_map
 from src.game.game_guide import GameGuide, game_guide
 

@@ -337,9 +337,9 @@ storage.store_meso()  # Open storage + store mesos
 
 ---
 
-### Dailies
+### Scheduler
 
-**File:** `src/game/dailies.py`  
+**File:** `src/game/scheduler.py`  
 **Singleton:** `dailies`  
 **Valid States:** `{BotState.IDLE}`
 
@@ -470,9 +470,9 @@ Controllers moved from `src/game/windows/` to `src/game/`:
 | `src.modules.character_swap` | `swap_character()` | `character_swap` | `character_swap.swap_character()` |
 | `src.modules.character_swap` | `swap_to_first()` | `character_swap` | `character_swap.swap_to_first()` |
 | `src.modules.storage` | `store_meso()` | `storage` | `storage.store_meso()` |
-| `src.modules.dailies` | `start_dailies()` | `dailies` | `dailies.start_dailies()` |
-| `src.modules.dailies` | `complete_dailies()` | `dailies` | `dailies.complete_dailies()` |
-| `src.modules.dailies` | `collect_union_coins()` | `dailies` | `dailies.collect_union_coins()` |
+| `src.game.scheduler` | `start_dailies()` | `dailies` | `dailies.start_dailies()` |
+| `src.game.scheduler` | `complete_dailies()` | `dailies` | `dailies.complete_dailies()` |
+| `src.game.scheduler` | `collect_union_coins()` | `dailies` | `dailies.collect_union_coins()` |
 | `src.modules.enter_pin` | `enter_pin()` | `game_pin` | `game_pin.enter_pin()` |
 
 ### Import Changes
