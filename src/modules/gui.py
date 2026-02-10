@@ -317,6 +317,9 @@ class GUI:
         # Stop the system tray icon
         if hasattr(self, '_tray_icon'):
             self._tray_icon.stop()
+        # Clean up keyboard hooks and interception driver handles
+        # to prevent orphaned system-wide hooks that block keyboard input
+        _cleanup_system_hooks()
         # Destroy the window
         self.root.destroy()
     
@@ -562,6 +565,31 @@ class GUI:
             if config.layout is not None:
                 config.layout.save()
             time.sleep(5)
+
+
+def _cleanup_system_hooks():
+    """Clean up system-wide keyboard hooks and interception driver handles.
+    
+    The `keyboard` library installs a WH_KEYBOARD_LL hook that can persist
+    after process exit due to a bug in its atexit handler (passes the callback
+    function instead of the hook handle to UnhookWindowsHookEx). The interception
+    driver opens kernel handles to all device slots that should be explicitly closed.
+    
+    If these are not cleaned up, keyboard input can be blocked system-wide
+    until the PC is rebooted.
+    """
+    try:
+        import keyboard
+        keyboard.unhook_all()
+    except Exception:
+        pass
+    
+    try:
+        import interception
+        if hasattr(interception, 'inputs') and hasattr(interception.inputs, 'interception'):
+            interception.inputs.interception._destroy_context()
+    except Exception:
+        pass
 
 
 if __name__ == '__main__':

@@ -141,9 +141,7 @@ class ScrollableFrame(Frame):
         # Bind mouse wheel scrolling
         self.canvas.bind('<Enter>', self._bind_mousewheel)
         self.canvas.bind('<Leave>', self._unbind_mousewheel)
-        
 
-    
     def _on_interior_configure(self, event):
         """Update scroll region when interior frame size changes."""
         self.canvas.configure(scrollregion=self.canvas.bbox('all'))
@@ -151,8 +149,7 @@ class ScrollableFrame(Frame):
     def _on_canvas_configure(self, event):
         """Resize interior frame width to match canvas."""
         self.canvas.itemconfig(self.interior_id, width=event.width)
-    
-    
+
     def _bind_mousewheel(self, event):
         """Bind mouse wheel when cursor enters the scrollable area."""
         self.canvas.bind_all('<MouseWheel>', self._on_mousewheel)
