@@ -214,11 +214,11 @@ class Listener(Configurable):
 
     @staticmethod
     def _post_login_start(timeout: float = 30.0, poll: float = 1.0):
-        """Wait for character to load in-game and auto-start the routine.
+        """Wait for character to load in-game, then travel and start.
 
         Polls for the town menu expand icon (indicates the character is
-        in a town and the game has fully loaded). Once detected, enables
-        the bot via toggle_enabled (equivalent to pressing F5/F10).
+        in a town and the game has fully loaded). Once detected, runs
+        the full F5 flow: dailies → travel to bookmark → start routine.
         """
         from src.game.town_menu import town_menu
 
@@ -227,12 +227,15 @@ class Listener(Configurable):
         start = time.time()
         while time.time() - start < timeout:
             if town_menu.is_in_town():
-                print('[~] Character is in town, auto-starting routine...')
-                time.sleep(1.5)  # Brief settle before enabling
+                print('[~] Character is in town, running travel and start...')
+                time.sleep(1.5)  # Brief settle before starting
+                dailies.start_dailies()
+                world_map.travel_to_bookmark()
+                time.sleep(1.5)
                 Listener.toggle_enabled()
                 return
 
             time.sleep(poll)
 
         print('[!] Town menu not detected within timeout, '
-              'start manually with F10')
+              'start manually with F5')
