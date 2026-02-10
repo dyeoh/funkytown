@@ -82,9 +82,10 @@ false positives from cursor movement:
 |-------------|-----------|----------|
 | Pet unequip | 3.0s | 2 (double-click) |
 | Pet equip | 4.0s | 2 (double-click) |
-| Tab/filter click | 2.0s | 1 |
 | Item select | 2.0s | 1 |
 | Move to Storage/Inventory button | 4.0s | 1 |
+
+> **Scope:** Verified clicks are used **only** for pet equip/unequip slots, item selection in inventory/storage grids, and Move to Storage/Inventory buttons. Tab and filter navigation clicks use raw `interception` calls with fixed delays — these are simple UI navigations that don't require verification.
 
 ### Performance Impact
 
@@ -98,7 +99,7 @@ false positives from cursor movement:
 ### Files Changed
 
 - **`src/common/click_verify.py`** (new) — Core verification module
-- **`src/game/cash_shop.py`** — Replaced all raw `interception` grid clicks with `verified_interception_click()`
+- **`src/game/cash_shop.py`** — Replaced pet/item operation clicks with `verified_interception_click()` (tab/filter navigation clicks remain raw `interception` calls)
 
 ### Before (fire-and-forget)
 
