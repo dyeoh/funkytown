@@ -123,7 +123,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `login-flow.md` | Login sequence, channel/character select, PIN entry, shared PinKeyboard |
 | `menu-window-interface.md` | GameInterface ABC (`src/game/`), VALID_STATES, CursorSafety, state enforcement, 8 controllers, Security GUI |
 | `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
-| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile |
+| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile, layout-guided rope search |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
 | `startup-optimizations.md` | Init sequence, device setup, freeze prevention, calibration popup |
@@ -242,11 +242,39 @@ Before generating new solutions, check `/docs/` for prior art:
 │    - Frame drops                        │
 │    - Computational cost                 │
 │    - Reliability                        │
+│    - Accuracy                           │
 ├─────────────────────────────────────────┤
-│ 3. Is there a clear winner?             │
+│ 3. Evaluate COMBINATIONS of solutions   │
+│    - Can two approaches be combined?    │
+│    - Does A+B cover more edge cases?    │
+│    - Does combining add complexity or   │
+│      increase resource usage?           │
+│    - Use comparison table for clarity   │
+├─────────────────────────────────────────┤
+│ 4. Is there a clear winner?             │
 │    YES → Proceed with best solution     │
 │    NO  → Prompt user to choose          │
 └─────────────────────────────────────────┘
+```
+
+### Combination Evaluation
+
+Always consider whether solutions can be **combined** to produce a stronger outcome:
+
+1. **Complementary coverage** — If A handles 80% of cases and B handles 20%, combining them may cover 100% 
+2. **Layered strategies** — A data-driven approach (layout search) + a heuristic fallback (walk to center) is more robust than either alone
+3. **Resource check** — Only combine if the overhead is additive (not multiplicative). Check total CPU, memory, and step/time budget
+4. **Compare in a table** — Use a comparison table with all criteria columns (input lag, accuracy, reliability, CPU, etc.) to visually identify dominance. The combined approach should dominate or match on every dimension
+
+Example (from §29 Layout-Guided Rope Search Walk):
+```
+| Criterion | A: Layout Search | B: Progressive Blind | D: A+B Combined |
+|---|---|---|---|
+| Input Lag | None | Low | None |
+| Accuracy | High | Medium | Highest |
+| Reliability | High | Medium | Highest |
+| Invasiveness | Low | Low | Low |
+→ D dominates: A's accuracy + B's fallback = no blind spots
 ```
 
 ### Example
