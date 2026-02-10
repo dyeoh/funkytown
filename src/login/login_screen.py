@@ -27,7 +27,7 @@ import numpy as np
 from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep
 from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
+from src.common.vkeys import operational_click, operational_press, key_down, key_up
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
 from src.login.login_otp import login_otp
@@ -364,8 +364,7 @@ class LoginScreen(ScreenInterface):
             adaptive_sleep(_FIELD_CLICK_DELAY)
 
             for char in username:
-                operational_press(char, 1, down_time=0.03)
-                adaptive_sleep(_TYPE_CHAR_DELAY)
+                self._type_character(char)
         else:
             print(f"[{self.name}] Skipping username (saved in game)")
 
@@ -378,10 +377,26 @@ class LoginScreen(ScreenInterface):
         adaptive_sleep(_FIELD_CLICK_DELAY)
 
         for char in password:
-            operational_press(char, 1, down_time=0.03)
-            adaptive_sleep(_TYPE_CHAR_DELAY)
+            self._type_character(char)
 
         return True
+
+    def _type_character(self, char: str) -> None:
+        """
+        Type a single character, handling uppercase with Shift.
+        
+        Args:
+            char: Single character to type.
+        """
+        if char.isupper():
+            # Uppercase letter: hold Shift while pressing the lowercase key
+            key_down('shift')
+            operational_press(char.lower(), 1, down_time=0.03)
+            key_up('shift')
+        else:
+            # Regular character (lowercase, digit, symbol)
+            operational_press(char, 1, down_time=0.03)
+        adaptive_sleep(_TYPE_CHAR_DELAY)
 
     def _find_login_button(self):
         """
