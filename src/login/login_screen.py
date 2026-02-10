@@ -289,7 +289,7 @@ class LoginScreen(ScreenInterface):
             True if dismissed.
         """
         print(f"[{self.name}] ⚠ Weak security first password dialog detected, dismissing...")
-        operational_press('escape', 1, down_time=0.3)
+        operational_press('esc', 1, down_time=0.3)
         adaptive_sleep(1.0)
         return True
 
