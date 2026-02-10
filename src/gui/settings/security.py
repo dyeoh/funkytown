@@ -49,7 +49,7 @@ class Security(LabelFrame):
         Theme.apply_to_label(user_label)
         user_label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['medium']))
 
-        self.username_var = tk.StringVar(value=self._settings.get('login_username'))
+        self.username_var = tk.StringVar(value=self._settings.get('login_username') or '')
         self.username_entry = tk.Entry(
             user_row,
             textvariable=self.username_var,
@@ -57,6 +57,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.username_entry)
+        self.username_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.username_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # ----- Username Saved in Game -----
@@ -65,7 +66,7 @@ class Security(LabelFrame):
                        pady=(0, Theme.PADDING['small']), padx=Theme.PADDING['small'])
 
         self.username_saved_var = tk.BooleanVar(
-            value=self._settings.get('login_username_saved'))
+            value=bool(self._settings.get('login_username_saved')))
         self.username_saved_check = tk.Checkbutton(
             saved_row,
             text='Username saved in game (skip typing it)',
@@ -84,7 +85,7 @@ class Security(LabelFrame):
         Theme.apply_to_label(pass_label)
         pass_label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['medium']))
 
-        self.password_var = tk.StringVar(value=self._settings.get('login_password'))
+        self.password_var = tk.StringVar(value=self._settings.get('login_password') or '')
         self.password_entry = tk.Entry(
             pass_row,
             textvariable=self.password_var,
@@ -93,6 +94,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.password_entry)
+        self.password_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.password_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle password visibility
@@ -115,7 +117,7 @@ class Security(LabelFrame):
         Theme.apply_to_label(label)
         label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['medium']))
 
-        self.pin_var = tk.StringVar(value=self._settings.get('pin'))
+        self.pin_var = tk.StringVar(value=self._settings.get('pin') or '')
         self.pin_entry = tk.Entry(
             pin_row,
             textvariable=self.pin_var,
@@ -124,6 +126,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.pin_entry)
+        self.pin_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.pin_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle visibility button
@@ -146,7 +149,7 @@ class Security(LabelFrame):
         Theme.apply_to_label(otp_label)
         otp_label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['medium']))
 
-        self.otp_var = tk.StringVar(value=self._settings.get('otp_secret'))
+        self.otp_var = tk.StringVar(value=self._settings.get('otp_secret') or '')
         self.otp_entry = tk.Entry(
             otp_row,
             textvariable=self.otp_var,
@@ -155,6 +158,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.otp_entry)
+        self.otp_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.otp_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle OTP visibility
