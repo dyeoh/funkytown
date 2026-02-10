@@ -740,16 +740,26 @@ class Move(Command):
                         else:
                             key = 'down'
                         self._new_direction(key)
+                        pre_step_pos = config.player_pos
                         if config.debug_adjust:
                             t0 = time.time()
                         step(key, point)
                         if config.debug_adjust:
                             print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
-                        config.layout.add(*config.player_pos)
-                        counter -= 1
-                        if i < len(path) - 1:
-                            # Shorter pause for vertical movement
-                            adaptive_sleep(0.03, min_time=0.02, max_time=0.1)
+                        # Check if vertical step actually moved the character
+                        if utils.distance(config.player_pos, pre_step_pos) > 0.001:
+                            config.layout.add(*config.player_pos)
+                            counter -= 1
+                            if i < len(path) - 1:
+                                # Shorter pause for vertical movement
+                                adaptive_sleep(0.03, min_time=0.02, max_time=0.1)
+                        else:
+                            # Vertical step was no-op (e.g., flash jump can't go up)
+                            # Release direction key to prevent rope attachment
+                            self._release_direction()
+                            if config.debug_adjust:
+                                print(f"    [Move] step({key}) no-op, skipping vertical node")
+                            break
                 local_error = utils.distance(config.player_pos, point)
                 global_error = utils.distance(config.player_pos, self.target)
                 toggle = not toggle
@@ -1069,8 +1079,8 @@ class Adjust(Command):
         # Poll while walking with velocity-based predictive stopping
         # Scale stuck check for VM/slow systems using timing multiplier
         _VELOCITY_WINDOW = max(8, int(8 * timing.multiplier))
-        _DECEL_TIME = 0.012 * timing.multiplier
-        _STOP_MARGIN = 0.003 * timing.multiplier
+        _DECEL_TIME = 0.018 * timing.multiplier
+        _STOP_MARGIN = 0.005 * timing.multiplier
         _STUCK_CHECK_INTERVAL = int(50 * max(1.0, timing.multiplier))
         _STUCK_THRESHOLD = 0.002
         _MAX_RETAPS = 2 if timing.multiplier >= 2.0 else 1
@@ -1144,7 +1154,7 @@ class Adjust(Command):
                         break
         
         # Brief pause for position to update (key already released on should_stop)
-        time.sleep(0.008)
+        time.sleep(0.015)
         
         end_x = config.player_pos[0]
         actual_distance = abs(end_x - start_x)
@@ -1223,6 +1233,8 @@ class Adjust(Command):
         # Track consecutive stuck walks to break out of deadlocks
         consecutive_stuck = 0
         _MAX_CONSECUTIVE_STUCK = 2
+        _MAX_VERTICAL_DISMOUNTS = 2  # Max rope/ladder dismount attempts when stuck
+        vertical_dismount_attempts = 0
         
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
@@ -1348,13 +1360,36 @@ class Adjust(Command):
                     elif walk_result == self._WALK_STUCK:
                         consecutive_stuck += 1
                         if consecutive_stuck >= _MAX_CONSECUTIVE_STUCK:
-                            self._log(f"  ✗ Stuck {consecutive_stuck}× in a row, cannot reach target from this position")
-                            break
+                            # Check if stuck on rope/ladder — try vertical movement to dismount
+                            d_y_current = self.target[1] - config.player_pos[1]
+                            can_try_vertical = (
+                                not y_settled
+                                and abs(d_y_current) > max(threshold, self._MIN_Y_MOVEMENT)
+                                and vertical_dismount_attempts < _MAX_VERTICAL_DISMOUNTS
+                            )
+                            if can_try_vertical:
+                                vertical_dismount_attempts += 1
+                                self._log(f"  ⚠ Stuck horizontally {consecutive_stuck}×, on ladder/rope? "
+                                          f"Trying vertical dismount {vertical_dismount_attempts}/{_MAX_VERTICAL_DISMOUNTS} "
+                                          f"(d_y={d_y_current:.4f})")
+                                moved_correct, new_d_y = self._do_vertical_move(d_y_current)
+                                counter -= 1
+                                consecutive_stuck = 0
+                                if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+                                    y_settled = True
+                                # Reset walk tracking — context changed after vertical move
+                                direction_reversals = 0
+                                last_walk_direction = None
+                            else:
+                                self._log(f"  ✗ Stuck {consecutive_stuck}× in a row, cannot reach target from this position")
+                                break
                     else:
                         edge_hits = 0  # Reset on successful walk
                         edge_fall_direction = None  # Clear fall direction
                         consecutive_stuck = 0  # Reset stuck counter
                         y_recovery_attempts = 0  # Reset Y recovery counter on success
+                        # Wait for post-walk momentum to settle before re-evaluating
+                        self._wait_for_x_stable(max_checks=4, required_stable=2)
                         
                 # PRIORITY 3: Normal Y adjustment (X is within tolerance)
                 elif abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled:
@@ -1422,7 +1457,7 @@ class Adjust(Command):
             # Wait for character to fully decelerate after last walk.
             # Without this, residual game momentum causes ~0.01 drift
             # during the first command after Adjust.
-            self._wait_for_x_stable()
+            self._wait_for_x_stable(max_checks=10, required_stable=3)
         
         final_error = utils.distance(config.player_pos, self.target)
         status = '✓' if final_error <= settings.adjust_tolerance else '✗'

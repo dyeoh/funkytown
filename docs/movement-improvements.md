@@ -41,6 +41,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 24. [Precision Trio: Sub-Pixel Matching, High-Res Timer, Dead-Band](#24-precision-trio-sub-pixel-matching-high-res-timer-dead-band)
 25. [Post-Adjust Momentum Settle & Short Rope Tolerance](#25-post-adjust-momentum-settle--short-rope-tolerance)
 26. [Move Continuous Walk (Stutter Fix)](#26-move-continuous-walk-stutter-fix)
+27. [Ladder/Rope Stuck Detection & Movement Accuracy](#27-ladderrope-stuck-detection--movement-accuracy)
 
 ---
 
@@ -2158,3 +2159,156 @@ Key points:
 | File | Change |
 |------|--------|
 | `src/routine/components.py` | Added `Move.WALK_THRESHOLD`, `_release_direction()`, `_continuous_walk_to()`. Modified `main()` to use continuous walk for short X distances, `step()` only for flash jumps. Removed `adaptive_sleep` after walk steps. |
+
+---
+
+## 27. Ladder/Rope Stuck Detection & Movement Accuracy
+
+### Problem
+
+Four movement accuracy issues identified from Shadower production logs on `lowerlevelcorridor3loot`:
+
+**Problem A — Stuck on Ladder/Rope (Critical)**
+
+When the character is on a rope/ladder, the game blocks horizontal movement. `_micro_walk` detects zero movement, re-taps the direction key, and aborts after `_MAX_CONSECUTIVE_STUCK` (2) attempts. The Adjust loop then breaks with "cannot reach target", causing rune approach failures (~4 seconds wasted per occurrence).
+
+Log evidence:
+```
+[Adjust] Target: (0.452, 0.344), Current: (0.452, 0.326), Error: 0.0176
+  ⚠ No movement detected, re-tapping right key
+  ✗ Still stuck after 1 re-tap(s), aborting walk
+  ⚠ Walk produced zero movement (stuck)
+  ✗ Stuck 2× in a row, cannot reach target from this position
+```
+
+**Problem B — Move step(up/down) No-Op Waste**
+
+For flash jump classes, `_flash_jump_step(direction='up')` returns immediately (by design — vertical positioning is handled by `Adjust._move_up()` via rope). But `Move.main()` still decrements the step counter and holds the direction key for ~31ms (enough to accidentally attach to ropes). With 15 max steps, this wastes all iterations on vertical steps that produce zero movement.
+
+Log evidence:
+```
+[Move] step(down) 0ms pos=(0.452, 0.333)  × 15 iterations with no Y change
+```
+
+**Problem C — Systematic Walk Overshoot (~0.005)**
+
+The velocity predictor used `_DECEL_TIME=0.012` and `_STOP_MARGIN=0.003`. Actual game deceleration takes ~6ms longer than modeled, causing consistent 1-pixel (0.005) overshoot. 6+ occurrences per rotation cycle, each marked ✗ (error > `adjust_tolerance`).
+
+Log evidence:
+```
+[Adjust] ✗ Final: (0.774, 0.183), Error: 0.0052  (target was 0.769)
+[Adjust] ✗ Final: (0.909, 0.183), Error: 0.0056  (target was 0.903)
+```
+
+**Problem D — Post-Walk Momentum Drift**
+
+Position continues drifting ~0.01 after key release. The main loop evaluates error based on a position that hasn't settled, then accepts it as "close enough" and breaks. The final position after settling is significantly worse.
+
+Log evidence:
+```
+Step evaluation: pos=0.204, error=0.0053, x_needs=False → break
+Final reported: pos=0.215, error=0.0161 → drifted +0.011
+```
+
+### Root Causes
+
+1. **No rope/ladder detection**: The codebase had zero rope/ladder state detection. When stuck horizontally, Adjust only retried walking — never attempted vertical movement to dismount.
+
+2. **step() contract**: `_flash_jump_step('up')` returns immediately, but Move's caller doesn't check if movement occurred. Counter decrements, direction key stays held.
+
+3. **Velocity model error**: `_DECEL_TIME=0.012s` underestimated actual game deceleration by ~50%. The `_STOP_MARGIN=0.003` was too small to compensate, resulting in predicted stop position being 0.008 short of actual.
+
+4. **Settle timing**: `_wait_for_x_stable()` only ran in the `finally` block after all walks completed. Mid-loop error evaluation used unsettled positions. The post-release pause in `_micro_walk` was only 8ms, too short for momentum to dissipate.
+
+### Solutions
+
+**Fix A — Vertical Dismount on Horizontal Stuck**
+
+When `_MAX_CONSECUTIVE_STUCK` is reached in the Priority 2 handler, instead of immediately breaking, check if Y still needs adjustment. If so, call `_do_vertical_move()` to dismount the rope/ladder and move toward the target Y. Capped at `_MAX_VERTICAL_DISMOUNTS=2` to prevent infinite loops.
+
+```python
+elif walk_result == self._WALK_STUCK:
+    consecutive_stuck += 1
+    if consecutive_stuck >= _MAX_CONSECUTIVE_STUCK:
+        d_y_current = self.target[1] - config.player_pos[1]
+        can_try_vertical = (
+            not y_settled
+            and abs(d_y_current) > max(threshold, self._MIN_Y_MOVEMENT)
+            and vertical_dismount_attempts < _MAX_VERTICAL_DISMOUNTS
+        )
+        if can_try_vertical:
+            vertical_dismount_attempts += 1
+            self._do_vertical_move(d_y_current)  # Dismount rope, move toward target
+            consecutive_stuck = 0
+            direction_reversals = 0
+            last_walk_direction = None
+        else:
+            break  # Genuinely stuck (wall/boundary)
+```
+
+Detection logic: If horizontal movement fails AND Y is not at target → character is likely on a rope/ladder. No need for explicit rope state detection — behavioral inference from zero horizontal movement plus unresolved Y error.
+
+**Fix B — Move Vertical Step No-Op Detection**
+
+Save position before `step()`, compare after. If no movement occurred, don't decrement the counter and immediately release the direction key (preventing rope attachment) then break to the next path node.
+
+```python
+pre_step_pos = config.player_pos
+step(key, point)
+if utils.distance(config.player_pos, pre_step_pos) > 0.001:
+    config.layout.add(*config.player_pos)
+    counter -= 1
+else:
+    self._release_direction()  # Prevent rope attachment from held 'up' key
+    break  # Skip to next path node
+```
+
+**Fix C — Overshoot Compensation**
+
+Tuned velocity predictor constants to match actual game physics:
+
+| Parameter | Before | After | Rationale |
+|-----------|--------|-------|-----------|
+| `_DECEL_TIME` | 0.012 | 0.018 | Accounts for actual deceleration duration |
+| `_STOP_MARGIN` | 0.003 | 0.005 | Additional safety buffer before target |
+| Post-release settle | 0.008s | 0.015s | More time for position update after key release |
+
+Predicted result: final positions within 0.002 of target (inside dead-band at `PIXEL_QUANTUM * 1.5 = 0.0063`).
+
+**Fix D — Per-Walk Momentum Settle**
+
+Added `_wait_for_x_stable(max_checks=4, required_stable=2)` after each successful walk in Priority 2, ensuring position is stable before the next error evaluation. Strengthened the finally block settle to `max_checks=10, required_stable=3`.
+
+### Testing
+
+Enable Debug Adjust in the GUI Logs tab and monitor for:
+
+| What to check | Expected behavior |
+|----------------|-------------------|
+| Stuck on rope | `⚠ Stuck horizontally 2×, on ladder/rope? Trying vertical dismount` → successful Y move |
+| Move step no-op | `step(up) no-op, skipping vertical node` → no counter waste |
+| Walk overshoot | Final errors should be ≤0.003 instead of 0.005+ |
+| Post-walk drift | Final position should match position at break decision |
+
+Log patterns to watch:
+```
+# Good: ladder dismount working
+[Adjust] ⚠ Stuck horizontally 2×, on ladder/rope? Trying vertical dismount 1/2 (d_y=0.0176)
+[Adjust] ✓ Platform Y accepted
+
+# Good: Move skipping vertical no-ops
+[Move] step(up) no-op, skipping vertical node
+
+# Good: overshoot reduced
+[Adjust] ✓ Final: (0.769, 0.183), Error: 0.0020
+
+# Bad: still seeing drift > 0.01 after walks
+[Adjust] ✗ Final: ..., Error: 0.015+  (may need longer settle)
+```
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | **Adjust**: Added `_MAX_VERTICAL_DISMOUNTS`, `vertical_dismount_attempts` tracking. Modified WALK_STUCK handler to attempt vertical dismount before breaking. Added `_wait_for_x_stable()` after each successful walk. Increased finally settle params. **_micro_walk**: Tuned `_DECEL_TIME` (0.012→0.018), `_STOP_MARGIN` (0.003→0.005), post-release settle (0.008→0.015). **Move**: Added position check after vertical `step()`, break on no-op with key release. |
+| `docs/movement-improvements.md` | Added §27 documenting all four fixes |
