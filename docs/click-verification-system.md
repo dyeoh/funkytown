@@ -80,11 +80,15 @@ false positives from cursor movement:
 
 | Interaction | `max_wait` | `clicks` |
 |-------------|-----------|----------|
+| Pet tab select | 2.0s | 1 |
+| Cash tab select | 2.0s | 1 |
 | Pet unequip | 3.0s | 2 (double-click) |
 | Pet equip | 4.0s | 2 (double-click) |
 | Item select | 2.0s | 1 |
 
-> **Scope:** Verified clicks are used **only** for pet equip/unequip slots and item selection in inventory/storage grids. Button clicks (Move to Storage/Inventory) and tab/filter navigation clicks use raw `interception` calls with fixed delays — these are simple UI actions that don't require verification.
+A `_SERVER_DELAY` (1.2s) is added between each pet double-click to let the server process the action before the next one fires. Per-pet success/failure is logged with ⚠ warnings.
+
+> **Scope:** Verified clicks are used for pet/cash tab selection, pet equip/unequip slots, and item selection in inventory/storage grids. Button clicks (Move to Storage/Inventory) and navigation filter clicks use raw `interception` calls with fixed delays.
 
 ### Performance Impact
 
@@ -98,7 +102,7 @@ false positives from cursor movement:
 ### Files Changed
 
 - **`src/common/click_verify.py`** (new) — Core verification module
-- **`src/game/cash_shop.py`** — Replaced pet/item operation clicks with `verified_interception_click()` (tab/filter navigation clicks remain raw `interception` calls)
+- **`src/game/cash_shop.py`** — Replaced pet/item operation clicks AND tab selection clicks (pet tab, cash tab) with `verified_interception_click()`. Tab click failures abort the operation early to prevent clicking wrong positions. Individual pet click failures are logged with ⚠ warnings. Inter-pet `_SERVER_DELAY` added between each pet double-click.
 
 ### Before (fire-and-forget)
 

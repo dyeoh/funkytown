@@ -373,14 +373,20 @@ class CashShop(ScreenInterface):
             operational_press('esc', 1, down_time=0.5)
             return
 
-        # Click the pet tab
+        # Click the pet tab (verified — if this fails, all pet slots miss)
         pet_pos = self._match(PET_UNSELECTED_TEMPLATE, _TH_MENU)
         if not pet_pos.found or pet_pos.position is None:
             operational_press('esc', 1, down_time=0.5)
             return
 
         target = self._to_screen(pet_pos.position)
-        operational_click(target, button='left')
+        if not verified_interception_click(
+            target, clicks=1, max_wait=2.0,
+            label="Pet tab",
+        ):
+            print(f"[{self.name}] Pet tab click failed")
+            operational_press('esc', 1, down_time=0.5)
+            return
         time.sleep(_SERVER_DELAY)
 
         # Double-click pet slots to unequip them (server-sided)
@@ -389,10 +395,13 @@ class CashShop(ScreenInterface):
         for i in range(num_pets):
             x_offset = -205 + (i * 100)
             pet_target = (target[0] + x_offset, target[1] + 95)
-            verified_interception_click(
+            success = verified_interception_click(
                 pet_target, clicks=2, max_wait=3.0,
                 label=f"Unequip pet {i + 1}",
             )
+            if not success:
+                print(f"[{self.name}] ⚠ Pet {i + 1} may not have unequipped")
+            time.sleep(_SERVER_DELAY)
 
         # Close equip menu
         print(f"[{self.name}] Pets unequipped")
@@ -422,7 +431,7 @@ class CashShop(ScreenInterface):
         self._find_and_click(INVENTORY_EXPAND, _TH_MENU, label="Inventory expand")
         time.sleep(_TRANSITION_DELAY)
 
-        # Click Cash tab
+        # Click Cash tab (verified — if this fails, pet grid positions are wrong)
         cash_tab = self._match(INVENTORY_WINDOW_CASH, _TH_MENU)
         if not cash_tab.found or cash_tab.position is None:
             print(f"[{self.name}] Could not find Cash tab in inventory")
@@ -430,7 +439,13 @@ class CashShop(ScreenInterface):
             return
 
         cash_target = self._to_screen(cash_tab.position)
-        operational_click(cash_target, button='left')
+        if not verified_interception_click(
+            cash_target, clicks=1, max_wait=2.0,
+            label="Cash tab",
+        ):
+            print(f"[{self.name}] Cash tab click failed")
+            operational_press('esc', 1, down_time=0.5)
+            return
         time.sleep(_SERVER_DELAY)
 
         # Double-click pets in the inventory grid
@@ -449,10 +464,13 @@ class CashShop(ScreenInterface):
             col = slot_index % grid_width
             x_pos = base_x + (col * col_spacing)
             y_pos = base_y + (row * row_spacing)
-            verified_interception_click(
+            success = verified_interception_click(
                 (x_pos, y_pos), clicks=2, max_wait=4.0,
                 label=f"Equip pet {i + 1}",
             )
+            if not success:
+                print(f"[{self.name}] ⚠ Pet {i + 1} may not have equipped")
+            time.sleep(_SERVER_DELAY)
 
         print(f"[{self.name}] Pets equipped")
         operational_press('esc', 1, down_time=0.5)
