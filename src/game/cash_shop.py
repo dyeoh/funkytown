@@ -527,10 +527,10 @@ class CashShop(ScreenInterface):
         # Click "Move to Cash Storage" button
         # From the screenshot this is approximately at header_x + 125, header_y + 65
         store_button_pos = (target[0] + 125, target[1] + 65)
-        verified_interception_click(
-            store_button_pos, max_wait=4.0,
-            label="Move to Cash Storage",
-        )
+        interception.move_to(store_button_pos[0], store_button_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
         time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 
         print(f"[{self.name}] Items stored in cash storage")
@@ -590,10 +590,10 @@ class CashShop(ScreenInterface):
 
         # Click "Move to Inventory" button
         move_button_pos = (target[0] + 100, target[1] + 65)
-        verified_interception_click(
-            move_button_pos, max_wait=4.0,
-            label="Move to Inventory",
-        )
+        interception.move_to(move_button_pos[0], move_button_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
         time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 
         print(f"[{self.name}] Items retrieved from cash storage")

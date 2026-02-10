@@ -83,9 +83,8 @@ false positives from cursor movement:
 | Pet unequip | 3.0s | 2 (double-click) |
 | Pet equip | 4.0s | 2 (double-click) |
 | Item select | 2.0s | 1 |
-| Move to Storage/Inventory button | 4.0s | 1 |
 
-> **Scope:** Verified clicks are used **only** for pet equip/unequip slots, item selection in inventory/storage grids, and Move to Storage/Inventory buttons. Tab and filter navigation clicks use raw `interception` calls with fixed delays — these are simple UI navigations that don't require verification.
+> **Scope:** Verified clicks are used **only** for pet equip/unequip slots and item selection in inventory/storage grids. Button clicks (Move to Storage/Inventory) and tab/filter navigation clicks use raw `interception` calls with fixed delays — these are simple UI actions that don't require verification.
 
 ### Performance Impact
 
