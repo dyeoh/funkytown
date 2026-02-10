@@ -117,7 +117,7 @@ class WorldMap(WindowInterface):
             return
 
         # Find the bookmark header and click the first bookmark slot
-        result = self._detect_open()
+        result = self._detect()
         if not result.found or result.position is None:
             print("[!] Lost bookmark header. Aborting travel.")
             self.close()

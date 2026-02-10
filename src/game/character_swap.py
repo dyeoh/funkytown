@@ -129,7 +129,7 @@ class CharacterSwap(WindowInterface):
             return
 
         # Find header position to anchor preset slot clicks
-        result = self._detect_open()
+        result = self._detect()
         if not result.found or result.position is None:
             print("[!] Lost character switch header. Aborting swap.")
             return
