@@ -50,18 +50,20 @@ def asset_path(filename: str) -> str:
     return os.path.join(ASSETS_DIR, filename)
 
 
-def load_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def load_template(filename: str, grayscale: bool = True,
+                  quiet: bool = False) -> Optional[np.ndarray]:
     """
     Safely load a template image with error handling.
     
     :param filename: Name of the asset file
     :param grayscale: Whether to load as grayscale (default True)
+    :param quiet: If True, suppress the warning when file is missing
     :return: Loaded template or None if failed
     """
     path = asset_path(filename)
     flag = 0 if grayscale else cv2.IMREAD_COLOR
     template = cv2.imread(path, flag)
-    if template is None:
+    if template is None and not quiet:
         print(f"[!] Warning: Failed to load template: {filename}")
     return template
 

@@ -16,7 +16,7 @@ from src.common import config, utils
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.game import GameInterface, DetectionResult
+from src.common.ui_interfaces import WindowInterface, DetectionResult
 
 
 # ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ _PRESET_SLOT_Y_OFFSET = 100
 _MAX_PRESETS = 4
 
 
-class CharacterSwap(GameInterface):
+class CharacterSwap(WindowInterface):
     """
     Controller for the character swap dialog.
 
@@ -52,10 +52,10 @@ class CharacterSwap(GameInterface):
         super().__init__(name="CharacterSwap")
 
     # ------------------------------------------------------------------
-    # GameInterface implementation
+    # WindowInterface implementation
     # ------------------------------------------------------------------
 
-    def _detect_open(self) -> DetectionResult:
+    def _detect(self) -> DetectionResult:
         """Detect if the character switch dialog is visible."""
         if CHARACTER_SWITCH_HEADER is None:
             return DetectionResult(found=False)
@@ -129,7 +129,7 @@ class CharacterSwap(GameInterface):
             return
 
         # Find header position to anchor preset slot clicks
-        result = self._detect_open()
+        result = self._detect()
         if not result.found or result.position is None:
             print("[!] Lost character switch header. Aborting swap.")
             return
