@@ -27,7 +27,7 @@ from typing import Optional
 
 import numpy as np
 
-from src.common import config, utils
+from src.common import config
 from src.common.timing import timing, adaptive_sleep
 from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
@@ -57,13 +57,11 @@ def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.n
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 START_GAME_BUTTON = _load_login_template('channel_select_start_game.png')
-CHARACTER_SLOT = _load_login_template('channel_select_character_slot.png')
 
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
 _TH_START_GAME = 0.80
-_TH_SLOT = 0.75
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -136,21 +134,25 @@ class CharacterSelect(ScreenInterface):
     # Internal — Character Click
     # ------------------------------------------------------------------
 
+    # First character slot position relative to frame dimensions.
+    # The character select grid is a fixed MapleStory UI layout:
+    #   - 6 characters per row, 2 rows per page
+    #   - First slot (top-left) is at ~12.4% from left, ~43% from top
+    # These values are derived from the 1366×768 character select screen.
+    _FIRST_CHAR_REL_X = 0.124
+    _FIRST_CHAR_REL_Y = 0.43
+
     def _click_first_character(self) -> bool:
         """
-        Find and double-click the first character slot.
+        Double-click the first character slot.
 
-        Uses template matching to find the character slot frame
-        (wooden house), then picks the topmost-leftmost match
-        (first slot on page 1).
+        Uses frame-relative positioning since the character select
+        grid layout is fixed in MapleStory. The first character is
+        always at a consistent relative position in the frame.
 
         Returns:
             True if character was double-clicked.
         """
-        if CHARACTER_SLOT is None:
-            print(f"[{self.name}] Character slot template not loaded")
-            return False
-
         CursorSafety.move_cursor_safe()
         adaptive_sleep(timing.get('frame_stabilize'))
 
@@ -159,42 +161,21 @@ class CharacterSelect(ScreenInterface):
             print(f"[{self.name}] No frame available")
             return False
 
-        matches = utils.multi_match(
-            frame, CHARACTER_SLOT, threshold=_TH_SLOT
-        )
-        if not matches:
-            print(f"[{self.name}] Could not find character slot")
-            return False
+        frame_h, frame_w = frame.shape[:2]
 
-        # Filter out false positives from the right info panel.
-        # The character grid occupies the left ~82% of the frame;
-        # the right panel (char info + START GAME) starts after that.
-        frame_w = frame.shape[1]
-        grid_matches = [m for m in matches if m[0] < frame_w * 0.82]
-
-        print(f"[{self.name}] Found {len(matches)} raw match(es), "
-              f"{len(grid_matches)} in character grid area")
-        print(f"[{self.name}] All matches: "
-              f"{[(round(m[0]),round(m[1])) for m in matches]}")
-
-        if not grid_matches:
-            print(f"[{self.name}] No matches in character grid area")
-            return False
-
-        # Pick the topmost match (smallest y), then leftmost if tied.
-        # The first character is always on the top row, leftmost position.
-        best = min(grid_matches, key=lambda p: (p[1], p[0]))
-        print(f"[{self.name}] Targeting first slot at frame="
-              f"({round(best[0])},{round(best[1])})")
+        # First character position in frame coordinates
+        char_x = round(frame_w * self._FIRST_CHAR_REL_X)
+        char_y = round(frame_h * self._FIRST_CHAR_REL_Y)
 
         # Convert to screen coordinates
         window = config.capture.window
         target = (
-            round(best[0] + window['left']),
-            round(best[1] + window['top'])
+            char_x + window['left'],
+            char_y + window['top']
         )
 
-        print(f"[{self.name}] Double-clicking character at {target}")
+        print(f"[{self.name}] First character at frame=({char_x},{char_y}), "
+              f"click target={target}")
         operational_click(target, button='left', clicks=2)
         adaptive_sleep(_DOUBLE_CLICK_SETTLE)
 
