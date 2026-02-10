@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "funkytown"
-version = "1.13.3"
+version = "1.13.4"
 authors = [
   { name="Darren Yeoh", email="cheanglengg@gmail.com" },
 ]

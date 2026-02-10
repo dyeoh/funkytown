@@ -175,11 +175,12 @@ class Notifier(Configurable):
                         if len(world_map_icon) > 0:
                             print("World map detected, attempting to travel back to bookmark...")
                             self.mixer.stop()
+                            config.state_manager.set_state(BotState.IDLE)
                             time.sleep(2)
                             config.listener.enabled = True
                             world_map.travel_to_bookmark()
                             time.sleep(1.5)
-                            Listener.toggle_enabled()
+                            config.state_manager.set_state(BotState.ENABLED)
                         else:
                             self._alert('siren')
 
@@ -266,12 +267,21 @@ class Notifier(Configurable):
                 # if auto cc enabled
                 if auto_cc:
                     if others:
-                        config.state_manager.set_state(BotState.IDLE)
+                        config.state_manager.set_state(BotState.CHANGING_CHANNELS)
                         print('attempting auto cc')
+                        release_all_keys()
                         time.sleep(1)
-                        press(config.bot.config["Change Channel"], 1, down_time = 0.4)
+                        press(config.bot.config["Change Channel"], 1, down_time=0.4)
                         press('right', 1, down_time=0.2)
-                        press('enter', 1, down_time= 0.4)
+                        press('enter', 1, down_time=0.4)
+                        # Wait for channel change black screen to clear
+                        if not wait_black_screen(timeout=15):
+                            print('[!] Auto CC black screen timed out')
+                            self._alert('siren', message='Auto CC failed')
+                            continue
+                        print('Auto CC complete, resuming bot')
+                        time.sleep(1)
+                        config.state_manager.set_state(BotState.ENABLED)
                 else:
                     if others != prev_others:
                         if others > prev_others:
