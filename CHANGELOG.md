@@ -1,3 +1,15 @@
+## 1.15.0 (2026-02-10)
+
+### Feat
+
+- **click-verify**: add ROI pixel-change click verification for pets/storage\n\nAdded src/common/click_verify.py with cursor-excluded MAD + 2-frame\ndebounce to verify clicks caused visual change. Replaced all\nfire-and-forget interception grid clicks in cash_shop.py with\nverified_interception_click() that retries up to 3 times on failure.\n\nCovers: pet equip/unequip, cash storage store/retrieve, tab clicks.\nExits early on success (faster than fixed delays), retries on failure.\n\nRelated-to: docs/click-verification-system.md"
+
+### Fix
+
+- **click-verify**: crop ROI immediately, release full frame reference\n\nCopy the small ROI from the before-frame immediately on entry and\ndel the full frame reference. Ensures only the 80x80 area around\nthe click position is held during the polling loop, not the entire\ngame window frame."
+- **click-verify**: track cursor position in before/after comparison\n\nCapture before-frame BEFORE moving cursor (not after click).\nRecord prior cursor position via GetCursorPos and mask both\nold and new cursor positions in ROI comparison to prevent\nfalse positives from cursor arrival/departure.\nRe-move cursor on retries to handle drift."
+- **adjust**: layout-guided rope search walk for dead zone regions\n\nWhen Rope Connect fails repeatedly at an X position (no upper platform\nabove), Adjust now searches the layout graph for known nodes at the\ntarget Y level and walks to the nearest valid rope position. Falls\nback to walking 0.12 toward map center if no layout data exists.\n\nFixes Len failing to rope up on royallib2 left side where the upper\nplatform doesn't extend to X≈0.10-0.20. Previously burned all 8\nAdjust steps (19.8s) on futile rope retries.\n\nNew state: rope_search_walks (max 1), rope_search_pending (suppresses\nP2 X-correction after search walk so P3 can retry rope from new\nposition). Uses _find_rope_search_x() with layout.search() API.\n\nAlso updated AGENTS.md workflow Step 3 with combination evaluation\n(compare A+B combined solutions using comparison tables) and added\nAccuracy to evaluation criteria.\n\nRelated-to: movement-improvements.md §29
+
 ## 1.14.2 (2026-02-10)
 
 ### Fix
