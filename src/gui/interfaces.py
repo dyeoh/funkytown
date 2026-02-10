@@ -142,11 +142,7 @@ class ScrollableFrame(Frame):
         self.canvas.bind('<Enter>', self._bind_mousewheel)
         self.canvas.bind('<Leave>', self._unbind_mousewheel)
         
-        # Fix focus for widgets inside Canvas.create_window().
-        # On some Windows/tkinter configurations, widgets embedded in a
-        # Canvas window don't receive focus on click. This binding on
-        # the canvas ensures the actual clicked widget always gets focus.
-        self.canvas.bind('<Button-1>', self._focus_widget_under_click)
+
     
     def _on_interior_configure(self, event):
         """Update scroll region when interior frame size changes."""
@@ -156,27 +152,6 @@ class ScrollableFrame(Frame):
         """Resize interior frame width to match canvas."""
         self.canvas.itemconfig(self.interior_id, width=event.width)
     
-    def _focus_widget_under_click(self, event):
-        """Forward focus to the widget under the mouse click.
-        
-        On some Windows/tkinter configurations, widgets embedded inside
-        a Canvas via create_window() don't receive focus on click.
-        This identifies the actual widget under the cursor and gives
-        it focus, so Entry fields, Checkbuttons, etc. become interactive.
-        """
-        widget = event.widget.winfo_containing(event.x_root, event.y_root)
-        print(f"[ScrollableFrame] Click at ({event.x_root}, {event.y_root})")
-        print(f"[ScrollableFrame]   event.widget = {event.widget.__class__.__name__} ({event.widget})")
-        print(f"[ScrollableFrame]   widget_under = {widget.__class__.__name__ if widget else None} ({widget})")
-        print(f"[ScrollableFrame]   is_canvas = {widget is self.canvas}")
-        if widget is not None and widget is not self.canvas:
-            try:
-                widget.focus_set()
-                print(f"[ScrollableFrame]   -> focus_set() OK on {widget.__class__.__name__}")
-            except Exception as e:
-                print(f"[ScrollableFrame]   -> focus_set() FAILED: {e}")
-        else:
-            print(f"[ScrollableFrame]   -> skipped focus (widget is None or canvas)")
     
     def _bind_mousewheel(self, event):
         """Bind mouse wheel when cursor enters the scrollable area."""
