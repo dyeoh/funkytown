@@ -43,6 +43,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 26. [Move Continuous Walk (Stutter Fix)](#26-move-continuous-walk-stutter-fix)
 27. [Ladder/Rope Stuck Detection & Movement Accuracy](#27-ladderrope-stuck-detection--movement-accuracy)
 28. [Rope Position-Dependent Failure Recovery](#28-rope-position-dependent-failure-recovery)
+29. [Layout-Guided Rope Search Walk](#29-layout-guided-rope-search-walk)
 
 ---
 
@@ -2396,3 +2397,123 @@ Step 3: X=0.777, d_x=0.018, x_needs=True
 |------|--------|
 | `src/routine/components.py` | Added `consecutive_rope_failures` and `_MAX_ROPE_RETRIES` tracking. Modified Priority 2 condition to yield to Priority 3 when rope recently failed with small X displacement. Track Y change before/after rope in Priority 3 to detect failures. Reset counter on intentional X walks. |
 | `docs/movement-improvements.md` | Added §28 documenting rope failure recovery |
+
+---
+
+## 29. Layout-Guided Rope Search Walk
+
+### Problem
+
+On maps where the upper platform doesn't extend across the full width of the lower platform (e.g., `royallib2` left side), Rope Connect fails at ALL X positions in a region — not just at the edge. The §28 displacement-based retry assumes the rope animation displaces X to a nearby valid position, but when the entire X range is a "dead zone" (e.g., X≈0.10–0.20 on `royallib2` 2nd platform), all 3 retries fail at nearby X values, then P2 walks back to target X (also in the dead zone), and the cycle repeats until all 8 steps are exhausted.
+
+Log evidence (Lynn on `royallib2loot`, target (0.181, 0.139) from (0.163, 0.229)):
+```
+  Step 2: Move ↑: 0.2289 → 0.2289
+  ⚠ Rope failed at X=0.199 (Y unchanged), will retry from displaced position (1/3)
+  Step 3: Move ↑: 0.2289 → 0.2289  ← retry from displaced X, still fails
+  Step 4: Move ↑: 0.2289 → 0.2289  ← 3/3, retries exhausted
+  Step 5: Walk left: 0.1988 → 0.1867  ← P2 walks back to dead zone
+  Step 6: Move ↑: 0.2289 → 0.2289  ← rope fails again from dead zone
+  Step 7-8: more failures
+[Adjust] ✗ Final: (0.163, 0.229), Error: 0.0917, Steps: 8/8  ← 19.8s wasted
+```
+
+Second failure case: from (0.133, 0.229) to (0.120, 0.139), rope connected but sent the character DOWN to Y=0.343 (wrong direction), then all subsequent rope attempts from Y=0.343 failed. 16.0s wasted.
+
+**Move's contribution:** For flash jump classes, `step('up')` is a no-op (returns immediately). Move's `step(up)` threshold is `move_tolerance / √2 ≈ 0.0495`, which is larger than the horizontal deltas in the vertical path nodes (d_x≈0.018–0.030). So Move skips the horizontal component, tries vertical (no-op), and breaks — leaving the character at an X where rope doesn't work.
+
+### Root Cause
+
+§28's `consecutive_rope_failures` mechanism handles the case where rope displacement moves X to a valid position. But when the ENTIRE X region has no upper platform, the displacement retries all fail, P2 resets `consecutive_rope_failures` to 0 by walking X, and the destructive P2→P3 cycle repeats:
+
+```
+P3: rope fail → crf=1 → P2 suppressed → P3: rope fail → crf=2 → P2 suppressed
+→ P3: rope fail → crf=3 → P2 NOT suppressed → P2: walk back to dead zone → crf=0
+→ P3: rope fail → crf=1 → (repeat until counter=0)
+```
+
+The system lacks a wider search strategy — after exhausting local retries, it has no way to find a fundamentally different X position where rope works.
+
+### Solutions Evaluated
+
+| Criterion | A: Layout Search | B: Progressive Blind | C: Path Hints | D: A+B Combined |
+|---|---|---|---|---|
+| Input Lag | None | Low | None | None |
+| Frame Impact | None | None | None | None |
+| CPU/Memory | Minimal (1 search) | Minimal | Minimal | Minimal |
+| Accuracy | High | Medium | Highest | Highest |
+| Reliability | High | Medium | High | Highest |
+| Invasiveness | Low | Low | Medium | Low |
+
+**A: Layout-Aware Search** — Search layout for nodes at target Y, walk to closest known-good position.
+**B: Progressive Blind** — Walk fixed increments toward center, guessing where rope might work.
+**C: Pass Path Hints** — Move tells Adjust where rope should work from its path nodes (requires interface change).
+**D: Combined A+B** — Layout search first, center fallback if no data. Most robust with least interface changes.
+
+**Chosen: D** — Highest accuracy/reliability, self-contained within Adjust, no interface changes. Layout data is always available on established maps. Center fallback handles new/sparse layouts.
+
+### Solution
+
+After `consecutive_rope_failures >= _MAX_ROPE_RETRIES` (3 failures in the same region), instead of allowing P2 to walk back:
+
+1. **Search layout** for nodes at target Y ±0.03 across full X range (0.0–1.0)
+2. **Find closest node** at least 0.05 away from current X (escape the dead zone)
+3. **Walk there** using `_micro_walk` and set `rope_search_pending = True` to suppress P2
+4. **Retry rope** from the new position on the next iteration
+5. If no layout nodes exist, **fallback** to walking 0.12 toward map center (X=0.5)
+
+New state: `rope_search_walks` (max 1) prevents infinite searching. `rope_search_pending` suppresses P2 until rope succeeds.
+
+```python
+# New class constants
+_MAX_ROPE_SEARCH_WALKS = 1
+_ROPE_SEARCH_Y_TOLERANCE = 0.03
+_ROPE_SEARCH_MIN_DISPLACEMENT = 0.05
+
+# New method
+def _find_rope_search_x(self):
+    """Find X where rope might work using layout data."""
+    nodes = config.layout.search(0.0, 1.0,
+        target_y - self._ROPE_SEARCH_Y_TOLERANCE,
+        target_y + self._ROPE_SEARCH_Y_TOLERANCE)
+    # Pick closest node >=0.05 away from current X
+    # Fallback: walk 0.12 toward X=0.5
+
+# In P3, after crf >= 3:
+if rope_search_walks < _MAX_ROPE_SEARCH_WALKS:
+    search_x = self._find_rope_search_x()
+    self._micro_walk(direction, search_x)
+    rope_search_pending = True
+    consecutive_rope_failures = 0
+    continue
+
+# In P2, suppress when search pending:
+elif x_needs_adjust and not rope_search_pending and not (...):
+```
+
+### Expected Behavior With Fix
+
+Assuming layout has nodes at Y≈0.139 around X≈0.5:
+```
+Step 2: rope fail at X≈0.199 → crf=1 (P2 suppressed by §28)
+Step 3: rope fail at X≈0.199 → crf=2 (P2 suppressed)
+Step 4: rope fail at X≈0.199 → crf=3 → SEARCH WALK
+  → Layout search found 3 candidates at target Y≈0.139, closest: X=0.422
+  ⊘ Walk right to X=0.422
+  rope_search_pending=True, crf=0
+Step 5: P2 suppressed (pending), P3 fires
+  Move ↑: 0.2289 → 0.1390  ← rope works from X=0.422!
+  ✓ Platform Y accepted
+  rope_search_pending=False
+Step 6: P2 fires, walk left from X=0.422 to X=0.181 on upper platform
+[Adjust] ✓ Final: (0.181, 0.139)
+```
+
+Step budget: 6 steps (vs. 8 wasted previously). 2 remaining for fine-tuning.
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added `_MAX_ROPE_SEARCH_WALKS`, `_ROPE_SEARCH_Y_TOLERANCE`, `_ROPE_SEARCH_MIN_DISPLACEMENT` constants. Added `_find_rope_search_x()` method. Added `rope_search_walks`/`rope_search_pending` state in `main()`. Modified P2 to suppress during pending search. Modified P3 to trigger search walk after exhausting retries. |
+| `docs/movement-improvements.md` | Added §29 documenting layout-guided rope search walk |

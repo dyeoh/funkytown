@@ -919,6 +919,53 @@ class Adjust(Command):
     # Post-vertical stabilisation: outlast rope-disconnect float phase
     _POST_VERTICAL_MAX_CHECKS = 15
     _POST_VERTICAL_THRESHOLD = 0.002
+    _MAX_ROPE_SEARCH_WALKS = 1  # Max layout-guided walks to find valid rope position
+    _ROPE_SEARCH_Y_TOLERANCE = 0.03  # Y range for layout node search at target platform
+    _ROPE_SEARCH_MIN_DISPLACEMENT = 0.05  # Min X distance to escape dead zone
+
+    def _find_rope_search_x(self):
+        """
+        Find an X position where rope is likely to work, outside the current
+        failed region. Uses layout graph data when available, falls back to
+        walking toward map center.
+        
+        Strategy:
+        1. Search layout for nodes at target Y (±0.03) — these are positions
+           the player has successfully been at on the target platform.
+        2. Pick the closest node that's at least 0.05 away from current X
+           (to escape the dead zone where rope doesn't work).
+        3. Fallback: walk 0.12 toward map center (X=0.5).
+        
+        Returns:
+            Target X for the search walk, or None if search isn't possible.
+        """
+        target_y = self.target[1]
+        current_x = config.player_pos[0]
+        
+        # Search layout for nodes near target Y level
+        try:
+            nodes = config.layout.search(0.0, 1.0,
+                                         target_y - self._ROPE_SEARCH_Y_TOLERANCE,
+                                         target_y + self._ROPE_SEARCH_Y_TOLERANCE)
+            if nodes:
+                # Find nodes at a meaningfully different X (>=0.05 away)
+                candidates = [(abs(n.x - current_x), n.x) for n in nodes
+                              if abs(n.x - current_x) >= self._ROPE_SEARCH_MIN_DISPLACEMENT]
+                if candidates:
+                    best_x = min(candidates)[1]
+                    self._log(f"  → Layout search found {len(candidates)} candidate(s) "
+                              f"at target Y≈{target_y:.3f}, closest: X={best_x:.3f}")
+                    return best_x
+        except Exception:
+            self._log("  → Layout search unavailable")
+        
+        # Fallback: walk 0.12 toward map center
+        if current_x < 0.5:
+            fallback_x = min(current_x + 0.12, 0.85)
+        else:
+            fallback_x = max(current_x - 0.12, 0.15)
+        self._log(f"  → No layout nodes found, fallback walk toward center: X={fallback_x:.3f}")
+        return fallback_x
 
     def _do_vertical_move(self, d_y):
         """
@@ -1243,6 +1290,11 @@ class Adjust(Command):
         consecutive_rope_failures = 0
         _MAX_ROPE_RETRIES = 3  # Max retries from displaced positions before X-correction resumes
         
+        # Rope search: after exhausting local retries, walk to a wider position
+        # where the layout shows valid platform nodes at target Y.
+        rope_search_walks = 0
+        rope_search_pending = False  # Suppress P2 after search walk until rope succeeds or retries exhaust
+        
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
                 d_x = self.target[0] - config.player_pos[0]
@@ -1333,7 +1385,7 @@ class Adjust(Command):
                 # X-correction for up to _MAX_ROPE_RETRIES iterations so Priority 3
                 # can retry rope from the displaced position instead of walking back
                 # to where rope already failed.
-                elif x_needs_adjust and not (
+                elif x_needs_adjust and not rope_search_pending and not (
                     0 < consecutive_rope_failures < _MAX_ROPE_RETRIES
                     and not y_settled
                     and abs(d_y) > self._MIN_Y_MOVEMENT
@@ -1422,8 +1474,23 @@ class Adjust(Command):
                         consecutive_rope_failures += 1
                         self._log(f"  ⚠ Rope failed at X={config.player_pos[0]:.3f} (Y unchanged), "
                                   f"will retry from displaced position ({consecutive_rope_failures}/{_MAX_ROPE_RETRIES})")
+                        
+                        # Search wider for a valid rope position using layout data
+                        if consecutive_rope_failures >= _MAX_ROPE_RETRIES and rope_search_walks < self._MAX_ROPE_SEARCH_WALKS:
+                            search_x = self._find_rope_search_x()
+                            if search_x is not None and abs(search_x - config.player_pos[0]) > settings.adjust_tolerance:
+                                walk_dir = 'left' if search_x < config.player_pos[0] else 'right'
+                                self._log(f"  ⊘ Rope failed {_MAX_ROPE_RETRIES}× in region X≈{config.player_pos[0]:.3f}, "
+                                          f"searching wider → walk {walk_dir} to X={search_x:.3f}")
+                                self._micro_walk(walk_dir, search_x)
+                                counter -= 1
+                                rope_search_walks += 1
+                                rope_search_pending = True
+                            consecutive_rope_failures = 0
+                            continue
                     else:
                         consecutive_rope_failures = 0  # Reset on any Y movement
+                        rope_search_pending = False  # Rope worked from this position
                     
                     if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                         self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
