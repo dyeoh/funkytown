@@ -57,6 +57,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.username_entry)
+        self.username_entry.bind('<Button-1>', lambda e: print(f"[Security] Username Entry clicked, state={e.widget['state']}, focus={e.widget.focus_get()}"), add='+')
         self.username_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # ----- Username Saved in Game -----
@@ -93,6 +94,7 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.password_entry)
+        self.password_entry.bind('<Button-1>', lambda e: print(f"[Security] Password Entry clicked, state={e.widget['state']}, focus={e.widget.focus_get()}"), add='+')
         self.password_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle password visibility

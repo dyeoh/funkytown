@@ -165,8 +165,18 @@ class ScrollableFrame(Frame):
         it focus, so Entry fields, Checkbuttons, etc. become interactive.
         """
         widget = event.widget.winfo_containing(event.x_root, event.y_root)
+        print(f"[ScrollableFrame] Click at ({event.x_root}, {event.y_root})")
+        print(f"[ScrollableFrame]   event.widget = {event.widget.__class__.__name__} ({event.widget})")
+        print(f"[ScrollableFrame]   widget_under = {widget.__class__.__name__ if widget else None} ({widget})")
+        print(f"[ScrollableFrame]   is_canvas = {widget is self.canvas}")
         if widget is not None and widget is not self.canvas:
-            widget.focus_set()
+            try:
+                widget.focus_set()
+                print(f"[ScrollableFrame]   -> focus_set() OK on {widget.__class__.__name__}")
+            except Exception as e:
+                print(f"[ScrollableFrame]   -> focus_set() FAILED: {e}")
+        else:
+            print(f"[ScrollableFrame]   -> skipped focus (widget is None or canvas)")
     
     def _bind_mousewheel(self, event):
         """Bind mouse wheel when cursor enters the scrollable area."""
