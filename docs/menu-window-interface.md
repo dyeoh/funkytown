@@ -251,16 +251,22 @@ cash_shop.retrieve_pets()
 ### GamePin
 
 **File:** `src/game/game_pin.py`  
+**Keyboard:** `src/common/pin_keyboard.py`  
+**Assets:** `assets/pin/`  
 **Singleton:** `game_pin`  
-**Valid States:** `{BotState.IDLE}`
+**Valid States:** `{BotState.IDLE, BotState.LOGIN_CHARACTER_SELECT}`
 
-Handles 2nd password (PIN) entry dialogs. Replaces old `src/modules/enter_pin.py`.
+Handles 2nd password (PIN) entry dialogs. The keyboard logic (key finding,
+clicking, CASE toggling, verification) lives in the shared `PinKeyboard`
+class so it works across both login and in-game contexts. The only
+difference between contexts is the CASE toggle button visual — both
+variants are loaded and tried automatically.
 
 **Features:**
 - Full keyboard support (digits 0-9, letters a-z/A-Z)
+- Multi-variant CASE toggle (login vs in-game buttons)
 - Same-key click optimization (caches last click position)
 - Pixel-diff verification (confirms keystroke registered)
-- Case state tracking (toggles only when needed)
 - Bounded retries and timeouts
 
 ```python
@@ -271,7 +277,7 @@ game_pin.enter_pin(pin='mypin')     # Explicit PIN
 game_pin.wait_for_dialog(timeout=10)
 ```
 
-**Consumers:** CharacterSwap, Storage
+**Consumers:** LoginFlow, CharacterSwap, Storage
 
 ---
 

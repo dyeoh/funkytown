@@ -12,8 +12,10 @@ templates, and failure modes.
 Architecture:
     - LoginScreen (ScreenInterface) — credentials, MFA, popup dismissal
     - ChannelSelector (ScreenInterface) — world + channel selection
-    - CharacterSelect (ScreenInterface) — character slot selection (TODO)
-    - LoginPin (WindowInterface) — PIN popup over character select (TODO)
+    - CharacterSelect (ScreenInterface) — character slot selection
+    - GamePin (WindowInterface) — reusable PIN dialog (src/game/game_pin.py)
+      Uses shared PinKeyboard (src/common/pin_keyboard.py) for on-screen
+      keyboard entry across login and in-game contexts
     - LoginFlow — orchestrator chaining all steps
 
 Usage:

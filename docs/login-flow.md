@@ -248,7 +248,6 @@ src/
 │   ├── login_screen.py      # Login screen detection & interaction
 │   ├── channel_selector.py  # Channel/world selection
 │   ├── character_select.py  # Character selection at login
-│   ├── login_pin.py         # PIN entry at login (if UI differs from in-game)
 │   └── login_flow.py        # Orchestrates full login sequence
 │
 ├── game/                    # EXISTING: In-game management (10 controllers)
@@ -267,13 +266,17 @@ src/
 └── ...
 
 assets/
-└── login/                   # NEW: All login-related templates
+├── pin/                     # Shared PIN keyboard templates (login + in-game)
+│   ├── header.png           # Password dialog header
+│   ├── key_case_game.png    # CASE toggle (in-game variant)
+│   ├── key_case_login.png   # CASE toggle (login variant)
+│   ├── key_0..9.png         # Digit key templates
+│   ├── key_a..z.png         # Lowercase letter templates
+│   ├── key_a..z_upper.png   # Uppercase letter templates
+│   └── key_backspace.png    # Backspace key
+└── login/                   # Login-specific templates
     ├── login_header.png
     ├── login_button.png
-    ├── channel_header.png
-    ├── channel_slot.png
-    ├── character_select_header.png
-    ├── char_slot_1.png
     └── ...
 ```
 
@@ -292,7 +295,7 @@ assets/
               │      a. World selection (on screen)   │
               │      b. Channel popup (after world)   │
               │   3. CharacterSelect                  │
-              │   4. LoginPin (popup if enabled)      │
+              │   4. GamePin (shared PIN keyboard)    │
               └──────────────────────────────────────┘
 ```
 
