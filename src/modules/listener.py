@@ -205,6 +205,34 @@ class Listener(Configurable):
             winsound.Beep(784, 200)     # G5
             winsound.Beep(988, 200)     # B5
             winsound.Beep(1175, 200)    # D6
+
+            # Wait for character to load into game, then auto-start
+            Listener._post_login_start()
         else:
             print('\n[!] Login flow failed')
             winsound.Beep(392, 500)     # G4 (low tone for failure)
+
+    @staticmethod
+    def _post_login_start(timeout: float = 30.0, poll: float = 1.0):
+        """Wait for character to load in-game and auto-start the routine.
+
+        Polls for the town menu expand icon (indicates the character is
+        in a town and the game has fully loaded). Once detected, enables
+        the bot via toggle_enabled (equivalent to pressing F5/F10).
+        """
+        from src.game.town_menu import town_menu
+
+        print('[~] Waiting for game to load (town menu check)...')
+
+        start = time.time()
+        while time.time() - start < timeout:
+            if town_menu.is_in_town():
+                print('[~] Character is in town, auto-starting routine...')
+                time.sleep(1.5)  # Brief settle before enabling
+                Listener.toggle_enabled()
+                return
+
+            time.sleep(poll)
+
+        print('[!] Town menu not detected within timeout, '
+              'start manually with F10')
