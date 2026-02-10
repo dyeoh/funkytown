@@ -190,6 +190,13 @@ class LoginFlow:
                 config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
                 state = config.state_manager.state
 
+        elif phase == 'character_select':
+            # Already at character select — skip channel selection
+            print(f"[{self.name}] Already at character select screen")
+            if state in (BotState.LOGIN, BotState.LOGIN_CHANNEL_SELECT):
+                config.state_manager.set_state(BotState.LOGIN_CHARACTER_SELECT)
+                state = config.state_manager.state
+
         elif phase == 'unknown':
             # Detection race or transitioning — cannot determine screen
             print(f"[{self.name}] Screen state unknown (not login, "
@@ -202,7 +209,7 @@ class LoginFlow:
                 return False
             state = config.state_manager.state
 
-        # Step 3: Character select + PIN (not yet implemented)
+        # Step 3: Character select + PIN
         if state == BotState.LOGIN_CHARACTER_SELECT:
             if not self._step_character_select():
                 return False
@@ -311,7 +318,12 @@ class LoginFlow:
         if channel_selector.is_active(use_cache=False):
             return 'post_login'
 
-        # 7. Nothing matched — detection race or transitioning screen
+        # 7. Character select screen?
+        from src.login.character_select import character_select
+        if character_select.is_active(use_cache=False):
+            return 'character_select'
+
+        # 8. Nothing matched — detection race or transitioning screen
         #    Return 'unknown' to avoid incorrectly advancing state
         return 'unknown'
 
@@ -372,23 +384,46 @@ class LoginFlow:
         """
         Step 3: Handle character selection and optional PIN.
 
-        Not yet implemented — logs a message and returns True to allow
-        manual completion or future automation.
+        Double-clicks the first character slot, then waits for the
+        PIN dialog. If PIN appears, enters it via GamePin. If the
+        game loads directly (no PIN), proceeds.
         """
-        print(f"[{self.name}] Step 3: Character select (not yet implemented)")
-        print(f"[{self.name}] Please select character manually, "
-              "then the bot will continue when it reaches IDLE state")
+        from src.login.character_select import character_select
+        from src.game.game_pin import game_pin
 
-        # Future: from src.login.character_select import character_select
-        #         if not character_select.select(slot):
-        #             return False
-        #         from src.login.login_pin import login_pin
-        #         return login_pin.handle_pin(pin)
+        print(f"[{self.name}] Step 3: Character select")
 
-        return self._wait_for_state_advance(
-            BotState.LOGIN_CHARACTER_SELECT,
-            timeout=_STEP_TIMEOUT * 10
-        )
+        if not character_select.is_active(use_cache=False):
+            print(f"[{self.name}] Character select screen not visible, "
+                  "waiting...")
+            if not character_select.wait_for_screen(timeout=_STEP_TIMEOUT):
+                print(f"[{self.name}] Character select screen did not appear")
+                return False
+
+        if not character_select.select_and_enter():
+            print(f"[{self.name}] Character selection failed")
+            return False
+
+        # Wait for PIN dialog or game load
+        result = character_select.wait_for_pin_or_game(timeout=_STEP_TIMEOUT)
+
+        if result == 'pin':
+            print(f"[{self.name}] Entering PIN...")
+            if not game_pin.enter_pin():
+                print(f"[{self.name}] PIN entry failed")
+                return False
+            print(f"[{self.name}] PIN entered, waiting for game to load...")
+            adaptive_sleep(_POST_LOGIN_SETTLE)
+
+        elif result == 'game':
+            print(f"[{self.name}] Game loading directly (no PIN required)")
+            adaptive_sleep(_POST_LOGIN_SETTLE)
+
+        elif result == 'timeout':
+            print(f"[{self.name}] Character select did not advance")
+            return False
+
+        return True
 
     # ------------------------------------------------------------------
     # Internal Helpers

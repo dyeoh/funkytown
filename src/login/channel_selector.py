@@ -310,7 +310,7 @@ class ChannelSelector(ScreenInterface):
               f"{round(header_pos[1])}), "
               f"cell_offset=({cell_x},{cell_y}), "
               f"click target={target}")
-        operational_click(target, button='left')
+        operational_click(target, button='left', clicks=2)
         adaptive_sleep(_CHANNEL_CLICK_SETTLE)
 
         print(f"[{self.name}] ✓ Selected CH.{channel_num}")

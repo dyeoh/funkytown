@@ -27,7 +27,7 @@ This document describes the architecture for the login flow controller system th
     - [LoginOtp](#loginotp)
     - [ChannelSelector](#channelselector)
     - [CharacterSelect](#characterselect)
-    - [LoginPin](#loginpin)
+    - [LoginPin (Reusing GamePin)](#loginpin-reusing-gamepin)
     - [LoginFlow Orchestrator](#loginflow-orchestrator)
   - [Assets \& Templates](#assets--templates)
     - [Required Templates](#required-templates)
@@ -560,66 +560,43 @@ class ChannelSelector(ScreenInterface):
 
 Handles character selection at login (different from in-game `CharacterSwap` which is a `WindowInterface`).
 
-**Templates Required:**
-- `character_select_header.png` — Character select screen header
-- `char_slot_*.png` — Character slot templates (or use offset from header)
-- `enter_game_button.png` — Enter Game / OK button
+**Strategy:**
+- Detect the "START GAME" button as the screen anchor
+- Find the character slot template (wooden house frame) to locate the first character
+- Double-click the first character slot to enter game
+- Wait for PIN dialog (reuses `GamePin` with expanded `VALID_STATES`)
+
+**Templates:**
+- `channel_select_start_game.png` (154×44) — "START GAME" button for screen detection
+- `channel_select_character_slot.png` (111×25) — Character slot frame (wooden house)
 
 **Key Methods:**
 ```python
 class CharacterSelect(ScreenInterface):
     def _detect(self) -> DetectionResult:
-        """Detect if character select screen is visible."""
-    
-    def select_character(self, slot_num: int) -> bool:
-        """Click on a specific character slot."""
-    
-    def enter_game(self) -> bool:
-        """Click Enter Game button."""
-    
-    def select_and_enter(self, slot_num: int) -> bool:
-        """Full sequence: select character + enter game."""
+        """Detect the START GAME button."""
+
+    def select_and_enter(self) -> bool:
+        """Double-click first character slot to enter game."""
+
+    def _click_first_character(self) -> bool:
+        """Find topmost-leftmost slot via template match, double-click it."""
+
+    def wait_for_pin_or_game(self, timeout) -> str:
+        """Wait for PIN dialog or game load. Returns 'pin', 'game', or 'timeout'."""
 ```
 
 ---
 
-### LoginPin
+### LoginPin (Reusing GamePin)
 
-**File:** `src/login/login_pin.py`  
-**Singleton:** `login_pin`  
-**Base Class:** `WindowInterface`  
-**Valid States:** `{BotState.LOGIN_CHARACTER_SELECT}`
+The login PIN dialog is **identical** to the in-game PIN dialog. Instead of creating a separate controller, `GamePin.VALID_STATES` was expanded to include `LOGIN_CHARACTER_SELECT`:
 
-Handles PIN entry popup that appears during character selection. This is a popup window that overlays the character select screen, not a separate screen state.
-
-**Behavior:**
-- Appears as a popup over character select screen after selecting a character
-- Similar to in-game `GamePin` but may have different UI/templates
-- Must be handled before game world loads
-- Non-blocking: Only appears if PIN is enabled on account
-
-**Note:** If login PIN UI is **identical** to in-game PIN, can reuse `GamePin` by expanding its `VALID_STATES` to include `LOGIN_CHARACTER_SELECT`.
-
-**Templates Required:**
-- `login_pin_header.png` — PIN dialog header (if different from in-game)
-- `login_key_*.png` — Key templates (if different from in-game)
-
-**Implementation Strategy:**
-- If login PIN UI is **identical** to in-game PIN: Expand `GamePin.VALID_STATES` to include `LOGIN_CHARACTER_SELECT`
-- If login PIN UI is **different**: Create separate `LoginPin` controller (extends `WindowInterface`)
-
-**Key Methods:**
 ```python
-class LoginPin(WindowInterface):
-    def _detect(self) -> DetectionResult:
-        """Detect if login PIN popup is visible over character select."""
-    
-    def enter_pin(self, pin: str = None) -> bool:
-        """Enter PIN into the dialog."""
-    
-    def wait_for_dialog(self, timeout: float) -> bool:
-        """Wait for PIN dialog to appear."""
+VALID_STATES = frozenset({BotState.IDLE, BotState.LOGIN_CHARACTER_SELECT})
 ```
+
+This allows `GamePin.enter_pin()` to work during both login and in-game character swap. The login flow calls it directly after character selection.
 
 ---
 
@@ -728,12 +705,12 @@ class LoginFlow:
 | `BotState` updates | ✅ DONE | Added LOGIN_CHANNEL_SELECT, LOGIN_CHARACTER_SELECT |
 | `src/login/login_screen.py` | ✅ DONE | Extends `ScreenInterface` |
 | `src/login/login_otp.py` | ✅ DONE | Extends `WindowInterface`, OTP popup handler |
-| `src/login/channel_selector.py` | ⬜ TODO | Extends `ScreenInterface` |
-| `src/login/character_select.py` | ⬜ TODO | Extends `ScreenInterface` |
-| `src/login/login_pin.py` | ⬜ TODO | Extends `WindowInterface`, popup over character select |
-| `src/login/login_flow.py` | ✅ DONE | Orchestrator — runs implemented steps, skips unimplemented |
-| Login templates (`assets/login/`) | ⬜ TODO | Capture all required assets |
-| `src/login/__init__.py` | ✅ DONE | Exports login_screen, login_otp, login_flow singletons |
+| `src/login/channel_selector.py` | ✅ DONE | Extends `ScreenInterface`, double-click channel |
+| `src/login/character_select.py` | ✅ DONE | Extends `ScreenInterface`, double-click first char slot |
+| `src/login/login_pin.py` | ✅ DONE | Reuses `GamePin` (expanded VALID_STATES) |
+| `src/login/login_flow.py` | ✅ DONE | Orchestrator — all 3 steps + PIN implemented |
+| Login templates (`src/login/assets/`) | ✅ DONE | All required assets captured |
+| `src/login/__init__.py` | ✅ DONE | Exports all singletons including character_select |
 | Documentation | ✅ DONE | This document |
 
 ---
@@ -741,9 +718,8 @@ class LoginFlow:
 ## Open Questions
 
 1. **Is login PIN UI identical to in-game PIN?**
-   - If identical → Expand `GamePin.VALID_STATES` to include `LOGIN_CHARACTER_SELECT`
-   - If different → Create separate `LoginPin` controller (extends `WindowInterface`)
-   - PIN popup appears over character select screen, not as separate state
+   - **RESOLVED**: Yes, identical. `GamePin.VALID_STATES` expanded to include `LOGIN_CHARACTER_SELECT`
+   - Login flow calls `game_pin.enter_pin()` directly after character selection
 
 2. **What other error dialogs can appear during login?**
    - Password change reminder popup (already handled)

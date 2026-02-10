@@ -106,7 +106,7 @@ class GamePin(WindowInterface):
             print("PIN entered successfully")
     """
 
-    VALID_STATES = frozenset({BotState.IDLE})
+    VALID_STATES = frozenset({BotState.IDLE, BotState.LOGIN_CHARACTER_SELECT})
 
     def __init__(self):
         super().__init__(name="GamePin")
