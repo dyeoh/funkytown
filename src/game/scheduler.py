@@ -3,7 +3,7 @@ Scheduler Controller
 ===================
 
 Controller for in-game daily tasks: scheduler, daily gift, union coins.
-Uses the GameInterface pattern for state validation and template helpers.
+Uses the WindowInterface pattern for state validation and template helpers.
 
 The scheduler controller doesn't maintain a persistent window, but wraps
 individual daily task flows that each involve opening/closing various
@@ -41,7 +41,7 @@ class Dailies(WindowInterface):
     Controller for daily task automation.
 
     Wraps scheduler interaction, daily gift claiming, and union coin
-    collection into a unified GameInterface.
+    collection into a unified controller.
 
     Usage:
         from src.game import dailies
