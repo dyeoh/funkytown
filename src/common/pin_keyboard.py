@@ -64,13 +64,13 @@ def _load_pin_template(filename: str, quiet: bool = False) -> Optional[np.ndarra
 PIN_HEADER = _load_pin_template('header.png')
 
 # CASE toggle variants (login vs in-game look different)
-_CASE_TEMPLATES: List[np.ndarray] = []
+CASE_TEMPLATES: List[np.ndarray] = []
 for _case_file in ('key_case_game.png', 'key_case_login.png'):
     _tmpl = _load_pin_template(_case_file, quiet=True)
     if _tmpl is not None:
-        _CASE_TEMPLATES.append(_tmpl)
+        CASE_TEMPLATES.append(_tmpl)
 
-if not _CASE_TEMPLATES:
+if not CASE_TEMPLATES:
     print("[PinKeyboard] Warning: No CASE toggle templates loaded")
 
 # Digit key templates (0-9)
@@ -149,14 +149,17 @@ class PinKeyboard:
     # Public API
     # ------------------------------------------------------------------
 
-    def enter_pin(self, pin: str, header_pos: Tuple[int, int]) -> bool:
+    def enter_pin(self, pin: str,
+                   header_pos: Optional[Tuple[int, int]] = None) -> bool:
         """
         Enter a PIN string by clicking on-screen keyboard keys.
 
         Args:
             pin: The PIN string to enter.
             header_pos: Screen coordinates (x, y) of the password header,
-                        used to anchor the input-field ROI.
+                        used to anchor the input-field ROI for pixel-diff
+                        verification. If None, verification is skipped
+                        (clicks are assumed to succeed).
 
         Returns:
             True if all characters were entered successfully.
@@ -237,13 +240,13 @@ class PinKeyboard:
         Tries all loaded CASE button variants (login and in-game look
         different) until one matches.
         """
-        if not _CASE_TEMPLATES:
+        if not CASE_TEMPLATES:
             print("[PinKeyboard] No CASE templates loaded")
             return False
 
         for attempt in range(_MAX_KEY_RETRIES):
             # Try each CASE button variant
-            for case_tmpl in _CASE_TEMPLATES:
+            for case_tmpl in CASE_TEMPLATES:
                 pos = self._find_key(case_tmpl)
                 if pos is not None:
                     self._click_at(pos)

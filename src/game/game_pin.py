@@ -22,13 +22,14 @@ from src.common.timing import adaptive_sleep
 from src.common.vkeys import operational_press
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import WindowInterface, DetectionResult
-from src.common.pin_keyboard import PIN_HEADER, pin_keyboard
+from src.common.pin_keyboard import PIN_HEADER, CASE_TEMPLATES, pin_keyboard
 
 
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
-_TH_HEADER = 0.90
+_TH_HEADER = 0.80
+_TH_CASE = 0.85
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -59,8 +60,32 @@ class GamePin(WindowInterface):
     # ------------------------------------------------------------------
 
     def _detect(self) -> DetectionResult:
-        """Detect if the PIN dialog is visible via the password header."""
-        return self.detect_template(PIN_HEADER, threshold=_TH_HEADER)
+        """Detect PIN dialog via header or CASE button templates.
+
+        The header differs between login and in-game contexts, but the
+        CASE button is always present. Tries header first (preferred for
+        ROI anchoring), then falls back to any CASE button variant.
+
+        Skips the redundant cursor-safe move since ``is_open()`` already
+        performs it before calling ``_detect()``.
+        """
+        # Try header first (available in-game)
+        if PIN_HEADER is not None:
+            result = self.detect_template(
+                PIN_HEADER, threshold=_TH_HEADER, move_cursor_safe=False
+            )
+            if result.found:
+                return result
+
+        # Fall back to CASE button templates (works in all contexts)
+        for case_tmpl in CASE_TEMPLATES:
+            result = self.detect_template(
+                case_tmpl, threshold=_TH_CASE, move_cursor_safe=False
+            )
+            if result.found:
+                return result
+
+        return DetectionResult(found=False)
 
     def _do_open(self) -> bool:
         """PIN dialog is opened by the game, not by user action."""
@@ -100,11 +125,12 @@ class GamePin(WindowInterface):
                   f"within {_DIALOG_TIMEOUT}s")
             return False
 
-        # Locate the header for ROI anchoring
+        # Locate the header for ROI anchoring (optional — graceful
+        # degradation if login header differs from in-game)
         header_pos = self._find_header_position()
         if header_pos is None:
-            print(f"[{self.name}] Could not locate password header")
-            return False
+            print(f"[{self.name}] Header not found, skipping input "
+                  "verification (login context)")
 
         # Delegate keyboard entry to the shared PinKeyboard
         if not pin_keyboard.enter_pin(pin, header_pos):
