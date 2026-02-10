@@ -141,6 +141,12 @@ class ScrollableFrame(Frame):
         # Bind mouse wheel scrolling
         self.canvas.bind('<Enter>', self._bind_mousewheel)
         self.canvas.bind('<Leave>', self._unbind_mousewheel)
+        
+        # Fix focus for widgets inside Canvas.create_window().
+        # On some Windows/tkinter configurations, widgets embedded in a
+        # Canvas window don't receive focus on click. This binding on
+        # the canvas ensures the actual clicked widget always gets focus.
+        self.canvas.bind('<Button-1>', self._focus_widget_under_click)
     
     def _on_interior_configure(self, event):
         """Update scroll region when interior frame size changes."""
@@ -149,6 +155,18 @@ class ScrollableFrame(Frame):
     def _on_canvas_configure(self, event):
         """Resize interior frame width to match canvas."""
         self.canvas.itemconfig(self.interior_id, width=event.width)
+    
+    def _focus_widget_under_click(self, event):
+        """Forward focus to the widget under the mouse click.
+        
+        On some Windows/tkinter configurations, widgets embedded inside
+        a Canvas via create_window() don't receive focus on click.
+        This identifies the actual widget under the cursor and gives
+        it focus, so Entry fields, Checkbuttons, etc. become interactive.
+        """
+        widget = event.widget.winfo_containing(event.x_root, event.y_root)
+        if widget is not None and widget is not self.canvas:
+            widget.focus_set()
     
     def _bind_mousewheel(self, event):
         """Bind mouse wheel when cursor enters the scrollable area."""

@@ -57,7 +57,6 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.username_entry)
-        self.username_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.username_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # ----- Username Saved in Game -----
@@ -94,7 +93,6 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.password_entry)
-        self.password_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.password_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle password visibility
@@ -126,7 +124,6 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.pin_entry)
-        self.pin_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.pin_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle visibility button
@@ -158,7 +155,6 @@ class Security(LabelFrame):
             state='normal'
         )
         Theme.apply_to_entry(self.otp_entry)
-        self.otp_entry.bind('<Button-1>', lambda e: e.widget.focus_set())
         self.otp_entry.pack(side=tk.LEFT, fill='x', expand=True)
 
         # Toggle OTP visibility
