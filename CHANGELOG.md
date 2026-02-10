@@ -1,3 +1,9 @@
+## 1.15.1 (2026-02-10)
+
+### Fix
+
+- **cash-shop**: limit verified clicks to pet/item operations only\n\nRevert tab and filter navigation clicks back to raw interception\ncalls with fixed delays. Verified clicks now only apply to:\n- Pet equip/unequip slots\n- Item selection in inventory/storage grids\n- Move to Cash Storage / Move to Inventory buttons"
+
 ## 1.15.0 (2026-02-10)
 
 ### Feat
