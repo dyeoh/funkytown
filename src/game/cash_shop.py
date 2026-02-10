@@ -20,6 +20,8 @@ Screenshots reference:
 
 import time
 
+import interception
+
 from src.common import config, utils
 from src.common.click_verify import verified_interception_click
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
@@ -494,15 +496,17 @@ class CashShop(ScreenInterface):
         # From the screenshot: tabs are BELOW the inventory header
         # The "Cash" tab area is approximately at header_x + 275, header_y + 25
         deco_tab_pos = (target[0] + 275, target[1] + 25)
-        verified_interception_click(
-            deco_tab_pos, max_wait=2.0, label="Deco tab",
-        )
+        interception.move_to(deco_tab_pos[0], deco_tab_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
 
         # Click "Cash" sub-tab — it's to the left of Deco
         cash_tab_pos = (target[0], target[1] + 75)
-        verified_interception_click(
-            cash_tab_pos, max_wait=2.0, label="Cash tab",
-        )
+        interception.move_to(cash_tab_pos[0], cash_tab_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
 
         # Select items in the inventory grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
@@ -556,15 +560,17 @@ class CashShop(ScreenInterface):
 
         # Click "Cash" filter in storage (similar to Deco position)
         cash_filter_pos = (target[0] + 675, target[1] + 30)
-        verified_interception_click(
-            cash_filter_pos, max_wait=2.0, label="Cash filter",
-        )
+        interception.move_to(cash_filter_pos[0], cash_filter_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
 
         # Click the filter tab for correct category
         filter_tab_pos = (target[0], target[1] + 75)
-        verified_interception_click(
-            filter_tab_pos, max_wait=2.0, label="Filter tab",
-        )
+        interception.move_to(filter_tab_pos[0], filter_tab_pos[1])
+        time.sleep(_MOVE_DELAY)
+        interception.left_click(1)
+        time.sleep(_SERVER_DELAY)
 
         # Select items in the storage grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
