@@ -1,3 +1,9 @@
+## 1.15.2 (2026-02-10)
+
+### Fix
+
+- **cash-shop**: revert storage/inventory buttons to raw interception\n\nMove to Cash Storage and Move to Inventory buttons don't need\nverified clicks. Only pet equip/unequip slots and item grid\nselections use verification.
+
 ## 1.15.1 (2026-02-10)
 
 ### Fix
