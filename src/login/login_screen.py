@@ -58,6 +58,9 @@ LOGIN_BUTTON = _load_login_template('login_button.png')
 # Wrong password dialog
 WRONG_PASSWORD_DIALOG = _load_login_template('wrong_password_dialog.png')
 
+# Weak security first password dialog (appears when password hasn't been changed)
+WEAK_SECURITY_FIRST_PASSWORD = _load_login_template('weak_security_first_password.png')
+
 # Password change reminder popup (templates may not exist yet)
 PASSWORD_CHANGE_REMINDER = load_template('login/password_change_reminder.png', quiet=True)
 LATER_BUTTON = load_template('login/later_button.png', quiet=True)
@@ -84,6 +87,7 @@ _TYPE_CHAR_DELAY = 0.05        # Delay between typed characters
 _POST_LOGIN_DELAY = 2.0        # Wait after clicking login before checking popups
 _POPUP_CHECK_DELAY = 1.5       # Wait between popup detection attempts
 _TRANSITION_TIMEOUT = 15.0     # Max wait for screen transition after login
+_WEAK_SECURITY_DISMISS_DELAY = 1.0  # Wait after dismissing weak security dialog
 
 
 class LoginScreen(ScreenInterface):
@@ -186,6 +190,11 @@ class LoginScreen(ScreenInterface):
             from src.login.login_flow import LoginFatalError
             raise LoginFatalError("Wrong password")
 
+        # Step 2b: Check for weak security first password dialog
+        if self.detect_weak_security_first_password():
+            self.dismiss_weak_security_first_password()
+            adaptive_sleep(_WEAK_SECURITY_DISMISS_DELAY)
+
         # Step 3: Handle password change reminder (non-blocking)
         self._handle_password_change_reminder()
 
@@ -256,6 +265,33 @@ class LoginScreen(ScreenInterface):
             print(f"[{self.name}] Twilio module not available, skipping SMS alert")
         except Exception as e:
             print(f"[{self.name}] Failed to send wrong password alert: {e}")
+
+    # ------------------------------------------------------------------
+    # Weak Security First Password Dialog
+    # ------------------------------------------------------------------
+
+    def detect_weak_security_first_password(self) -> bool:
+        """Detect if the weak security first password dialog is visible.
+        
+        This dialog appears when the account's password hasn't been
+        changed from the initial password set during account creation.
+        """
+        if WEAK_SECURITY_FIRST_PASSWORD is None:
+            return False
+        result = self.detect_template(WEAK_SECURITY_FIRST_PASSWORD, threshold=_TH_POPUP)
+        return result.found
+
+    def dismiss_weak_security_first_password(self) -> bool:
+        """
+        Dismiss the weak security first password dialog by pressing Enter/ESC.
+        
+        Returns:
+            True if dismissed.
+        """
+        print(f"[{self.name}] ⚠ Weak security first password dialog detected, dismissing...")
+        operational_press('enter', 1, down_time=0.3)
+        adaptive_sleep(1.0)
+        return True
 
     # ------------------------------------------------------------------
     # Password Change Reminder
