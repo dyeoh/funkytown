@@ -1236,6 +1236,13 @@ class Adjust(Command):
         _MAX_VERTICAL_DISMOUNTS = 2  # Max rope/ladder dismount attempts when stuck
         vertical_dismount_attempts = 0
         
+        # Track consecutive rope failures where Y doesn't change.
+        # When rope fails, the animation can displace X to a nearby position
+        # where rope DOES work. Suppressing X-correction for one iteration
+        # gives Priority 3 a retry from the displaced position.
+        consecutive_rope_failures = 0
+        _MAX_ROPE_RETRIES = 3  # Max retries from displaced positions before X-correction resumes
+        
         try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
                 d_x = self.target[0] - config.player_pos[0]
@@ -1320,7 +1327,18 @@ class Adjust(Command):
                 
                 # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
                 # X is adjusted MORE strictly before allowing Y movement
-                elif x_needs_adjust:
+                #
+                # Exception: when rope just failed (Y unchanged), the rope animation
+                # may have displaced X to a nearby position where rope works. Suppress
+                # X-correction for up to _MAX_ROPE_RETRIES iterations so Priority 3
+                # can retry rope from the displaced position instead of walking back
+                # to where rope already failed.
+                elif x_needs_adjust and not (
+                    0 < consecutive_rope_failures < _MAX_ROPE_RETRIES
+                    and not y_settled
+                    and abs(d_y) > self._MIN_Y_MOVEMENT
+                    and abs(d_x) < self._SHORT_DISTANCE
+                ):
                     direction = x_direction
                     
                     # Oscillation detection: allow one correction walk after overshoot
@@ -1348,6 +1366,7 @@ class Adjust(Command):
                     walk_result = self._micro_walk(direction, self.target[0])
                     counter -= 1
                     last_walk_direction = direction  # Track this walk direction
+                    consecutive_rope_failures = 0  # Reset rope retry: X position changed intentionally
                     
                     if walk_result == self._WALK_EDGE:
                         edge_hits += 1
@@ -1393,8 +1412,18 @@ class Adjust(Command):
                         
                 # PRIORITY 3: Normal Y adjustment (X is within tolerance)
                 elif abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled:
+                    pre_rope_y = config.player_pos[1]
                     moved_correct, new_d_y = self._do_vertical_move(d_y)
                     counter -= 1
+                    
+                    # Track rope failures: if Y didn't change, rope failed at this position
+                    post_rope_y = config.player_pos[1]
+                    if abs(post_rope_y - pre_rope_y) < 0.003:
+                        consecutive_rope_failures += 1
+                        self._log(f"  ⚠ Rope failed at X={config.player_pos[0]:.3f} (Y unchanged), "
+                                  f"will retry from displaced position ({consecutive_rope_failures}/{_MAX_ROPE_RETRIES})")
+                    else:
+                        consecutive_rope_failures = 0  # Reset on any Y movement
                     
                     if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                         self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
