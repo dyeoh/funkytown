@@ -459,7 +459,7 @@ class LoginFlow:
                 if matches:
                     print(f"[{self.name}] Weak security dialog detected, "
                           "dismissing...")
-                    operational_press('escape', 1, down_time=0.1)
+                    operational_press('esc', 1, down_time=0.1)
                     adaptive_sleep(0.5)
                     return
             time.sleep(poll)
