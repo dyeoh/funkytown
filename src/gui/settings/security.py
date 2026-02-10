@@ -53,7 +53,8 @@ class Security(LabelFrame):
         self.username_entry = tk.Entry(
             user_row,
             textvariable=self.username_var,
-            width=20
+            width=20,
+            state='normal'
         )
         Theme.apply_to_entry(self.username_entry)
         self.username_entry.pack(side=tk.LEFT, fill='x', expand=True)
@@ -88,7 +89,8 @@ class Security(LabelFrame):
             pass_row,
             textvariable=self.password_var,
             show='●',
-            width=20
+            width=20,
+            state='normal'
         )
         Theme.apply_to_entry(self.password_entry)
         self.password_entry.pack(side=tk.LEFT, fill='x', expand=True)
@@ -118,7 +120,8 @@ class Security(LabelFrame):
             pin_row,
             textvariable=self.pin_var,
             show='●',
-            width=20
+            width=20,
+            state='normal'
         )
         Theme.apply_to_entry(self.pin_entry)
         self.pin_entry.pack(side=tk.LEFT, fill='x', expand=True)
@@ -148,7 +151,8 @@ class Security(LabelFrame):
             otp_row,
             textvariable=self.otp_var,
             show='●',
-            width=20
+            width=20,
+            state='normal'
         )
         Theme.apply_to_entry(self.otp_entry)
         self.otp_entry.pack(side=tk.LEFT, fill='x', expand=True)
