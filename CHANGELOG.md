@@ -1,3 +1,9 @@
+## 1.14.2 (2026-02-10)
+
+### Fix
+
+- **adjust**: suppress X-correction after failed rope to allow retry from displaced position
+
 ## 1.14.1 (2026-02-10)
 
 ### Perf
