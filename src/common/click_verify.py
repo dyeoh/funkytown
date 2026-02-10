@@ -143,6 +143,15 @@ def verify_click_change(click_pos_frame, roi_size=DEFAULT_ROI_SIZE,
     if roi_h < 4 or roi_w < 4:
         return False
 
+    # Immediately crop the ROI from the full frame and convert to grayscale.
+    # This releases the reference to the full frame so only the small
+    # region around the click is kept in memory.
+    roi_before = cv2.cvtColor(
+        frame_before[y1:y2, x1:x2].copy(), cv2.COLOR_BGR2GRAY
+    ).astype(np.int16)
+    before_frame_id = id(frame_before)
+    del frame_before  # Release full frame — only roi_before is needed
+
     # Build list of cursor positions to exclude from comparison.
     # Always exclude the click position (cursor is there after move_to).
     cursor_positions = [(x - x1, y - y1)]
@@ -158,14 +167,9 @@ def verify_click_change(click_pos_frame, roi_size=DEFAULT_ROI_SIZE,
 
     mask = _create_cursor_mask(roi_h, roi_w, cursor_positions, cursor_radius)
 
-    # Capture "before" grayscale ROI
-    roi_before = cv2.cvtColor(
-        frame_before[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY
-    ).astype(np.int16)
-
     consecutive = 0
     start = time.time()
-    last_frame_id = id(frame_before)
+    last_frame_id = before_frame_id
 
     while time.time() - start < max_wait:
         time.sleep(poll_interval)
@@ -180,6 +184,7 @@ def verify_click_change(click_pos_frame, roi_size=DEFAULT_ROI_SIZE,
             continue
         last_frame_id = current_id
 
+        # Only extract the small ROI around the click — not the full frame
         roi_after = cv2.cvtColor(
             frame_after[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY
         ).astype(np.int16)
