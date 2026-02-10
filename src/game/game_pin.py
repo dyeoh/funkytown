@@ -142,9 +142,6 @@ class GamePin(WindowInterface):
         operational_press('enter', 1, down_time=0.5)
         adaptive_sleep(1.0)
 
-        # Dismiss "weak security" warning dialog if it appears
-        self._dismiss_weak_security()
-
         print(f"[{self.name}] PIN submitted successfully")
         return True
 
@@ -163,18 +160,6 @@ class GamePin(WindowInterface):
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
-
-    def _dismiss_weak_security(self):
-        """Dismiss the 'weak security' warning that may appear after PIN entry.
-
-        The game sometimes shows a dialog warning that the PIN is weak.
-        A single ESC press dismisses it. We wait briefly and press ESC
-        regardless — if no dialog appeared, the ESC is harmless.
-        """
-        adaptive_sleep(0.5)
-        operational_press('escape', 1, down_time=0.1)
-        adaptive_sleep(0.3)
-        print(f"[{self.name}] Dismissed weak security dialog (if present)")
 
     def _find_header_position(self) -> Optional[Tuple[int, int]]:
         """Find the password header position in screen coordinates."""

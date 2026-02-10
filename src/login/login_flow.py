@@ -412,6 +412,8 @@ class LoginFlow:
             if not game_pin.enter_pin():
                 print(f"[{self.name}] PIN entry failed")
                 return False
+            # Dismiss weak security dialog if it appears after PIN
+            self._dismiss_weak_security()
             print(f"[{self.name}] PIN entered, waiting for game to load...")
             adaptive_sleep(_POST_LOGIN_SETTLE)
 
@@ -428,6 +430,39 @@ class LoginFlow:
     # ------------------------------------------------------------------
     # Internal Helpers
     # ------------------------------------------------------------------
+
+    def _dismiss_weak_security(self, timeout: float = 3.0):
+        """Dismiss the 'weak security' dialog that may appear after PIN entry.
+
+        Polls for the dialog template for up to ``timeout`` seconds.
+        If found, presses ESC to dismiss it.
+        """
+        from src.login.character_select import (
+            WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY
+        )
+        from src.common.vkeys import operational_press
+
+        if WEAK_SECURITY_DIALOG is None:
+            return
+
+        start = time.time()
+        poll = 0.5
+
+        while time.time() - start < timeout:
+            frame = config.capture.frame
+            if frame is not None:
+                from src.common import utils
+                matches = utils.multi_match(
+                    frame, WEAK_SECURITY_DIALOG,
+                    threshold=_TH_WEAK_SECURITY
+                )
+                if matches:
+                    print(f"[{self.name}] Weak security dialog detected, "
+                          "dismissing...")
+                    operational_press('escape', 1, down_time=0.1)
+                    adaptive_sleep(0.5)
+                    return
+            time.sleep(poll)
 
     def _wait_for_state_advance(self, current_state: BotState,
                                 timeout: float = _STEP_TIMEOUT) -> bool:
