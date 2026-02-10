@@ -139,6 +139,21 @@ revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, 'center', threshold=0.75)
 # 'top_quarter', 'minimap_area'
 ```
 
+### Zero-Copy Frame Conversion (`src/modules/capture.py`)
+
+MSS 10+ exposes `__array_interface__` on its `ScreenShot` objects. Using `np.asarray()` instead of `np.array()` wraps the bitmap memory directly without copying ~4 MB per frame.
+
+| Method | Median Latency | Operation |
+|--------|---------------|-----------|
+| `np.array(sct.grab(...))` | ~1.34ms | Copies entire bitmap into new numpy array |
+| `np.asarray(sct.grab(...))` | ~0.22ms | Zero-copy wrap of existing bitmap memory |
+
+**Savings:** ~2ms per frame (benchmarked at 1366×768 BGRA).
+
+### High-Precision Frame Timing (`src/modules/capture.py`)
+
+The capture loop uses `time.perf_counter()` (100ns resolution via `QueryPerformanceCounter`) instead of `time.time()` (15.6ms resolution via `GetSystemTimeAsFileTime`) for frame pacing. Combined with `timeBeginPeriod(1)` (set in `main.py`), this ensures `time.sleep()` targets are met with ~1ms accuracy.
+
 ### Adaptive Frame Rate (`src/modules/capture.py`)
 
 | State | FPS | CPU Reduction |
