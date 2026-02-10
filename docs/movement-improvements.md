@@ -42,6 +42,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 25. [Post-Adjust Momentum Settle & Short Rope Tolerance](#25-post-adjust-momentum-settle--short-rope-tolerance)
 26. [Move Continuous Walk (Stutter Fix)](#26-move-continuous-walk-stutter-fix)
 27. [Ladder/Rope Stuck Detection & Movement Accuracy](#27-ladderrope-stuck-detection--movement-accuracy)
+28. [Rope Position-Dependent Failure Recovery](#28-rope-position-dependent-failure-recovery)
 
 ---
 
@@ -2312,3 +2313,86 @@ Log patterns to watch:
 |------|--------|
 | `src/routine/components.py` | **Adjust**: Added `_MAX_VERTICAL_DISMOUNTS`, `vertical_dismount_attempts` tracking. Modified WALK_STUCK handler to attempt vertical dismount before breaking. Added `_wait_for_x_stable()` after each successful walk. Increased finally settle params. **_micro_walk**: Tuned `_DECEL_TIME` (0.012→0.018), `_STOP_MARGIN` (0.003→0.005), post-release settle (0.008→0.015). **Move**: Added position check after vertical `step()`, break on no-op with key release. |
 | `docs/movement-improvements.md` | Added §27 documenting all four fixes |
+
+---
+
+## 28. Rope Position-Dependent Failure Recovery
+
+### Problem
+
+On maps where the upper platform doesn't fully overlap the lower platform (e.g., `royallib2` bottom-right), Rope Connect only works from certain X positions. When the character is at the far edge of the lower platform (X≈0.795), there's no platform directly above and Rope Connect does nothing. The layout graph targets (0.777, 0.229) — a valid node where rope DOES work — but Adjust's priority system creates a destructive cycle:
+
+1. X = 0.789, within dead-band → Priority 3 fires → **rope fails** (Y stays 0.343)
+2. Rope animation displaces X to 0.777 (closer to where rope works)
+3. X = 0.777, d_x = 0.018 → **Priority 2 walks X back to 0.795** ← undoes helpful displacement
+4. Priority 3 fires → rope fails again at X ≈ 0.795
+5. Cycle repeats until all 8 steps are exhausted
+
+Log evidence (Lynn on `royallib2loot`):
+```
+[Adjust] Target: (0.795, 0.229), Current: (0.813, 0.343), Error: 0.1158
+  Step 2: pos=(0.789, 0.343), d_x=0.0059, d_y=-0.1144, x_needs=False
+  Move ↑: 0.3434
+    → 0.3434
+  ⊘ Skipping post-rope X adjust (error 0.0179 < 2×tolerance)
+  Step 3: pos=(0.777, 0.343), d_x=0.0179, d_y=-0.1144, x_needs=True
+  Walk right: 0.7771 → 0.7951 (moved 0.0180, error 0.0001)
+  Step 4: ...same as Step 2... rope fails again
+[Adjust] ✗ Final: (0.795, 0.343), Error: 0.1144, Steps: 8/8
+```
+
+### Root Cause
+
+Priority 2 (X horizontal walk) always fires when `x_needs_adjust=True`, regardless of whether the X displacement was caused by a failed rope. After a failed rope, the displacement toward 0.777 is actually **beneficial** — the layout graph has (0.777, 0.229) as a node, meaning rope is expected to work near that X. But Priority 2 treats it as an error to correct.
+
+### Solution
+
+Track consecutive rope failures where Y doesn't change (`consecutive_rope_failures`). When rope has just failed AND:
+- Y still needs adjustment (not settled)
+- X error is small (< `_SHORT_DISTANCE` = 0.03, i.e., from rope displacement only)
+- Haven't exceeded `_MAX_ROPE_RETRIES` (3)
+
+...suppress Priority 2 and let Priority 3 retry rope from the displaced position.
+
+```python
+# State tracking
+consecutive_rope_failures = 0
+_MAX_ROPE_RETRIES = 3
+
+# Priority 2 condition — yield to rope retry when appropriate
+elif x_needs_adjust and not (
+    0 < consecutive_rope_failures < _MAX_ROPE_RETRIES
+    and not y_settled
+    and abs(d_y) > self._MIN_Y_MOVEMENT
+    and abs(d_x) < self._SHORT_DISTANCE
+):
+    # Normal X walk...
+    consecutive_rope_failures = 0  # Reset on intentional X walk
+
+# Priority 3 — track rope failures
+elif ...:
+    pre_rope_y = config.player_pos[1]
+    moved_correct, new_d_y = self._do_vertical_move(d_y)
+    post_rope_y = config.player_pos[1]
+    if abs(post_rope_y - pre_rope_y) < 0.003:
+        consecutive_rope_failures += 1  # Rope did nothing
+    else:
+        consecutive_rope_failures = 0  # Rope moved, reset
+```
+
+### Expected Behavior With Fix
+
+```
+Step 2: X=0.789 (dead-band) → P3 → rope fails → consecutive_rope_failures=1
+        X displaced to 0.777
+Step 3: X=0.777, d_x=0.018, x_needs=True
+        BUT rope_failures=1, d_y=0.114, d_x=0.018<0.03 → P2 SUPPRESSED
+        P3 fires → rope from X=0.777 → SUCCESS (or retry once more)
+```
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added `consecutive_rope_failures` and `_MAX_ROPE_RETRIES` tracking. Modified Priority 2 condition to yield to Priority 3 when rope recently failed with small X displacement. Track Y change before/after rope in Priority 3 to detect failures. Reset counter on intentional X walks. |
+| `docs/movement-improvements.md` | Added §28 documenting rope failure recovery |
