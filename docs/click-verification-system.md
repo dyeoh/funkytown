@@ -36,17 +36,34 @@ New module `src/common/click_verify.py` provides:
 ### Algorithm
 
 ```
-1. Capture "before" grayscale ROI (80×80 around click position)
-2. Create cursor exclusion mask (12px circular zone at click center)
-3. Perform click via interception driver
-4. Poll frame buffer every 80ms (up to max_wait):
-   a. Extract same ROI from current frame (grayscale)
-   b. Compute Mean Absolute Difference (MAD) excluding cursor zone
+1. Record current cursor position (before move) via win32api.GetCursorPos()
+2. Capture "before" frame while cursor is still at its previous position
+3. Move cursor to click target via interception.move_to()
+4. Perform click via interception driver
+5. Create cursor exclusion mask covering BOTH old and new cursor positions
+   (12px circular zones each — prevents false positives from cursor
+   arrival at target AND departure from previous position)
+6. Poll frame buffer every 80ms (up to max_wait):
+   a. Extract 80×80 grayscale ROI around click position
+   b. Compute Mean Absolute Difference (MAD) excluding cursor zones
    c. If MAD > threshold (6.0): increment consecutive counter
    d. If consecutive >= 2: return True (verified)
    e. If MAD <= threshold: reset consecutive counter
-5. If max_wait reached: return False (retry or fail)
+7. If max_wait reached: return False → retry (re-move cursor + fresh before frame)
 ```
+
+### Cursor Position Handling
+
+The system tracks cursor position across the entire click cycle to prevent
+false positives from cursor movement:
+
+- **Before move**: cursor position is recorded via `win32api.GetCursorPos()`
+  and converted to frame coordinates
+- **Before frame**: captured while cursor is at its old position (clean baseline)
+- **After move+click**: both the old cursor position (departure) and new cursor
+  position (arrival) are masked out of the ROI comparison
+- **On retries**: cursor position is re-recorded and cursor is re-moved,
+  accommodating any drift
 
 ### Key Parameters
 
