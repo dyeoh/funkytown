@@ -79,14 +79,22 @@ def _extract_roi(frame, x, y, roi_size):
     return y1, y2, x1, x2
 
 
-def _create_cursor_mask(roi_h, roi_w, cx, cy, radius):
+def _create_cursor_mask(roi_h, roi_w, cursor_positions, radius):
     """
-    Create boolean mask excluding a circular cursor area.
-    True = include pixel, False = exclude (cursor zone).
+    Create boolean mask excluding circular cursor areas.
+    Supports multiple positions to handle cursor being at different
+    locations in the before vs after frames.
+
+    :param roi_h:            Height of ROI
+    :param roi_w:            Width of ROI
+    :param cursor_positions: List of (cx, cy) positions relative to ROI to exclude
+    :param radius:           Radius of exclusion zone per position
+    :return: Boolean mask (True = include, False = exclude)
     """
     mask = np.ones((roi_h, roi_w), dtype=bool)
     yy, xx = np.ogrid[:roi_h, :roi_w]
-    mask[(xx - cx) ** 2 + (yy - cy) ** 2 <= radius ** 2] = False
+    for cx, cy in cursor_positions:
+        mask[(xx - cx) ** 2 + (yy - cy) ** 2 <= radius ** 2] = False
     return mask
 
 
@@ -95,24 +103,36 @@ def verify_click_change(click_pos_frame, roi_size=DEFAULT_ROI_SIZE,
                         threshold=DEFAULT_MAD_THRESHOLD,
                         max_wait=DEFAULT_MAX_WAIT,
                         poll_interval=DEFAULT_POLL_INTERVAL,
-                        confirm_frames=DEFAULT_CONFIRM_FRAMES):
+                        confirm_frames=DEFAULT_CONFIRM_FRAMES,
+                        frame_before=None,
+                        cursor_pos_before=None):
     """
     Verify that a click caused a visual change in the surrounding ROI.
 
-    Captures a "before" snapshot of the ROI, then polls the frame buffer
-    for a persistent change (debounced with confirm_frames). The cursor
-    hotspot is masked out to prevent false positives from cursor glow.
+    Polls the frame buffer for a persistent change compared to the
+    "before" snapshot (debounced with confirm_frames). Cursor hotspots
+    are masked out to prevent false positives from cursor glow.
 
-    :param click_pos_frame: (x, y) position in frame coordinates
-    :param roi_size:        Side length of square ROI around click
-    :param cursor_radius:   Radius of cursor exclusion zone
-    :param threshold:       MAD threshold for "changed" (0-255 scale)
-    :param max_wait:        Max seconds to poll for change
-    :param poll_interval:   Seconds between frame polls
-    :param confirm_frames:  Consecutive changed frames required
+    Both the click position and the prior cursor position (if different)
+    are excluded from the comparison, so cursor movement into or out of
+    the ROI never triggers a false positive.
+
+    :param click_pos_frame:   (x, y) click position in frame coordinates
+    :param roi_size:          Side length of square ROI around click
+    :param cursor_radius:     Radius of cursor exclusion zone
+    :param threshold:         MAD threshold for "changed" (0-255 scale)
+    :param max_wait:          Max seconds to poll for change
+    :param poll_interval:     Seconds between frame polls
+    :param confirm_frames:    Consecutive changed frames required
+    :param frame_before:      Pre-click frame to compare against.
+                              If None, captures from live buffer (less reliable).
+    :param cursor_pos_before: (x, y) cursor position in frame coords BEFORE
+                              the move. If provided, that area is also masked
+                              to avoid false positives from cursor departure.
     :return: True if a persistent visual change was detected
     """
-    frame_before = config.capture.frame
+    if frame_before is None:
+        frame_before = config.capture.frame
     if frame_before is None:
         return False
 
@@ -123,9 +143,20 @@ def verify_click_change(click_pos_frame, roi_size=DEFAULT_ROI_SIZE,
     if roi_h < 4 or roi_w < 4:
         return False
 
-    # Create cursor exclusion mask (one-time cost per call)
-    cx, cy = x - x1, y - y1
-    mask = _create_cursor_mask(roi_h, roi_w, cx, cy, cursor_radius)
+    # Build list of cursor positions to exclude from comparison.
+    # Always exclude the click position (cursor is there after move_to).
+    cursor_positions = [(x - x1, y - y1)]
+
+    # If the cursor was somewhere else before, also exclude that spot —
+    # the cursor departing from its old position changes pixels too.
+    if cursor_pos_before is not None:
+        prev_x, prev_y = int(cursor_pos_before[0]), int(cursor_pos_before[1])
+        prev_cx, prev_cy = prev_x - x1, prev_y - y1
+        # Only exclude if the old position falls within the ROI
+        if 0 <= prev_cx < roi_w and 0 <= prev_cy < roi_h:
+            cursor_positions.append((prev_cx, prev_cy))
+
+    mask = _create_cursor_mask(roi_h, roi_w, cursor_positions, cursor_radius)
 
     # Capture "before" grayscale ROI
     roi_before = cv2.cvtColor(
@@ -183,6 +214,27 @@ def _to_frame_pos(screen_pos):
     )
 
 
+def _get_cursor_frame_pos():
+    """
+    Get the current cursor position in frame coordinates.
+    Returns None if the cursor is outside the game window.
+    """
+    try:
+        import win32api
+        sx, sy = win32api.GetCursorPos()
+    except Exception:
+        return None
+
+    window = config.capture.window
+    fx = sx - window['left']
+    fy = sy - window['top']
+
+    # Only return if cursor is within the game window frame
+    if 0 <= fx < window['width'] and 0 <= fy < window['height']:
+        return (fx, fy)
+    return None
+
+
 def verified_interception_click(screen_pos, button='left', clicks=1,
                                 max_attempts=3, move_delay=0.6,
                                 max_wait=DEFAULT_MAX_WAIT,
@@ -194,13 +246,13 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
     Move cursor to screen_pos, click, and verify visual change.
     Retries up to max_attempts if no change is detected.
 
-    Replaces the fire-and-forget pattern:
-        interception.move_to(x, y)
-        time.sleep(delay)
-        interception.left_click(n)
-        time.sleep(server_delay)
+    Captures a "before" frame while the cursor is still at its previous
+    position, then moves the cursor, clicks, and polls for change.
+    Both the old and new cursor positions are masked out to prevent
+    false positives from cursor movement.
 
-    With a verified loop that exits early on success or retries on failure.
+    On retries, the cursor is re-moved to the target position in case
+    it drifted, and a fresh "before" frame is captured.
 
     :param screen_pos:     (x, y) absolute screen position
     :param button:         'left' or 'right'
@@ -219,12 +271,17 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
     frame_pos = _to_frame_pos(screen_pos)
     prefix = f"[ClickVerify] {label} " if label else "[ClickVerify] "
 
-    interception.move_to(screen_pos[0], screen_pos[1])
-    time.sleep(move_delay)
-
     for attempt in range(max_attempts):
-        # Settle frame after cursor movement
+        # Capture "before" frame while cursor is at its current position
+        # (before we move it to the click target). This gives us a clean
+        # baseline without the cursor contaminating the target ROI.
+        cursor_before_frame = _get_cursor_frame_pos()
         time.sleep(SETTLE_DELAY)
+        frame_before = config.capture.frame
+
+        # Move cursor to click target
+        interception.move_to(screen_pos[0], screen_pos[1])
+        time.sleep(move_delay)
 
         # Perform click
         if button == 'left':
@@ -232,13 +289,15 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
         else:
             interception.right_click(clicks)
 
-        # Verify visual change
+        # Verify visual change, passing the pre-move frame and old cursor pos
         if verify_click_change(
             frame_pos,
             roi_size=roi_size,
             threshold=threshold,
             max_wait=max_wait,
             confirm_frames=confirm_frames,
+            frame_before=frame_before,
+            cursor_pos_before=cursor_before_frame,
         ):
             return True
 
