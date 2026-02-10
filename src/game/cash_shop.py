@@ -20,12 +20,11 @@ Screenshots reference:
 
 import time
 
-import interception
-
 from src.common import config, utils
+from src.common.click_verify import verified_interception_click
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
 from src.common.templates import load_template, thresholds
-from src.common.vkeys import operational_click, operational_press, release_all_keys, press
+from src.common.vkeys import operational_click, operational_press, release_all_keys
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
 
@@ -388,10 +387,10 @@ class CashShop(ScreenInterface):
         for i in range(num_pets):
             x_offset = -205 + (i * 100)
             pet_target = (target[0] + x_offset, target[1] + 95)
-            interception.move_to(pet_target[0], pet_target[1])
-            time.sleep(_MOVE_DELAY)
-            interception.left_click(2)
-            time.sleep(_SERVER_DELAY)
+            verified_interception_click(
+                pet_target, clicks=2, max_wait=3.0,
+                label=f"Unequip pet {i + 1}",
+            )
 
         # Close equip menu
         print(f"[{self.name}] Pets unequipped")
@@ -448,10 +447,10 @@ class CashShop(ScreenInterface):
             col = slot_index % grid_width
             x_pos = base_x + (col * col_spacing)
             y_pos = base_y + (row * row_spacing)
-            interception.move_to(x_pos, y_pos)
-            time.sleep(_MOVE_DELAY)
-            interception.left_click(2)
-            time.sleep(2.3)  # Pet equip animation is slow
+            verified_interception_click(
+                (x_pos, y_pos), clicks=2, max_wait=4.0,
+                label=f"Equip pet {i + 1}",
+            )
 
         print(f"[{self.name}] Pets equipped")
         operational_press('esc', 1, down_time=0.5)
@@ -495,17 +494,15 @@ class CashShop(ScreenInterface):
         # From the screenshot: tabs are BELOW the inventory header
         # The "Cash" tab area is approximately at header_x + 275, header_y + 25
         deco_tab_pos = (target[0] + 275, target[1] + 25)
-        interception.move_to(deco_tab_pos[0], deco_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_SERVER_DELAY)
+        verified_interception_click(
+            deco_tab_pos, max_wait=2.0, label="Deco tab",
+        )
 
         # Click "Cash" sub-tab — it's to the left of Deco
         cash_tab_pos = (target[0], target[1] + 75)
-        interception.move_to(cash_tab_pos[0], cash_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_SERVER_DELAY)
+        verified_interception_click(
+            cash_tab_pos, max_wait=2.0, label="Cash tab",
+        )
 
         # Select items in the inventory grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
@@ -518,20 +515,19 @@ class CashShop(ScreenInterface):
         for i in range(total_items):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
-            interception.move_to(x_pos, y_pos)
-            time.sleep(_MOVE_DELAY)
-            interception.left_click(1)
-            time.sleep(_SERVER_DELAY)
-
-        time.sleep(_SERVER_DELAY)
+            verified_interception_click(
+                (x_pos, y_pos), max_wait=2.0,
+                label=f"Select item {i + 1}",
+            )
 
         # Click "Move to Cash Storage" button
         # From the screenshot this is approximately at header_x + 125, header_y + 65
         store_button_pos = (target[0] + 125, target[1] + 65)
-        interception.move_to(store_button_pos[0], store_button_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_TRANSITION_DELAY + 2)  # Server needs time to process the transfer
+        verified_interception_click(
+            store_button_pos, max_wait=4.0,
+            label="Move to Cash Storage",
+        )
+        time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 
         print(f"[{self.name}] Items stored in cash storage")
         return True
@@ -560,17 +556,15 @@ class CashShop(ScreenInterface):
 
         # Click "Cash" filter in storage (similar to Deco position)
         cash_filter_pos = (target[0] + 675, target[1] + 30)
-        interception.move_to(cash_filter_pos[0], cash_filter_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_SERVER_DELAY)
+        verified_interception_click(
+            cash_filter_pos, max_wait=2.0, label="Cash filter",
+        )
 
         # Click the filter tab for correct category
         filter_tab_pos = (target[0], target[1] + 75)
-        interception.move_to(filter_tab_pos[0], filter_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_SERVER_DELAY)
+        verified_interception_click(
+            filter_tab_pos, max_wait=2.0, label="Filter tab",
+        )
 
         # Select items in the storage grid (full-length single row)
         twin_coupons = self._get_twin_coupons()
@@ -583,19 +577,18 @@ class CashShop(ScreenInterface):
         for i in range(total_items):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
-            interception.move_to(x_pos, y_pos)
-            time.sleep(_MOVE_DELAY)
-            interception.left_click(1)
-            time.sleep(_SERVER_DELAY)
-
-        time.sleep(_SERVER_DELAY)
+            verified_interception_click(
+                (x_pos, y_pos), max_wait=2.0,
+                label=f"Select item {i + 1}",
+            )
 
         # Click "Move to Inventory" button
         move_button_pos = (target[0] + 100, target[1] + 65)
-        interception.move_to(move_button_pos[0], move_button_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
-        time.sleep(_TRANSITION_DELAY + 2)
+        verified_interception_click(
+            move_button_pos, max_wait=4.0,
+            label="Move to Inventory",
+        )
+        time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 
         print(f"[{self.name}] Items retrieved from cash storage")
         return True
