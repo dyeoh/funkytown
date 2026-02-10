@@ -63,7 +63,7 @@ CHARACTER_SLOT = _load_login_template('channel_select_character_slot.png')
 # Thresholds
 # ---------------------------------------------------------------------------
 _TH_START_GAME = 0.80
-_TH_SLOT = 0.80
+_TH_SLOT = 0.75
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -166,13 +166,24 @@ class CharacterSelect(ScreenInterface):
             print(f"[{self.name}] Could not find character slot")
             return False
 
+        # Filter out false positives from the right info panel.
+        # The character grid occupies the left ~82% of the frame;
+        # the right panel (char info + START GAME) starts after that.
+        frame_w = frame.shape[1]
+        grid_matches = [m for m in matches if m[0] < frame_w * 0.82]
+
+        print(f"[{self.name}] Found {len(matches)} raw match(es), "
+              f"{len(grid_matches)} in character grid area")
+        print(f"[{self.name}] All matches: "
+              f"{[(round(m[0]),round(m[1])) for m in matches]}")
+
+        if not grid_matches:
+            print(f"[{self.name}] No matches in character grid area")
+            return False
+
         # Pick the topmost match (smallest y), then leftmost if tied.
         # The first character is always on the top row, leftmost position.
-        best = min(matches, key=lambda p: (p[1], p[0]))
-
-        print(f"[{self.name}] Found {len(matches)} character slot(s)")
-        print(f"[{self.name}] Slots: "
-              f"{[(round(m[0]),round(m[1])) for m in matches]}")
+        best = min(grid_matches, key=lambda p: (p[1], p[0]))
         print(f"[{self.name}] Targeting first slot at frame="
               f"({round(best[0])},{round(best[1])})")
 
