@@ -1,3 +1,13 @@
+## 1.17.0 (2026-02-11)
+
+### Feat
+
+- **rune**: color-agnostic local arrow detection\n\nReplaced red→green-only gradient tracing with two-strategy\ncolor-agnostic detection that handles arrows of any color:\n\n1. Generalized gradient tracing — accepts any saturated/bright\n   pixel, traces smooth hue transitions in all 4 directions,\n   uses signed cumulative hue change for direction inference\n   with circular hue wraparound handling.\n\n2. Contour-based fallback — saturation/brightness masking with\n   morphological cleanup, contour moment analysis to determine\n   direction from centroid offset vs bounding box center.\n\nAlso fixes scan region (was starting at row 150 of ~228-row\ncropped image) and adds step=2 scanning with early exit for\nperformance.\n\nBased on research from qlvbrknp/maple-bot and tanjeffreyz/auto-maple.
+
+### Fix
+
+- **rune**: revert API payload to img.tolist() format for server compatibility\n\nThe refactored _solve_api() sent base64-encoded PNG but the API server\nat 172.16.11.230:8001 still expects raw numpy arrays as nested JSON\nlists, causing 422 Unprocessable Entity errors.\n\nReverted to img.tolist() format. Removed unused base64 and io imports.\nTODO: migrate API server to accept base64 PNG for ~50-100x smaller\npayloads and ~2s latency improvement."
+
 ## 1.16.0 (2026-02-11)
 
 ### Feat
