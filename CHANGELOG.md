@@ -1,7 +1,19 @@
+## 1.16.0 (2026-02-11)
+
+### Feat
+
+- **bot**: show error dialog when command book fails to load
+
 ## 1.15.5 (2026-02-11)
+
+### Feat
+
+- **calibration**: make device calibration window always appear on top
+- **rune**: extract rune solvers to module with configurable API/local toggle\n\nExtracted runesolver3() and find_arrow_directions() from bot.py into\nsrc/modules/rune_solver.py with unified solve_rune() dispatcher.\nLocal CV solver preserved as configurable alternative (not deleted).\n\nChanges:\n- New src/modules/rune_solver.py with API and local CV backends\n- GUI radio toggle in Automation panel (API default / Local CV)\n- Persisted via Configurable settings\n- bot.py reduced from 775 to 457 lines (-318 LOC)\n- Deleted 80 LOC commented-out load_commands (M1)\n- Deleted __main__ test block\n\nAlso includes previously staged C3+C4:\n- C3: Decomposed Adjust.main() into 10 focused methods\n- C4: Consolidated _wait_for_y_stable() into movement.py\n\nRelated: docs/rune-solver-module.md, docs/refactoring-research.md"
 
 ### Perf
 
+- **startup**: skip HWID scan when saved device values exist
 - **bot**: encode runesolver3 payload as base64 PNG\n\nReplaced img.tolist() JSON payload (~5-10 MB) with base64-encoded PNG\n(~50-100 KB) for 50-100x bandwidth reduction and ~2s latency\nimprovement per rune solve. Removed unnecessary async/asyncio.run()\nwrapper since runesolver3 uses synchronous requests.post(). Removed\nunused numpy array conversion.\n\nAdded codebase analysis report and refactoring research docs\ncovering 10 CRITICAL, 16 MEDIUM, 12 LOW findings across 65+ files\nwith 4-phase implementation plan (~1,225-1,275 LOC removable).\n\nCloses: C1, M5 in docs/refactoring-research.md
 
 ## 1.15.4 (2026-02-11)
