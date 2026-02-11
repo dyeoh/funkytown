@@ -279,11 +279,17 @@ class Bot(Configurable):
         self.rune_active = False
 
     def load_commands(self, file):
+        from os.path import basename
         try:
             self.command_book = CommandBook(file)
             config.gui.settings.update_class_bindings()
         except ValueError:
-            pass    # TODO: UI warning popup, say check cmd for errors
+            from tkinter.messagebox import showerror
+            showerror(
+                title='Command Book Error',
+                message=f"Failed to load command book '{basename(file)}'.\n\n"
+                        f"Check the console log for details."
+            )
 
     def update_program(self, force=False):
         """
