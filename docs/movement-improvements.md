@@ -44,6 +44,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 27. [Ladder/Rope Stuck Detection & Movement Accuracy](#27-ladderrope-stuck-detection--movement-accuracy)
 28. [Rope Position-Dependent Failure Recovery](#28-rope-position-dependent-failure-recovery)
 29. [Layout-Guided Rope Search Walk](#29-layout-guided-rope-search-walk)
+30. [Mobbing Key Animation Lock Before Rope](#30-mobbing-key-animation-lock-before-rope)
 
 ---
 
@@ -2517,3 +2518,48 @@ Step budget: 6 steps (vs. 8 wasted previously). 2 remaining for fine-tuning.
 |------|--------|
 | `src/routine/components.py` | Added `_MAX_ROPE_SEARCH_WALKS`, `_ROPE_SEARCH_Y_TOLERANCE`, `_ROPE_SEARCH_MIN_DISPLACEMENT` constants. Added `_find_rope_search_x()` method. Added `rope_search_walks`/`rope_search_pending` state in `main()`. Modified P2 to suppress during pending search. Modified P3 to trigger search walk after exhausting retries. |
 | `docs/movement-improvements.md` | Added §29 documenting layout-guided rope search walk |
+
+## 30. Mobbing Key Animation Lock Before Rope
+
+### Problem
+
+Classes with held mobbing keys (e.g., Len's Plum Blossom `x`, WH's WAB `x`) consistently fail to rope upward during Adjust. The rope key press is silently swallowed by the game because the character is still in the mobbing skill's animation when rope is pressed.
+
+The sequence in `_do_vertical_move` was:
+1. `release_all_mobbing_keys()` → releases held skill key (e.g., `x`)
+2. `self._move_up()` → immediately presses rope key (e.g., `alt`)
+
+With zero delay between releasing the skill key and pressing rope, the game ignores the rope input. Classes without mobbing keys (pala, shadower, xbow, etc.) are unaffected because `release_all_mobbing_keys()` is a no-op for them.
+
+### Root Cause
+
+MapleStory requires a brief window after a held skill key is released before accepting new skill inputs (like Rope Connect). The animation from the continuously-held mobbing key creates an input lock that blocks the rope press.
+
+### Solution
+
+Added a conditional delay after releasing mobbing keys, only when keys were actually released:
+
+```python
+# In _do_vertical_move (components.py)
+if d_y < 0:
+    had_mobbing = release_all_mobbing_keys()
+    if had_mobbing:
+        time.sleep(timing.get('input_registration'))  # ~50ms at 1x
+    self._move_up(target_y=self.target[1])
+```
+
+`release_all_mobbing_keys()` now returns `True` when it physically released keys, `False` otherwise. This keeps the delay zero for classes without mobbing keys.
+
+### Impact
+
+- **Input lag**: None for classes without mobbing keys; +50ms (scaled) for classes with mobbing keys (only during rope, not walking)
+- **Affected classes**: Len (Plum Blossom), WH (WAB), any future class with `MOBBING_KEYS`
+- **No effect on**: Pala, Shadower, Xbow, Mech, DA, Hayato, NL, DB, teleport classes
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/common/vkeys.py` | `release_all_mobbing_keys()` now returns `True` if keys were physically released |
+| `src/routine/components.py` | `_do_vertical_move()` adds `input_registration` delay after releasing mobbing keys before rope |
+| `docs/movement-improvements.md` | Added §30 documenting mobbing key animation lock fix |

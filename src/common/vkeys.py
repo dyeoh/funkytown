@@ -347,12 +347,18 @@ def release_all_mobbing_keys():
     
     Nesting-safe: only physically releases on the outermost call.
     Call restore_all_mobbing_keys() when the interrupting action completes.
+    
+    Returns:
+        True if keys were physically released, False otherwise.
     """
     global _suppress_count
+    released = False
     if _suppress_count == 0 and _active_mobbing_keys:
         for key in _active_mobbing_keys:
             key_up(key)
+        released = True
     _suppress_count += 1
+    return released
 
 
 def restore_all_mobbing_keys():

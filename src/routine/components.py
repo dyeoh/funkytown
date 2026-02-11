@@ -957,7 +957,10 @@ class Adjust(Command):
         
         if d_y < 0:
             # Release mobbing keys only for rope (move up)
-            release_all_mobbing_keys()
+            had_mobbing = release_all_mobbing_keys()
+            if had_mobbing:
+                # Brief delay to let game exit skill animation before rope input
+                time.sleep(timing.get('input_registration'))
             self._move_up(target_y=self.target[1])
             self._wait_for_position_update(last_pos)
         else:
