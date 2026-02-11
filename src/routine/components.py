@@ -886,11 +886,13 @@ class Adjust(Command):
     # Post-vertical stabilisation: outlast rope-disconnect float phase
     _POST_VERTICAL_MAX_CHECKS = 15
     _POST_VERTICAL_THRESHOLD = 0.002
-    _MAX_ROPE_SEARCH_WALKS = 1  # Max layout-guided walks to find valid rope position
+    _MAX_ROPE_SEARCH_WALKS = 2  # Max layout-guided walks to find valid rope position
     _ROPE_SEARCH_Y_TOLERANCE = 0.03  # Y range for layout node search at target platform
     _ROPE_SEARCH_MIN_DISPLACEMENT = 0.05  # Min X distance to escape dead zone
     _MAX_VERTICAL_DISMOUNTS = 2   # Max rope/ladder dismount attempts when stuck
     _MAX_ROPE_RETRIES = 3         # Max retries from displaced positions before X-correction resumes
+    _MAX_SEARCH_WALK_SEGMENTS = 3 # Max walk segments per search (each covers ~0.1)
+    _MAX_TOTAL_ROPE_FAILURES = 8  # Total rope failures before giving up on Y entirely
 
     def _find_rope_search_x(self):
         """
@@ -1239,6 +1241,7 @@ class Adjust(Command):
         self._consecutive_rope_failures = 0
         self._rope_search_walks = 0
         self._rope_search_pending = False
+        self._total_rope_failures = 0
 
         # Class-level and instance resets
         Adjust._edge_hit_count = 0
@@ -1401,9 +1404,17 @@ class Adjust(Command):
         post_rope_y = config.player_pos[1]
         if abs(post_rope_y - pre_rope_y) < 0.003:
             self._consecutive_rope_failures += 1
+            self._total_rope_failures += 1
             self._log(f"  ⚠ Rope failed at X={config.player_pos[0]:.3f} (Y unchanged), "
                       f"will retry from displaced position "
                       f"({self._consecutive_rope_failures}/{self._MAX_ROPE_RETRIES})")
+
+            # Total failure limit: give up on Y entirely
+            if self._total_rope_failures >= self._MAX_TOTAL_ROPE_FAILURES:
+                self._log(f"  ✗ Rope failed {self._total_rope_failures}× total, "
+                          f"accepting current Y position")
+                self._y_settled = True
+                return 'done'
 
             # Search wider for a valid rope position using layout data
             if (self._consecutive_rope_failures >= self._MAX_ROPE_RETRIES
@@ -1414,12 +1425,27 @@ class Adjust(Command):
                     self._log(f"  ⊘ Rope failed {self._MAX_ROPE_RETRIES}× in region "
                               f"X≈{config.player_pos[0]:.3f}, searching wider → "
                               f"walk {walk_dir} to X={search_x:.3f}")
-                    self._micro_walk(walk_dir, search_x)
-                    self._counter -= 1
+                    # Walk in multiple segments to cover longer distances
+                    # (single _micro_walk caps at ~0.1 per call)
+                    for seg in range(self._MAX_SEARCH_WALK_SEGMENTS):
+                        if abs(config.player_pos[0] - search_x) <= settings.adjust_tolerance * 2:
+                            break
+                        walk_result = self._micro_walk(walk_dir, search_x)
+                        self._counter -= 1
+                        if walk_result != self._WALK_OK or self._counter <= 1:
+                            break
                     self._rope_search_walks += 1
                     self._rope_search_pending = True
                 self._consecutive_rope_failures = 0
                 return 'continue'
+            elif self._consecutive_rope_failures >= self._MAX_ROPE_RETRIES:
+                # All search walks exhausted, retries still failing
+                self._log(f"  ✗ Rope search walks exhausted "
+                          f"({self._rope_search_walks}/{self._MAX_ROPE_SEARCH_WALKS}), "
+                          f"accepting current Y position")
+                self._y_settled = True
+                self._consecutive_rope_failures = 0
+                return 'done'
         else:
             self._consecutive_rope_failures = 0
             self._rope_search_pending = False
