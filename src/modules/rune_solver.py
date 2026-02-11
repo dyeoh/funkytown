@@ -174,14 +174,22 @@ def _solve_local():
 
 def _find_arrow_directions(img):
     """
-    Detect arrow directions in a BGRA image via HSV gradient analysis.
-    
-    Arrows are identified by finding red starting pixels and tracing
-    gradients that end at green-ish hue values (~30 pixels long).
-    
+    Detect arrow directions in a BGRA image using color-agnostic gradient analysis.
+
+    Uses two strategies to handle arrows of any color:
+    1. Generalized HSV gradient tracing — scans for saturated, bright pixels
+       and traces smooth hue gradients in 4 directions. Uses the signed
+       direction of hue change to determine arrow orientation.
+    2. Contour-based fallback — isolates arrow pixels via saturation/brightness
+       masking, finds contours, and uses moment-based centroid offset to
+       infer direction when gradient tracing finds fewer than 4 arrows.
+
+    Based on the approach from qlvbrknp/maple-bot, generalized to detect
+    gradients of any color instead of only red→green.
+
     Args:
         img: numpy array in BGRA format.
-    
+
     Returns:
         list[tuple[str, tuple[int, int]]]: Directions with pixel positions,
             sorted left-to-right by column coordinate.
@@ -190,16 +198,50 @@ def _find_arrow_directions(img):
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     rows, cols = h.shape
+
+    # Strategy 1: Generalized gradient tracing (any color)
+    results = _trace_hue_gradients(h, s, v, rows, cols)
+    if len(results) >= 4:
+        return results[:4]
+
+    # Strategy 2: Contour-based moment analysis (fallback)
+    fallback = _detect_arrows_by_contour(hsv, rows, cols)
+    if len(fallback) >= 4:
+        return fallback[:4]
+
+    # Return whichever found more arrows
+    return results if len(results) >= len(fallback) else fallback
+
+
+def _trace_hue_gradients(h, s, v, rows, cols):
+    """
+    Detect arrows by tracing smooth hue gradients in each cardinal direction.
+
+    Scans for saturated, bright pixels and traces from each candidate in
+    all 4 directions looking for a monotonic hue gradient spanning ~20+
+    pixels. Arrow direction is inferred from whether hue increases or
+    decreases along the trace:
+    - Hue increasing along trace → started at warm (tip) end → arrow points
+      opposite to trace direction.
+    - Hue decreasing → started at cool (tail) end → arrow points in the
+      same direction as trace.
+
+    Args:
+        h, s, v: Split HSV channel arrays.
+        rows, cols: Image dimensions.
+
+    Returns:
+        list[tuple[str, tuple[int, int]]]: Detected arrow directions sorted
+            left-to-right by column coordinate.
+    """
     valid_gradient = []
     directions = []
 
-    def hue_is_red(r, c):
-        return 5 <= h[r][c] <= 12 and s[r][c] >= 65 and v[r][c] >= 128
-
-    def hue_is_valid(r1, c1, r2, c2, diff):
-        return (abs(int(h[r1][c1]) - int(h[r2][c2])) <= diff
-                and s[r2][c2] >= 150 and v[r2][c2] >= 150
-                and h[r2][c2] <= 70)
+    margin = 10
+    r_start = min(margin, rows)
+    r_end = max(margin, rows - margin)
+    c_start = min(margin, cols)
+    c_end = max(margin, cols - margin)
 
     def near_gradient(r, c):
         for i, j in valid_gradient:
@@ -207,40 +249,139 @@ def _find_arrow_directions(img):
                 return True
         return False
 
-    def gradient_exists(r1, c1, delta_r, delta_c):
+    def signed_hue_diff(h1, h2):
+        """Signed circular hue difference (h2 - h1), range -90 to +90."""
+        d = int(h2) - int(h1)
+        if d > 90:
+            d -= 180
+        elif d < -90:
+            d += 180
+        return d
+
+    def trace_gradient(r1, c1, dr, dc):
+        """
+        Trace a gradient from (r1, c1) in direction (dr, dc).
+
+        Returns:
+            tuple[int, int]: (steps, net_hue_change) where net_hue_change
+                is positive if hue increases along the trace.
+        """
         if near_gradient(r1, c1):
-            return False
-        tmp_r, tmp_c = r1, c1
-        for _ in range(30):
-            r2 = tmp_r + delta_r
-            c2 = tmp_c + delta_c
-            if not (0 <= r2 < rows and 0 <= c2 < cols):
+            return 0, 0
+
+        tr, tc = r1, c1
+        net_change = 0
+        steps = 0
+
+        for _ in range(35):
+            nr, nc = tr + dr, tc + dc
+            if not (0 <= nr < rows and 0 <= nc < cols):
                 break
-            if not hue_is_valid(tmp_r, tmp_c, r2, c2, 10):
+
+            sd = signed_hue_diff(h[tr][tc], h[nr][nc])
+            if abs(sd) > 12:
                 break
-            if 50 <= h[r2][c2] <= 70:
-                valid_gradient.append((r1, c1))
-                return True
-            tmp_r, tmp_c = r2, c2
-        return False
+            if s[nr][nc] < 40 or v[nr][nc] < 70:
+                break
+
+            net_change += sd
+            tr, tc = nr, nc
+            steps += 1
+
+        return steps, net_change
+
+    # Direction lookup: (dr, dc) → (dir_if_hue_increasing, dir_if_hue_decreasing)
+    # Hue increases along trace → we started at warm/tip end → arrow is opposite
+    # Hue decreases along trace → we started at cool/tail end → arrow follows trace
+    trace_dirs = [
+        (0, -1, "right", "left"),   # Trace LEFT
+        (0,  1, "left", "right"),   # Trace RIGHT
+        (-1, 0, "down", "up"),      # Trace UP
+        (1,  0, "up", "down"),      # Trace DOWN
+    ]
 
     def find_direction(r, c):
-        if gradient_exists(r, c, 0, -1):
-            return "right"
-        if gradient_exists(r, c, 0, 1):
-            return "left"
-        if gradient_exists(r, c, -1, 0):
-            return "down"
-        if gradient_exists(r, c, 1, 0):
-            return "up"
+        for dr, dc, dir_pos, dir_neg in trace_dirs:
+            steps, net = trace_gradient(r, c, dr, dc)
+            if steps >= 18 and abs(net) >= 15:
+                valid_gradient.append((r, c))
+                return dir_pos if net > 0 else dir_neg
         return None
 
-    # Scan the rune captcha region for arrow gradients
-    for r in range(150, min(575, rows)):
-        for c in range(150, min(950, cols)):
-            if hue_is_red(r, c) and not near_gradient(r, c):
+    # Scan with step=2 for performance (arrows are ~30px, won't be missed)
+    for r in range(r_start, r_end, 2):
+        for c in range(c_start, c_end, 2):
+            if s[r][c] >= 60 and v[r][c] >= 100 and not near_gradient(r, c):
                 direction = find_direction(r, c)
                 if direction:
                     directions.append((direction, (r, c)))
+                    if len(directions) >= 4:
+                        return sorted(directions, key=lambda x: x[1][1])
 
     return sorted(directions, key=lambda x: x[1][1])
+
+
+def _detect_arrows_by_contour(hsv, rows, cols):
+    """
+    Detect arrows using saturation masking and contour moment analysis.
+
+    Isolates arrow pixels (any color with sufficient saturation and brightness),
+    cleans noise with morphological operations, finds contours, and determines
+    direction from the centroid offset relative to the bounding box center.
+
+    The centroid of an asymmetric arrow shape is pulled toward the heavier
+    body/tail side, away from the pointed tip.
+
+    Args:
+        hsv: HSV image array.
+        rows, cols: Image dimensions.
+
+    Returns:
+        list[tuple[str, tuple[int, int]]]: Detected arrow directions sorted
+            left-to-right by column coordinate.
+    """
+    # Isolate any sufficiently saturated and bright pixels (color-agnostic)
+    mask = cv2.inRange(hsv, (0, 70, 100), (180, 255, 255))
+
+    # Morphological cleanup for dithering and noise
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    arrows = []
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < 200 or area > 10000:
+            continue
+
+        m = cv2.moments(cnt)
+        if m["m00"] < 1:
+            continue
+
+        # Centroid (center of mass)
+        cx = m["m10"] / m["m00"]
+        cy = m["m01"] / m["m00"]
+
+        # Bounding box center
+        x, y, w, bh = cv2.boundingRect(cnt)
+        bcx = x + w / 2.0
+        bcy = y + bh / 2.0
+
+        # Centroid is pulled toward the heavier tail side.
+        # Arrow tip is opposite the centroid offset.
+        dx = cx - bcx
+        dy = cy - bcy
+
+        if max(abs(dx), abs(dy)) < 1.5:
+            continue
+
+        if abs(dx) > abs(dy):
+            direction = "right" if dx < 0 else "left"
+        else:
+            direction = "down" if dy < 0 else "up"
+
+        arrows.append((direction, (int(cx), int(cy))))
+
+    return sorted(arrows, key=lambda x: x[1][0])
