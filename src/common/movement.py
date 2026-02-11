@@ -47,6 +47,7 @@ from dataclasses import dataclass, replace
 from typing import Callable, Optional
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
+from src.common.timing import timing
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.timing import timing  # Performance profile timing
 
@@ -169,46 +170,68 @@ def _walk(direction: str, walk_delay: float, settle_time: float = 0.05) -> None:
 # ROPE CONNECT WITH ACTIVE MONITORING
 # =============================================================================
 
-def _wait_for_y_stable(
-    poll_interval: float = 0.05,
+def wait_for_y_stable(
+    poll_interval: float = None,
     threshold: float = 0.002,
     required_stable: int = 2,
-    max_time: float = 0.5,
-    settle_time: float = 0.15
+    max_checks: int = None,
+    max_time: float = None,
+    settle_time: float = 0.0,
 ) -> bool:
     """
-    Wait for Y position to stabilize (character has landed).
+    Wait for Y position to stabilize (character has landed/stopped moving).
     
-    This is a reusable utility for both rope_with_monitoring and Adjust.
+    Shared utility for both rope_with_monitoring (movement.py) and Adjust
+    (components.py). Supports count-based and/or time-based termination.
     
     Args:
-        poll_interval: Time between position checks (seconds)
+        poll_interval: Time between position checks. Defaults to
+                       timing.get('position_update') * 1.5 (~0.05s at 1x).
         threshold: Y movement threshold to consider "stable"
-        required_stable: Number of consecutive stable checks required
-        max_time: Maximum time to wait for stabilization
-        settle_time: Additional settle time after detecting stable
+        required_stable: Consecutive stable polls required
+        max_checks: Maximum poll iterations (count-based limit)
+        max_time: Maximum wall-clock time (time-based limit)
+        settle_time: Extra sleep after stabilization (0 = none)
+    
+    If both max_checks and max_time are None, defaults to max_checks=10.
+    If both are set, whichever limit is reached first ends the wait.
     
     Returns:
-        True if stable, False if timed out while still moving
+        True if Y stabilized, False if timed out
     """
-    stable_count = 0
-    start_time = time.time()
-    prev_y = config.player_pos[1]
+    if poll_interval is None:
+        poll_interval = max(0.05, timing.get('position_update') * 1.5)
     
-    while time.time() - start_time < max_time:
+    if max_checks is None and max_time is None:
+        max_checks = 10
+    
+    stable_count = 0
+    prev_y = config.player_pos[1]
+    start_time = time.time()
+    checks = 0
+    
+    while True:
+        if max_checks is not None and checks >= max_checks:
+            break
+        if max_time is not None and time.time() - start_time >= max_time:
+            break
+        
         time.sleep(poll_interval)
         curr_y = config.player_pos[1]
+        checks += 1
+        
         if abs(curr_y - prev_y) < threshold:
             stable_count += 1
             if stable_count >= required_stable:
-                time.sleep(settle_time)
+                if settle_time > 0:
+                    time.sleep(settle_time)
                 return True
         else:
             stable_count = 0
         prev_y = curr_y
     
-    # Timeout - wait settle time anyway
-    time.sleep(settle_time)
+    if settle_time > 0:
+        time.sleep(settle_time)
     return False
 
 
@@ -349,7 +372,7 @@ def rope_with_monitoring(
         
         if reached:
             press(cancel_key, 1, down_time=0.05)
-            _wait_for_y_stable(poll_interval, stopped_threshold, 3, 0.5, settle_time)
+            wait_for_y_stable(poll_interval, stopped_threshold, 3, max_time=0.5, settle_time=settle_time)
             return True
         
         # Direction-aware movement check: only count movement in the CORRECT direction

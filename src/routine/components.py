@@ -12,7 +12,7 @@ from src.common.vkeys import (
 )
 from src.common.timing import timing, adaptive_sleep
 from src.common.action_types import ActionType, ACTION_TIMING
-from src.common.movement import do_flash_jump
+from src.common.movement import do_flash_jump, wait_for_y_stable
 from src.common.command_timing import t
 
 
@@ -834,39 +834,6 @@ class Adjust(Command):
             time.sleep(poll_interval)
         return False
 
-    def _wait_for_y_stable(self, max_checks: int = 10, poll_interval: float = None, 
-                           threshold: float = 0.002, required_stable: int = 2) -> bool:
-        """
-        Wait for Y position to stabilize (character has landed).
-        
-        Args:
-            max_checks: Maximum number of position checks
-            poll_interval: Time between checks (seconds), defaults to adaptive timing
-            threshold: Y movement threshold to consider "stable"
-            required_stable: Number of consecutive stable checks required
-        
-        Returns:
-            True if stable, False if timed out still moving
-        """
-        # Scale poll interval with timing multiplier for VMs
-        if poll_interval is None:
-            poll_interval = timing.get('position_update') * 1.5  # ~0.05 at 1x, ~0.125 at 2.5x
-        
-        stable_count = 0
-        for _ in range(max_checks):
-            prev_y = config.player_pos[1]
-            time.sleep(poll_interval)
-            curr_y = config.player_pos[1]
-            if abs(curr_y - prev_y) < threshold:
-                stable_count += 1
-                if stable_count >= required_stable:
-                    # Settled - add brief settle time scaled to timing
-                    adaptive_sleep(timing.get('input_registration') * 2, min_time=0.15, max_time=0.5)
-                    return True
-            else:
-                stable_count = 0
-        return False
-
     def _wait_for_x_stable(self, max_checks: int = 8, threshold: float = 0.002,
                            required_stable: int = 2) -> bool:
         """
@@ -922,6 +889,8 @@ class Adjust(Command):
     _MAX_ROPE_SEARCH_WALKS = 1  # Max layout-guided walks to find valid rope position
     _ROPE_SEARCH_Y_TOLERANCE = 0.03  # Y range for layout node search at target platform
     _ROPE_SEARCH_MIN_DISPLACEMENT = 0.05  # Min X distance to escape dead zone
+    _MAX_VERTICAL_DISMOUNTS = 2   # Max rope/ladder dismount attempts when stuck
+    _MAX_ROPE_RETRIES = 3         # Max retries from displaced positions before X-correction resumes
 
     def _find_rope_search_x(self):
         """
@@ -997,11 +966,12 @@ class Adjust(Command):
         
         post_vertical_stable = 4 if timing.multiplier < 2.5 else 5
         post_vertical_poll = max(0.05, timing.get('position_update') * 1.5)
-        self._wait_for_y_stable(
-            max_checks=self._POST_VERTICAL_MAX_CHECKS,
+        wait_for_y_stable(
             poll_interval=post_vertical_poll,
             threshold=self._POST_VERTICAL_THRESHOLD,
             required_stable=post_vertical_stable,
+            max_checks=self._POST_VERTICAL_MAX_CHECKS,
+            settle_time=0.15,
         )
         
         # Post-settle verification: rope-disconnect float can produce 200ms+ of
@@ -1011,11 +981,11 @@ class Adjust(Command):
         time.sleep(post_vertical_poll * 2)
         post_verify_y = config.player_pos[1]
         if abs(post_verify_y - pre_verify_y) > self._POST_VERTICAL_THRESHOLD:
-            self._wait_for_y_stable(
-                max_checks=10,
+            wait_for_y_stable(
                 poll_interval=post_vertical_poll,
                 threshold=self._POST_VERTICAL_THRESHOLD,
                 required_stable=3,
+                max_checks=10,
             )
         
         # Restore mobbing keys after rope movement
@@ -1244,321 +1214,339 @@ class Adjust(Command):
         # Wait for landing — too short causes double-jump
         adaptive_sleep(0.5, min_time=0.35, max_time=1.5)
 
-    def main(self):
-        counter = self.max_steps
-        error = utils.distance(config.player_pos, self.target)
-        threshold = settings.adjust_tolerance / self._SQRT2
-        edge_hits = 0  # Track consecutive edge hits
-        y_settled = False  # Track if Y has been accepted (prevents oscillation)
-        y_recovery_attempts = 0  # Track Y recovery attempts to prevent infinite oscillation
-        _MAX_Y_RECOVERY_ATTEMPTS = 3 if timing.multiplier >= 2.0 else 2  # More attempts for slow systems
-        y_sign_flips = 0  # Track vertical oscillation (d_y sign changes between platforms)
-        
-        # Log start (always shown - useful summary)
-        target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
-        current_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
-        print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {error:.4f}")
-        
-        # Reset edge hit counter at start of adjust
+    # =====================================================================
+    # Adjust state management
+    # =====================================================================
+
+    def _init_adjust_state(self):
+        """Initialize transient state for a single adjust execution."""
+        self._counter = self.max_steps
+        self._error = utils.distance(config.player_pos, self.target)
+        self._threshold = settings.adjust_tolerance / self._SQRT2
+        self._edge_hits = 0
+        self._y_settled = False
+        self._y_recovery_attempts = 0
+        self._max_y_recovery = 3 if timing.multiplier >= 2.0 else 2
+        self._y_sign_flips = 0
+        self._edge_fall_direction = None
+        self._last_walk_direction = None
+        self._direction_reversals = 0
+        self._consecutive_stuck = 0
+        self._vertical_dismount_attempts = 0
+        self._consecutive_rope_failures = 0
+        self._rope_search_walks = 0
+        self._rope_search_pending = False
+
+        # Class-level and instance resets
         Adjust._edge_hit_count = 0
-        
-        # Reset held direction
         self._held_direction = None
-        
-        # Wait for character to land/stabilize before reading position
-        entry_stable = 3 if timing.multiplier < 2.5 else 4
-        entry_poll = max(0.04, timing.get('position_update') * 1.2)
-        self._wait_for_y_stable(max_checks=15, poll_interval=entry_poll, threshold=0.003, required_stable=entry_stable)
-        
-        # Track which direction caused edge falls (to avoid repeating same mistake)
-        edge_fall_direction = None
-        
-        # Track previous walk direction to detect oscillation
-        last_walk_direction = None
-        direction_reversals = 0  # Count consecutive reversals at low error
-        
-        # Track consecutive stuck walks to break out of deadlocks
-        consecutive_stuck = 0
-        _MAX_CONSECUTIVE_STUCK = 2
-        _MAX_VERTICAL_DISMOUNTS = 2  # Max rope/ladder dismount attempts when stuck
-        vertical_dismount_attempts = 0
-        
-        # Track consecutive rope failures where Y doesn't change.
-        # When rope fails, the animation can displace X to a nearby position
-        # where rope DOES work. Suppressing X-correction for one iteration
-        # gives Priority 3 a retry from the displaced position.
-        consecutive_rope_failures = 0
-        _MAX_ROPE_RETRIES = 3  # Max retries from displaced positions before X-correction resumes
-        
-        # Rope search: after exhausting local retries, walk to a wider position
-        # where the layout shows valid platform nodes at target Y.
-        rope_search_walks = 0
-        rope_search_pending = False  # Suppress P2 after search walk until rope succeeds or retries exhaust
-        
-        try:
-            while config.state_manager.state == BotState.ENABLED and counter > 0 and error > settings.adjust_tolerance:
-                d_x = self.target[0] - config.player_pos[0]
-                d_y = self.target[1] - config.player_pos[1]
-                
-                # Check if Y needs adjustment (used to determine X strictness)
-                y_needs_adjust = abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled
-                
-                # X adjustment threshold with quantization-aware dead-band.
-                # The minimap has discrete pixel positions (~0.0042 apart). At sub-pixel
-                # distances, walking will overshoot because the velocity predictor cannot
-                # control movement below the position quantum. If error is within 1.5 pixels
-                # (0.0063), the character is already on the nearest achievable pixel —
-                # further correction will only oscillate.
-                PIXEL_QUANTUM = 0.0042  # ~1/238 minimap pixels
-                x_threshold = settings.adjust_tolerance
-                if abs(d_x) < PIXEL_QUANTUM * 1.5:
-                    # Dead-band: within 1.5 pixels of target — best achievable position
-                    x_needs_adjust = False
+
+    def _evaluate_x_needs_adjust(self, d_x):
+        """Check if X needs adjustment, accounting for minimap quantization dead-band."""
+        PIXEL_QUANTUM = 0.0042  # ~1/238 minimap pixels
+        if abs(d_x) < PIXEL_QUANTUM * 1.5:
+            return False
+        return abs(d_x) > settings.adjust_tolerance
+
+    def _should_defer_x_for_rope(self, d_x, d_y):
+        """Check if X adjustment should be deferred to let rope retry from displaced position."""
+        return (
+            0 < self._consecutive_rope_failures < self._MAX_ROPE_RETRIES
+            and not self._y_settled
+            and abs(d_y) > self._MIN_Y_MOVEMENT
+            and abs(d_x) < self._SHORT_DISTANCE
+        )
+
+    # =====================================================================
+    # Priority handlers — each returns 'done', 'continue', or 'break'
+    # =====================================================================
+
+    def _handle_y_recovery(self, d_x, d_y):
+        """
+        Priority 1: Recover Y position after falling off an edge.
+
+        Takes precedence over X adjustment to break the fall loop pattern:
+        walk -> fall -> walk -> fall -> abort.
+        """
+        self._y_recovery_attempts += 1
+
+        # If we've tried Y recovery too many times, accept current position
+        if self._y_recovery_attempts > self._max_y_recovery:
+            self._log(f"  ⚠ Y recovery limit reached ({self._y_recovery_attempts} attempts), accepting current Y")
+            remaining_y_error = abs(self.target[1] - config.player_pos[1])
+            if remaining_y_error <= self._PLATFORM_Y_TOLERANCE:
+                self._y_settled = True
+            else:
+                self._log(f"  → Y error still large ({remaining_y_error:.4f}), will retry rope after X correction")
+                self._y_settled = False
+            self._edge_fall_direction = None
+            self._edge_hits = 0
+            self._y_recovery_attempts = 0
+            return 'continue'
+
+        # Too far from target X to rope — walk there first
+        if d_y < 0 and abs(d_x) > settings.adjust_tolerance * 4:
+            self._log(f"  ⊘ Too far from target X ({abs(d_x):.4f}) to rope, walking to target X first")
+            self._edge_fall_direction = None
+            self._edge_hits = 0
+            self._y_recovery_attempts = 0
+            return 'continue'
+
+        self._log(f"  ↻ Y recovery needed (fell {self._edge_fall_direction}, d_y={d_y:.4f})")
+        moved_correct, new_d_y = self._do_vertical_move(d_y)
+        self._counter -= 1
+
+        if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+            self._log(f"  ✓ Y recovered (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
+            self._y_settled = True
+            self._edge_fall_direction = None
+            self._edge_hits = max(0, self._edge_hits - 1)
+            self._y_recovery_attempts = 0
+
+        # Reset oscillation tracking — pre-rope and post-rope X corrections are independent
+        self._direction_reversals = 0
+        self._last_walk_direction = None
+        return 'done'
+
+    def _handle_x_adjustment(self, d_x, d_y, direction, y_needs_adjust):
+        """
+        Priority 2: Adjust X (horizontal) position.
+
+        Includes oscillation detection, edge fall handling, stuck detection
+        with vertical dismount fallback.
+        """
+        # Oscillation detection: allow one correction walk, abort after 2+ reversals
+        if self._last_walk_direction is not None and direction != self._last_walk_direction:
+            if abs(d_x) < settings.adjust_tolerance * 2:
+                self._direction_reversals += 1
+                if self._direction_reversals >= 2:
+                    self._log(f"  ⊘ Oscillation detected ({self._direction_reversals} reversals), "
+                              f"accepting X position (error {abs(d_x):.4f})")
+                    if y_needs_adjust:
+                        self._log(f"  → Proceeding to Y adjustment despite X oscillation")
+                        self._direction_reversals = 0
+                        self._last_walk_direction = None
+                        return 'continue'
+                    else:
+                        return 'break'
                 else:
-                    x_needs_adjust = abs(d_x) > x_threshold
-                x_direction = 'left' if d_x < 0 else 'right'
-                
-                # After falling off an edge, we need to recover Y before trying same direction again
-                # This prevents the pattern: walk→fall→walk→fall→walk→fall→abort
-                y_recovery_needed = edge_hits > 0 and abs(d_y) > threshold and x_direction == edge_fall_direction
-                
-                # Detailed decision logging
-                self._log(f"  Step {self.max_steps - counter + 1}: pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}), "
-                          f"d_x={d_x:.4f}, d_y={d_y:.4f}, x_needs={x_needs_adjust}, y_settled={y_settled}, "
-                          f"edge_hits={edge_hits}, y_recovery={y_recovery_needed}")
-                
-                # PRIORITY 1: Recover Y position after falling off an edge in current direction
-                # This takes precedence over X adjustment to break the fall loop
-                if y_recovery_needed and not y_settled:
-                    y_recovery_attempts += 1
-                    
-                    # If we've tried Y recovery too many times, accept current position and continue
-                    if y_recovery_attempts > _MAX_Y_RECOVERY_ATTEMPTS:
-                        self._log(f"  ⚠ Y recovery limit reached ({y_recovery_attempts} attempts), accepting current Y")
-                        remaining_y_error = abs(self.target[1] - config.player_pos[1])
-                        if remaining_y_error <= self._PLATFORM_Y_TOLERANCE:
-                            # Y is close enough to target — truly settled
-                            y_settled = True
-                        else:
-                            # Y is still far from target — recovery failed because we're at wrong X
-                            # Don't permanently mark settled; allow Priority 3 to retry rope
-                            # after X is corrected on the current platform
-                            self._log(f"  → Y error still large ({remaining_y_error:.4f}), will retry rope after X correction")
-                            y_settled = False
-                        edge_fall_direction = None
-                        edge_hits = 0
-                        y_recovery_attempts = 0  # Reset so future recovery attempts are possible
-                        continue
-                    
-                    # If we need to go UP (rope) but we're far from target X,
-                    # skip the rope — it will likely fail because there's no
-                    # platform above at the current X position.
-                    # Instead, let Priority 2 walk to target X first, then rope.
-                    if d_y < 0 and abs(d_x) > settings.adjust_tolerance * 4:
-                        self._log(f"  ⊘ Too far from target X ({abs(d_x):.4f}) to rope, walking to target X first")
-                        edge_fall_direction = None  # Clear so X walk isn't blocked
-                        edge_hits = 0
-                        y_recovery_attempts = 0
-                        continue
-                    
-                    self._log(f"  ↻ Y recovery needed (fell {edge_fall_direction}, d_y={d_y:.4f})")
-                    moved_correct, new_d_y = self._do_vertical_move(d_y)
-                    counter -= 1
-                    
+                    self._log(f"  → Correction walk allowed (reversal "
+                              f"{self._direction_reversals}/2, error {abs(d_x):.4f})")
+        else:
+            self._direction_reversals = 0
+
+        walk_result = self._micro_walk(direction, self.target[0])
+        self._counter -= 1
+        self._last_walk_direction = direction
+        self._consecutive_rope_failures = 0
+
+        if walk_result == self._WALK_EDGE:
+            self._edge_hits += 1
+            self._y_settled = False
+            self._edge_fall_direction = direction
+            self._consecutive_stuck = 0
+            if self._edge_hits >= 3:
+                self._log(f"  ✗ Too many edge hits ({self._edge_hits}), aborting adjust")
+                return 'break'
+        elif walk_result == self._WALK_STUCK:
+            self._consecutive_stuck += 1
+            if self._consecutive_stuck >= self._MAX_CONSECUTIVE_STUCK:
+                # Try vertical dismount if stuck on rope/ladder
+                d_y_current = self.target[1] - config.player_pos[1]
+                can_try_vertical = (
+                    not self._y_settled
+                    and abs(d_y_current) > max(self._threshold, self._MIN_Y_MOVEMENT)
+                    and self._vertical_dismount_attempts < self._MAX_VERTICAL_DISMOUNTS
+                )
+                if can_try_vertical:
+                    self._vertical_dismount_attempts += 1
+                    self._log(f"  ⚠ Stuck horizontally {self._consecutive_stuck}×, on ladder/rope? "
+                              f"Trying vertical dismount {self._vertical_dismount_attempts}/"
+                              f"{self._MAX_VERTICAL_DISMOUNTS} (d_y={d_y_current:.4f})")
+                    moved_correct, new_d_y = self._do_vertical_move(d_y_current)
+                    self._counter -= 1
+                    self._consecutive_stuck = 0
                     if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
-                        self._log(f"  ✓ Y recovered (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
-                        y_settled = True
-                        edge_fall_direction = None  # Clear fall direction after successful recovery
-                        edge_hits = max(0, edge_hits - 1)  # Reduce edge hit count after recovery
-                        y_recovery_attempts = 0  # Reset counter on successful recovery
-                    
-                    # Reset oscillation tracking after vertical movement — pre-rope and
-                    # post-rope X corrections are independent contexts
-                    direction_reversals = 0
-                    last_walk_direction = None
-                
-                # PRIORITY 2: Adjust X (horizontal) when not recovering from a fall
-                # X is adjusted MORE strictly before allowing Y movement
-                #
-                # Exception: when rope just failed (Y unchanged), the rope animation
-                # may have displaced X to a nearby position where rope works. Suppress
-                # X-correction for up to _MAX_ROPE_RETRIES iterations so Priority 3
-                # can retry rope from the displaced position instead of walking back
-                # to where rope already failed.
-                elif x_needs_adjust and not rope_search_pending and not (
-                    0 < consecutive_rope_failures < _MAX_ROPE_RETRIES
-                    and not y_settled
-                    and abs(d_y) > self._MIN_Y_MOVEMENT
-                    and abs(d_x) < self._SHORT_DISTANCE
-                ):
-                    direction = x_direction
-                    
-                    # Oscillation detection: allow one correction walk after overshoot
-                    # Direction reversal doesn't trigger dash, so correction is safe
-                    # Only abort after 2+ reversals at low error (true oscillation)
-                    if last_walk_direction is not None and direction != last_walk_direction:
-                        if abs(d_x) < settings.adjust_tolerance * 2:
-                            direction_reversals += 1
-                            if direction_reversals >= 2:
-                                self._log(f"  ⊘ Oscillation detected ({direction_reversals} reversals), accepting X position (error {abs(d_x):.4f})")
-                                # If Y still needs adjustment, proceed to rope instead of breaking
-                                if y_needs_adjust:
-                                    self._log(f"  → Proceeding to Y adjustment despite X oscillation")
-                                    x_needs_adjust = False  # Force Y adjustment on next iteration
-                                    direction_reversals = 0
-                                    last_walk_direction = None
-                                    continue
-                                else:
-                                    break
-                            else:
-                                self._log(f"  → Correction walk allowed (reversal {direction_reversals}/2, error {abs(d_x):.4f})")
-                    else:
-                        direction_reversals = 0  # Reset if not a reversal
-                    
-                    walk_result = self._micro_walk(direction, self.target[0])
-                    counter -= 1
-                    last_walk_direction = direction  # Track this walk direction
-                    consecutive_rope_failures = 0  # Reset rope retry: X position changed intentionally
-                    
-                    if walk_result == self._WALK_EDGE:
-                        edge_hits += 1
-                        y_settled = False  # We fell off - need to re-settle Y position
-                        edge_fall_direction = direction  # Remember which direction caused the fall
-                        consecutive_stuck = 0  # Reset stuck counter
-                        if edge_hits >= 3:
-                            self._log(f"  ✗ Too many edge hits ({edge_hits}), aborting adjust")
-                            break
-                    elif walk_result == self._WALK_STUCK:
-                        consecutive_stuck += 1
-                        if consecutive_stuck >= _MAX_CONSECUTIVE_STUCK:
-                            # Check if stuck on rope/ladder — try vertical movement to dismount
-                            d_y_current = self.target[1] - config.player_pos[1]
-                            can_try_vertical = (
-                                not y_settled
-                                and abs(d_y_current) > max(threshold, self._MIN_Y_MOVEMENT)
-                                and vertical_dismount_attempts < _MAX_VERTICAL_DISMOUNTS
-                            )
-                            if can_try_vertical:
-                                vertical_dismount_attempts += 1
-                                self._log(f"  ⚠ Stuck horizontally {consecutive_stuck}×, on ladder/rope? "
-                                          f"Trying vertical dismount {vertical_dismount_attempts}/{_MAX_VERTICAL_DISMOUNTS} "
-                                          f"(d_y={d_y_current:.4f})")
-                                moved_correct, new_d_y = self._do_vertical_move(d_y_current)
-                                counter -= 1
-                                consecutive_stuck = 0
-                                if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
-                                    y_settled = True
-                                # Reset walk tracking — context changed after vertical move
-                                direction_reversals = 0
-                                last_walk_direction = None
-                            else:
-                                self._log(f"  ✗ Stuck {consecutive_stuck}× in a row, cannot reach target from this position")
-                                break
-                    else:
-                        edge_hits = 0  # Reset on successful walk
-                        edge_fall_direction = None  # Clear fall direction
-                        consecutive_stuck = 0  # Reset stuck counter
-                        y_recovery_attempts = 0  # Reset Y recovery counter on success
-                        # Wait for post-walk momentum to settle before re-evaluating
-                        self._wait_for_x_stable(max_checks=4, required_stable=2)
-                        
-                # PRIORITY 3: Normal Y adjustment (X is within tolerance)
-                elif abs(d_y) > max(threshold, self._MIN_Y_MOVEMENT) and not y_settled:
-                    pre_rope_y = config.player_pos[1]
-                    moved_correct, new_d_y = self._do_vertical_move(d_y)
-                    counter -= 1
-                    
-                    # Track rope failures: if Y didn't change, rope failed at this position
-                    post_rope_y = config.player_pos[1]
-                    if abs(post_rope_y - pre_rope_y) < 0.003:
-                        consecutive_rope_failures += 1
-                        self._log(f"  ⚠ Rope failed at X={config.player_pos[0]:.3f} (Y unchanged), "
-                                  f"will retry from displaced position ({consecutive_rope_failures}/{_MAX_ROPE_RETRIES})")
-                        
-                        # Search wider for a valid rope position using layout data
-                        if consecutive_rope_failures >= _MAX_ROPE_RETRIES and rope_search_walks < self._MAX_ROPE_SEARCH_WALKS:
-                            search_x = self._find_rope_search_x()
-                            if search_x is not None and abs(search_x - config.player_pos[0]) > settings.adjust_tolerance:
-                                walk_dir = 'left' if search_x < config.player_pos[0] else 'right'
-                                self._log(f"  ⊘ Rope failed {_MAX_ROPE_RETRIES}× in region X≈{config.player_pos[0]:.3f}, "
-                                          f"searching wider → walk {walk_dir} to X={search_x:.3f}")
-                                self._micro_walk(walk_dir, search_x)
-                                counter -= 1
-                                rope_search_walks += 1
-                                rope_search_pending = True
-                            consecutive_rope_failures = 0
-                            continue
-                    else:
-                        consecutive_rope_failures = 0  # Reset on any Y movement
-                        rope_search_pending = False  # Rope worked from this position
-                    
-                    if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
-                        self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
-                        y_settled = True
-                    elif moved_correct:
-                        # Detect vertical oscillation: rope overshoots up, jump-down overshoots down
-                        # (d_y sign flips = landed on opposite side of target)
-                        new_d_y_signed = self.target[1] - config.player_pos[1]
-                        if d_y * new_d_y_signed < 0:
-                            y_sign_flips += 1
-                            if y_sign_flips == 1 and new_d_y <= self._PLATFORM_Y_TOLERANCE:
-                                # First overshoot within normal tolerance — likely same platform
-                                self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < {self._PLATFORM_Y_TOLERANCE:.3f})")
-                                y_settled = True
-                            elif y_sign_flips >= 2:
-                                # Proven oscillation — accept with relaxed tolerance or unconditionally
-                                relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
-                                if new_d_y <= relaxed_tol:
-                                    self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
-                                    y_settled = True
-                                elif y_sign_flips >= 3:
-                                    self._log(f"  ⊘ Y oscillation ({y_sign_flips} overshoots), accepting position (error {new_d_y:.4f})")
-                                    y_settled = True
-                    
-                    # Reset oscillation tracking — rope/drop displaces X
-                    direction_reversals = 0
-                    last_walk_direction = None
-                    
-                    # After vertical movement, re-check X position
-                    # Skip X re-adjustment if within 2× tolerance to prevent falls on narrow platforms
-                    # Also skip if Y is still far from target (rope overshot to wrong platform)
-                    d_x = self.target[0] - config.player_pos[0]
-                    d_y_after_rope = abs(self.target[1] - config.player_pos[1])
-                    post_rope_x_threshold = settings.adjust_tolerance * 2
-                    if abs(d_x) > post_rope_x_threshold and counter > 0 and d_y_after_rope < self._PLATFORM_Y_TOLERANCE:
-                        direction = 'left' if d_x < 0 else 'right'
-                        walk_result = self._micro_walk(direction, self.target[0])
-                        counter -= 1
-                        if walk_result == self._WALK_EDGE:
-                            edge_hits += 1
-                            y_settled = False  # We fell off - need to re-settle Y position
-                            edge_fall_direction = direction  # Remember which direction caused the fall
-                        else:
-                            edge_fall_direction = None  # Clear on success
-                    elif abs(d_x) > threshold:
-                        # Small X error but within 2× tolerance - accept to avoid edge falls
-                        self._log(f"  ⊘ Skipping post-rope X adjust (error {abs(d_x):.4f} < 2×tolerance)")
+                        self._y_settled = True
+                    self._direction_reversals = 0
+                    self._last_walk_direction = None
                 else:
-                    # X is within tolerance and either:
-                    # - Y is within tolerance, or
-                    # - Y was already accepted (y_settled) after a successful rope
-                    break
-                
-                # Brief pause to let position update - adaptive
-                time.sleep(timing.get('position_update'))
-                error = utils.distance(config.player_pos, self.target)
-        finally:
-            # ALWAYS release direction key when adjust completes (success or error)
-            self._release_direction()
-            # Wait for character to fully decelerate after last walk.
-            # Without this, residual game momentum causes ~0.01 drift
-            # during the first command after Adjust.
-            self._wait_for_x_stable(max_checks=10, required_stable=3)
-        
+                    self._log(f"  ✗ Stuck {self._consecutive_stuck}× in a row, "
+                              f"cannot reach target from this position")
+                    return 'break'
+        else:
+            self._edge_hits = 0
+            self._edge_fall_direction = None
+            self._consecutive_stuck = 0
+            self._y_recovery_attempts = 0
+            self._wait_for_x_stable(max_checks=4, required_stable=2)
+
+        return 'done'
+
+    def _handle_y_adjustment(self, d_x, d_y):
+        """
+        Priority 3: Normal Y adjustment (rope up or jump down).
+
+        Handles rope failures, rope search walks, vertical oscillation
+        detection, and post-rope X correction.
+        """
+        pre_rope_y = config.player_pos[1]
+        moved_correct, new_d_y = self._do_vertical_move(d_y)
+        self._counter -= 1
+
+        # Track rope failures: if Y didn't change, rope failed at this position
+        post_rope_y = config.player_pos[1]
+        if abs(post_rope_y - pre_rope_y) < 0.003:
+            self._consecutive_rope_failures += 1
+            self._log(f"  ⚠ Rope failed at X={config.player_pos[0]:.3f} (Y unchanged), "
+                      f"will retry from displaced position "
+                      f"({self._consecutive_rope_failures}/{self._MAX_ROPE_RETRIES})")
+
+            # Search wider for a valid rope position using layout data
+            if (self._consecutive_rope_failures >= self._MAX_ROPE_RETRIES
+                    and self._rope_search_walks < self._MAX_ROPE_SEARCH_WALKS):
+                search_x = self._find_rope_search_x()
+                if search_x is not None and abs(search_x - config.player_pos[0]) > settings.adjust_tolerance:
+                    walk_dir = 'left' if search_x < config.player_pos[0] else 'right'
+                    self._log(f"  ⊘ Rope failed {self._MAX_ROPE_RETRIES}× in region "
+                              f"X≈{config.player_pos[0]:.3f}, searching wider → "
+                              f"walk {walk_dir} to X={search_x:.3f}")
+                    self._micro_walk(walk_dir, search_x)
+                    self._counter -= 1
+                    self._rope_search_walks += 1
+                    self._rope_search_pending = True
+                self._consecutive_rope_failures = 0
+                return 'continue'
+        else:
+            self._consecutive_rope_failures = 0
+            self._rope_search_pending = False
+
+        # Evaluate Y result
+        if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+            self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
+            self._y_settled = True
+        elif moved_correct:
+            self._check_y_oscillation(d_y, new_d_y)
+
+        # Reset oscillation tracking — rope/drop displaces X
+        self._direction_reversals = 0
+        self._last_walk_direction = None
+
+        # Post-rope X correction
+        self._post_rope_x_correction()
+        return 'done'
+
+    def _check_y_oscillation(self, d_y, new_d_y):
+        """Detect vertical oscillation and accept Y when oscillation is proven."""
+        new_d_y_signed = self.target[1] - config.player_pos[1]
+        if d_y * new_d_y_signed < 0:
+            self._y_sign_flips += 1
+            if self._y_sign_flips == 1 and new_d_y <= self._PLATFORM_Y_TOLERANCE:
+                self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < {self._PLATFORM_Y_TOLERANCE:.3f})")
+                self._y_settled = True
+            elif self._y_sign_flips >= 2:
+                relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
+                if new_d_y <= relaxed_tol:
+                    self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
+                    self._y_settled = True
+                elif self._y_sign_flips >= 3:
+                    self._log(f"  ⊘ Y oscillation ({self._y_sign_flips} overshoots), "
+                              f"accepting position (error {new_d_y:.4f})")
+                    self._y_settled = True
+
+    def _post_rope_x_correction(self):
+        """After vertical movement, re-check X and correct if needed."""
+        d_x = self.target[0] - config.player_pos[0]
+        d_y_after_rope = abs(self.target[1] - config.player_pos[1])
+        post_rope_x_threshold = settings.adjust_tolerance * 2
+
+        if abs(d_x) > post_rope_x_threshold and self._counter > 0 and d_y_after_rope < self._PLATFORM_Y_TOLERANCE:
+            direction = 'left' if d_x < 0 else 'right'
+            walk_result = self._micro_walk(direction, self.target[0])
+            self._counter -= 1
+            if walk_result == self._WALK_EDGE:
+                self._edge_hits += 1
+                self._y_settled = False
+                self._edge_fall_direction = direction
+            else:
+                self._edge_fall_direction = None
+        elif abs(d_x) > self._threshold:
+            self._log(f"  ⊘ Skipping post-rope X adjust (error {abs(d_x):.4f} < 2×tolerance)")
+
+    def _finalize_adjust(self):
+        """Release keys, wait for deceleration, and log final position."""
+        # ALWAYS release direction key when adjust completes (success or error)
+        self._release_direction()
+        # Wait for character to fully decelerate after last walk.
+        # Without this, residual game momentum causes ~0.01 drift
+        # during the first command after Adjust.
+        self._wait_for_x_stable(max_checks=10, required_stable=3)
+
         final_error = utils.distance(config.player_pos, self.target)
         status = '✓' if final_error <= settings.adjust_tolerance else '✗'
         final_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
-        print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, Steps: {self.max_steps - counter}/{self.max_steps}")
+        print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, "
+              f"Steps: {self.max_steps - self._counter}/{self.max_steps}")
+
+    # =====================================================================
+    # Main orchestrator
+    # =====================================================================
+
+    def main(self):
+        self._init_adjust_state()
+
+        target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
+        current_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
+        print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {self._error:.4f}")
+
+        # Wait for character to land/stabilize before reading position
+        entry_stable = 3 if timing.multiplier < 2.5 else 4
+        entry_poll = max(0.04, timing.get('position_update') * 1.2)
+        entry_settle = max(0.15, timing.get('input_registration') * 2)
+        wait_for_y_stable(poll_interval=entry_poll, threshold=0.003,
+                          required_stable=entry_stable, max_checks=15,
+                          settle_time=entry_settle)
+
+        try:
+            while (config.state_manager.state == BotState.ENABLED
+                   and self._counter > 0
+                   and self._error > settings.adjust_tolerance):
+                d_x = self.target[0] - config.player_pos[0]
+                d_y = self.target[1] - config.player_pos[1]
+
+                y_needs_adjust = abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled
+                x_needs_adjust = self._evaluate_x_needs_adjust(d_x)
+                x_direction = 'left' if d_x < 0 else 'right'
+                y_recovery_needed = (self._edge_hits > 0
+                                     and abs(d_y) > self._threshold
+                                     and x_direction == self._edge_fall_direction)
+
+                self._log(f"  Step {self.max_steps - self._counter + 1}: "
+                          f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}), "
+                          f"d_x={d_x:.4f}, d_y={d_y:.4f}, x_needs={x_needs_adjust}, "
+                          f"y_settled={self._y_settled}, edge_hits={self._edge_hits}, "
+                          f"y_recovery={y_recovery_needed}")
+
+                # Dispatch to highest-priority handler
+                if y_recovery_needed and not self._y_settled:
+                    result = self._handle_y_recovery(d_x, d_y)
+                elif (x_needs_adjust and not self._rope_search_pending
+                      and not self._should_defer_x_for_rope(d_x, d_y)):
+                    result = self._handle_x_adjustment(d_x, d_y, x_direction, y_needs_adjust)
+                elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
+                    result = self._handle_y_adjustment(d_x, d_y)
+                else:
+                    break
+
+                if result == 'break':
+                    break
+                if result == 'continue':
+                    continue
+
+                time.sleep(timing.get('position_update'))
+                self._error = utils.distance(config.player_pos, self.target)
+        finally:
+            self._finalize_adjust()
 
 
 def step(direction, target):

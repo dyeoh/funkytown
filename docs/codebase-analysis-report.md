@@ -70,35 +70,16 @@ payload = {'image': base64.b64encode(buf.getvalue()).decode()}
 
 ---
 
-### C3. `Adjust.main()` is ~340 lines — needs decomposition
+### C3. `Adjust.main()` — DONE (decomposed into 10 methods)
 
-**File:** `src/routine/components.py` lines ~1100–1500  
-**Problem:** This single method handles 3 priority levels (horizontal, vertical movement, rope climbing), each with edge detection, oscillation tracking, rope failure recovery, and dismount logic. It has 5+ levels of nesting, multiple `break`/`continue` across nested loops, and inline state tracking variables.
-
-**Impact:** Extremely difficult to debug, test, or modify. Any change risks breaking edge cases in other priority paths.
-
-**Fix:** Extract into focused methods:
-- `_do_horizontal_move()` — Priority 1 logic (~80 lines)
-- `_do_vertical_move()` — Priority 2 logic (~60 lines, already partially exists)
-- `_do_rope_climb()` — Priority 3 logic (~100 lines)
-- `_handle_edge_detection()` — edge hit tracking and recovery
-- Keep `main()` as an orchestrator (~40 lines)
-
-**Estimated savings:** No LOC reduction, but transforms one 340-line method into 5 methods of 40–100 lines each.
+**File:** `src/routine/components.py`  
+**Status:** Decomposed into focused priority handlers (`_handle_y_recovery`, `_handle_x_adjustment`, `_handle_y_adjustment`) plus state init, condition evaluation, oscillation detection, post-rope correction, and finalization methods. `main()` is now a 40-line orchestrator.
 
 ---
 
-### C4. `_wait_for_y_stable()` is duplicated between files
+### C4. `_wait_for_y_stable()` — DONE (consolidated)
 
-**Files:**
-- `src/common/movement.py` line 172 — standalone function
-- `src/routine/components.py` line 837 — instance method on Adjust
-
-**Problem:** Two independent implementations of the same waiting logic with slightly different signatures. The `movement.py` version is a module-level function; the `components.py` version is a bound method with different parameter defaults.
-
-**Impact:** Bug fixes must be applied in both places. Divergence risk is high.
-
-**Fix:** Consolidate into a single function in `movement.py` and have `Adjust` call it (adapting parameters as needed). ~25 LOC savings.
+**Status:** Unified into single `wait_for_y_stable()` in `movement.py` with both count-based and time-based termination support. Duplicate instance method removed from Adjust.
 
 ---
 
@@ -488,9 +469,9 @@ Priority ordering by effort-to-impact ratio:
 | 5 | M5: Remove async wrapper | 10 min | −5 LOC, cleaner | Quick win |
 | 6 | M3: Merge RockAndShop variants | 20 min | −30 LOC | Quick win |
 | 7 | M4: Extract auto-face-center utility | 15 min | −20 LOC | Quick win |
-| 8 | C4: Consolidate _wait_for_y_stable | 30 min | −25 LOC, reduced bug risk | Medium effort |
+| 8 | ~~C4: Consolidate _wait_for_y_stable~~ DONE | 30 min | −25 LOC, reduced bug risk | Medium effort |
 | 9 | C5: Migrate manual CDs to CooldownSkill | 2–3 hrs | −100–150 LOC | Larger effort |
-| 10 | C3: Decompose Adjust.main() | 1–2 hrs | 0 LOC but major readability | Larger effort |
+| 10 | ~~C3: Decompose Adjust.main()~~ DONE | 1–2 hrs | 0 LOC but major readability | Larger effort |
 | 11 | M7: Audit Buff class duplication | 1–2 hrs | −100+ LOC potential | Larger effort |
 | 12 | L3: TF → ONNX migration | 4+ hrs | Startup time improvement | Future |
 
