@@ -45,6 +45,7 @@ This document describes the movement system improvements made to Auto Maple, inc
 28. [Rope Position-Dependent Failure Recovery](#28-rope-position-dependent-failure-recovery)
 29. [Layout-Guided Rope Search Walk](#29-layout-guided-rope-search-walk)
 30. [Mobbing Key Animation Lock Before Rope](#30-mobbing-key-animation-lock-before-rope)
+31. [Rope Search Walk Distance & Exhaustion Handling](#31-rope-search-walk-distance--exhaustion-handling)
 
 ---
 
@@ -2563,3 +2564,67 @@ if d_y < 0:
 | `src/common/vkeys.py` | `release_all_mobbing_keys()` now returns `True` if keys were physically released |
 | `src/routine/components.py` | `_do_vertical_move()` adds `input_registration` delay after releasing mobbing keys before rope |
 | `docs/movement-improvements.md` | Added §30 documenting mobbing key animation lock fix |
+
+## 31. Rope Search Walk Distance & Exhaustion Handling
+
+### Problem
+
+When Rope Connect fails at certain X positions (map geometry prevents vertical connection), the search walk recovery mechanism was insufficient:
+
+1. **Search walk too short**: `_micro_walk` caps at 200 polls (~1 second), covering only ~0.1 distance per call. But the nearest valid rope position might be 0.3-0.5 away.
+2. **Only 1 search walk allowed**: `_MAX_ROPE_SEARCH_WALKS = 1` meant a single failed search exhausted all recovery options.
+3. **No termination after exhaustion**: When search walks ran out, rope retries cycled every 3 failures with `_consecutive_rope_failures` resetting each time, burning all remaining steps without progress.
+4. **Character could get stuck**: On some maps, repeated rope presses near ladder/rope objects would grab the character, preventing horizontal movement during search walks.
+
+This primarily affected the royallib2 map where the middle platform (Y≈0.229) doesn't extend to X≈0.77+ from below, so Rope Connect can't find a target from the bottom-right.
+
+### Root Cause Analysis
+
+Comparing WH and Len command books revealed they are **structurally identical** for rope handling. The issue is map-geometry-dependent:
+- Rope fires correctly (confirmed by X displacement from rope animation)
+- No valid rope target exists at certain X positions for specific platform transitions
+- The search walk mechanism couldn't walk far enough to escape the dead zone
+- After search exhaustion, the retry cycle wasted all remaining steps
+
+### Solution
+
+Three improvements to rope failure recovery:
+
+**1. Multi-segment search walks**: Each search walk now loops up to `_MAX_SEARCH_WALK_SEGMENTS` (3) calls to `_micro_walk`, covering ~0.3 total distance instead of ~0.1:
+
+```python
+for seg in range(self._MAX_SEARCH_WALK_SEGMENTS):
+    if abs(config.player_pos[0] - search_x) <= settings.adjust_tolerance * 2:
+        break
+    walk_result = self._micro_walk(walk_dir, search_x)
+    self._counter -= 1
+    if walk_result != self._WALK_OK or self._counter <= 1:
+        break
+```
+
+**2. Increased search attempts**: `_MAX_ROPE_SEARCH_WALKS` increased from 1 to 2, allowing a second search from a different region.
+
+**3. Exhaustion handling**: Two new termination conditions:
+- After `_MAX_TOTAL_ROPE_FAILURES` (8) total rope failures across all attempts, accept Y and stop cycling
+- After search walks exhausted + 3 more retries, immediately accept Y instead of cycling
+
+### Constants
+
+| Constant | Old | New | Purpose |
+|----------|-----|-----|--------|
+| `_MAX_ROPE_SEARCH_WALKS` | 1 | 2 | Number of search walk sequences allowed |
+| `_MAX_SEARCH_WALK_SEGMENTS` | N/A | 3 | Walk segments per search (each ~0.1 distance) |
+| `_MAX_TOTAL_ROPE_FAILURES` | N/A | 8 | Hard limit before giving up on Y |
+
+### Impact
+
+- **Before**: Rope failures at bad X positions burned all 8 steps (~20+ seconds) with no progress
+- **After**: Search walks cover 3× more distance, 2 search attempts allowed, and hard limits prevent step waste. Worst case: 3 retries + search + 3 retries + search + accept ≈ 6-8 steps with meaningful positional changes
+- **Applies to all classes** using rope-based vertical movement
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added `_MAX_SEARCH_WALK_SEGMENTS`, `_MAX_TOTAL_ROPE_FAILURES` constants. Multi-segment search walks in `_handle_y_adjustment`. Added exhaustion acceptance when search walks depleted. Added `_total_rope_failures` tracking. |
+| `docs/movement-improvements.md` | Added §31 documenting rope search walk improvements |
