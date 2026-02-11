@@ -255,11 +255,13 @@ class CashShop(ScreenInterface):
                 self._abort("Failed to exit cash shop")
                 return False
 
-            # Step 5: Equip pets in the game world
+            # Step 5: Restore state before equipping (we're back in game world)
+            self._restore_state()
+
+            # Step 6: Equip pets in the game world
             self._equip_pets()
 
             print(f"[{self.name}] Pet retrieval completed successfully")
-            self._restore_state()
             return True
 
         except Exception as e:
