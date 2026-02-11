@@ -68,41 +68,30 @@ The codebase has accumulated cross-module duplication, oversized methods, dead c
 
 ---
 
-### C2. `find_arrow_directions()` is 135 lines of dead code
+### C2. ~~`find_arrow_directions()` is 135 lines of dead code~~ DONE
 
-**File:** `src/modules/bot.py:645-780`  
-**Impact:** 135 LOC of unmaintained legacy rune solver
+**File:** `src/modules/bot.py` → `src/modules/rune_solver.py`  
+**Impact:** Repurposed as configurable alternative to API solver
 
-Never called in production — `_solve_rune()` uses `runesolver3()` exclusively. Contains pixel-level Python iteration (extremely slow), nested function defs, and references non-existent directories. Only invoked in `__main__` test block.
-
-**Fix:** Delete entirely. Extract to standalone test script if historical value desired.
+Extracted both `runesolver3()` and `find_arrow_directions()` into `src/modules/rune_solver.py` with a unified `solve_rune()` dispatcher. Local CV solver preserved as `_find_arrow_directions()` (debug mode removed — production only). GUI radio toggle added to Automation panel (API / Local CV). `bot.py` reduced by ~210 LOC.
 
 ---
 
-### C3. `Adjust.main()` is ~340 lines — needs decomposition
+### C3. ~~`Adjust.main()` is ~340 lines — needs decomposition~~ DONE
 
 **File:** `src/routine/components.py:~1100-1500`  
 **Impact:** Cyclomatic complexity ~40+, 5+ nesting levels, impossible to test individual paths
 
-Handles 3 priority levels (horizontal, vertical, rope), each with edge detection, oscillation tracking, rope failure recovery, dismount logic.
-
-**Fix:** Extract into focused methods:
-- `_do_horizontal_move()` (~80 lines)
-- `_do_vertical_move()` (~60 lines)
-- `_do_rope_climb()` (~100 lines)
-- `_handle_edge_detection()` — edge hit tracking
-- `main()` becomes orchestrator (~40 lines)
-
-**Impact:** 0 LOC reduction, but transforms one unmaintainable method into 5 readable ones.
+**Status:** Decomposed into 10 focused methods: `_init_adjust_state()`, `_evaluate_x_needs_adjust()`, `_should_defer_x_for_rope()`, `_handle_y_recovery()`, `_handle_x_adjustment()`, `_handle_y_adjustment()`, `_check_y_oscillation()`, `_post_rope_x_correction()`, `_finalize_adjust()`, and a 40-line orchestrator `main()`. Each priority is now an independent method returning flow control signals.
 
 ---
 
-### C4. `_wait_for_y_stable()` duplicated between files
+### C4. ~~`_wait_for_y_stable()` duplicated between files~~ DONE
 
 **Files:** `movement.py:172` (module function) + `components.py:837` (instance method)  
 **Impact:** Bug fixes must be applied in both places
 
-**Fix:** Consolidate into `movement.py`, have Adjust call it. ~25 LOC saved.
+**Status:** Consolidated into single `wait_for_y_stable()` in `movement.py` with unified API supporting both count-based (`max_checks`) and time-based (`max_time`) termination. Removed duplicate instance method from Adjust. All callers updated.
 
 ---
 
@@ -178,8 +167,8 @@ target = (round(pos[0] + window['left']), round(pos[1] + window['top']))
 
 ## MEDIUM Findings
 
-### M1. `bot.py` commented-out `load_commands()` — 80 LOC dead code
-**File:** `bot.py:296-380`. Delete — it's in git history.
+### M1. ~~`bot.py` commented-out `load_commands()` — 80 LOC dead code~~ DONE
+**File:** `bot.py`. Deleted — it's in git history.
 
 ### M2. `theme.py` dead DPI scaling infrastructure — 50 LOC
 **File:** `theme.py:104-200`. `SCALE = 1.0` never changes, `_calculate_scale()` always returns 1.0. Remove.
@@ -277,8 +266,8 @@ These are safe, mechanical changes with high return:
 | # | Task | LOC Impact | Perf Impact | Effort |
 |---|------|-----------|-------------|--------|
 | 1 | C1: Fix runesolver3 payload (base64 PNG) | ~10 changed | **MASSIVE** — 50-100× smaller, 2s faster | 30 min |
-| 2 | C2: Delete `find_arrow_directions()` | −135 LOC | None | 5 min |
-| 3 | M1: Delete commented `load_commands` | −80 LOC | None | 5 min |
+| 2 | ~~C2: Extract rune solvers to module~~ | −210 LOC (bot.py) +230 LOC (rune_solver.py) | GUI config | DONE |
+| 3 | ~~M1: Delete commented `load_commands`~~ | −80 LOC | None | DONE |
 | 4 | C6: Delete `ui_interaction.py` | −280 LOC | None | 10 min |
 | 5 | M2: Remove dead DPI scaling code | −50 LOC | None | 15 min |
 | 6 | M5: Remove async wrapper from runesolver3 | −5 LOC | Cleaner | 10 min |
@@ -308,8 +297,8 @@ Larger refactors for long-term maintainability:
 
 | # | Task | LOC Impact | Effort |
 |---|------|-----------|--------|
-| 15 | C3: Decompose Adjust.main() | 0 (restructure) | 2 hr |
-| 16 | C4: Consolidate _wait_for_y_stable | −25 LOC | 30 min |
+| 15 | ~~C3: Decompose Adjust.main()~~ DONE | 0 (restructure) | 2 hr |
+| 16 | ~~C4: Consolidate _wait_for_y_stable~~ DONE | −25 LOC | 30 min |
 | 17 | C5: Migrate manual CDs to CooldownSkill | −100-150 LOC | 2-3 hr |
 | 18 | M7: Audit/migrate Buff classes | −100+ LOC | 1-2 hr |
 | 19 | M9: Split CashShop into focused controllers | ~150 moved | 1 hr |

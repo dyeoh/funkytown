@@ -7,18 +7,12 @@ from src.common.templates import REVIVE_TEMPLATE
 import os
 import subprocess
 import sys
-import base64
-import io
-import numpy as np
-import interception
-import win32gui
-import requests
-import json
 import ctypes
-from ctypes import wintypes
+import interception
 from random import uniform, gauss
 
 from src.modules.notifier import wait_black_screen
+from src.modules.rune_solver import solve_rune
 from src.common import config, utils
 from src.common.timing import timing, adaptive_sleep
 from src.routine.routine import Routine
@@ -26,8 +20,6 @@ from src.command_book.command_book import CommandBook
 from src.routine.components import Point
 from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
-
-from PIL import ImageGrab
 
 
 user32 = ctypes.windll.user32
@@ -37,7 +29,6 @@ user32.SetProcessDPIAware()
 # The rune's buff icon
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
 
-RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
 MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
 
@@ -217,7 +208,7 @@ class Bot(Configurable):
             # If we got here, interact was successful and rune UI should be showing.
             # Checking Y drift caused false aborts on edge platforms after teleport.
             
-            directions = runesolver3()
+            directions = solve_rune()
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
             
             # Track empty results - if we get 2 empties, rune UI probably never appeared
@@ -293,77 +284,6 @@ class Bot(Configurable):
             config.gui.settings.update_class_bindings()
         except ValueError:
             pass    # TODO: UI warning popup, say check cmd for errors
-        #
-        # utils.print_separator()
-        # print(f"[~] Loading command book '{basename(file)}':")
-        #
-        # ext = splitext(file)[1]
-        # if ext != '.py':
-        #     print(f" !  '{ext}' is not a supported file extension.")
-        #     return False
-        #
-        # new_step = components.step
-        # new_cb = {}
-        # for c in (components.Wait, components.Walk, components.Fall):
-        #     new_cb[c.__name__.lower()] = c
-        #
-        # # Import the desired command book file
-        # module_name = splitext(basename(file))[0]
-        # target = '.'.join(['resources', 'command_books', module_name])
-        # try:
-        #     module = importlib.import_module(target)
-        #     module = importlib.reload(module)
-        # except ImportError:     # Display errors in the target Command Book
-        #     print(' !  Errors during compilation:\n')
-        #     for line in traceback.format_exc().split('\n'):
-        #         line = line.rstrip()
-        #         if line:
-        #             print(' ' * 4 + line)
-        #     print(f"\n !  Command book '{module_name}' was not loaded")
-        #     return
-        #
-        # # Check if the 'step' function has been implemented
-        # step_found = False
-        # for name, func in inspect.getmembers(module, inspect.isfunction):
-        #     if name.lower() == 'step':
-        #         step_found = True
-        #         new_step = func
-        #
-        # # Populate the new command book
-        # for name, command in inspect.getmembers(module, inspect.isclass):
-        #     new_cb[name.lower()] = command
-        #
-        # # Check if required commands have been implemented and overridden
-        # required_found = True
-        # for command in [components.Buff]:
-        #     name = command.__name__.lower()
-        #     if name not in new_cb:
-        #         required_found = False
-        #         new_cb[name] = command
-        #         print(f" !  Error: Must implement required command '{name}'.")
-        #
-        # # Look for overridden movement commands
-        # movement_found = True
-        # for command in (components.Move, components.Adjust):
-        #     name = command.__name__.lower()
-        #     if name not in new_cb:
-        #         movement_found = False
-        #         new_cb[name] = command
-        #
-        # if not step_found and not movement_found:
-        #     print(f" !  Error: Must either implement both 'Move' and 'Adjust' commands, "
-        #           f"or the function 'step'")
-        # if required_found and (step_found or movement_found):
-        #     self.module_name = module_name
-        #     self.command_book = new_cb
-        #     self.buff = new_cb['buff']()
-        #     components.step = new_step
-        #     config.gui.menu.file.enable_routine_state()
-        #     config.gui.view.status.set_cb(basename(file))
-        #     config.routine.clear()
-        #     print(f" ~  Successfully loaded command book '{module_name}'")
-        # else:
-        #     print(f" !  Command book '{module_name}' was not loaded")
 
     def update_program(self, force=False):
         """
@@ -563,212 +483,3 @@ class Bot(Configurable):
             import traceback
             print(f" !  Stack trace: {traceback.format_exc()}")
             print(" !  Please restart the program manually")
-
-def runesolver3():
-    handle = user32.FindWindowW(None, 'MapleStory')
-    rect = wintypes.RECT()
-    user32.GetWindowRect(handle, ctypes.pointer(rect))
-    position = win32gui.GetWindowRect(handle)
-    x, y, w, h = position
-    runepos = (x+381, y+143, x+957, y+371)  # 1366x768
-    print(x, y, w, h)
-    screenshot = ImageGrab.grab(runepos, all_screens=True)
-
-    # Encode as base64 PNG — ~50-100× smaller than raw JSON array
-    try:
-        buf = io.BytesIO()
-        screenshot.save(buf, format='PNG')
-        sendjson = {
-            'image': base64.b64encode(buf.getvalue()).decode()
-        }
-        buf.close()
-    except Exception as e:
-        print(f"Failed to prepare payload: {e}")
-        return []
-    
-    r = None
-    # Send request to rune solver API
-    try:
-        link = RUNE_SOLVER_BASE_URL + '/predict'
-        r = requests.post(url=link, json=sendjson, timeout=10)
-        r.raise_for_status()  # Raise exception for HTTP errors
-    except requests.exceptions.Timeout:
-        print("Request to rune solver timed out")
-        return []
-    except requests.exceptions.ConnectionError:
-        print("Failed to connect to rune solver API")
-        return []
-    except requests.exceptions.HTTPError as e:
-        print(f"HTTP error from rune solver API: {e}")
-        return []
-    except Exception as e:
-        print(f"Request to rune solver failed: {e}")
-        return []
-    
-    # Parse JSON response
-    try:
-        json_data = json.loads(r.text)
-        if 'prediction' not in json_data:
-            print("Invalid response format from rune solver")
-            return []
-        
-        print(json_data['prediction'])
-        sms = json_data['prediction']
-        
-        if not sms or len(sms) == 0:
-            print("Empty prediction received")
-            return []
-            
-    except json.JSONDecodeError as e:
-        print(f"Failed to parse JSON response: {e}")
-        return []
-    except Exception as e:
-        print(f"Failed to process API response: {e}")
-        return []
-    finally:
-        # Clean up response object
-        if r is not None:
-            r.close()
-            del r
-    
-    _DIRECTION_MAP = {'u': 'up', 'd': 'down', 'l': 'left', 'r': 'right'}
-    directions = [_DIRECTION_MAP[c] for c in sms if c in _DIRECTION_MAP]
-    return directions
-
-
-def find_arrow_directions(img, debug=False):
-    """
-    Given an image in BGRA format, will attempt to find "arrows" through
-    classifying the directions of gradients that start and end at certain HSV values.
-    Debugging will show parsed pictures of the image.
-    """
-    bgr = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    h, s, v = cv2.split(hsv)
-    m, n = len(h), len(h[0])
-    valid_gradient = []
-    directions = []
-
-    if debug:
-        visited = [[False for _ in range(n)] for _ in range(m)]
-        canvas = np.zeros(img.shape[:2], dtype="uint8")
-
-    def hue_is_red(r, c):
-        """
-        Returns a boolean value based on whether a certain pixel is a "red" color.
-        """
-        return 5 <= h[r][c] <= 12 and s[r][c] >= 65 and v[r][c] >= 128
-
-    def hue_is_valid(r1, c1, r2, c2, diff):
-        """
-        Returns a boolean value based on whether two pixels are within a certain HSV range of each other.
-        """
-        return abs(int(h[r1][c1]) - int(h[r2][c2])) <= diff and s[r2][c2] >= 150 and v[r2][c2] >= 150 and h[r2][c2] <= 70
-
-    def near_gradient(r, c):
-        """
-        Returns a boolean value based on whether or not a certain pixel is around an already discovered gradient.
-        """
-        for i, j in valid_gradient:
-            if abs(i-r) < 15 and abs(c-j) < 15:
-                return True
-        return False
-
-    def gradient_exists(r1, c1, delta_r, delta_c):
-        """
-        Given a starting pixel and unit value representing a direction, check if a gradient exists.
-        """
-        if near_gradient(r1, c1):
-            return False
-
-        tmp_r1, tmp_c1 = r1, c1
-        rune_gradient = False
-        # The directional arrows that appear in runes are around 30 pixels long.
-        for _ in range(30):
-            r2 = tmp_r1 + delta_r
-            c2 = tmp_c1 + delta_c
-            if 0 <= r2 < m and 0 <= c2 < n:
-                # Check if the next pixel maintains the gradient.
-                if hue_is_valid(tmp_r1, tmp_c1, r2, c2, 10):
-                    # If the pixel is a green-ish color, it is a possible arrow.
-                    if 50 <= h[r2][c2] <= 70:
-                        rune_gradient = True
-                        valid_gradient.append((r1, c1))
-                        break
-                    tmp_r1 = r2
-                    tmp_c1 = c2
-                else:
-                    break
-            else:
-                break
-
-        return rune_gradient
-
-    def expand_gradient(r1, c1, direction):
-        """
-        Given a starting pixel and gradient direction, we can DFS to expand the gradient.
-        Arrow(s) had horizontal hue changes of 10 and vertical hue changes of 2.
-        """
-        stack = [(r1, c1)]
-        while stack:
-            r2, c2 = stack.pop()
-            visited[r2][c2] = True
-            if r2 + 1 < m:
-                if not visited[r2 + 1][c2] and hue_is_valid(r2, c2, r2 + 1, c2, 2 if direction else 10):
-                    stack.append((r2 + 1, c2))
-            if r2 - 1 >= 0:
-                if not visited[r2 - 1][c2] and hue_is_valid(r2, c2, r2 - 1, c2, 2 if direction else 10):
-                    stack.append((r2 - 1, c2))
-            if c2 + 1 < n:
-                if not visited[r2][c2 + 1] and hue_is_valid(r2, c2, r2, c2 + 1, 10 if direction else 2):
-                    stack.append((r2, c2 + 1))
-            if c2 - 1 >= 0:
-                if not visited[r2][c2 - 1] and hue_is_valid(r2, c2, r2, c2 - 1, 10 if direction else 2):
-                    stack.append((r2, c2 - 1))
-            canvas[r2][c2] = 180
-
-    def find_direction(r, c):
-        """
-        Given a starting pixel, returns the direction of any gradients found to exist.
-        """
-        if gradient_exists(r, c, 0, -1):
-            return "right"
-        elif gradient_exists(r, c, 0, 1):
-            return "left"
-        elif gradient_exists(r, c, -1, 0):
-            return "down"
-        elif gradient_exists(r, c, 1, 0):
-            return "up"
-        else:
-            return None
-
-    # The rune captcha was observed to appear within this part of the application window on 800x600 resolution.
-    for r in range(150, 575):
-        for c in range(150, 950):
-            # Arrows start at a red-ish color and are around 15 pixels apart.
-            if hue_is_red(r, c) and not near_gradient(r, c):
-                direction = find_direction(r, c)
-                if direction:
-                    directions.append((direction, (r, c)))
-                    if debug:
-                        if direction == "left" or direction == "right":
-                            expand_gradient(r, c, 1)
-                        else:
-                            expand_gradient(r, c, 0)
-
-    if debug:
-        cv2.imshow("Hue", h)
-        cv2.imshow("Saturation", s)
-        cv2.imshow("Value", v)
-        cv2.imshow("Original", img)
-        cv2.imshow("Parsed", canvas)
-        cv2.waitKey(0)
-
-    return sorted(directions, key=lambda x: x[1][1])
-
-
-if __name__ == "__main__":
-    for file_name in os.listdir("docs/rune_screenshots"):
-        if file_name.endswith(".png"):
-            img = cv2.imread("docs/rune_screenshots/" + file_name)
-            print(f'File:{file_name}, Directions={find_arrow_directions(img, True)}')

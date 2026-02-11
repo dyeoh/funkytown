@@ -55,6 +55,7 @@ class Automation(LabelFrame):
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
         self.swap_to_first = tk.BooleanVar(value=self.auto_change_settings.get('Swap to First Character at Midnight'))
         self.stage_fright = tk.BooleanVar(value=self.auto_change_settings.get('Stage Fright'))
+        self.rune_solver_mode = tk.StringVar(value=self.auto_change_settings.get('Rune Solver Mode'))
         
         # Initialize global config with saved value
         config.stage_fright = self.stage_fright.get()
@@ -134,6 +135,29 @@ class Automation(LabelFrame):
         Theme.apply_to_checkbutton(self.stage_fright_checkbox)
         self.stage_fright_checkbox.pack()
 
+        # ----- Rune Solver Mode -----
+        rune_row = Frame(self)
+        rune_row.pack(side=tk.TOP, fill='x', expand=True,
+                     pady=Theme.PADDING['small'], padx=Theme.PADDING['small'])
+
+        rune_label = tk.Label(rune_row, text='Rune Solver:')
+        Theme.apply_to_label(rune_label)
+        rune_label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['large']))
+
+        rune_radio_group = Frame(rune_row)
+        rune_radio_group.pack(side=tk.LEFT)
+
+        for value, label in [('api', 'API'), ('local', 'Local CV')]:
+            radio = tk.Radiobutton(
+                rune_radio_group,
+                text=label,
+                variable=self.rune_solver_mode,
+                value=value,
+                command=self._on_rune_solver_mode
+            )
+            Theme.apply_to_radiobutton(radio)
+            radio.pack(side=tk.LEFT, padx=(0, Theme.PADDING['medium']))
+
     def _on_ardent(self):
         """Handle Auto-Ardent toggle change."""
         auto_ardent = self.auto_ardent.get()
@@ -188,6 +212,13 @@ class Automation(LabelFrame):
         self.auto_change_settings.set('Stage Fright', stage_fright)
         config.stage_fright = stage_fright  # Update global config
         self.auto_change_settings.save_config()
+
+    def _on_rune_solver_mode(self):
+        """Handle Rune Solver Mode change."""
+        mode = self.rune_solver_mode.get()
+        self.auto_change_settings.set('Rune Solver Mode', mode)
+        self.auto_change_settings.save_config()
+        print(f"[Settings] Rune solver mode: {mode}")
     
     def check_ignore_automation(self):
         """
@@ -234,7 +265,8 @@ class AutoChangeSettings(Configurable):
         'Swap Character on Max Meso': False,
         'Ignore Automation': True,
         'Swap to First Character at Midnight': False,
-        'Stage Fright': False
+        'Stage Fright': False,
+        'Rune Solver Mode': 'api'
     }
 
     def get(self, key):
