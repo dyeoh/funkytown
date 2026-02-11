@@ -203,6 +203,7 @@ class DeviceCalibrationPopup:
         if not self._shown:
             self._popup.deiconify()
             self._shown = True
+        self._popup.attributes('-topmost', True)
 
     def _clear_content(self):
         """Clear the content area for a new step."""
