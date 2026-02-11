@@ -7,12 +7,13 @@ from src.common.templates import REVIVE_TEMPLATE
 import os
 import subprocess
 import sys
+import base64
+import io
 import numpy as np
 import interception
 import win32gui
 import requests
 import json
-import asyncio
 import ctypes
 from ctypes import wintypes
 from random import uniform, gauss
@@ -216,7 +217,7 @@ class Bot(Configurable):
             # If we got here, interact was successful and rune UI should be showing.
             # Checking Y drift caused false aborts on edge platforms after teleport.
             
-            directions = asyncio.run(runesolver3())
+            directions = runesolver3()
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
             
             # Track empty results - if we get 2 empties, rune UI probably never appeared
@@ -563,33 +564,26 @@ class Bot(Configurable):
             print(f" !  Stack trace: {traceback.format_exc()}")
             print(" !  Please restart the program manually")
 
-async def runesolver3():
-    #add try catch
-    # now=perf_counter()
-    # hwnd = win32gui.FindWindow(None, "MapleStory")
+def runesolver3():
     handle = user32.FindWindowW(None, 'MapleStory')
     rect = wintypes.RECT()
     user32.GetWindowRect(handle, ctypes.pointer(rect))
     position = win32gui.GetWindowRect(handle)
     x, y, w, h = position
-    # runepos = (x+121, y+143, x+697, y+371) # 800x600
-    # runepos = (x+221, y+143, x+797, y+371) # 1074x768
-    # runepos = (x+341, y+143, x+917, y+371) # 1280x720
-    runepos = (x+381, y+143, x+957, y+371) # 1366x768
-    # runepos = (x+631, y+143, x+1207, y+371) # 1920x1080 # if this coordinate not work, lemme know!
-    print(x,y,w,h)
-    screenshot = ImageGrab.grab(runepos,all_screens=True)
-    # screenshot.show()
-    # time.sleep(5)
-    img = np.array(screenshot)
+    runepos = (x+381, y+143, x+957, y+371)  # 1366x768
+    print(x, y, w, h)
+    screenshot = ImageGrab.grab(runepos, all_screens=True)
 
-    # Prepare JSON payload
+    # Encode as base64 PNG — ~50-100× smaller than raw JSON array
     try:
+        buf = io.BytesIO()
+        screenshot.save(buf, format='PNG')
         sendjson = {
-            'image': img.tolist()
+            'image': base64.b64encode(buf.getvalue()).decode()
         }
+        buf.close()
     except Exception as e:
-        print(f"Failed to prepare JSON payload: {e}")
+        print(f"Failed to prepare payload: {e}")
         return []
     
     r = None
