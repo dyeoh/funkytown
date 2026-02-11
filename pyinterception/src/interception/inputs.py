@@ -180,9 +180,12 @@ def initialize_devices():
     Initialize keyboard and mouse device IDs.
     
     Priority:
-    1. If frozen=True in config, use saved values (skip auto-detect)
-    2. HWID scan for devices
+    1. Load saved values from devices.json (from previous calibration)
+    2. HWID scan for devices (only if no saved values)
     3. Default to 1, 11
+    
+    The calibration popup handles interactive device detection,
+    so we just need fast defaults here to avoid blocking startup.
     """
     global keyboard, mouse
     import os
@@ -193,20 +196,20 @@ def initialize_devices():
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     config_file = os.path.join(project_root, '.settings', 'devices.json')
     
-    # Check for saved values from previous recalibration
+    # Check for saved values from previous calibration
     if os.path.exists(config_file):
         try:
             with open(config_file, 'r') as f:
                 config = json.load(f)
             saved_keyboard = config.get('keyboard_id')
             saved_mouse = config.get('mouse_id')
-            is_frozen = config.get('frozen', False)
             
-            # If frozen, use saved values and skip auto-detect
-            if is_frozen and saved_keyboard is not None and saved_mouse is not None:
+            if saved_keyboard is not None and saved_mouse is not None:
                 keyboard = int(saved_keyboard)
                 mouse = int(saved_mouse)
-                print(f"[✓] Devices (frozen): keyboard={keyboard}, mouse={mouse}")
+                is_frozen = config.get('frozen', False)
+                label = "frozen" if is_frozen else "saved"
+                print(f"[✓] Devices ({label}): keyboard={keyboard}, mouse={mouse}")
                 return
         except Exception:
             pass
@@ -215,7 +218,7 @@ def initialize_devices():
         print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
         return
     
-    # Scan for devices with valid HWIDs
+    # No saved values — fall back to HWID scan
     detected_keyboard = _scan_for_device(0, 10)
     detected_mouse = _scan_for_device(10, 20)
     
