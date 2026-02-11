@@ -6,21 +6,14 @@ Rune solver module providing two solver backends:
 The active solver is selected via GUI config (Automation > Rune Solver Mode).
 """
 
-import ctypes
 import json
 import os
-from ctypes import wintypes
 
 import cv2
 import numpy as np
 import requests
-import win32gui
-from PIL import ImageGrab
 
 from src.common import config
-
-user32 = ctypes.windll.user32
-user32.SetProcessDPIAware()
 
 RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
 
@@ -52,21 +45,29 @@ def _get_solver_mode():
         return 'api'
 
 
+# Rune region coordinates relative to the game window (1366x768 resolution)
+_RUNE_Y1 = 143
+_RUNE_Y2 = 371
+_RUNE_X1 = 381
+_RUNE_X2 = 957
+
+
 def _capture_rune_region():
     """
-    Capture the rune puzzle region from the game window.
+    Crop the rune puzzle region from the existing capture frame.
+    
+    Uses config.capture.frame instead of a separate PIL ImageGrab call,
+    eliminating a redundant GDI BitBlt (~3-6ms) and the PIL dependency.
     
     Returns:
-        PIL.Image or None: Screenshot of the rune region, or None on failure.
+        numpy.ndarray or None: BGRA rune region, or None on failure.
     """
     try:
-        handle = user32.FindWindowW(None, 'MapleStory')
-        rect = wintypes.RECT()
-        user32.GetWindowRect(handle, ctypes.pointer(rect))
-        position = win32gui.GetWindowRect(handle)
-        x, y, w, h = position
-        rune_region = (x + 381, y + 143, x + 957, y + 371)  # 1366x768
-        return ImageGrab.grab(rune_region, all_screens=True)
+        frame = config.capture.frame
+        if frame is None:
+            print("[Rune] No capture frame available")
+            return None
+        return frame[_RUNE_Y1:_RUNE_Y2, _RUNE_X1:_RUNE_X2].copy()
     except Exception as e:
         print(f"[Rune] Failed to capture rune region: {e}")
         return None
@@ -93,7 +94,8 @@ def _solve_api():
 
     # Send as raw numpy array (API server expects nested list format)
     try:
-        img = np.array(screenshot)
+        # Convert BGRA frame to RGB for API compatibility
+        img = cv2.cvtColor(screenshot, cv2.COLOR_BGRA2RGB)
         payload = {'image': img.tolist()}
     except Exception as e:
         print(f"[Rune] Failed to prepare payload: {e}")
@@ -157,17 +159,11 @@ def _solve_local():
     Returns:
         list[str]: Arrow directions sorted left-to-right, or empty list on failure.
     """
-    screenshot = _capture_rune_region()
-    if screenshot is None:
+    img_bgra = _capture_rune_region()
+    if img_bgra is None:
         return []
 
-    # Convert PIL image to BGRA numpy array for OpenCV processing
-    img_array = np.array(screenshot)
-    if img_array.shape[2] == 3:
-        img_bgra = cv2.cvtColor(img_array, cv2.COLOR_RGB2BGRA)
-    else:
-        img_bgra = cv2.cvtColor(img_array, cv2.COLOR_RGBA2BGRA)
-
+    # Frame is already BGRA from capture — pass directly to solver
     results = _find_arrow_directions(img_bgra)
     return [direction for direction, _pos in results]
 

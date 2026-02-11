@@ -101,6 +101,26 @@ def get_loaded_templates() -> Dict[str, bool]:
     }
 
 
+#############################
+#  Perceptual Hash Cache    #
+#############################
+def _compute_dhash(template, hash_size=8):
+    """Compute dHash for a grayscale template. Returns None if template is None."""
+    if template is None:
+        return None
+    resized = cv2.resize(template, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
+    diff = resized[:, 1:] > resized[:, :-1]
+    return sum(1 << i for i, v in enumerate(diff.flatten()) if v)
+
+
+# Pre-computed dHash values for UI presence detection.
+# Used by notifier for fast binary "is this element present?" checks
+# instead of full template matching (~10-20x faster).
+REVIVE_HASH = _compute_dhash(REVIVE_TEMPLATE)
+END_CHAT_HASH = _compute_dhash(END_CHAT_TEMPLATE)
+UNABLE_CC_HASH = _compute_dhash(UNABLE_CC_TEMPLATE)
+
+
 def verify_templates() -> bool:
     """
     Verify all critical templates are loaded.

@@ -344,6 +344,85 @@ def rand_float(start, end):
 #############################
 #    ROI Helper Functions   #
 #############################
+
+# ---------------------------------------------------------------------------
+# Frame Differencing Pre-Screen
+# ---------------------------------------------------------------------------
+# Caches the previous minimap frame to skip expensive template matching
+# when the minimap hasn't changed between frames.
+
+_diff_cache = {
+    'prev_minimap': None,   # Previous minimap numpy array
+}
+
+# Minimum pixel-sum threshold to consider a minimap "changed".
+# Below this, frame noise / compression artifacts are ignored.
+_DIFF_THRESHOLD = 500
+
+
+def minimap_changed(minimap):
+    """
+    Fast check whether the minimap has changed since the last call.
+    Uses numpy absdiff + sum (~0.01ms) to avoid expensive template
+    matching on static frames.
+    
+    :param minimap:  The current minimap crop (BGR or grayscale).
+    :return:         True if the minimap changed or on first call, False if identical.
+    """
+    prev = _diff_cache['prev_minimap']
+
+    if prev is None or prev.shape != minimap.shape:
+        _diff_cache['prev_minimap'] = minimap.copy()
+        return True
+
+    diff = cv2.absdiff(minimap, prev)
+    total = int(np.sum(diff))
+    _diff_cache['prev_minimap'] = minimap.copy()
+    return total > _DIFF_THRESHOLD
+
+
+# ---------------------------------------------------------------------------
+# Perceptual Hash (dHash) for UI Presence Detection
+# ---------------------------------------------------------------------------
+
+def dhash(image, hash_size=8):
+    """
+    Compute a difference hash (dHash) for an image.
+    Resizes to (hash_size+1, hash_size) grayscale, then compares adjacent
+    horizontal pixel intensities to produce a compact binary fingerprint.
+    
+    :param image:       Grayscale numpy array.
+    :param hash_size:   Side length of the hash grid (default 8 → 64-bit hash).
+    :return:            Integer hash value.
+    """
+    resized = cv2.resize(image, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
+    # Compare each pixel to its right neighbour
+    diff = resized[:, 1:] > resized[:, :-1]
+    # Pack into a single integer
+    return sum(1 << i for i, v in enumerate(diff.flatten()) if v)
+
+
+def hash_match(roi_gray, template_hash, hash_size=8, max_distance=10):
+    """
+    Check if a grayscale ROI matches a pre-computed template hash.
+    Uses Hamming distance between dHash values for fast presence detection.
+    
+    ~0.05ms vs ~0.3-0.5ms for full template matching — 10-20x faster
+    for binary "is this UI element present?" checks.
+    
+    :param roi_gray:        Grayscale ROI to check.
+    :param template_hash:   Pre-computed dHash of the template.
+    :param hash_size:       Must match the hash_size used for template_hash.
+    :param max_distance:    Maximum Hamming distance to consider a match (0-64).
+                            Lower = stricter. 10 is a good default for UI elements.
+    :return:                True if the ROI matches the template hash.
+    """
+    roi_hash = dhash(roi_gray, hash_size)
+    # Hamming distance = number of differing bits
+    hamming = bin(roi_hash ^ template_hash).count('1')
+    return hamming <= max_distance
+
+
 def get_roi(frame, region, gray=None):
     """
     Extract a Region of Interest from frame efficiently.

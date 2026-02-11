@@ -9,14 +9,15 @@ from src.game.world_map import world_map
 from src.game.game_guide import game_guide
 from src.common import config, utils
 from src.common.bot_state import BotState
-from src.common.timing import timing, adaptive_sleep
+from src.common.timing import timing
 import time
 import os
 import cv2
 from src.common.templates import (
     REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
     WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
-    thresholds
+    thresholds,
+    REVIVE_HASH, END_CHAT_HASH, UNABLE_CC_HASH
 )
 import pygame
 import threading
@@ -77,6 +78,7 @@ class Notifier(Configurable):
     def _main(self):
         self.ready = True
         prev_others = 0
+        others = 0
         rune_start_time = time.time()
         
         # Frame skip counter for less critical checks (CPU optimization)
@@ -103,13 +105,23 @@ class Notifier(Configurable):
                 
                 # Increment frame counter for periodic checks
                 frame_counter += 1
+                
+                # Frame differencing: check if minimap changed since last frame.
+                # Skips expensive template matching on ~70-90% of static frames.
+                minimap_changed = utils.minimap_changed(minimap)
 
                 # Check for revive template (center of screen - use ROI)
-                # Revive dialog appears in center, so check center region only
+                # Use perceptual hash as fast pre-screen (~0.05ms) before
+                # expensive template matching (~0.3-0.5ms)
                 center_region = (height//4, 3*height//4, width//4, 3*width//4)
-                revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region, threshold=thresholds.REVIVE, gray=gray)
+                revive_roi_gray = gray[height//4:3*height//4, width//4:3*width//4]
+                revive_detected = False
+                if REVIVE_HASH is not None and utils.hash_match(revive_roi_gray, REVIVE_HASH):
+                    # Hash matched — confirm with precise template matching
+                    revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region, threshold=thresholds.REVIVE, gray=gray)
+                    revive_detected = len(revive) > 0
                 #Character is dead
-                if len(revive) > 0:
+                if revive_detected:
                     print("You are dead. Attempting to revive.")
                     config.state_manager.set_state(BotState.REVIVING)
                     
@@ -125,7 +137,7 @@ class Notifier(Configurable):
                         time.sleep(1.3)
                         key_up(config.bot.config['Interact'])
                         time.sleep(0.2)
-                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=0.75)
+                        revive = utils.multi_match(config.capture.frame, REVIVE_TEMPLATE, threshold=thresholds.REVIVE)
                     
                     print("Revive template cleared. Waiting for map to load...")
                     
@@ -235,31 +247,38 @@ class Notifier(Configurable):
                             Listener.toggle_enabled()
 
                 #Check for unable to CC message (only check every 3rd frame - not critical)
+                # Use perceptual hash pre-screen to avoid expensive template match
                 if frame_counter % 3 == 0:
-                    # CC message appears in center
-                    unable_cc = utils.multi_match_roi(frame, UNABLE_CC_TEMPLATE, 'bottom_half', threshold=thresholds.UNABLE_CC, gray=gray)
-                    if len(unable_cc) > 0:
-                        press('esc', 1, down_time=0.4)
+                    bottom_half_gray = gray[height//2:, :]
+                    if UNABLE_CC_HASH is not None and utils.hash_match(bottom_half_gray, UNABLE_CC_HASH, max_distance=12):
+                        unable_cc = utils.multi_match_roi(frame, UNABLE_CC_TEMPLATE, 'bottom_half', threshold=thresholds.UNABLE_CC, gray=gray)
+                        if len(unable_cc) > 0:
+                            press('esc', 1, down_time=0.4)
                 
                 #Check for end chat template (only check every 5th frame - rare event)
+                # Use perceptual hash pre-screen to avoid expensive template match
                 if frame_counter % 5 == 0:
-                    end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half', threshold=thresholds.END_CHAT, gray=gray)
-                    if len(end_chat) > 0:
-                        end_chat_pos = min(end_chat, key=lambda p: p[0])
-                        target = (
-                            round(end_chat_pos[0] + config.capture.window['left']),
-                            round(end_chat_pos[1] + config.capture.window['top'])
-                        )
-                        click(target, button='left')
-                        time.sleep(0.2)
-                        click(target, button='left')
-                        time.sleep(0.2)
-                        click((target[0] + 350, target[1]), button='left')
-                        time.sleep(5)
+                    bottom_half_gray = gray[height//2:, :]
+                    if END_CHAT_HASH is not None and utils.hash_match(bottom_half_gray, END_CHAT_HASH, max_distance=12):
+                        end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half', threshold=thresholds.END_CHAT, gray=gray)
+                        if len(end_chat) > 0:
+                            end_chat_pos = min(end_chat, key=lambda p: p[0])
+                            target = (
+                                round(end_chat_pos[0] + config.capture.window['left']),
+                                round(end_chat_pos[1] + config.capture.window['top'])
+                            )
+                            click(target, button='left')
+                            time.sleep(0.2)
+                            click(target, button='left')
+                            time.sleep(0.2)
+                            click((target[0] + 350, target[1]), button='left')
+                            time.sleep(5)
 
                 # Check for other players entering the map (every frame - important for safety)
-                filtered = utils.filter_color(minimap, OTHER_RANGES)
-                others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=thresholds.OTHER_PLAYER))
+                # Skip if minimap hasn't changed (frame differencing optimization)
+                if minimap_changed:
+                    filtered = utils.filter_color(minimap, OTHER_RANGES)
+                    others = len(utils.multi_match(filtered, OTHER_TEMPLATE, threshold=thresholds.OTHER_PLAYER))
                 config.stage_fright = others > 0
 
                 auto_cc = auto_settings.auto_cc.get()
@@ -290,10 +309,14 @@ class Notifier(Configurable):
                 
 
                 # Check for rune (every frame - important)
+                # Skip if minimap hasn't changed (frame differencing optimization)
                 now = time.time()
                 if not config.bot.rune_active:
-                    filtered = utils.filter_color(minimap, RUNE_RANGES)
-                    matches = utils.multi_match(filtered, RUNE_TEMPLATE, threshold=0.9)
+                    if minimap_changed:
+                        filtered = utils.filter_color(minimap, RUNE_RANGES)
+                        matches = utils.multi_match(filtered, RUNE_TEMPLATE, threshold=thresholds.RUNE)
+                    else:
+                        matches = []
                     rune_start_time = now
                     if matches and config.routine.sequence:
                         abs_rune_pos = (matches[0][0], matches[0][1])
