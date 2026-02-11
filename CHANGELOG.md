@@ -1,3 +1,9 @@
+## 1.15.4 (2026-02-11)
+
+### Fix
+
+- **cash-shop**: restore state before equipping pets after exit
+
 ## 1.15.3 (2026-02-11)
 
 ### Fix
