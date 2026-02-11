@@ -1,3 +1,9 @@
+## 1.17.1 (2026-02-11)
+
+### Fix
+
+- **adjust**: add delay after mobbing key release before rope\n\nClasses with held mobbing keys (Len's Plum Blossom, WH's WAB) failed\nto rope upward because the game was still processing the skill\nanimation when rope was pressed immediately after key release.\n\nAdded a conditional input_registration delay (~50ms) between\nrelease_all_mobbing_keys() and _move_up() in _do_vertical_move().\nOnly applies when keys were actually released (zero impact on\nclasses without mobbing keys).\n\nrelease_all_mobbing_keys() now returns True when it physically\nreleased keys, enabling the conditional delay.\n\nRelated-to: movement-improvements.md §30"
+
 ## 1.17.0 (2026-02-11)
 
 ### Feat
