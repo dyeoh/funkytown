@@ -1,3 +1,9 @@
+## 1.15.3 (2026-02-11)
+
+### Fix
+
+- **cash-shop**: verify tab clicks and add inter-pet delay for pet equip/unequip\n\nPet tab and Cash tab selection now use verified_interception_click\ninstead of raw operational_click. If a tab click fails (driver-level\ndrop), the operation aborts early instead of clicking wrong positions\nfor all pets.\n\nAdded _SERVER_DELAY between each pet double-click to let the server\nprocess the action before the next one fires. Individual pet click\nfailures are now logged with warnings.\n\nPreviously, a single dropped tab click caused ALL pet equip/unequip\nto silently fail because the wrong tab was displayed."
+
 ## 1.15.2 (2026-02-10)
 
 ### Fix
