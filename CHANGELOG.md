@@ -1,3 +1,9 @@
+## 1.15.5 (2026-02-11)
+
+### Perf
+
+- **bot**: encode runesolver3 payload as base64 PNG\n\nReplaced img.tolist() JSON payload (~5-10 MB) with base64-encoded PNG\n(~50-100 KB) for 50-100x bandwidth reduction and ~2s latency\nimprovement per rune solve. Removed unnecessary async/asyncio.run()\nwrapper since runesolver3 uses synchronous requests.post(). Removed\nunused numpy array conversion.\n\nAdded codebase analysis report and refactoring research docs\ncovering 10 CRITICAL, 16 MEDIUM, 12 LOW findings across 65+ files\nwith 4-phase implementation plan (~1,225-1,275 LOC removable).\n\nCloses: C1, M5 in docs/refactoring-research.md
+
 ## 1.15.4 (2026-02-11)
 
 ### Fix
