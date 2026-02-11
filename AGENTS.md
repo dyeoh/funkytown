@@ -126,7 +126,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
 | `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile, layout-guided rope search |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
-| `rune-solver-module.md` | Rune solver extraction, API vs local CV toggle, GUI config |
+| `rune-solver-module.md` | Rune solver extraction, API vs local CV toggle, GUI config, color-agnostic gradient detection |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |
 | `startup-optimizations.md` | Init sequence, device setup, freeze prevention, calibration popup |
 | `unified-base-commands.md` | Unified base classes for command books, class-variable config, hook methods, ~1,089 lines eliminated |
