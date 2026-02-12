@@ -11,20 +11,94 @@ from os.path import basename, splitext
 from src.common import config, utils
 from src.common.timing import timing
 
-# Try DXGI Desktop Duplication (bettercam) first, fall back to GDI (mss)
-# for Hyper-V VMs with GPU-P where DXGI isn't fully supported.
+# Capture backend priority: bettercam (DXGI DD) → windows-capture (WGC) → mss (GDI)
+# bettercam is fastest on bare metal but fails on Hyper-V GPU-PV VMs.
+# windows-capture uses the WGC API (DWM compositor), which works on VMs.
+# mss is the universal GDI BitBlt fallback (~75 FPS max).
+_CAPTURE_BACKEND = None
 try:
     import bettercam
-    _USE_BETTERCAM = True
+    _CAPTURE_BACKEND = 'bettercam'
     print('[Capture] Using bettercam (DXGI Desktop Duplication)')
 except (ValueError, OSError, ImportError):
-    import mss
-    import mss.windows
-    _USE_BETTERCAM = False
-    print('[Capture] bettercam unavailable, using mss (GDI BitBlt fallback)')
+    try:
+        from windows_capture import WindowsCapture, Frame, InternalCaptureControl
+        _CAPTURE_BACKEND = 'wgc'
+        print('[Capture] Using windows-capture (WGC Desktop Compositor)')
+    except (ImportError, OSError):
+        import mss
+        _CAPTURE_BACKEND = 'mss'
+        print('[Capture] Using mss (GDI BitBlt fallback)')
 from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
+
+
+class _WGCCamera:
+    """Adapter wrapping windows-capture's WGC API to match bettercam's grab() interface.
+
+    Uses monitor capture (not window capture) so the coordinate system matches
+    bettercam exactly — the caller provides a screen-space region to crop.
+    Frames arrive via callback on a dedicated thread and are stored for
+    synchronous retrieval via grab().
+    """
+
+    def __init__(self):
+        self._frame = None
+        self._lock = threading.Lock()
+        self._control = None
+
+        capture = WindowsCapture(
+            cursor_capture=False,
+            draw_border=False,
+            monitor_index=1,  # Primary monitor
+        )
+
+        @capture.event
+        def on_frame_arrived(frame: Frame, capture_control: InternalCaptureControl):
+            # frame.frame_buffer is a view onto a Rust-owned buffer that is
+            # invalidated after this callback returns, so we must copy.
+            with self._lock:
+                self._frame = frame.frame_buffer.copy()
+
+        @capture.event
+        def on_closed():
+            pass
+
+        self._capture = capture
+
+    def start(self):
+        """Start the WGC capture on a background thread."""
+        if self._control is None:
+            self._control = self._capture.start_free_threaded()
+
+    def grab(self, region=None):
+        """Return the latest frame, optionally cropped to *region*.
+
+        Args:
+            region: (left, top, right, bottom) in screen-space pixels,
+                    matching bettercam's region format.
+
+        Returns:
+            numpy.ndarray (BGRA uint8) or None if no frame captured yet.
+        """
+        with self._lock:
+            frame = self._frame
+        if frame is None:
+            return None
+        if region:
+            left, top, right, bottom = region
+            return frame[top:bottom, left:right]
+        return frame
+
+    def release(self):
+        """Stop the capture session."""
+        if self._control is not None:
+            try:
+                self._control.stop()
+            except Exception:
+                pass
+            self._control = None
 
 
 # The distance between the top of the minimap and the top of the screen
@@ -183,9 +257,23 @@ class Capture:
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
 
+        # Create capture backend once
+        if _CAPTURE_BACKEND == 'bettercam':
+            self.camera = bettercam.create(output_color="BGRA")
+        elif _CAPTURE_BACKEND == 'wgc':
+            self.camera = _WGCCamera()
+            self.camera.start()
+        else:
+            self.camera = mss.mss()
+
         while True:
-            # Calibrate screen capture
+            # Wait for MapleStory window
             handle = user32.FindWindowW(None, 'MapleStory')
+            if not handle:
+                time.sleep(1)
+                continue
+
+            # Calibrate screen capture
             rect = wintypes.RECT()
             user32.GetWindowRect(handle, ctypes.pointer(rect))
             rect = (rect.left, rect.top, rect.right, rect.bottom)
@@ -195,22 +283,6 @@ class Capture:
             self.window['top'] = rect[1]
             self.window['width'] = max(rect[2] - rect[0], MMT_WIDTH)
             self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
-
-            # Create capture backend
-            if _USE_BETTERCAM:
-                if self.camera is not None:
-                    try:
-                        self.camera.release()
-                    except Exception:
-                        pass
-                self.camera = bettercam.create(output_color="BGRA")
-            else:
-                if self.camera is not None:
-                    try:
-                        self.camera.__exit__(None, None, None)
-                    except Exception:
-                        pass
-                self.camera = mss.mss()
 
             # Calibrate by finding the minimap corners
             self.frame = self.screenshot()
@@ -312,7 +384,7 @@ class Capture:
 
     def screenshot(self, delay=1):
         try:
-            if _USE_BETTERCAM:
+            if _CAPTURE_BACKEND in ('bettercam', 'wgc'):
                 region = (
                     self.window['left'],
                     self.window['top'],
@@ -332,3 +404,4 @@ class Capture:
             print(f'\n[!] Error while taking screenshot, retrying in {delay} second'
                   + ('s' if delay != 1 else ''))
             time.sleep(delay)
+            return None
