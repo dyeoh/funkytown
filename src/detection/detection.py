@@ -174,15 +174,17 @@ def merge_detection(model, image):
 # Script for testing the detection module by itself
 if __name__ == '__main__':
     from src.common import config, utils
-    import mss
+    import bettercam
     config.state_manager.set_state(BotState.ENABLED)
-    monitor = {'top': 0, 'left': 0, 'width': 1366, 'height': 768}
+    region = (0, 0, 1366, 768)
     model = load_model()
+    camera = bettercam.create(output_color=\"BGRA\")
     while True:
-        with mss.mss() as sct:
-            frame = np.array(sct.grab(monitor))
+        frame = camera.grab(region=region)
+        if frame is not None:
             cv2.imshow('frame', canny(filter_color(frame)))
             arrows = merge_detection(model, frame)
             print(arrows)
-            if cv2.waitKey(1) & 0xFF == 27:     # 27 is ASCII for the Esc key
-                break
+        if cv2.waitKey(1) & 0xFF == 27:     # 27 is ASCII for the Esc key
+            break
+    camera.release()

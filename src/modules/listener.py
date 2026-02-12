@@ -3,9 +3,9 @@
 import time
 import threading
 import winsound
-import keyboard as kb
 import cv2
 import interception
+from src.common import key_state
 from src.game.scheduler import dailies
 from src.game.world_map import world_map
 from src.common.interfaces import Configurable
@@ -63,9 +63,9 @@ class Listener(Configurable):
         self.ready = True
         while True:
             if self.enabled:
-                if kb.is_pressed(self.config['Start/stop']):
+                if key_state.is_pressed(self.config['Start/stop']):
                     Listener.toggle_enabled()
-                elif kb.is_pressed(self.config['Reload routine']):
+                elif key_state.is_pressed(self.config['Reload routine']):
                     Listener.reload_routine()
                 elif self.restricted_pressed('Record position'):
                     Listener.record_position()
@@ -88,7 +88,7 @@ class Listener(Configurable):
     def restricted_pressed(self, action):
         """Returns whether the key bound to ACTION is pressed only if the bot is disabled."""
 
-        if kb.is_pressed(self.config[action]):
+        if key_state.is_pressed(self.config[action]):
             if config.state_manager.state != BotState.ENABLED:
                 return True
             now = time.time()
