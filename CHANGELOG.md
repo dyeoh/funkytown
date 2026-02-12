@@ -1,3 +1,9 @@
+## 1.17.7 (2026-02-12)
+
+### Refactor
+
+- **deps**: swap mss→bettercam, pygame→miniaudio, keyboard→GetAsyncKeyState\n\nReplace three dependencies with lighter, faster alternatives:\n\n1. mss → bettercam: DXGI Desktop Duplication capture (~240Hz ceiling,\n   ~3-5ms latency vs GDI BitBlt ~75Hz, ~8-12ms). Returns native numpy\n   BGRA arrays. Removed CAPTUREBLT hack and mss context managers.\n\n2. pygame → miniaudio: Lightweight C audio library (~1MB vs ~30MB SDL).\n   New _AudioPlayer class wraps miniaudio with load/play/stop/volume API.\n   Daemon thread playback, supports MP3/WAV/OGG/FLAC via WASAPI.\n\n3. keyboard → ctypes GetAsyncKeyState: Eliminates system-wide\n   WH_KEYBOARD_LL hook entirely. New src/common/key_state.py provides\n   is_pressed() and read_key() using Win32 API (~0.001ms per call,\n   zero hooks, zero dependencies). Removed keyboard.unhook_all()\n   cleanup — no hooks to clean up.\n\nRelated: docs/dependency-optimization.md
+
 ## 1.17.6 (2026-02-12)
 
 ### Fix
