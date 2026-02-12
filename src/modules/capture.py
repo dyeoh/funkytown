@@ -254,6 +254,14 @@ class Capture:
         
         print(f"[Capture] Saved minimap borders for '{map_name}'")
 
+    def _fallback_to_mss(self):
+        """Fall back to mss (GDI BitBlt) capture backend."""
+        global _CAPTURE_BACKEND
+        import mss as _mss
+        self.camera = _mss.mss()
+        _CAPTURE_BACKEND = 'mss'
+        print('[Capture] Using mss (GDI BitBlt fallback)')
+
     def _create_backend(self):
         """Create and validate capture backend with runtime fallback.
 
@@ -293,21 +301,22 @@ class Capture:
                 _CAPTURE_BACKEND = 'wgc'
                 print('[Capture] Using windows-capture (WGC Desktop Compositor)')
                 return
-            except (ImportError, OSError) as e:
+            except Exception as e:
                 print(f'[Capture] WGC fallback failed: {e}')
 
             # mss fallback
-            import mss as _mss
-            self.camera = _mss.mss()
-            _CAPTURE_BACKEND = 'mss'
-            print('[Capture] Using mss (GDI BitBlt fallback)')
+            self._fallback_to_mss()
 
         elif _CAPTURE_BACKEND == 'wgc':
-            self.camera = _WGCCamera()
-            self.camera.start()
+            try:
+                self.camera = _WGCCamera()
+                self.camera.start()
+            except Exception as e:
+                print(f'[Capture] WGC runtime failed: {e}')
+                self._fallback_to_mss()
 
         else:
-            self.camera = mss.mss()
+            self._fallback_to_mss()
 
     def _main(self):
         """Constantly monitors the player's position and in-game events."""

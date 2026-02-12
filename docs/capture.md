@@ -8,12 +8,12 @@ The Capture module (`src/modules/capture.py`) provides screen capture with autom
 
 ### 3-Tier Backend Chain
 
-Backend selection happens at import time with automatic fallback. Additionally, bettercam undergoes **runtime validation** at startup — if it imports successfully but fails to capture frames (common on Hyper-V Win10 VMs), it falls through to WGC then mss automatically.
+Backend selection happens at import time with automatic fallback. Additionally, backends undergo **runtime validation** at startup — if they import successfully but fail to capture frames (bettercam on Hyper-V, WGC DirectX errors), they fall through to the next backend automatically. All three paths converge on `_fallback_to_mss()` as the final safety net.
 
 | Priority | Backend | API | Best For | Limitation |
 |----------|---------|-----|----------|------------|
 | 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | Fails on Hyper-V GPU-PV VMs (may import OK but crash at runtime) |
-| 2 | **windows-capture** | Windows Graphics Capture (WGC) | VMs, DWM compositor | Requires Windows 10 1903+ |
+| 2 | **windows-capture** | Windows Graphics Capture (WGC) | VMs, DWM compositor | Requires Windows 10 1903+; DirectX errors on some VM configs |
 | 3 | **mss** | GDI BitBlt | Universal fallback | ~75 FPS max, highest CPU |
 
 Import-time selection picks the first available backend. Then `_create_backend()` validates bettercam with a test `grab()` + `cvtColor()` before committing to it:
