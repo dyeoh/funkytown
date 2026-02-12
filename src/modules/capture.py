@@ -448,6 +448,10 @@ class Capture:
                     return self.frame
             else:
                 frame = np.asarray(self.camera.grab(self.window))
+            # Convert BGRA→BGR for bettercam/wgc backends so all downstream
+            # cv2 calls (COLOR_BGR2GRAY, COLOR_BGR2HSV, etc.) work correctly
+            if len(frame.shape) == 3 and frame.shape[2] == 4:
+                frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
             # Record frame time for performance tracking
             timing.record_frame_time()
             return frame
