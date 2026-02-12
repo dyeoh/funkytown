@@ -68,10 +68,10 @@ class WorldMap(WindowInterface):
     # ------------------------------------------------------------------
 
     def _detect(self) -> DetectionResult:
-        """Detect if the World Map is open via the bookmark header."""
-        if BOOKMARK_HEADER is None:
+        """Detect if the World Map is open via the bookmark icon."""
+        if BOOKMARK_ICON is None:
             return DetectionResult(found=False)
-        return self.detect_template(BOOKMARK_HEADER, threshold=_TH_HEADER)
+        return self.detect_template(BOOKMARK_ICON, threshold=_TH_ICON)
 
     def _do_open(self) -> bool:
         """
@@ -223,14 +223,25 @@ class WorldMap(WindowInterface):
 
         print("[!] Map load detection timed out, continuing anyway")
 
+    def _is_bookmark_icon_visible(self) -> bool:
+        """Check if the bookmark icon is visible (world map still open)."""
+        if BOOKMARK_ICON is None:
+            return False
+        CursorSafety.move_cursor_safe()
+        time.sleep(0.3)
+        matches = utils.multi_match(config.capture.frame, BOOKMARK_ICON,
+                                    threshold=_TH_ICON)
+        return bool(matches)
+
     def _ensure_closed(self):
         """Make sure the World Map UI is fully dismissed after travel."""
-        for _ in range(3):
-            if not self.is_open(use_cache=False):
+        for attempt in range(5):
+            if not self._is_bookmark_icon_visible():
                 return
-            print(f"[{self.name}] World Map still open, pressing ESC...")
+            print(f"[{self.name}] World Map still open (bookmark icon visible), pressing ESC... (attempt {attempt + 1})")
             operational_press('escape', 1, down_time=0.5)
             time.sleep(0.5)
+        print(f"[{self.name}] Warning: World Map may still be open after 5 ESC attempts")
 
 
 # Singleton instance
