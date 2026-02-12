@@ -1,3 +1,9 @@
+## 1.18.3 (2026-02-12)
+
+### Fix
+
+- **detection**: handle BGRA frames in color filtering\n\nbettercam captures in BGRA (4 channels) but filter_color assumed BGR\n(3 channels). The cv2.COLOR_BGR2HSV call on a 4-channel image threw\nan OpenCV exception that killed the notifier thread, preventing all\nsubsequent rune and player detection.\n\n- Add BGRA→BGR conversion in filter_color before HSV conversion\n- Add try/except around notifier handler calls to prevent thread death\n- Add minimap validity guards before color filtering after revive\n- Update detection.md and modules.md with BGRA handling notes
+
 ## 1.18.2 (2026-02-12)
 
 ### Fix
