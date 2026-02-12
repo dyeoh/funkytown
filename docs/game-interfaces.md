@@ -72,7 +72,7 @@ class WindowState(Enum):
 | `GamePin` | Window | LOGIN_CHARACTER_SELECT, IDLE, ENABLED | 2nd password PIN entry |
 | `Storage` | Window | IDLE, ENABLED | Storage UI access |
 | `TownMenu` | Window | IDLE, ENABLED | Town sidebar (storage, etc.) |
-| `WorldMap` | Window | IDLE, ENABLED | World map navigation |
+| `WorldMap` | Window | IDLE, ENABLED | World map bookmark travel (two templates: icon for open/close detection, header for click positioning) |
 | `GameGuide` | Window | IDLE, ENABLED | Game guide / helper UI |
 | `CharacterSwap` | Window | IDLE, ENABLED | Character swap menu |
 | `Scheduler` | Window | IDLE, ENABLED | Dailies / scheduler |
