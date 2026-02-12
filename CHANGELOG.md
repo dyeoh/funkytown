@@ -1,3 +1,9 @@
+## 1.17.4 (2026-02-12)
+
+### Fix
+
+- **movement**: prevent hang from infinite A* loop and teleport-away waste\n\nAdded visited set and 200-iteration cap to Layout.shortest_path() A*\nloop. Without deduplication, dense quadtrees caused unbounded re-expansion\nof nearby nodes, hanging the bot indefinitely after [Cmd] Move.\n\nAdded teleport-away detection in Adjust._handle_y_adjustment(): if\nposition error more than doubles after vertical move (and exceeds 0.15),\nabort immediately instead of wasting all 8 steps walking back.\n\nFixed misleading _post_rope_x_correction log that said \"error X < 2×\ntolerance\" when the actual skip reason was wrong platform Y or no steps.\n\nRemoved unused d_x parameter from _handle_y_adjustment (code-simplifier).\n\nCloses: §32, §33 in movement-improvements.md"
+
 ## 1.17.3 (2026-02-12)
 
 ### Fix
