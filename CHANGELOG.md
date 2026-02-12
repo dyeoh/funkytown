@@ -1,3 +1,13 @@
+## 1.17.2 (2026-02-12)
+
+### Fix
+
+- **adjust**: improve rope search walk distance and add exhaustion handling\n\nRope Connect fails at certain X positions due to map geometry (no valid\ntarget above). The search walk recovery was insufficient:\n- Single _micro_walk covered only ~0.1 distance (1s cap)\n- Only 1 search walk allowed\n- After exhaustion, rope failures cycled until step budget ran out\n\nFixes:\n- Multi-segment search walks (up to 3 segments per search, ~0.3 total)\n- Increased _MAX_ROPE_SEARCH_WALKS from 1 to 2\n- Added _MAX_TOTAL_ROPE_FAILURES (8) hard limit to stop cycling\n- Added exhaustion acceptance when all search walks depleted\n- Track _total_rope_failures across full Adjust lifetime\n\nRelated-to: movement-improvements.md §31"
+
+### Perf
+
+- **detection**: add frame differencing, perceptual hash, and rune frame crop\n\nThree CV pipeline optimizations to reduce CPU usage:\n\n1. Frame differencing pre-screen (utils.minimap_changed): fast absdiff\n   check skips ~70-90% of template matches on static minimap frames.\n   Saves ~17ms/sec of CPU.\n\n2. Perceptual hash (dHash) pre-screen for UI presence detection:\n   revive, unable CC, and end chat checks use 64-bit hash comparison\n   (~0.05ms) before running full template match (~0.3-0.5ms).\n   10-20x faster for the common case (element not present).\n\n3. Rune solver: replaced PIL ImageGrab.grab() with direct crop from\n   config.capture.frame, eliminating a redundant GDI BitBlt (~3-6ms)\n   and removing PIL/ctypes/win32gui imports from the module."
+
 ## 1.17.1 (2026-02-11)
 
 ### Fix
