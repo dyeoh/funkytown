@@ -116,7 +116,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | Doc | Covers |
 |-----|--------|
 | `action-type-timing-system.md` | Centralized action categorization, grounded check, per-command timing, mech migration |
-| `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention |
+| `ardent-revival-state-fix.md` | Ardent/revival race condition, state overwrite prevention, notifier refactor, server disconnect detection |
 | `click-verification-system.md` | ROI pixel-change click verification, cursor-excluded MAD, verified pet/storage clicks, verified tab selection |
 | `codebase-simplification.md` | Code cleanup decisions, dead code removal, refactoring rationale |
 | `gui-theme-updates.md` | GUI styling and theming |
