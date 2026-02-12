@@ -1,0 +1,110 @@
+# Capture System
+
+## Overview
+
+The Capture module (`src/modules/capture.py`) provides screen capture with automatic backend selection and adaptive frame rate. It captures the game window, detects the minimap, tracks player position via template matching, and shares frame data with all other modules.
+
+## Architecture
+
+### 3-Tier Backend Chain
+
+Backend selection happens at import time with automatic fallback:
+
+| Priority | Backend | API | Best For | Limitation |
+|----------|---------|-----|----------|------------|
+| 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | Fails on Hyper-V GPU-PV VMs |
+| 2 | **windows-capture** | Windows Graphics Capture (WGC) | VMs, DWM compositor | Requires Windows 10 1903+ |
+| 3 | **mss** | GDI BitBlt | Universal fallback | ~75 FPS max, highest CPU |
+
+```python
+_CAPTURE_BACKEND = None
+try:
+    import bettercam
+    _CAPTURE_BACKEND = 'bettercam'
+except (ValueError, OSError, ImportError):
+    try:
+        from windows_capture import WindowsCapture, Frame, InternalCaptureControl
+        _CAPTURE_BACKEND = 'wgc'
+    except (ImportError, OSError):
+        import mss
+        _CAPTURE_BACKEND = 'mss'
+```
+
+### WGC Camera Adapter
+
+The `_WGCCamera` class wraps the windows-capture callback API into bettercam's synchronous `grab(region=)` interface:
+
+- Uses **monitor capture** (not window capture) so coordinates match bettercam exactly
+- Frames arrive via callback on a dedicated thread, copied to avoid Rust buffer invalidation
+- Thread-safe retrieval via `grab()` with optional screen-space region cropping
+- `start()` / `grab(region=)` / `release()` match bettercam's camera interface
+
+```python
+class _WGCCamera:
+    def __init__(self):
+        self._frame = None
+        self._lock = threading.Lock()
+        # WindowsCapture with monitor_index=1 (primary monitor)
+
+    def grab(self, region=None):
+        with self._lock:
+            frame = self._frame
+        if frame is None:
+            return None
+        if region:
+            left, top, right, bottom = region
+            return frame[top:bottom, left:right]
+        return frame
+```
+
+### Adaptive FPS
+
+The capture loop dynamically adjusts frame rate based on bot state:
+
+| State | FPS | Rationale |
+|-------|-----|-----------|
+| ENABLED (active) | 60 | Full speed for real-time detection |
+| IDLE / other | 15 | Reduce CPU while monitoring |
+
+## How It Works
+
+### Capture Loop
+
+1. **Frame acquisition** — Grabs a screen region covering the game window via the selected backend
+2. **Minimap detection** — Locates the minimap within the frame using template matching
+3. **Player tracking** — Finds the player marker on the minimap via template matching with sub-pixel refinement (parabolic interpolation)
+4. **Position calculation** — Converts pixel coordinates to relative position (0.0–1.0) via `convert_to_relative()`
+5. **Frame sharing** — Stores the frame in `config.capture.frame` for use by Notifier, RuneSolver, and detection modules
+
+### Sub-Pixel Position Detection
+
+Template matching uses parabolic refinement (`_subpixel_refine()` in `src/common/utils.py`) to achieve ~0.001 relative position resolution from integer pixel matches on the ~238px minimap:
+
+```python
+def _subpixel_refine(result, py, px):
+    # Fit parabola to 3-point correlation neighborhood
+    left, center, right = result[py, px-1], result[py, px], result[py, px+1]
+    denom = 2.0 * (left - 2.0 * center + right)
+    sub_x = px - (left - right) / denom
+    # Same for Y axis
+```
+
+### High-Resolution Timer
+
+Windows system timer is set to 1ms resolution at startup (`timeBeginPeriod(1)` in `main.py`) so `time.sleep()` calls throughout the capture and movement systems are accurate to ~1ms instead of the default ~15ms.
+
+## Configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| Adaptive FPS | 60/15 | Active/idle frame rates |
+| Monitor index | 1 | Primary monitor (WGC backend) |
+| DPI awareness | Enabled | `SetProcessDPIAware()` on startup |
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| [src/modules/capture.py](../src/modules/capture.py) | Main capture module with backend selection, `_WGCCamera` adapter, capture loop |
+| [src/common/utils.py](../src/common/utils.py) | `_subpixel_refine()`, `multi_match()`, `convert_to_relative()` |
+| [main.py](../main.py) | `timeBeginPeriod(1)` high-resolution timer setup |

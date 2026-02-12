@@ -1,0 +1,172 @@
+# Movement System
+
+## Overview
+
+The movement system handles all character positioning: horizontal walking, flash jumping, teleporting, rope climbing, platform dropping, and fine-grained position adjustment. It uses velocity-based predictive stopping, dead-band quantization awareness, and adaptive timing scaled to hardware profiles.
+
+## Architecture
+
+### Core Components
+
+| Component | File | Responsibility |
+|-----------|------|---------------|
+| `Adjust` | `src/routine/components.py` | Fine-grained position adjustment (X and Y) |
+| `Move` | `src/routine/components.py` | Path-based traversal between distant points |
+| Movement factories | `src/common/movement.py` | `teleport_step_factory()`, `flash_jump_step_factory()` |
+| `MovementConfig` | `src/common/movement.py` | Per-class movement parameters |
+| Layout graph | `src/routine/layout.py` | Platform positions, edges, shortest-path (A*) |
+
+### Movement Types
+
+```python
+class MovementType(Enum):
+    FLASH_JUMP = auto()    # Double-space flash jump
+    TELEPORT = auto()      # Teleport skill (Bishop, Lumi, etc.)
+    WALK = auto()          # Walk only (no movement skill)
+```
+
+### MovementConfig
+
+Each command book configures movement behavior via `MovementConfig`:
+
+```python
+@dataclass
+class MovementConfig:
+    skill_distance: float = 0.15      # Distance for movement skill usage
+    walk_threshold: float = 0.75      # Below this fraction, walk instead
+    brake_after_flash: bool = True    # Hold opposite direction after flash jump
+    brake_duration: float = 0.12      # Brake hold time (seconds)
+    post_skill_delay: float = 0.12    # Settle time after flash jump landing
+```
+
+Default configs: `FLASH_JUMP_CONFIG`, `TELEPORT_CONFIG` — applied per `MovementType`.
+
+## How It Works
+
+### Adjust (Position Fine-Tuning)
+
+`Adjust` positions the character at a target `(x, y)` using a priority-based loop:
+
+```
+Priority 1: Y Recovery     — If Y has drifted far from target (fell off platform)
+Priority 2: X Adjustment   — Horizontal micro-walk to target X
+Priority 3: Y Adjustment   — Rope up or jump down to target Y
+```
+
+**Key behaviors**:
+
+| Feature | Description |
+|---------|-------------|
+| **Character stabilization** | `_wait_for_y_stable()` at entry ensures character has landed before first position read |
+| **Hybrid walking** | 70% smooth continuous hold + 30% precise short-pulse walking |
+| **Velocity prediction** | Measures walking speed, predicts stop position, releases key early |
+| **Dead-band** | Skips correction walks when error < 1.5× minimap pixel quantum (~0.0063) |
+| **Oscillation detection** | Requires 2+ consecutive direction reversals before aborting (allows 1 correction walk) |
+| **Immediate key release** | Direction key released on velocity-predicted stop, not at loop end |
+| **Post-walk momentum settle** | `_wait_for_x_stable()` in `finally` block waits for deceleration to complete |
+| **Reversal reset after rope** | Direction tracking resets after vertical movement to avoid false oscillation |
+
+**Velocity predictor parameters**:
+| Parameter | Value | Purpose |
+|-----------|-------|---------|
+| `_DECEL_TIME` | 0.018s | Modeled game deceleration duration |
+| `_STOP_MARGIN` | 0.005 | Safety buffer before target |
+| `PIXEL_QUANTUM` | 0.0042 | One minimap pixel in relative units |
+
+### Rope Climbing (`rope_with_monitoring`)
+
+`rope_with_monitoring()` in `src/common/movement.py` handles all vertical rope movement:
+
+1. **Press rope key** and start monitoring
+2. **Direction-aware movement check** — only counts movement in the correct direction (up or down)
+3. **Adaptive polling** — 25ms for short distances (< 0.12), 50ms for standard
+4. **Stopped detection** — 3 consecutive stable polls with target verification
+5. **Position-based cancel** — When character is within reach tolerance of target Y
+6. **Minimum elapsed time** — Prevents premature cancel (`0.15 + max(0.10, distance × 2.0)`)
+
+**Short distance handling** (< 0.08 Y gap):
+- Conservative reach tolerance (25% of distance, not 80%)
+- Faster polling (25ms) for tighter cancel timing
+- Wider stopped tolerance to compensate for fast traversal
+
+**Post-rope stabilization**:
+- `_wait_for_y_stable()` with increased `required_stable` (3 normal, 4 on VMs)
+- Post-settle verification: extra 100ms check catches rope-disconnect float false-stables
+- Secondary stabilization wait triggers only when position is still settling
+
+### Rope Failure Recovery
+
+Three layers handle cases where Rope Connect fails at certain X positions:
+
+1. **Displacement retry** (§28) — After rope fails, suppress X correction and retry from displaced position (up to 3 retries)
+2. **Layout-guided search walk** (§29) — After 3 local retries fail, search layout for nodes at target Y, walk to nearest known-good X position (up to 2 search walks, 3 segments each covering ~0.1 distance)
+3. **Exhaustion handling** (§31) — After 8 total rope failures, accept Y and stop cycling
+
+**Vertical dismount** — When horizontal movement is blocked (character on rope/ladder), Adjust detects zero horizontal movement and attempts vertical dismount via `_do_vertical_move()` instead of aborting.
+
+### Teleport-Away Detection
+
+After `_do_vertical_move()`, if position error more than doubled and exceeds 0.15, Adjust aborts immediately instead of wasting steps walking from an incorrect position.
+
+### Move (Path Traversal)
+
+`Move` handles long-distance traversal between routine points:
+
+1. **Shortest path** — A* search on layout graph with visited set and 200-iteration cap (prevents infinite loops in dense quadtrees)
+2. **Step execution** — Calls `step()` per path node (flash jump, teleport, or walk)
+3. **Continuous walk** — For distances below `WALK_THRESHOLD` (0.12), uses `_continuous_walk_to()` instead of repeated `step()` calls, eliminating stuttery press-release cycles
+4. **Vertical step no-op detection** — Skips vertical `step()` calls that produce zero movement (flash jump classes can't step 'up')
+
+### Flash Jump Braking
+
+After flash jumping near platform edges, opposite-direction braking prevents sliding off:
+- Holds opposite direction key for `brake_duration` (0.12s) while mid-air
+- Configurable via `MovementConfig.brake_after_flash`
+- Rope cancel uses rope key (not jump key) to avoid triggering flash jump on landing
+
+### Mobbing Key Animation Lock
+
+Before rope climbing, mobbing keys are released with an `input_registration` delay (~50ms scaled) to clear the animation lock. Only applies to classes with active mobbing keys (Len, WH, etc.).
+
+## Configuration
+
+### Adjust Settings (via GUI)
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `adjust_tolerance` | 0.005 | Position error threshold |
+| `move_tolerance` | 0.07 | Move completion threshold |
+
+### Movement Constants
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `_MIN_Y_MOVEMENT` | 0.01 | Minimum Y distance to attempt vertical move |
+| `_MAX_STEPS` | 15 | Maximum Adjust iterations |
+| `_MAX_CONSECUTIVE_STUCK` | 2 | Stuck detection threshold |
+| `_MAX_VERTICAL_DISMOUNTS` | 2 | Max vertical dismount attempts |
+| `_MAX_ROPE_RETRIES` | 3 | Local rope retry attempts |
+| `_MAX_ROPE_SEARCH_WALKS` | 2 | Layout search walk attempts |
+| `_MAX_SEARCH_WALK_SEGMENTS` | 3 | Walk segments per search (~0.1 each) |
+| `_MAX_TOTAL_ROPE_FAILURES` | 8 | Hard rope failure limit |
+| `WALK_THRESHOLD` (Move) | 0.12 | Below this, continuous walk instead of step |
+
+### Performance Profiles
+
+Stabilization timing scales with profile multiplier:
+
+| Profile | Post-vertical `required_stable` | Poll interval | Total window |
+|---------|--------------------------------|--------------|-------------|
+| High-end (1.0×) | 3 | ~50ms | ~150ms + settle |
+| Medium (1.5×) | 3 | ~60ms | ~180ms + settle |
+| VM (3.5×) | 4 | ~75ms | ~300ms + settle |
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| [src/routine/components.py](../src/routine/components.py) | `Adjust` (priority loop, micro-walk, stabilization), `Move` (path traversal, continuous walk) |
+| [src/common/movement.py](../src/common/movement.py) | `MovementConfig`, `rope_with_monitoring()`, `flash_jump_step_factory()`, `teleport_step_factory()`, `do_flash_jump()` |
+| [src/routine/layout.py](../src/routine/layout.py) | Platform graph, `shortest_path()` A* with visited set |
+| [src/common/utils.py](../src/common/utils.py) | `distance()`, position utilities |
+| [src/common/timing.py](../src/common/timing.py) | Performance profiles, `adaptive_sleep()` |
