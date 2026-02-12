@@ -172,37 +172,26 @@ Notifier coordinates character swap scheduling via `src/game/scheduler.py` and `
 
 ## Timing System
 
-`src/common/timing.py` provides hardware-adaptive timing:
-
-### Performance Profiles
-
-| Profile | Multiplier | Detection | Target Hardware |
-|---------|-----------|-----------|-----------------|
-| `high_end` | 1.0× | Auto | Modern desktop |
-| `medium` | 1.5× | Auto | Mid-range PC |
-| `low_end` | 2.5× | Auto | Older hardware |
-| `vm` | 3.5× | Auto | Virtual machine |
-
-Auto-detection runs a benchmark at startup to determine the appropriate profile.
+`src/common/timing.py` provides fixed timing constants for input/UI delays. All systems use the same values for consistent, reproducible behavior.
 
 ### `adaptive_sleep()`
 
-Sleeps for `base_duration × multiplier`, ensuring all timing scales correctly across hardware:
+Sleeps for the specified duration (no scaling):
 
 ```python
 def adaptive_sleep(base_seconds):
-    time.sleep(base_seconds * timing.multiplier)
+    time.sleep(base_seconds)
 ```
 
 ### Timing Keys
 
 Common timing values retrieved via `timing.get()`:
 
-| Key | Base Value | Purpose |
-|-----|-----------|---------|
-| `input_registration` | ~50ms | Delay for game to register input |
-| `position_update` | ~33ms | Time for position to update after movement |
-| `skill_delay` | ~30ms | Delay between skill key presses |
+| Key | Value | Purpose |
+|-----|-------|---------|
+| `input_registration` | 50ms | Delay for game to register input |
+| `position_update` | 30ms | Time for position to update after movement |
+| `frame_stabilize` | 100ms | Wait for frame to stabilize |
 
 ## Key Files
 
@@ -214,7 +203,7 @@ Common timing values retrieved via `timing.get()`:
 | [src/modules/notifier.py](../src/modules/notifier.py) | Event monitoring, death/rune/player detection, audio alerts |
 | [src/modules/rune_solver.py](../src/modules/rune_solver.py) | Rune solving backends (API + local CV) |
 | [src/modules/gui.py](../src/modules/gui.py) | GUI main loop initialization |
-| [src/common/timing.py](../src/common/timing.py) | Performance profiles, `adaptive_sleep()`, timing keys |
+| [src/common/timing.py](../src/common/timing.py) | Fixed timing constants, `adaptive_sleep()`, timing keys |
 | [src/common/bot_state.py](../src/common/bot_state.py) | `BotState` enum, `BotStateManager` |
 | [src/common/config.py](../src/common/config.py) | Shared state namespace |
 | [main.py](../main.py) | Startup sequence, timer setup, cleanup |
