@@ -1,3 +1,10 @@
+## 1.17.6 (2026-02-12)
+
+### Fix
+
+- **notifier**: remove hash pre-screen from death detection\n\nThe dHash pre-screen compared the center ROI hash against the\nrevive template hash, but these images are fundamentally different\n(full screen region vs small button template). The Hamming distance\nvaried with map background, causing false negatives on maps like\nArdentmill where the background shifted the hash beyond the\nmax_distance=10 threshold.\n\nDeath detection is safety-critical. The template matching on the\ncenter ROI costs only ~0.3-0.5ms per 50ms cycle (~1% CPU), making\nthe hash optimization unnecessary for this check."
+- **world_map**: use bookmark icon for open detection and close verification\n\nSwitch _detect() from bookmark header to bookmark icon template,\nwhich reliably indicates the world map is open regardless of\nwhich tab is active. Update _ensure_closed() to check bookmark\nicon visibility and retry ESC up to 5 times to guarantee the\nworld map is dismissed after teleporting.
+
 ## 1.17.5 (2026-02-12)
 
 ### Fix
