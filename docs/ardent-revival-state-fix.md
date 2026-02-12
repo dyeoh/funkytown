@@ -129,3 +129,98 @@ Additional changes:
 - `visit_ardent()` calls `ensure_closed()` after arriving in Ardentmill before attempting return
 - Increased timeout range from `[8,20]` to `[10,25]` seconds
 - Used `wait_with_timeout()` utility for Phase 1 polling (consistent with `_wait_for_menu_icon`)
+
+---
+
+## Fix 5: Pre-Visit State Guard & Post-Revival Timer Reset (2026-02-12)
+
+### Problem
+
+The character still attempted to open the ardent window during or immediately after reviving. Two remaining race windows:
+
+1. **`visit_ardent()` overwrites REVIVING with ARDENT** — The `@run_if_enabled` decorator checks state at function entry (ENABLED), then `visit_ardent()` immediately sets ARDENT. If death occurs between the decorator check and the state set, the bot thread overwrites REVIVING with ARDENT.
+2. **Post-revival ardent trigger** — After revival resets state to ENABLED, the ardent timer (which was running during death) may have elapsed, causing an immediate ardent visit before the character is ready.
+3. **No mid-flight state checks** — `travel_to_ardent()` pressed keys without re-checking whether state changed to REVIVING.
+
+### Solution
+
+Three fixes:
+
+**Fix 5a: Pre-visit ENABLED guard** (`ardent.py`):
+`visit_ardent()` now explicitly checks `state == ENABLED` before setting ARDENT, rather than relying solely on the `@run_if_enabled` decorator:
+
+```python
+if config.state_manager.state != BotState.ENABLED:
+    return False
+config.state_manager.set_state(BotState.ARDENT)
+```
+
+**Fix 5b: Mid-flight state checks** (`ardent.py`):
+`travel_to_ardent()` checks `can_visit_ardent()` before pressing the ardent key and again after `open()` returns, aborting if state changed to REVIVING.
+
+**Fix 5c: Post-revival timer reset** (`notifier.py`):
+After revival completes, the ardent timer is reset so the bot doesn't immediately trigger a visit:
+
+```python
+if config.ardent:
+    config.ardent.reset_timer()
+```
+
+---
+
+## Fix 6: Notifier Cleanup & Server Disconnect Detection (2026-02-12)
+
+### Problem — Notifier readability
+
+The notifier's `_main()` was a 200+ line monolithic loop making it hard to understand the detection flow or add new checks.
+
+### Problem — No server disconnect detection
+
+After a black screen cleared, the notifier only checked for in-town/world-map. If the game server disconnected (sending the client back to the login screen), the notifier would just sound a generic siren without identifying the actual problem.
+
+### Solution — Notifier restructuring
+
+Broke `_main()` into clearly named handler methods:
+
+| Method | Purpose |
+|--------|---------|
+| `_handle_revive()` | Death detection & revival sequence |
+| `_handle_black_screen()` | Unexpected black screen recovery |
+| `_check_in_game()` | Verify still in game (world map icon) |
+| `_handle_in_game_recovery()` | Town warp / exposed / return to map |
+| `_handle_possible_disconnect()` | Login screen detection after disconnect |
+| `_detect_login_screen()` | Template match for login button |
+| `_handle_midnight_swap()` | Midnight character swap |
+| `_handle_max_meso()` | Max meso detection & swap |
+| `_handle_unable_cc()` | Dismiss unable-CC dialog |
+| `_handle_end_chat()` | Dismiss end-chat dialog |
+| `_handle_other_players()` | Player detection & auto CC |
+| `_handle_rune()` | Rune detection & alerting |
+
+### Solution — Server disconnect detection
+
+After black screen clears, the notifier now follows this flow:
+
+```
+Black screen ends
+      │
+      ▼
+World map icon visible? ──YES──► _handle_in_game_recovery()
+      │                           (town check, exposed, travel back)
+      NO
+      │
+      ▼
+Login screen visible? ──YES──► Set LOGIN state, alert "Server disconnected"
+      │
+      NO (retry after 2s)
+      │
+      ▼
+Login screen visible? ──YES──► Set LOGIN state, alert
+      │
+      NO
+      │
+      ▼
+Unknown state ──► Generic siren alert
+```
+
+Uses `LOGIN_BUTTON` template from `src/login/login_screen.py` to detect the login page.

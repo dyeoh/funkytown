@@ -274,15 +274,27 @@ class Ardent(WindowInterface, Configurable):
         
         Opens menu, clicks button, confirms, and waits for map load.
         Does NOT return to original location.
+        Checks state before each major step to abort if death occurred.
         
         Returns:
             True if successfully traveled to Ardentmill
         """
+        # Check state before pressing any keys (guard against death during setup)
+        if not config.state_manager.can_visit_ardent():
+            print(f"[{self.name}] Aborting travel — state changed to {config.state_manager.state.value}")
+            return False
+
         # Open the menu
         if not self.open():
             print(f"[{self.name}] Failed to open menu")
             return False
         
+        # Re-check state after open (death may have occurred during menu open)
+        if not config.state_manager.can_visit_ardent():
+            print(f"[{self.name}] Aborting travel — state changed to {config.state_manager.state.value}")
+            self.close()
+            return False
+
         # Click the ardent button
         if not self.click_ardent_button():
             print(f"[{self.name}] Failed to click ardent button")
@@ -344,7 +356,10 @@ class Ardent(WindowInterface, Configurable):
         """
         print(f"[{self.name}] Starting ardent visit")
         
-        # Set state to prevent other actions
+        # Only set ARDENT if still ENABLED — prevent overwriting REVIVING
+        if config.state_manager.state != BotState.ENABLED:
+            print(f"[{self.name}] Aborted — state is {config.state_manager.state.value}, not ENABLED")
+            return False
         config.state_manager.set_state(BotState.ARDENT)
         
         try:
