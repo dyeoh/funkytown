@@ -1,3 +1,10 @@
+## 1.17.3 (2026-02-12)
+
+### Fix
+
+- layout unpickling error fixed
+- **movement**: guard config.layout access against None\n\nRace condition: reloading a routine mid-run calls routine.clear()\nwhich sets config.layout = None on the GUI thread, while the bot\nthread is still executing Move.main() or Teleport.main(). The bot\nthen hits config.layout.add() or .shortest_path() and crashes with\nAttributeError: 'NoneType' object has no attribute 'add'.\n\nAdded None guards at all 5 config.layout access points in\ncomponents.py (Move.main path/add calls, Teleport.main add call,\nAdjust._get_rope_search_target layout search)."
+
 ## 1.17.2 (2026-02-12)
 
 ### Fix
