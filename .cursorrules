@@ -1,0 +1,72 @@
+# Funkytown — AI Coding Instructions (Cursor)
+
+# This file mirrors .github/copilot-instructions.md for Cursor IDE auto-loading.
+# See CLAUDE.md for Claude Code workflow additions.
+
+## Project Overview
+
+Funkytown is a **2D game automation bot** for MapleStory. It uses computer vision (template matching, pixel analysis) to read game state from screen captures, and a virtual input driver (Interception) to simulate keyboard/mouse actions. All game state is inferred — there is no game API access.
+
+**Tech stack:** Python 3.11, OpenCV, numpy, tkinter GUI, bettercam/windows-capture/mss screen capture, Interception driver for input.
+
+## Architecture
+
+```
+src/
+├── command_book/     # Command book loader (loads per-class skill definitions)
+├── common/           # Shared utilities, config, timing, movement, key state, CV helpers
+├── detection/        # CV pipeline: template matching, rune arrow detection (TF model)
+├── game/             # In-game UI controllers (GameInterface ABC + 10 implementations)
+├── gui/              # tkinter GUI: theme, views, settings, edit panels
+├── login/            # Login flow: 5 controllers (login screen, OTP, channel, character, PIN)
+├── modules/          # Core bot modules: Bot, Capture, Listener, Notifier, RuneSolver
+└── routine/          # Routine engine: components (commands), layout (platforms), routine (loader)
+
+resources/
+├── command_books/    # Per-class skill definitions (16 classes)
+├── keybindings/      # Per-class keybinding configs
+├── layouts/          # Map layout definitions (platforms, edges)
+└── routines/         # Per-class routine CSVs per map
+```
+
+## Coding Standards
+
+- **No nested ternaries** — use if/else or early returns
+- **Max 3 indentation levels** — use early returns and guard clauses
+- **Named constants** — no magic numbers; `CAST_TIME = 0.6` not `sleep(0.6)`
+- **Single responsibility** — each function does one thing
+- **Docstrings** for public methods; comments only for non-obvious logic
+- **Explicit over compact** — a 5-line if/else beats a dense one-liner
+- **`time.perf_counter()`** for all precision timing
+
+## Key Patterns
+
+- **Action Type System** — Skills declare `ACTION_TYPE` for centralized timing (`src/common/action_types.py`)
+- **GameInterface ABC** — All in-game UI interactions via controllers in `src/game/`
+- **Base Command Classes** — 11 configurable base classes in `src/routine/components.py`
+- **Mobbing Key Registry** — Direction/attack hold keys in `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
+- **3-Tier Capture** — bettercam (DXGI) → windows-capture (WGC) → mss (GDI BitBlt)
+- **Smooth Cursor** — Bézier-interpolated cursor movement (`src/common/smooth_cursor.py`)
+- **Click Verification** — ROI pixel-difference verification (`src/common/click_verify.py`)
+
+## Performance Rules
+
+- **Short-circuit evaluations** — cheap conditions before expensive ones
+- **ROI template matching** — never search the full frame
+- **One capture per loop** — share a single frame across all checks
+- **Adaptive FPS** — 60 FPS active, 15 FPS idle
+- **Timeouts on all waits** — no unbounded loops
+- **Keys always released** — `finally` blocks for held keys
+
+## Commit Conventions
+
+Conventional Commits: `<type>(<scope>): <subject>`
+
+Types: feat, fix, docs, refactor, perf, style
+Scopes: capture, movement, adjust, gui, timing, detection, login, mech, bishop, etc.
+
+## Documentation
+
+Module-based docs in `docs/`: capture.md, command-books.md, detection.md, game-interfaces.md, gui.md, input.md, movement.md, modules.md
+
+Subagent prompts in `.github/prompts/`: code-simplifier, research-analyst, skill-architect
