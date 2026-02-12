@@ -1,3 +1,9 @@
+## 1.17.5 (2026-02-12)
+
+### Fix
+
+- **notifier**: prevent ardent during revive, add disconnect detection, clean up notifier\n\nRefactored notifier._main() from 200+ line monolith into named handler\nmethods for each detection responsibility (_handle_revive, _handle_black_screen,\n_handle_rune, etc.).\n\nFixed ardent/revive race condition:\n- visit_ardent() now checks state == ENABLED before setting ARDENT\n- travel_to_ardent() checks can_visit_ardent() before and after opening menu\n- Post-revival ardent timer reset prevents immediate re-trigger\n\nAdded server disconnect detection after black screen:\n- After black screen clears, checks world_map_icon for in-game state\n- If not in game, checks for LOGIN_BUTTON template (login screen)\n- Retries login detection after 2s delay for slow transitions\n- Sets LOGIN state and alerts on disconnect detection"
+
 ## 1.17.4 (2026-02-12)
 
 ### Fix
