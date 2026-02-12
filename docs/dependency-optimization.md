@@ -16,21 +16,43 @@ Three dependencies had better-performing or lighter-weight alternatives availabl
 
 ## Solution
 
-### 1. `mss` → `bettercam` (DXGI Desktop Duplication)
+### 1. Screen capture: 3-tier backend chain
 
 **Affected files:** `src/modules/capture.py`, `src/detection/detection.py`
 
-**What changed:**
+**Architecture:**
+
+Capture uses a priority chain — the first available backend wins:
+
+| Priority | Backend | API | Use case | FPS | Latency |
+|----------|---------|-----|----------|-----|---------|
+| 1st | `bettercam` | DXGI Desktop Duplication | Bare metal / full GPU | ~240+ | ~3-5ms |
+| 2nd | `windows-capture` | WGC (DWM compositor) | Hyper-V VMs with GPU-PV | ~240+ | Low |
+| 3rd | `mss` | GDI BitBlt | Universal fallback | ~75 | ~8-12ms |
+
+**Why 3 tiers:**
+- `bettercam` uses `IDXGIOutputDuplication` which requires direct DXGI 1.2 access. On Hyper-V GPU-PV VMs, the paravirtualized GPU driver doesn't implement this — `bettercam.create()` throws `ValueError`/`OSError`.
+- `windows-capture` uses Windows Graphics Capture (WGC), which captures through the DWM compositor. DWM is operational on GPU-PV VMs (it's how the desktop renders), so WGC works where DXGI DD fails.
+- `mss` is the universal GDI BitBlt fallback — works everywhere but is CPU-bound and slowest.
+
+**What changed (original mss → bettercam migration):**
 - Replaced `mss.mss()` context manager + `sct.grab(dict)` with `bettercam.create()` + `camera.grab(region=tuple)`
 - `bettercam` returns numpy arrays natively (BGRA format) — no `np.asarray()` wrapper needed
 - Removed `mss.windows.CAPTUREBLT = 0` hack (not needed with DXGI)
 - `bettercam.grab()` returns `None` when no new frame has been rendered; the code falls back to the previous frame
-- Camera instance is released and recreated on recalibration to avoid stale handles
+- Camera created once before the main loop (bettercam is a singleton per device/output)
+
+**What changed (windows-capture WGC addition):**
+- Added `_WGCCamera` adapter class in `capture.py` that wraps WGC's callback-based API into bettercam's synchronous `grab(region=)` interface
+- Uses monitor capture (not window capture) so coordinate systems are identical across all 3 backends
+- WGC runs on a dedicated thread via `start_free_threaded()`; `on_frame_arrived` callback copies each frame into a thread-safe buffer
+- `grab(region=)` returns the latest buffered frame cropped to the requested screen-space region
+- `draw_border=False` prevents WGC from showing a yellow capture indicator
 
 **Performance impact:**
-- Capture ceiling: ~75 FPS → ~240 FPS
-- Per-grab latency: ~8-12ms → ~3-5ms
-- Supports exclusive fullscreen capture without interrupting the application
+- Bare metal: ~240 FPS (bettercam, unchanged)
+- Hyper-V VM: ~75 FPS → ~240+ FPS (mss → windows-capture)
+- All backends: Camera created once instead of per-recalibration, eliminating bettercam singleton warnings
 
 ### 2. `pygame` → `miniaudio`
 
@@ -69,15 +91,19 @@ Three dependencies had better-performing or lighter-weight alternatives availabl
 **Removed:**
 - `keyboard` — replaced by `src/common/key_state.py` (ctypes, no dependency)
 - `pygame` — replaced by `miniaudio`
-- `mss` — replaced by `bettercam`
 
 **Added:**
-- `bettercam` — DXGI Desktop Duplication screen capture
+- `bettercam` — DXGI Desktop Duplication screen capture (primary)
+- `windows-capture` — WGC screen capture via DWM compositor (Hyper-V fallback)
 - `miniaudio` — lightweight audio playback
+
+**Retained as fallback:**
+- `mss` — GDI BitBlt screen capture (universal fallback if both bettercam and windows-capture fail)
 
 ## Testing
 
-1. **Screen capture**: Verify minimap detection and player position tracking work at startup. Check that frame capture continues smoothly after alt-tabbing.
+1. **Screen capture (bare metal)**: Verify minimap detection and player position tracking work at startup. Check that frame capture continues smoothly after alt-tabbing. Console should show `[Capture] Using bettercam`.
+2. **Screen capture (Hyper-V VM)**: Same verification on a GPU-PV VM. Console should show `[Capture] Using windows-capture (WGC Desktop Compositor)`. If windows-capture is not installed, should fall back to `[Capture] Using mss`.
 2. **Audio alerts**: Trigger a rune alert or other-player ping. Verify the siren alert plays and loops until Start/stop key is pressed.
 3. **Key state polling**: Verify all hotkeys work (F3-F10). Test keybinding capture in GUI settings. Verify `release_all_keys()` correctly detects held keys.
 
