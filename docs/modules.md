@@ -153,6 +153,10 @@ class _AudioPlayer:
 
 Alert sounds stored in `assets/alerts/`. Uses miniaudio's background playback thread — no SDL dependency.
 
+### Frame Safety
+
+The main loop copies each frame before processing (`frame.copy()`) to avoid race conditions with the capture thread updating the shared `config.capture.frame` array. The `cv2.cvtColor` call is wrapped in a `try/except cv2.error` guard so a single corrupted frame skips the iteration rather than crashing the thread.
+
 ### Black Screen Recovery
 
 `wait_black_screen()` detects prolonged dark frames and handles recovery:

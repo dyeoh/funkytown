@@ -193,14 +193,27 @@ class Notifier(Configurable):
                     time.sleep(0.05)
                     continue
 
-                height, width = frame.shape[:2]
+                # Copy frame to avoid race with capture thread
+                try:
+                    frame = frame.copy()
+                    height, width = frame.shape[:2]
+                except Exception:
+                    time.sleep(0.05)
+                    continue
+
                 minimap = config.capture.minimap.get('minimap')
                 if minimap is None:
                     time.sleep(0.05)
                     continue
 
                 auto_settings = config.gui.settings.auto
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+                try:
+                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                except cv2.error:
+                    time.sleep(0.05)
+                    continue
+
                 self._frame_counter += 1
                 minimap_changed = utils.minimap_changed(minimap)
 
