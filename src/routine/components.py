@@ -1249,6 +1249,7 @@ class Adjust(Command):
         self._rope_search_walks = 0
         self._rope_search_pending = False
         self._total_rope_failures = 0
+        self._did_post_rope_x = False
 
         # Class-level and instance resets
         Adjust._edge_hit_count = 0
@@ -1476,6 +1477,7 @@ class Adjust(Command):
 
         # Post-rope X correction
         self._post_rope_x_correction()
+        self._did_post_rope_x = True
         return 'done'
 
     def _check_y_oscillation(self, d_y, new_d_y):
@@ -1555,6 +1557,14 @@ class Adjust(Command):
                           required_stable=entry_stable, max_checks=15,
                           settle_time=entry_settle)
 
+        # Refresh error from stabilized position — pre-stabilization reading
+        # is stale when Move's rope/flash jump already landed at target
+        self._error = utils.distance(config.player_pos, self.target)
+        if self._error <= settings.adjust_tolerance:
+            self._log(f"  Already at target after stabilization (error {self._error:.4f}), skipping adjust")
+            self._finalize_adjust()
+            return
+
         try:
             while (config.state_manager.state == BotState.ENABLED
                    and self._counter > 0
@@ -1579,7 +1589,8 @@ class Adjust(Command):
                 if y_recovery_needed and not self._y_settled:
                     result = self._handle_y_recovery(d_x, d_y)
                 elif (x_needs_adjust and not self._rope_search_pending
-                      and not self._should_defer_x_for_rope(d_x, d_y)):
+                      and not self._should_defer_x_for_rope(d_x, d_y)
+                      and not self._did_post_rope_x):
                     result = self._handle_x_adjustment(d_x, d_y, x_direction, y_needs_adjust)
                 elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
                     result = self._handle_y_adjustment(d_y)
@@ -1590,6 +1601,9 @@ class Adjust(Command):
                     break
                 if result == 'continue':
                     continue
+
+                # Clear post-rope X flag after one full iteration
+                self._did_post_rope_x = False
 
                 time.sleep(timing.get('position_update'))
                 self._error = utils.distance(config.player_pos, self.target)
