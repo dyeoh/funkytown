@@ -171,7 +171,6 @@ config.ardent = ardent
 print("[✓] Ardent manager initialized")
 
 print('\n[~] Successfully initialized Auto Maple')
-print(f'[~] Performance profile: {timing.profile.value} (multiplier: {timing.multiplier:.2f})')
 print("=" * 50 + "\n")
 
 # Start GUI - this will allow user to see status while capture waits for MapleStory

@@ -9,7 +9,6 @@ import os
 import numpy as np
 from os.path import basename, splitext
 from src.common import config, utils
-from src.common.timing import timing
 
 # Capture backend priority: bettercam (DXGI DD) → windows-capture (WGC) → mss (GDI)
 # bettercam is fastest on bare metal but fails on Hyper-V GPU-PV VMs.
@@ -461,8 +460,6 @@ class Capture:
             # cv2 calls (COLOR_BGR2GRAY, COLOR_BGR2HSV, etc.) work correctly
             if len(frame.shape) == 3 and frame.shape[2] == 4:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-            # Record frame time for performance tracking
-            timing.record_frame_time()
             return frame
         except Exception:
             print(f'\n[!] Error while taking screenshot, retrying in {delay} second'

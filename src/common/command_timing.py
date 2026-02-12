@@ -222,18 +222,8 @@ class CommandTiming:
     # ==========================================
     
     def _scale(self, base_time: float) -> float:
-        """Scale a base time by the system performance multiplier."""
-        return base_time * timing.multiplier
-    
-    @property
-    def multiplier(self) -> float:
-        """Current timing multiplier (1.0 = high-end, 3.5 = VM)"""
-        return timing.multiplier
-    
-    @property
-    def profile(self) -> str:
-        """Current performance profile name"""
-        return timing.profile.value
+        """Return the base timing value (no scaling applied)."""
+        return base_time
 
 
 # Global instance for easy import
