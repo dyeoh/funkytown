@@ -1,3 +1,9 @@
+## 1.18.7 (2026-02-12)
+
+### Fix
+
+- **pala**: remove redundant adjust point and fix SolJanus platform targeting
+
 ## 1.18.6 (2026-02-12)
 
 ### Fix
