@@ -24,6 +24,7 @@ from src.common.bot_state import BotState
 from src.common.timing import timing
 import time
 import os
+import array
 import cv2
 from src.common.templates import (
     REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
@@ -31,10 +32,10 @@ from src.common.templates import (
     thresholds,
     END_CHAT_HASH, UNABLE_CC_HASH
 )
-import pygame
+import miniaudio
 import threading
 import numpy as np
-import keyboard as kb
+from src.common import key_state
 from src.routine.components import Point
 from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
 from src.game import ardent as ardent_win
@@ -61,6 +62,92 @@ def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
 
 
+class _AudioPlayer:
+    """Lightweight audio player using miniaudio (replaces pygame.mixer).
+    
+    Supports load/play/stop/volume for MP3/WAV/OGG alert sounds.
+    Uses miniaudio's background playback thread — no SDL dependency.
+    """
+
+    def __init__(self):
+        self._device = None
+        self._volume = 0.5
+        self._current_file = None
+        self._lock = threading.Lock()
+
+    def load(self, path):
+        """Load an audio file for playback."""
+        self.stop()
+        self._current_file = path
+
+    def set_volume(self, volume):
+        """Set playback volume (0.0 to 1.0)."""
+        self._volume = max(0.0, min(1.0, volume))
+
+    def play(self, loops=0):
+        """Play the loaded audio file.
+        
+        Args:
+            loops: -1 for infinite loop, 0 for single play.
+        """
+        if not self._current_file:
+            return
+        self.stop()
+
+        path = self._current_file
+        volume = self._volume
+        loop = loops == -1
+
+        def _playback():
+            with self._lock:
+                try:
+                    decoded = miniaudio.decode_file(path)
+                    samples = decoded.samples
+                    # Apply volume scaling
+                    if volume < 1.0:
+                        samples = array.array(samples.typecode,
+                                              (int(s * volume) for s in samples))
+
+                    while True:
+                        stream = miniaudio.stream_raw_pcm_memory(
+                            samples, decoded.nchannels,
+                            miniaudio.width_from_format(decoded.sample_format)
+                        )
+                        device = miniaudio.PlaybackDevice(
+                            output_format=decoded.sample_format,
+                            nchannels=decoded.nchannels,
+                            sample_rate=decoded.sample_rate
+                        )
+                        self._device = device
+                        device.start(stream)
+
+                        # Wait for playback to finish or stop() to be called
+                        while device.running:
+                            time.sleep(0.05)
+
+                        device.close()
+                        self._device = None
+
+                        if not loop:
+                            break
+                except Exception:
+                    pass
+
+        thread = threading.Thread(target=_playback, daemon=True)
+        thread.start()
+
+    def stop(self):
+        """Stop current playback."""
+        device = self._device
+        if device is not None:
+            try:
+                device.stop()
+                device.close()
+            except Exception:
+                pass
+            self._device = None
+
+
 class Notifier(Configurable):
     DEFAULT_CONFIG = {
         'test': ''
@@ -71,8 +158,7 @@ class Notifier(Configurable):
         """Initializes this Notifier object's main thread."""
         super().__init__('notifier')
         config.notifier = self
-        pygame.mixer.init()
-        self.mixer = pygame.mixer.music
+        self.mixer = _AudioPlayer()
 
         self.ready = False
         self.thread = threading.Thread(target=self._main)
@@ -463,7 +549,7 @@ class Notifier(Configurable):
         self.mixer.set_volume(volume)
         self.mixer.play(-1)
         notify_number(message)
-        while not kb.is_pressed(config.listener.config['Start/stop']):
+        while not key_state.is_pressed(config.listener.config['Start/stop']):
             time.sleep(0.1)
         self.mixer.stop()
         time.sleep(2)

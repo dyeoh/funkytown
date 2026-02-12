@@ -6,7 +6,7 @@ from src.common import utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
 from dotenv import load_dotenv
-import keyboard
+from src.common import key_state
 
 load_dotenv()
 
@@ -392,7 +392,7 @@ def check_held_keys():
                   '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
     
     for key in common_keys:
-        if keyboard.is_pressed(key):
+        if key_state.is_pressed(key):
             held_keys.append(key)
     
     return held_keys

@@ -132,6 +132,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `unified-base-commands.md` | Unified base classes for command books, class-variable config, hook methods, ~1,089 lines eliminated |
 | `x-axis-oscillation-analysis.md` | X-axis oscillation root cause, dead-band analysis |
 | `state-transition-fixes.md` | Auto CC and black screen recovery ENABLED→IDLE bugs, transition map |
+| `dependency-optimization.md` | mss→bettercam, pygame→miniaudio, keyboard→GetAsyncKeyState swaps |
 
 > **Rule:** If you find a related doc, reference it in your problem statement and link to the specific section. If no doc exists for the affected system, note that a new doc may be needed in Step 3.
 

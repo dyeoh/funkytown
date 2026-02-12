@@ -568,22 +568,15 @@ class GUI:
 
 
 def _cleanup_system_hooks():
-    """Clean up system-wide keyboard hooks and interception driver handles.
+    """Clean up interception driver handles on exit.
     
-    The `keyboard` library installs a WH_KEYBOARD_LL hook that can persist
-    after process exit due to a bug in its atexit handler (passes the callback
-    function instead of the hook handle to UnhookWindowsHookEx). The interception
-    driver opens kernel handles to all device slots that should be explicitly closed.
+    The interception driver opens kernel handles to all device slots that
+    should be explicitly closed to prevent orphaned filters that block
+    keyboard input.
     
-    If these are not cleaned up, keyboard input can be blocked system-wide
-    until the PC is rebooted.
+    Note: The `keyboard` library hook cleanup is no longer needed since
+    we replaced it with ctypes GetAsyncKeyState (no hooks installed).
     """
-    try:
-        import keyboard
-        keyboard.unhook_all()
-    except Exception:
-        pass
-    
     try:
         import interception
         if hasattr(interception, 'inputs') and hasattr(interception.inputs, 'interception'):

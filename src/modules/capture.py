@@ -6,8 +6,7 @@ import threading
 import ctypes
 import json
 import os
-import mss
-import mss.windows
+import bettercam
 import numpy as np
 from os.path import basename, splitext
 from src.common import config, utils
@@ -59,7 +58,7 @@ class Capture:
         self.minimap = {}
         self.minimap_ratio = 1
         self.minimap_sample = None
-        self.sct = None
+        self.camera = None
         self.window = {
             'left': 0,
             'top': 0,
@@ -173,7 +172,6 @@ class Capture:
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
 
-        mss.windows.CAPTUREBLT = 0
         while True:
             # Calibrate screen capture
             handle = user32.FindWindowW(None, 'MapleStory')
@@ -187,9 +185,16 @@ class Capture:
             self.window['width'] = max(rect[2] - rect[0], MMT_WIDTH)
             self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
 
+            # Create bettercam instance for DXGI Desktop Duplication capture
+            if self.camera is not None:
+                try:
+                    self.camera.release()
+                except Exception:
+                    pass
+            self.camera = bettercam.create(output_color="BGRA")
+
             # Calibrate by finding the minimap corners
-            with mss.mss() as self.sct:
-                self.frame = self.screenshot()
+            self.frame = self.screenshot()
             if self.frame is None:
                 continue
 
@@ -242,61 +247,66 @@ class Capture:
             self.minimap_sample = minimap_sample
             self.calibrated = True
 
-            with mss.mss() as self.sct:
-                while True:
-                    if not self.calibrated:
-                        break
-                    
-                    # Adaptive frame rate based on bot state (CPU optimization)
-                    # Use perf_counter (100ns resolution) instead of time.time
-                    # (15.6ms resolution) for precise frame pacing.
-                    now = time.perf_counter()
-                    if config.state_manager.is_active():
-                        target_interval = 1.0 / self.TARGET_FPS_ACTIVE
-                    else:
-                        target_interval = 1.0 / self.TARGET_FPS_IDLE
-                    
-                    elapsed = now - self._last_frame_time
-                    if elapsed < target_interval:
-                        time.sleep(target_interval - elapsed)
-                    self._last_frame_time = time.perf_counter()
+            while True:
+                if not self.calibrated:
+                    break
+                
+                # Adaptive frame rate based on bot state (CPU optimization)
+                # Use perf_counter (100ns resolution) instead of time.time
+                # (15.6ms resolution) for precise frame pacing.
+                now = time.perf_counter()
+                if config.state_manager.is_active():
+                    target_interval = 1.0 / self.TARGET_FPS_ACTIVE
+                else:
+                    target_interval = 1.0 / self.TARGET_FPS_IDLE
+                
+                elapsed = now - self._last_frame_time
+                if elapsed < target_interval:
+                    time.sleep(target_interval - elapsed)
+                self._last_frame_time = time.perf_counter()
 
-                    # Take screenshot
-                    self.frame = self.screenshot()
-                    if self.frame is None:
-                        continue
+                # Take screenshot
+                self.frame = self.screenshot()
+                if self.frame is None:
+                    continue
 
-                    # Crop the frame to only show the minimap
-                    minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
+                # Crop the frame to only show the minimap
+                minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
 
-                    # Determine the player's position
-                    player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
-                    if player:
-                        config.player_pos = utils.convert_to_relative(player[0], minimap)
+                # Determine the player's position
+                player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
+                if player:
+                    config.player_pos = utils.convert_to_relative(player[0], minimap)
 
-                    # Package display information to be polled by GUI
-                    self.minimap = {
-                        'minimap': minimap,
-                        'rune_active': config.bot.rune_active,
-                        'rune_pos': config.bot.rune_pos,
-                        'path': config.path,
-                        'player_pos': config.player_pos
-                    }
+                # Package display information to be polled by GUI
+                self.minimap = {
+                    'minimap': minimap,
+                    'rune_active': config.bot.rune_active,
+                    'rune_pos': config.bot.rune_pos,
+                    'path': config.path,
+                    'player_pos': config.player_pos
+                }
 
-                    if not self.ready:
-                        self.ready = True
-                    self._frame_count += 1
+                if not self.ready:
+                    self.ready = True
+                self._frame_count += 1
 
     def screenshot(self, delay=1):
         try:
-            # Use np.asarray for zero-copy frame conversion (~2ms faster than np.array).
-            # MSS 10+ exposes __array_interface__, so asarray wraps the bitmap
-            # memory directly instead of copying ~4 MB per frame.
-            result = np.asarray(self.sct.grab(self.window))
+            region = (
+                self.window['left'],
+                self.window['top'],
+                self.window['left'] + self.window['width'],
+                self.window['top'] + self.window['height']
+            )
+            frame = self.camera.grab(region=region)
+            if frame is None:
+                # No new frame rendered since last grab
+                return self.frame
             # Record frame time for performance tracking
             timing.record_frame_time()
-            return result
-        except mss.exception.ScreenShotError:
+            return frame
+        except Exception:
             print(f'\n[!] Error while taking screenshot, retrying in {delay} second'
                   + ('s' if delay != 1 else ''))
             time.sleep(delay)
