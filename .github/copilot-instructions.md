@@ -98,10 +98,38 @@ Every non-trivial task follows this process:
 1. **Identify** — Problem statement + context + check `docs/` for prior art
 2. **Research** — Use research-analyst subagent for complex/unfamiliar problems
 3. **Evaluate** — List 2-4 solutions, compare (input lag, FPS, CPU, reliability, simplicity), pick best
-4. **Implement** — Use skill-architect for command book changes, then implement
-5. **Simplify** — Run code-simplifier on all modified files
+4. **Implement** — Use skill-architect for command book changes; write code applying simplification principles (see below)
+5. **Verify** — Run code-simplifier on all modified files as a final review pass
 6. **Document** — Update relevant doc in `docs/` (organized by module)
 7. **Commit** — Conventional commit with type, scope, and descriptive subject
+
+### Implementation Principles
+
+Apply these during implementation — not as an afterthought. Code should be clean on first write, with the verify step catching anything missed.
+
+#### Write for Clarity First
+- **Flat over nested** — guard clause and early return before touching the happy path
+- **One function, one job** — if a docstring needs "and", split the function
+- **Name the concept** — `PORTAL_COOLDOWN = 1.5` communicates intent; `1.5` does not
+- **Explicit flow** — a 5-line if/else is clearer than a dense comprehension with side effects
+
+#### Eliminate Before You Add
+- **No dead code** — remove unused imports, unreachable branches, commented-out blocks
+- **No redundant abstractions** — don't wrap a one-liner in a helper unless it's called from 3+ places
+- **No echoing comments** — `# increment counter` above `counter += 1` adds nothing
+- **No speculative generality** — solve the current problem, not a hypothetical future one
+
+#### Respect Existing Patterns
+- **Action Type System** — new skills declare `ACTION_TYPE`; timing flows through `ActionTypes`
+- **Base Command Classes** — inherit from the 11 base classes in `components.py` before creating new ones
+- **GameInterface ABC** — UI interactions go through controllers, never raw pixel clicks
+- **Mobbing Key Registry** — hold keys go in `vkeys.MOBBING_KEYS` so they auto-release
+
+#### Performance by Default
+- **Cheap checks first** — cooldown timestamp before template match
+- **ROI always** — never full-frame search when the target location is known
+- **Share the frame** — one capture per loop iteration, passed to all consumers
+- **`time.perf_counter()`** — for all precision timing
 
 ### Subagent Prompts
 
@@ -109,7 +137,7 @@ Reusable prompts for subagents live in `.github/prompts/`:
 
 | Prompt | Purpose | When to Use |
 |--------|---------|-------------|
-| `code-simplifier.prompt.md` | Simplify code for clarity and consistency | After every implementation |
+| `code-simplifier.prompt.md` | Verify clarity and consistency across modified files | After every implementation as a review pass |
 | `research-analyst.prompt.md` | Deep research on unfamiliar domains | Complex algorithms, control theory, cross-platform |
 | `skill-architect.prompt.md` | State machine & timing review for skills | Command book changes |
 

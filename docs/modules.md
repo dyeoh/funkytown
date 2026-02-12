@@ -157,6 +157,8 @@ Alert sounds stored in `assets/alerts/`. Uses miniaudio's background playback th
 
 The main loop copies each frame before processing (`frame.copy()`) to avoid race conditions with the capture thread updating the shared `config.capture.frame` array. The `cv2.cvtColor` call is wrapped in a `try/except cv2.error` guard so a single corrupted frame skips the iteration rather than crashing the thread.
 
+Non-priority handler calls (scheduled tasks, UI cleanup, player detection, rune detection) are wrapped in a `try/except` safety net so a single handler error is logged and skipped rather than killing the notifier thread. Minimap validity is checked before color filtering to guard against empty or wrong-format crops after revive.
+
 ### Black Screen Recovery
 
 `wait_black_screen()` detects prolonged dark frames and handles recovery:
