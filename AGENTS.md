@@ -124,7 +124,7 @@ Before proposing solutions, **always review `/docs/`** for related fixes or feat
 | `login-flow.md` | Login sequence, channel/character select, PIN entry, shared PinKeyboard |
 | `menu-window-interface.md` | GameInterface ABC (`src/game/`), VALID_STATES, CursorSafety, state enforcement, 8 controllers, Security GUI |
 | `mobbing-key-management.md` | Mobbing key hold/release, direction key safety |
-| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile, layout-guided rope search, mobbing key animation lock |
+| `movement-improvements.md` | Adjust, micro-walk, teleport, edge detection, rune positioning, stabilization, rope removal, VM profile, layout-guided rope search, mobbing key animation lock, shortest-path loop fix, teleport-away detection |
 | `performance-optimizations.md` | CV pipeline, frame capture, template matching, rune solving |
 | `rune-solver-module.md` | Rune solver extraction, API vs local CV toggle, GUI config, color-agnostic gradient detection |
 | `smooth-cursor-movement.md` | Cursor interpolation and smoothing |

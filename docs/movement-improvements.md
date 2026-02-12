@@ -46,6 +46,8 @@ This document describes the movement system improvements made to Auto Maple, inc
 29. [Layout-Guided Rope Search Walk](#29-layout-guided-rope-search-walk)
 30. [Mobbing Key Animation Lock Before Rope](#30-mobbing-key-animation-lock-before-rope)
 31. [Rope Search Walk Distance & Exhaustion Handling](#31-rope-search-walk-distance--exhaustion-handling)
+32. [Shortest Path Infinite Loop Fix](#32-shortest-path-infinite-loop-fix)
+33. [Teleport-Away Detection in Adjust](#33-teleport-away-detection-in-adjust)
 
 ---
 
@@ -2628,3 +2630,102 @@ for seg in range(self._MAX_SEARCH_WALK_SEGMENTS):
 |------|--------|
 | `src/routine/components.py` | Added `_MAX_SEARCH_WALK_SEGMENTS`, `_MAX_TOTAL_ROPE_FAILURES` constants. Multi-segment search walks in `_handle_y_adjustment`. Added exhaustion acceptance when search walks depleted. Added `_total_rope_failures` tracking. |
 | `docs/movement-improvements.md` | Added §31 documenting rope search walk improvements |
+
+---
+
+## 32. Shortest Path Infinite Loop Fix
+
+### Problem
+
+The bot hangs indefinitely when `Move` calls `Layout.shortest_path()`. The last log entry shows `[Cmd] Move (RAW)` but no `[Move] target=...` debug line ever appears — the A* search inside `shortest_path()` never returns.
+
+```
+[19:41:05.884] [Cmd] Move (RAW) at (0.645, 0.339)
+# ← hangs here forever, no further output
+```
+
+### Root Cause
+
+`shortest_path()` used a standard A* loop with **no iteration limit** and **no visited set**. As the quadtree accumulates nodes over play sessions, the A* fringe grows with duplicate vertices at slightly different accumulated distances. Without deduplication, the algorithm re-expands the same spatial positions repeatedly, creating an unbounded loop.
+
+### Solution
+
+Added two safeguards to the A* loop:
+
+1. **Visited set** — Positions are quantized to 3 decimal places (0.001 precision) and tracked in a set. Already-visited positions are not re-expanded.
+2. **Iteration cap** — Hard limit of 200 iterations. If the path isn't found by then, the best-so-far path is returned.
+
+```python
+MAX_ITERATIONS = 200
+visited = set()
+iterations = 0
+while utils.distance(vertices[i], target) > settings.move_tolerance:
+    grid_key = (round(vertices[i][0], 3), round(vertices[i][1], 3))
+    if grid_key not in visited:
+        visited.add(grid_key)
+        push_neighbors(i)
+    if len(fringe) == 0:
+        break
+    i = heappop(fringe)[1]
+    iterations += 1
+    if iterations >= MAX_ITERATIONS:
+        break
+```
+
+### Impact
+
+- **Before**: Bot hangs forever when quadtree is dense
+- **After**: Path search completes in bounded time; worst case returns best partial path
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/layout.py` | Added visited set and 200-iteration cap to `shortest_path()` A* loop |
+
+---
+
+## 33. Teleport-Away Detection in Adjust
+
+### Problem
+
+After `_do_vertical_move()`, the character sometimes teleports to a completely wrong platform (e.g., position error jumps from 0.0575 to 0.6884). Adjust then wastes all 8 remaining steps slowly walking back, consuming ~8.4 seconds with no chance of reaching the target.
+
+```
+[19:40:54.880] [Adjust] Target: (0.882, 0.339), Current: (0.839, 0.301), Error: 0.0575
+  Step 1: Walk right, error decreasing...
+  Move ↓: 0.3172 → 0.1881   ← teleported to wrong platform
+  Step 2-8: Walk right, error still 0.26+ after all steps
+[19:41:03.306] [Adjust] ✗ Final: (0.618, 0.339), Error: 0.2637, Steps: 8/8
+```
+
+### Root Cause
+
+Rope or jump-down movement can land the character on the wrong platform (wrong Y) or send them across the map (wrong X). The existing code had no check for this — it continued walking toward the target from the incorrect position, wasting all steps.
+
+### Solution
+
+After `_do_vertical_move()` in `_handle_y_adjustment`, compare the error before and after. If the error **more than doubled** and exceeds 0.15, abort Adjust immediately:
+
+```python
+post_error = utils.distance(config.player_pos, self.target)
+pre_error = utils.distance(pre_rope_pos, self.target)
+if post_error > pre_error * 2 and post_error > 0.15:
+    self._log(f"  ⚠ Teleported to wrong location (error {pre_error:.4f} → {post_error:.4f}), aborting adjust")
+    return 'break'
+```
+
+Also fixed a misleading log message in `_post_rope_x_correction` that said "error X < 2×tolerance" when the actual skip reason was wrong platform Y error or no steps remaining.
+
+### Impact
+
+- **Before**: Teleport-away wastes all 8 steps (~8+ seconds) walking hopelessly
+- **After**: Immediate abort, routine moves to next Point within ~1 step
+- **Log accuracy**: Skip reasons now correctly report "wrong platform", "no steps remaining", or "below 2×tolerance"
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `src/routine/components.py` | Added teleport-away detection in `_handle_y_adjustment`. Fixed `_post_rope_x_correction` log to report actual skip reason. Removed unused `d_x` parameter from `_handle_y_adjustment`. |
+| `docs/movement-improvements.md` | Added §32, §33 documenting path loop fix and teleport-away detection |
