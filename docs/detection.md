@@ -79,6 +79,7 @@ The label map (`assets/label_map.pbtxt`) maps class IDs to arrow directions.
 ### Rune Detection Flow (Notifier)
 
 1. Color-filter minimap crop for rune symbol (HSV range: orange-red)
+   - `filter_color()` auto-converts BGRA→BGR before HSV conversion (handles bettercam's 4-channel output)
 2. Template match against `RUNE_TEMPLATE`
 3. If found, record rune position and alert bot
 4. Bot navigates to rune, interacts, then solver runs
@@ -86,6 +87,7 @@ The label map (`assets/label_map.pbtxt`) maps class IDs to arrow directions.
 ### Other Player Detection (Notifier)
 
 1. Color-filter minimap crop for other-player markers (HSV range: red)
+   - Same BGRA→BGR handling as rune detection
 2. Template match against `OTHER_TEMPLATE`
 3. If found, trigger channel change
 

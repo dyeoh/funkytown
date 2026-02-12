@@ -223,19 +223,22 @@ class Notifier(Configurable):
                 if self._handle_black_screen(frame):
                     continue
 
-                # --- Scheduled tasks ---
-                self._handle_midnight_swap(auto_settings)
-                self._handle_max_meso(frame, gray, height, width, auto_settings)
+                try:
+                    # --- Scheduled tasks ---
+                    self._handle_midnight_swap(auto_settings)
+                    self._handle_max_meso(frame, gray, height, width, auto_settings)
 
-                # --- UI cleanup (periodic) ---
-                self._handle_unable_cc(frame, gray, height)
-                self._handle_end_chat(frame, gray, height)
+                    # --- UI cleanup (periodic) ---
+                    self._handle_unable_cc(frame, gray, height)
+                    self._handle_end_chat(frame, gray, height)
 
-                # --- Player detection & auto CC ---
-                self._handle_other_players(minimap, minimap_changed, auto_settings)
+                    # --- Player detection & auto CC ---
+                    self._handle_other_players(minimap, minimap_changed, auto_settings)
 
-                # --- Rune detection ---
-                self._handle_rune(minimap, minimap_changed)
+                    # --- Rune detection ---
+                    self._handle_rune(minimap, minimap_changed)
+                except Exception as e:
+                    print(f'[Notifier] Error in handler: {e}')
 
             time.sleep(0.05)
 
@@ -493,6 +496,8 @@ class Notifier(Configurable):
     def _handle_other_players(self, minimap, minimap_changed, auto_settings):
         """Detect other players and handle auto channel change."""
         if minimap_changed:
+            if minimap.size == 0 or len(minimap.shape) < 3:
+                return
             filtered = utils.filter_color(minimap, OTHER_RANGES)
             self._others = len(utils.multi_match(filtered, OTHER_TEMPLATE,
                                                  threshold=thresholds.OTHER_PLAYER))
@@ -529,11 +534,12 @@ class Notifier(Configurable):
         """Detect runes on minimap and alert if unsolved for too long."""
         now = time.time()
         if not config.bot.rune_active:
+            matches = []
             if minimap_changed:
+                if minimap.size == 0 or len(minimap.shape) < 3:
+                    return
                 filtered = utils.filter_color(minimap, RUNE_RANGES)
                 matches = utils.multi_match(filtered, RUNE_TEMPLATE, threshold=thresholds.RUNE)
-            else:
-                matches = []
             self._rune_start_time = now
             if matches and config.routine.sequence:
                 abs_rune_pos = (matches[0][0], matches[0][1])
