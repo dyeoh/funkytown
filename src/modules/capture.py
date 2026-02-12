@@ -6,11 +6,22 @@ import threading
 import ctypes
 import json
 import os
-import bettercam
 import numpy as np
 from os.path import basename, splitext
 from src.common import config, utils
 from src.common.timing import timing
+
+# Try DXGI Desktop Duplication (bettercam) first, fall back to GDI (mss)
+# for Hyper-V VMs with GPU-P where DXGI isn't fully supported.
+try:
+    import bettercam
+    _USE_BETTERCAM = True
+    print('[Capture] Using bettercam (DXGI Desktop Duplication)')
+except (ValueError, OSError, ImportError):
+    import mss
+    import mss.windows
+    _USE_BETTERCAM = False
+    print('[Capture] bettercam unavailable, using mss (GDI BitBlt fallback)')
 from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
@@ -185,13 +196,21 @@ class Capture:
             self.window['width'] = max(rect[2] - rect[0], MMT_WIDTH)
             self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
 
-            # Create bettercam instance for DXGI Desktop Duplication capture
-            if self.camera is not None:
-                try:
-                    self.camera.release()
-                except Exception:
-                    pass
-            self.camera = bettercam.create(output_color="BGRA")
+            # Create capture backend
+            if _USE_BETTERCAM:
+                if self.camera is not None:
+                    try:
+                        self.camera.release()
+                    except Exception:
+                        pass
+                self.camera = bettercam.create(output_color="BGRA")
+            else:
+                if self.camera is not None:
+                    try:
+                        self.camera.__exit__(None, None, None)
+                    except Exception:
+                        pass
+                self.camera = mss.mss()
 
             # Calibrate by finding the minimap corners
             self.frame = self.screenshot()
@@ -293,16 +312,19 @@ class Capture:
 
     def screenshot(self, delay=1):
         try:
-            region = (
-                self.window['left'],
-                self.window['top'],
-                self.window['left'] + self.window['width'],
-                self.window['top'] + self.window['height']
-            )
-            frame = self.camera.grab(region=region)
-            if frame is None:
-                # No new frame rendered since last grab
-                return self.frame
+            if _USE_BETTERCAM:
+                region = (
+                    self.window['left'],
+                    self.window['top'],
+                    self.window['left'] + self.window['width'],
+                    self.window['top'] + self.window['height']
+                )
+                frame = self.camera.grab(region=region)
+                if frame is None:
+                    # No new frame rendered since last grab
+                    return self.frame
+            else:
+                frame = np.asarray(self.camera.grab(self.window))
             # Record frame time for performance tracking
             timing.record_frame_time()
             return frame
