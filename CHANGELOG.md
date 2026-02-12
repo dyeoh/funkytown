@@ -1,3 +1,9 @@
+## 1.18.2 (2026-02-12)
+
+### Fix
+
+- **notifier**: guard against corrupted frames crashing thread\n\nCopy frame before processing to avoid race with capture thread.\nWrap cv2.cvtColor in try/except so a bad frame skips the iteration\ninstead of killing the notifier thread (and rune detection with it).
+
 ## 1.18.1 (2026-02-12)
 
 ### Fix
