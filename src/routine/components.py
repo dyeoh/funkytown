@@ -1396,19 +1396,25 @@ class Adjust(Command):
 
         return 'done'
 
-    def _handle_y_adjustment(self, d_x, d_y):
+    def _handle_y_adjustment(self, d_y):
         """
         Priority 3: Normal Y adjustment (rope up or jump down).
 
         Handles rope failures, rope search walks, vertical oscillation
         detection, and post-rope X correction.
         """
-        pre_rope_y = config.player_pos[1]
+        pre_rope_pos = config.player_pos
         moved_correct, new_d_y = self._do_vertical_move(d_y)
         self._counter -= 1
 
-        # Track rope failures: if Y didn't change, rope failed at this position
+        post_error = utils.distance(config.player_pos, self.target)
+        pre_error = utils.distance(pre_rope_pos, self.target)
+        if post_error > pre_error * 2 and post_error > 0.15:
+            self._log(f"  ⚠ Teleported to wrong location (error {pre_error:.4f} → {post_error:.4f}), aborting adjust")
+            return 'break'
+
         post_rope_y = config.player_pos[1]
+        pre_rope_y = pre_rope_pos[1]
         if abs(post_rope_y - pre_rope_y) < 0.003:
             self._consecutive_rope_failures += 1
             self._total_rope_failures += 1
@@ -1507,7 +1513,13 @@ class Adjust(Command):
             else:
                 self._edge_fall_direction = None
         elif abs(d_x) > self._threshold:
-            self._log(f"  ⊘ Skipping post-rope X adjust (error {abs(d_x):.4f} < 2×tolerance)")
+            if d_y_after_rope >= self._PLATFORM_Y_TOLERANCE:
+                reason = f"wrong platform (Y error {d_y_after_rope:.4f})"
+            elif self._counter <= 0:
+                reason = "no steps remaining"
+            else:
+                reason = f"error {abs(d_x):.4f} below 2×tolerance"
+            self._log(f"  ⊘ Skipping post-rope X adjust ({reason})")
 
     def _finalize_adjust(self):
         """Release keys, wait for deceleration, and log final position."""
@@ -1570,7 +1582,7 @@ class Adjust(Command):
                       and not self._should_defer_x_for_rope(d_x, d_y)):
                     result = self._handle_x_adjustment(d_x, d_y, x_direction, y_needs_adjust)
                 elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
-                    result = self._handle_y_adjustment(d_x, d_y)
+                    result = self._handle_y_adjustment(d_y)
                 else:
                     break
 

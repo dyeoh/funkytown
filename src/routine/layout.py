@@ -216,13 +216,23 @@ class Layout:
                                          y_max)
                 push_best(candidates)
 
-        # Perform the A* search algorithm
+        # Perform the A* search algorithm with iteration limit
+        MAX_ITERATIONS = 200
+        visited = set()
         i = 0
+        iterations = 0
         while utils.distance(vertices[i], target) > settings.move_tolerance:
-            push_neighbors(i)
+            # Quantize position to avoid re-expanding nearby nodes
+            grid_key = (round(vertices[i][0], 3), round(vertices[i][1], 3))
+            if grid_key not in visited:
+                visited.add(grid_key)
+                push_neighbors(i)
             if len(fringe) == 0:
                 break
             i = heappop(fringe)[1]
+            iterations += 1
+            if iterations >= MAX_ITERATIONS:
+                break
 
         # Extract and return shortest path
         path = [target]
