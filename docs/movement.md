@@ -71,10 +71,28 @@ Priority 3: Y Adjustment   — Rope up or jump down to target Y
 |-----------|-------|--------|
 | `_DECEL_TIME` | 0.018s | Game deceleration coast after key release |
 | `_STOP_MARGIN` | 0.005 | Safety buffer before target (≥ 1 pixel quantum) |
-| `_POSITION_LATENCY` | 0.015s | Capture→position pipeline lag compensation |
-| `_VELOCITY_WINDOW` | 8 | Sliding window size for velocity estimation |
+| `_POSITION_LATENCY` | 0.015s | Initial capture→position pipeline lag estimate (adapts at runtime) |
+| `_EMA_ALPHA` | 0.35 | Base EMA smoothing factor for velocity estimation |
+| `_EMA_EXPECTED_DT` | 0.005s | Expected poll interval for time-adaptive alpha normalization |
+| `_MIN_VELOCITY_SAMPLES` | 3 | Minimum fresh position updates before trusting velocity |
+| `_LATENCY_EMA_ALPHA` | 0.2 | EMA alpha for runtime pipeline latency estimation |
 | `_PIXEL_QUANTUM` | 0.0042 | One minimap pixel in normalized units |
 | `_DEAD_BAND` | 0.0063 | Sub-pixel noise threshold (1.5× quantum) |
+
+**EMA velocity estimation**: Replaces the previous fixed sliding-window linear velocity
+(dx/dt over N samples) with a time-weighted exponential moving average. Key improvements:
+
+- **Frame-drop resilience**: Stale frames (position unchanged) are skipped entirely — only
+  fresh position updates contribute to velocity. Variable dt between updates automatically
+  scales the EMA alpha, so delayed frames get smoothed more heavily rather than distorting
+  the estimate.
+- **Adaptive latency**: Actual capture pipeline lag is measured at runtime from the gap
+  between position changes and EMA-smoothed. This replaces the fixed `_POSITION_LATENCY`
+  constant with a value that tracks real system performance.
+- **Adaptive polling**: Poll interval shifts from 5ms (far) to 3ms (near target < 0.02)
+  for finer control during the critical stopping phase.
+- **Faster stuck detection**: Checks every 25 polls (~100-125ms) instead of 50 (~250ms),
+  with 2 retap attempts instead of 1.
 
 **Per-class tuning**: Override `_DECEL_TIME` in command book `Adjust` subclasses for classes
 with different walk speeds. Faster classes coast further after key release and need a larger

@@ -803,11 +803,19 @@ class Adjust(Command):
     # Velocity prediction tuning — override in command book subclass for
     # classes with different walk speeds (e.g., faster classes need larger
     # _DECEL_TIME because they coast further after key release).
-    _VELOCITY_WINDOW = 8        # Sliding window size for velocity estimation
     _DECEL_TIME = 0.018         # Game deceleration coast after key release (seconds)
     _STOP_MARGIN = 0.005        # Safety buffer before target (>= 1 pixel quantum)
-    _POSITION_LATENCY = 0.015   # Capture→position pipeline lag compensation (seconds)
-    
+    _POSITION_LATENCY = 0.015   # Initial capture→position pipeline lag estimate (seconds)
+
+    # EMA velocity estimation — replaces fixed-window linear regression.
+    # Alpha controls smoothing: higher = more responsive, lower = smoother.
+    # Time-adaptive alpha adjusts per-sample based on actual dt vs expected dt,
+    # so frame drops naturally reduce that sample's influence.
+    _EMA_ALPHA = 0.35           # Base EMA smoothing factor for velocity
+    _EMA_EXPECTED_DT = 0.005    # Expected poll interval for alpha normalization
+    _MIN_VELOCITY_SAMPLES = 3   # Minimum fresh samples before trusting velocity
+    _LATENCY_EMA_ALPHA = 0.2    # EMA alpha for runtime latency estimation
+
     # Minimap pixel quantization — position is discrete, not continuous.
     # Errors below the dead-band are sub-pixel noise and cannot be corrected.
     _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
@@ -1114,30 +1122,36 @@ class Adjust(Command):
         
         self._update_direction(direction)
         
-        # Poll while walking with velocity-based predictive stopping.
-        # Velocity constants (_VELOCITY_WINDOW, _DECEL_TIME, _STOP_MARGIN,
-        # _POSITION_LATENCY) are class-level for per-class override.
-        _STUCK_CHECK_INTERVAL = 50
+        # Poll while walking with EMA velocity-based predictive stopping.
+        # Time-adaptive EMA naturally handles frame drops: stale samples
+        # (no position change) are skipped, and variable dt between fresh
+        # samples adjusts the effective alpha so delayed frames don't
+        # distort the velocity estimate.
+        _STUCK_CHECK_INTERVAL = 25      # Check every 25 polls (~100-125ms)
         _STUCK_THRESHOLD = 0.002
-        _MAX_RETAPS = 1
+        _MAX_RETAPS = 2                 # Allow 2 retaps before giving up
         _MAX_WALK_POLLS = 200
-        _POLL_INTERVAL = 0.005
+        _POLL_INTERVAL_FAR = 0.005      # 5ms when far from target
+        _POLL_INTERVAL_NEAR = 0.003     # 3ms for fine control near target
+        _NEAR_TARGET_THRESHOLD = 0.02   # Switch to fine polling below this distance
         
-        velocity_samples = []
+        ema_velocity = 0.0              # Exponentially-weighted velocity estimate
+        fresh_sample_count = 0          # Count of distinct position updates
+        last_fresh_x = config.player_pos[0]
+        last_fresh_time = time.perf_counter()
+        measured_latency = self._POSITION_LATENCY  # Runtime latency estimate
         poll_start_x = config.player_pos[0]
         retap_count = 0
         
         for i in range(_MAX_WALK_POLLS):
-            time.sleep(_POLL_INTERVAL)
+            # Adaptive poll interval: faster near target for precision
+            remaining_dist = abs(config.player_pos[0] - target_x)
+            poll_interval = _POLL_INTERVAL_NEAR if remaining_dist < _NEAR_TARGET_THRESHOLD else _POLL_INTERVAL_FAR
+            time.sleep(poll_interval)
             
-            now = time.time()
+            now = time.perf_counter()
             current_x = config.player_pos[0]
             current_y = config.player_pos[1]
-            
-            # Track position samples for velocity estimation
-            velocity_samples.append((now, current_x))
-            if len(velocity_samples) > self._VELOCITY_WINDOW:
-                velocity_samples.pop(0)
             
             # Edge detection
             if current_y - walk_start_y > self._EDGE_Y_THRESHOLD:
@@ -1147,45 +1161,65 @@ class Adjust(Command):
                 time.sleep(0.15)
                 return self._WALK_EDGE
             
-            # Velocity-based predictive stop with latency compensation:
-            # config.player_pos is stale by ~_POSITION_LATENCY (capture pipeline).
-            # Project forward by (latency + decel_time) to predict true stop position.
+            # Only update velocity from fresh position data (skip stale frames).
+            # Stale = position unchanged since last read → capture hasn't
+            # delivered a new frame yet. Including these would dilute velocity
+            # toward zero and cause overshoot.
+            position_changed = abs(current_x - last_fresh_x) > 1e-9
+            if position_changed:
+                dt = now - last_fresh_time
+                if dt > 0.001:  # Guard against near-zero dt
+                    instantaneous_v = (current_x - last_fresh_x) / dt
+                    
+                    # Time-adaptive alpha: scale EMA weight by how much real
+                    # time elapsed vs expected. Frame drops produce large dt
+                    # → alpha shrinks → that sample is smoothed more heavily.
+                    # Fast consecutive updates → alpha stays near base value.
+                    alpha = self._EMA_ALPHA * min(1.0, self._EMA_EXPECTED_DT / dt)
+                    ema_velocity = alpha * instantaneous_v + (1.0 - alpha) * ema_velocity
+                    
+                    # Runtime latency estimation: the gap between polls where
+                    # position finally changes is an upper-bound on pipeline lag.
+                    # EMA-smooth it to get a stable estimate.
+                    if fresh_sample_count > 2:
+                        measured_latency = (self._LATENCY_EMA_ALPHA * dt
+                                            + (1.0 - self._LATENCY_EMA_ALPHA) * measured_latency)
+                
+                last_fresh_x = current_x
+                last_fresh_time = now
+                fresh_sample_count += 1
+            
+            # Velocity-based predictive stop with adaptive latency compensation
             should_stop = False
-            if len(velocity_samples) >= 3:
-                dt = velocity_samples[-1][0] - velocity_samples[0][0]
-                dx = velocity_samples[-1][1] - velocity_samples[0][1]
-                if dt > 0.001:
-                    velocity = dx / dt  # units/sec (signed: negative=left, positive=right)
-                    coast_time = self._DECEL_TIME + self._POSITION_LATENCY
-                    predicted_stop = current_x + velocity * coast_time
-                    if direction == 'left':
-                        should_stop = predicted_stop <= target_x + self._STOP_MARGIN
-                    else:
-                        should_stop = predicted_stop >= target_x - self._STOP_MARGIN
+            if fresh_sample_count >= self._MIN_VELOCITY_SAMPLES:
+                coast_time = self._DECEL_TIME + measured_latency
+                predicted_stop = current_x + ema_velocity * coast_time
+                if direction == 'left':
+                    should_stop = predicted_stop <= target_x + self._STOP_MARGIN
+                else:
+                    should_stop = predicted_stop >= target_x - self._STOP_MARGIN
             else:
-                # Not enough velocity data yet - use simple position check
+                # Not enough fresh data yet — use simple position check
                 should_stop = (direction == 'left' and current_x <= target_x) or \
                               (direction == 'right' and current_x >= target_x)
             if should_stop:
-                # Release key immediately to stop momentum
                 self._release_direction()
                 break
             
-            # Zero-movement detection: if character hasn't moved, try re-tap
+            # Zero-movement detection with faster checking and more retaps
             if i > 0 and i % _STUCK_CHECK_INTERVAL == 0:
                 moved_since_start = abs(current_x - poll_start_x)
                 if moved_since_start < _STUCK_THRESHOLD:
                     if retap_count < _MAX_RETAPS:
-                        # Try releasing and re-pressing key (game may need fresh input)
-                        self._log(f"  ⚠ No movement detected, re-tapping {direction} key")
+                        retap_count += 1
+                        self._log(f"  ⚠ No movement detected, re-tapping {direction} key "
+                                  f"({retap_count}/{_MAX_RETAPS})")
                         key_up(direction)
                         time.sleep(timing.get('input_registration'))
                         key_down(direction)
                         self._held_direction = direction
-                        retap_count += 1
                         poll_start_x = current_x  # Reset for next check
                     else:
-                        # Exhausted retaps and still stuck - give up on this walk
                         self._log(f"  ✗ Still stuck after {_MAX_RETAPS} re-tap(s), aborting walk")
                         break
         
