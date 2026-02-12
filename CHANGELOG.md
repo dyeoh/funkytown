@@ -1,3 +1,9 @@
+## 1.18.6 (2026-02-12)
+
+### Fix
+
+- **capture**: add mss fallback for WGC runtime failures\n\nWhen _CAPTURE_BACKEND was 'wgc' (selected at import time), the\n_create_backend() method had no try/except around start(), so a\nDirectX error from start_free_threaded() crashed the entire\ncapture thread with no recovery. This happened on a Hyper-V VM\nwhere WGC imported successfully but failed at runtime with\n\"DirectX error: Windows API Error: Unspecified error (0x80004005)\".\n\nFixes:\n- Wrap WGC direct path in try/except with mss fallback\n- Broaden bettercam→WGC fallback catch from (ImportError, OSError)\n  to Exception (DirectX errors are generic Exceptions)\n- Extract _fallback_to_mss() helper to DRY all three fallback paths\n- Fix latent NameError in else branch (bare mss.mss() when mss\n  wasn't the import-time backend)"
+
 ## 1.18.5 (2026-02-12)
 
 ### Fix
