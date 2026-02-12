@@ -4,16 +4,10 @@
     JumpDivineCharge, direction=right
 *, x=0.523, y=0.249, frequency=1, skip=False, adjust=False
     JumpDivineCharge, direction=right
-<<<<<<< Updated upstream
 *, x=0.671, y=0.249, frequency=1, skip=False, adjust=False
     Walk, direction=right, duration=1.1
-*, x=0.67, y=0.190, frequency=1, skip=False, adjust=True
-=======
-*, x=0.65, y=0.249, frequency=1, skip=False, adjust=False
-    Walk, direction=right, duration=1.5
-*, x=0.743, y=0.190, frequency=1, skip=False, adjust=True
-*, x=0.689, y=0.190, frequency=1, skip=False, adjust=True
->>>>>>> Stashed changes
+*, x=0.685, y=0.190, frequency=1, skip=False, adjust=True
+*, x=0.685, y=0.190, frequency=1, skip=False, adjust=True
     ErdaShower
     PressUp
 *, x=0.291, y=0.135, frequency=1, skip=False, adjust=True
