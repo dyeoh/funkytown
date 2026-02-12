@@ -29,7 +29,7 @@ from src.common.templates import (
     REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
     WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
     thresholds,
-    REVIVE_HASH, END_CHAT_HASH, UNABLE_CC_HASH
+    END_CHAT_HASH, UNABLE_CC_HASH
 )
 import pygame
 import threading
@@ -147,11 +147,11 @@ class Notifier(Configurable):
     def _handle_revive(self, frame, gray, height, width):
         """Detect death and perform revival sequence. Returns True to skip remaining checks."""
         center_region = (height // 4, 3 * height // 4, width // 4, 3 * width // 4)
-        revive_roi_gray = gray[height // 4:3 * height // 4, width // 4:3 * width // 4]
 
-        if REVIVE_HASH is None or not utils.hash_match(revive_roi_gray, REVIVE_HASH):
-            return False
-
+        # Template match directly on center ROI (~0.3-0.5ms).
+        # No hash pre-screen — death detection is safety-critical and must not
+        # produce false negatives due to background-dependent dHash variance
+        # (e.g. Ardentmill vs normal map backgrounds).
         revive = utils.multi_match_roi(frame, REVIVE_TEMPLATE, center_region,
                                        threshold=thresholds.REVIVE, gray=gray)
         if len(revive) == 0:
