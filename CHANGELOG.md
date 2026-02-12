@@ -1,3 +1,9 @@
+## 1.18.9 (2026-02-12)
+
+### Fix
+
+- **adjust**: eliminate over-adjusting after rope jump lands at target
+
 ## 1.18.8 (2026-02-12)
 
 ### Fix
