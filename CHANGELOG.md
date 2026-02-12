@@ -1,3 +1,9 @@
+## 1.18.11 (2026-02-12)
+
+### Perf
+
+- **movement**: replace sliding-window velocity with EMA estimator
+
 ## 1.18.10 (2026-02-12)
 
 ### Fix
@@ -9,6 +15,14 @@
 ### Fix
 
 - **adjust**: eliminate over-adjusting after rope jump lands at target
+
+### Refactor
+
+- **timing**: remove VM scaling and adaptive profiling\n\nReplace AdaptiveTiming with fixed timing constants. All systems\nuse the same values — no auto-detection, no VM multiplier, no\nlow-power mode. Removes PERFORMANCE_PROFILE and LOW_POWER_MODE\nfrom .env.sample, timing.multiplier references from capture,\ncommand_timing, components, and main startup banner.">
+
+### Perf
+
+- **movement**: implement accuracy improvements\n\n- Promote velocity prediction constants (_DECEL_TIME, _STOP_MARGIN,\n  _VELOCITY_WINDOW) to class-level on Adjust for per-class override\n- Add _POSITION_LATENCY (15ms) to compensate for capture pipeline\n  staleness in velocity-based predictive stopping\n- Promote _PIXEL_QUANTUM and _DEAD_BAND to class-level constants\n- Tighten rope monitoring: STOPPED_REQUIRED 3→2, NEAR_TARGET 0.035→0.025,\n  reach tolerance 25%→20%, stopped-time floor 80ms→60ms, settle 100ms→80ms\n- Tighten post-vertical stabilization: required_stable 4→3, poll 50ms→40ms,\n  settle 150ms→120ms\n- Update movement.md with per-class tuning docs and fixed-timing tables">
 
 ## 1.18.8 (2026-02-12)
 
