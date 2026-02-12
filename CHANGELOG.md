@@ -1,3 +1,9 @@
+## 1.18.5 (2026-02-12)
+
+### Fix
+
+- **world_map**: use bookmark header for slot click positioning\n\nThe v1.17.6 change switched _detect() from BOOKMARK_HEADER to\nBOOKMARK_ICON for open/close detection, but travel_to_bookmark()\nwas also calling _detect() to anchor the first bookmark slot\nclick. The 32px Y offset was calibrated for the header position,\nnot the icon (which sits at the top of the world map UI), causing\nclicks to land far above the actual bookmark entries.\n\nFix travel_to_bookmark() to explicitly use BOOKMARK_HEADER via\ndetect_template() for click positioning, keeping _detect() with\nBOOKMARK_ICON for its intended open/close state detection role.\n\nAlso removes unused adaptive_sleep import."
+
 ## 1.18.4 (2026-02-12)
 
 ### Fix
