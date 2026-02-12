@@ -1,3 +1,9 @@
+## 1.18.4 (2026-02-12)
+
+### Fix
+
+- **capture**: centralize BGRA→BGR conversion at capture source\n\nbettercam outputs BGRA but the entire codebase assumes BGR. The previous\nfix only patched filter_color, missing 9+ other cv2 call sites\n(get_gray_frame, click_verify, ui_interaction, rune_solver, etc.).\n\nConvert once in screenshot() so all downstream code works uniformly:\n- Add BGRA→BGR conversion in capture.py screenshot()\n- Revert per-function BGRA guards in utils.py (no longer needed)\n- Update rune_solver.py for BGR input (was assuming BGRA)\n- Update capture.md with new pipeline step
+
 ## 1.18.3 (2026-02-12)
 
 ### Fix
