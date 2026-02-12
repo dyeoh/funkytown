@@ -1,3 +1,9 @@
+## 1.18.1 (2026-02-12)
+
+### Fix
+
+- **capture**: add runtime validation for bettercam on Hyper-V VMs
+
 ## 1.18.0 (2026-02-12)
 
 ### Feat
