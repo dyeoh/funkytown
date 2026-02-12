@@ -48,8 +48,7 @@ from typing import Callable, Optional
 from src.common import config, settings, utils
 from src.common.vkeys import press, key_down, key_up
 from src.common.timing import timing
-from src.common.command_timing import t  # Adaptive timing helper
-from src.common.timing import timing  # Performance profile timing
+from src.common.command_timing import t
 
 
 class MovementType(Enum):
@@ -112,7 +111,7 @@ FLASH_JUMP_CONFIG = MovementConfig(
     skill_distance=0.15,
     walk_threshold=0.75,             # Walk more often (up to 0.11 distance) to avoid edge overshoots
     direction_hold=0.035,
-    post_skill_delay=0.12,           # Allow position to update after landing (100ms too short on VMs)
+    post_skill_delay=0.12,           # Allow position to update after landing
     flash_jump_presses=2,
     flash_jump_gap=0.0,              # No delay between presses by default
     stage_fright_enabled=True,
@@ -185,8 +184,7 @@ def wait_for_y_stable(
     (components.py). Supports count-based and/or time-based termination.
     
     Args:
-        poll_interval: Time between position checks. Defaults to
-                       timing.get('position_update') * 1.5 (~0.05s at 1x).
+        poll_interval: Time between position checks (default 0.05s).
         threshold: Y movement threshold to consider "stable"
         required_stable: Consecutive stable polls required
         max_checks: Maximum poll iterations (count-based limit)
@@ -200,7 +198,7 @@ def wait_for_y_stable(
         True if Y stabilized, False if timed out
     """
     if poll_interval is None:
-        poll_interval = max(0.05, timing.get('position_update') * 1.5)
+        poll_interval = 0.05
     
     if max_checks is None and max_time is None:
         max_checks = 10
@@ -287,22 +285,14 @@ def rope_with_monitoring(
         - Jump is the most reliable cancel method for most classes
         - Some classes may prefer teleport or another skill to cancel
         - Stopped detection catches landing on intermediate platforms
-        - All timing parameters scale with performance profile for VM compatibility
     """
-    # Adaptive defaults based on timing profile
-    # Keep these relatively tight - excessive delays cause oscillation
+    # Fixed defaults — no adaptive scaling, native hardware assumed
     if poll_interval is None:
-        poll_interval = timing.get('position_update')  # ~0.03 at 1x, ~0.045 at 1.5x
+        poll_interval = timing.get('position_update')  # 0.03s
     if min_start_delay is None:
-        # Start delay should be short to catch fast ropes
-        min_start_delay = 0.10 + (timing.multiplier - 1.0) * 0.05  # 0.10 at 1x, 0.125 at 1.5x
+        min_start_delay = 0.10
     if settle_time is None:
-        settle_time = 0.10 + (timing.multiplier - 1.0) * 0.05  # 0.10 at 1x, 0.125 at 1.5x
-    
-    # Scale reach tolerance slightly for slower systems
-    # Don't over-scale or rope won't reach target platform
-    if timing.multiplier >= 1.5:
-        reach_tolerance = reach_tolerance * min(1.5, timing.multiplier)  # 0.015 -> 0.0225 at 1.5x
+        settle_time = 0.08
     
     # Start rope
     press(rope_key, 1, down_time=0.05)
@@ -322,31 +312,26 @@ def rope_with_monitoring(
     going_up = target_y < start_y
     y_distance = abs(target_y - start_y)
     
-    # --- Adaptive parameters for short vs long distances ---
-    # SIMPLIFIED: Position-based only, with wider tolerances for VM reliability
-    # Time-based cancel removed - too unreliable with VM input lag
-    base_fast_poll = timing.get('position_update') * 0.5  # ~0.015 at 1x, ~0.0225 at 1.5x
-    
+    # --- Parameters for short vs long distances ---
+    base_fast_poll = timing.get('position_update') * 0.5  # 0.015s
+
     if y_distance < 0.08:
-        # VERY SHORT rope (<0.08): Use fast polling but conservative tolerance.
-        # The character must travel most of the distance before cancel triggers.
-        # Stopped detection handles landing naturally for platforms close together.
+        # VERY SHORT rope (<0.08): Fast polling, tighter tolerance on native.
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.25)  # 25% window — cancel near target
-        min_start_delay = 0.08 + timing.multiplier * 0.02  # ~0.11s at 1.5x - let rope travel
+        reach_tolerance = max(reach_tolerance, y_distance * 0.20)
+        min_start_delay = 0.10
     elif y_distance < 0.10:
         # SHORT rope: Fast polling, moderate tolerance
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.25)
-        min_start_delay = min(min_start_delay, 0.06 + timing.multiplier * 0.02)  # ~0.09s at 1.5x
+        reach_tolerance = max(reach_tolerance, y_distance * 0.20)
+        min_start_delay = min(min_start_delay, 0.08)
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
     # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops
     MIN_MOVEMENT_REQUIRED = 0.02
     
     # Minimum elapsed time before stopped detection is allowed
-    # Scales with distance: short distances need more time to ensure rope completes
-    min_stopped_time = min_start_delay + max(0.08 * timing.multiplier, y_distance * 1.5)
+    min_stopped_time = min_start_delay + max(0.06, y_distance * 1.5)
     
     # Wait minimum time for rope to start moving
     time.sleep(min_start_delay)
@@ -354,11 +339,10 @@ def rope_with_monitoring(
     # Monitor position
     prev_y = config.player_pos[1]
     stopped_count = 0
-    STOPPED_REQUIRED = 3  # Require 3 consecutive stable polls (was 2)
+    STOPPED_REQUIRED = 2  # 2 consecutive stable polls (native hardware, no VM jitter)
     
     # Platform tolerance for verifying stopped position is near target
-    # Scale with timing multiplier for VM compatibility
-    NEAR_TARGET_TOLERANCE = 0.035 * min(2.0, timing.multiplier) if timing.multiplier >= 1.5 else 0.035
+    NEAR_TARGET_TOLERANCE = 0.025
     
     while time.time() - start_time < max_rope_time:
         current_y = config.player_pos[1]
@@ -501,9 +485,9 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
                 press(jump_key, 1)
                 time.sleep(0.03)
             
-            # Flash jump with optional gap between presses (for VM reliability)
+            # Flash jump with optional gap between presses
             if movement_config.flash_jump_gap > 0:
-                # Separate presses with gap (more reliable in VM)
+                # Separate presses with gap for reliable registration
                 for i in range(movement_config.flash_jump_presses):
                     press(skill_key, 1)
                     if i < movement_config.flash_jump_presses - 1:

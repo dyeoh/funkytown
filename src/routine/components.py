@@ -241,16 +241,15 @@ class Command(Component):
         
         Timing behavior is determined by ACTION_TYPE:
           - JUMP_ATTACK/FLASH_JUMP: waits for grounded state before executing
-          - BUFF: applies scaled post-delay for animation completion
-          - SKILL/ATTACK: applies standard scaled post-delay
+          - BUFF: applies post-delay for animation completion
+          - SKILL/ATTACK: applies standard post-delay
           - RAW: no framework timing (manual control in main())
         
         Mobbing keys (e.g., WAB, Plum Blossom) are automatically released
         before executing and restored after for all action types except
         RAW, FLASH_JUMP, and DROP (which work fine during keydown holds).
         
-        All post-delays include ±15% jitter for anti-detection and are scaled
-        by the system performance profile (1.0× high-end to 3.5× VM).
+        All post-delays include ±15% jitter for anti-detection.
         """
         timing_cfg = ACTION_TIMING[self.ACTION_TYPE]
 
@@ -266,7 +265,7 @@ class Command(Component):
             if config.debug_adjust:
                 print(f"  [exec] wait_grounded: {(time.time()-t0)*1000:.0f}ms")
         elif timing_cfg.pre_settle > 0:
-            settle = timing_cfg.pre_settle * timing.multiplier
+            settle = timing_cfg.pre_settle
             if config.debug_adjust:
                 print(f"  [exec] pre_settle: {settle*1000:.0f}ms")
             time.sleep(settle)
@@ -291,16 +290,15 @@ class Command(Component):
                 print(f"  [exec] restoring mobbing keys")
             restore_all_mobbing_keys()
 
-        # --- Post-delay (jittered + scaled) ---
+        # --- Post-delay (jittered) ---
         base_delay = self.POST_DELAY if self.POST_DELAY is not None else timing_cfg.post_delay
         if base_delay > 0 and timing_cfg.jitter > 0:
-            jittered = base_delay * uniform(1.0 - timing_cfg.jitter, 1.0 + timing_cfg.jitter)
-            actual = jittered * timing.multiplier
+            actual = base_delay * uniform(1.0 - timing_cfg.jitter, 1.0 + timing_cfg.jitter)
             if config.debug_adjust:
                 print(f"  [exec] post_delay: {actual*1000:.0f}ms (base={base_delay:.3f} jitter={timing_cfg.jitter})")
             time.sleep(actual)
         elif base_delay > 0:
-            actual = base_delay * timing.multiplier
+            actual = base_delay
             if config.debug_adjust:
                 print(f"  [exec] post_delay: {actual*1000:.0f}ms (base={base_delay:.3f})")
             time.sleep(actual)
@@ -311,14 +309,13 @@ class Command(Component):
         
         Polls player Y-position at ~40Hz. Returns when Y hasn't changed
         by more than 0.002 for 2 consecutive polls (~50ms stable).
-        Times out after timeout × profile multiplier to prevent hangs.
+        Times out after *timeout* seconds to prevent hangs.
         """
         start = time.time()
         stable_count = 0
         last_y = config.player_pos[1]
-        max_wait = timeout * timing.multiplier
 
-        while time.time() - start < max_wait:
+        while time.time() - start < timeout:
             time.sleep(0.025)
             current_y = config.player_pos[1]
             if abs(current_y - last_y) < 0.002:
@@ -661,7 +658,7 @@ class Move(Command):
         start = time.time()
         last_x = config.player_pos[0]
         stuck_time = start
-        max_time = 2.0 * timing.multiplier
+        max_time = 2.0
 
         while time.time() - start < max_time:
             time.sleep(0.010)
@@ -802,6 +799,19 @@ class Adjust(Command):
     _PLATFORM_Y_TOLERANCE = 0.025   # Accept Y within this range after rope (platforms have fixed heights)
     _MIN_Y_MOVEMENT = 0.015           # Minimum Y error before triggering vertical movement (avoids rope for rune marker offsets)
     _MAX_CONSECUTIVE_STUCK = 2        # Break out of X walk deadlocks after N stuck walks
+    
+    # Velocity prediction tuning — override in command book subclass for
+    # classes with different walk speeds (e.g., faster classes need larger
+    # _DECEL_TIME because they coast further after key release).
+    _VELOCITY_WINDOW = 8        # Sliding window size for velocity estimation
+    _DECEL_TIME = 0.018         # Game deceleration coast after key release (seconds)
+    _STOP_MARGIN = 0.005        # Safety buffer before target (>= 1 pixel quantum)
+    _POSITION_LATENCY = 0.015   # Capture→position pipeline lag compensation (seconds)
+    
+    # Minimap pixel quantization — position is discrete, not continuous.
+    # Errors below the dead-band are sub-pixel noise and cannot be corrected.
+    _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
+    _DEAD_BAND = _PIXEL_QUANTUM * 1.5  # Sub-pixel noise threshold (~0.0063)
     
     # Return values for _micro_walk
     _WALK_OK = 0
@@ -949,10 +959,9 @@ class Adjust(Command):
         """
         Execute vertical movement (up/down) and wait for stabilization.
         
-        Uses required_stable (4, or 5 on VMs) to outlast rope-disconnect
-        float phases where Y appears stable mid-air for 2-4 frames.
-        Includes a post-settle verification step to catch false-stable at
-        intermediate positions during longer float phases.
+        Uses required_stable=3 to outlast rope-disconnect float phases
+        where Y appears stable mid-air for 2-4 frames, plus a post-settle
+        verification step to catch false-stables at intermediate positions.
         
         Returns:
             (moved_correct_direction, new_d_y): Whether movement was in the
@@ -976,14 +985,14 @@ class Adjust(Command):
             self._move_down()
             self._wait_for_position_update(last_pos, timeout=timing.get('position_update') * 50)
         
-        post_vertical_stable = 4 if timing.multiplier < 2.5 else 5
-        post_vertical_poll = max(0.05, timing.get('position_update') * 1.5)
+        post_vertical_stable = 3
+        post_vertical_poll = 0.04
         wait_for_y_stable(
             poll_interval=post_vertical_poll,
             threshold=self._POST_VERTICAL_THRESHOLD,
             required_stable=post_vertical_stable,
             max_checks=self._POST_VERTICAL_MAX_CHECKS,
-            settle_time=0.15,
+            settle_time=0.12,
         )
         
         # Post-settle verification: rope-disconnect float can produce 200ms+ of
@@ -1105,14 +1114,12 @@ class Adjust(Command):
         
         self._update_direction(direction)
         
-        # Poll while walking with velocity-based predictive stopping
-        # Scale stuck check for VM/slow systems using timing multiplier
-        _VELOCITY_WINDOW = max(8, int(8 * timing.multiplier))
-        _DECEL_TIME = 0.018 * timing.multiplier
-        _STOP_MARGIN = 0.005 * timing.multiplier
-        _STUCK_CHECK_INTERVAL = int(50 * max(1.0, timing.multiplier))
+        # Poll while walking with velocity-based predictive stopping.
+        # Velocity constants (_VELOCITY_WINDOW, _DECEL_TIME, _STOP_MARGIN,
+        # _POSITION_LATENCY) are class-level for per-class override.
+        _STUCK_CHECK_INTERVAL = 50
         _STUCK_THRESHOLD = 0.002
-        _MAX_RETAPS = 2 if timing.multiplier >= 2.0 else 1
+        _MAX_RETAPS = 1
         _MAX_WALK_POLLS = 200
         _POLL_INTERVAL = 0.005
         
@@ -1129,7 +1136,7 @@ class Adjust(Command):
             
             # Track position samples for velocity estimation
             velocity_samples.append((now, current_x))
-            if len(velocity_samples) > _VELOCITY_WINDOW:
+            if len(velocity_samples) > self._VELOCITY_WINDOW:
                 velocity_samples.pop(0)
             
             # Edge detection
@@ -1140,21 +1147,21 @@ class Adjust(Command):
                 time.sleep(0.15)
                 return self._WALK_EDGE
             
-            # Velocity-based predictive stop: estimate where character will
-            # end up after key release using measured velocity and decel time
-            # Add safety margin to stop slightly before target (fine correction can adjust)
+            # Velocity-based predictive stop with latency compensation:
+            # config.player_pos is stale by ~_POSITION_LATENCY (capture pipeline).
+            # Project forward by (latency + decel_time) to predict true stop position.
             should_stop = False
             if len(velocity_samples) >= 3:
                 dt = velocity_samples[-1][0] - velocity_samples[0][0]
                 dx = velocity_samples[-1][1] - velocity_samples[0][1]
                 if dt > 0.001:
                     velocity = dx / dt  # units/sec (signed: negative=left, positive=right)
-                    predicted_stop = current_x + velocity * _DECEL_TIME
-                    # Apply margin: stop before target to allow correction walk if needed
+                    coast_time = self._DECEL_TIME + self._POSITION_LATENCY
+                    predicted_stop = current_x + velocity * coast_time
                     if direction == 'left':
-                        should_stop = predicted_stop <= target_x + _STOP_MARGIN
+                        should_stop = predicted_stop <= target_x + self._STOP_MARGIN
                     else:
-                        should_stop = predicted_stop >= target_x - _STOP_MARGIN
+                        should_stop = predicted_stop >= target_x - self._STOP_MARGIN
             else:
                 # Not enough velocity data yet - use simple position check
                 should_stop = (direction == 'left' and current_x <= target_x) or \
@@ -1172,7 +1179,7 @@ class Adjust(Command):
                         # Try releasing and re-pressing key (game may need fresh input)
                         self._log(f"  ⚠ No movement detected, re-tapping {direction} key")
                         key_up(direction)
-                        time.sleep(timing.get('input_registration'))  # Scale with profile
+                        time.sleep(timing.get('input_registration'))
                         key_down(direction)
                         self._held_direction = direction
                         retap_count += 1
@@ -1238,7 +1245,7 @@ class Adjust(Command):
         self._edge_hits = 0
         self._y_settled = False
         self._y_recovery_attempts = 0
-        self._max_y_recovery = 3 if timing.multiplier >= 2.0 else 2
+        self._max_y_recovery = 3
         self._y_sign_flips = 0
         self._edge_fall_direction = None
         self._last_walk_direction = None
@@ -1257,8 +1264,7 @@ class Adjust(Command):
 
     def _evaluate_x_needs_adjust(self, d_x):
         """Check if X needs adjustment, accounting for minimap quantization dead-band."""
-        PIXEL_QUANTUM = 0.0042  # ~1/238 minimap pixels
-        if abs(d_x) < PIXEL_QUANTUM * 1.5:
+        if abs(d_x) < self._DEAD_BAND:
             return False
         return abs(d_x) > settings.adjust_tolerance
 
@@ -1550,9 +1556,9 @@ class Adjust(Command):
         print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {self._error:.4f}")
 
         # Wait for character to land/stabilize before reading position
-        entry_stable = 3 if timing.multiplier < 2.5 else 4
-        entry_poll = max(0.04, timing.get('position_update') * 1.2)
-        entry_settle = max(0.15, timing.get('input_registration') * 2)
+        entry_stable = 3
+        entry_poll = 0.04
+        entry_settle = 0.15
         wait_for_y_stable(poll_interval=entry_poll, threshold=0.003,
                           required_stable=entry_stable, max_checks=15,
                           settle_time=entry_settle)
