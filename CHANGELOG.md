@@ -1,3 +1,13 @@
+## 1.18.0 (2026-02-12)
+
+### Feat
+
+- **capture**: add windows-capture WGC as mid-tier capture backend\n\nAdded 3-tier capture chain: bettercam (DXGI DD) → windows-capture\n(WGC) → mss (GDI BitBlt). On Hyper-V GPU-PV VMs where bettercam\nfails, windows-capture uses the Windows Graphics Capture API via\nthe DWM compositor, providing ~240+ FPS vs mss's ~75 FPS.\n\nAdded _WGCCamera adapter class that wraps WGC's callback-based API\ninto bettercam's synchronous grab(region=) interface. Uses monitor\ncapture so coordinate systems are identical across all backends.\n\nAlso fixed camera re-creation spam: camera is now created once\nbefore the main loop instead of on every calibration cycle,\neliminating bettercam singleton warnings and mss teardown churn."
+
+### Fix
+
+- **capture**: add mss fallback for Hyper-V GPU-P VMs\n\nbettercam uses DXGI Desktop Duplication which requires full D3D11\nsupport. Hyper-V GPU-P (GPU Partitioning) uses a paravirtualized\ndriver that doesn't support DDA, causing DXFactory() to crash with\n\"NULL COM pointer access\" at import time.\n\nCapture now tries to import bettercam first and falls back to mss\nwhen it fails. The screenshot() method handles both backends\ntransparently. Print at startup shows which backend was selected.\n\nAlso updated detection.py test block and re-added mss to\nrequirements.txt as a required fallback dependency.
+
 ## 1.17.7 (2026-02-12)
 
 ### Refactor
