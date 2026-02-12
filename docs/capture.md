@@ -8,26 +8,38 @@ The Capture module (`src/modules/capture.py`) provides screen capture with autom
 
 ### 3-Tier Backend Chain
 
-Backend selection happens at import time with automatic fallback:
+Backend selection happens at import time with automatic fallback. Additionally, bettercam undergoes **runtime validation** at startup — if it imports successfully but fails to capture frames (common on Hyper-V Win10 VMs), it falls through to WGC then mss automatically.
 
 | Priority | Backend | API | Best For | Limitation |
 |----------|---------|-----|----------|------------|
-| 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | Fails on Hyper-V GPU-PV VMs |
+| 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | Fails on Hyper-V GPU-PV VMs (may import OK but crash at runtime) |
 | 2 | **windows-capture** | Windows Graphics Capture (WGC) | VMs, DWM compositor | Requires Windows 10 1903+ |
 | 3 | **mss** | GDI BitBlt | Universal fallback | ~75 FPS max, highest CPU |
 
+Import-time selection picks the first available backend. Then `_create_backend()` validates bettercam with a test `grab()` + `cvtColor()` before committing to it:
+
 ```python
+# Import-time: picks first importable backend
 _CAPTURE_BACKEND = None
 try:
     import bettercam
     _CAPTURE_BACKEND = 'bettercam'
 except (ValueError, OSError, ImportError):
-    try:
-        from windows_capture import WindowsCapture, Frame, InternalCaptureControl
-        _CAPTURE_BACKEND = 'wgc'
-    except (ImportError, OSError):
-        import mss
-        _CAPTURE_BACKEND = 'mss'
+    ...
+
+# Runtime: _create_backend() validates bettercam actually works
+def _create_backend(self):
+    if _CAPTURE_BACKEND == 'bettercam':
+        try:
+            camera = bettercam.create(output_color="BGRA")
+            test_frame = camera.grab()
+            if test_frame is not None:
+                cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
+            self.camera = camera
+            return
+        except Exception:
+            # Fall through to WGC → mss
+            ...
 ```
 
 ### WGC Camera Adapter

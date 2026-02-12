@@ -7,6 +7,7 @@ Unlike the View minimap, this shows a static sample with editing overlays.
 
 import tkinter as tk
 import cv2
+import numpy as np
 from PIL import ImageTk, Image
 from src.common import config, utils
 from src.routine.components import Point
@@ -52,22 +53,31 @@ class Minimap(LabelFrame):
 
         self.draw_default()
 
+    def _get_resized_minimap(self):
+        """Return the minimap sample as a resized RGB image, or None if unavailable."""
+        sample = config.capture.minimap_sample
+        if sample is None or not isinstance(sample, np.ndarray) or sample.size == 0:
+            return None
+        try:
+            rgb = cv2.cvtColor(sample, cv2.COLOR_BGR2RGB)
+        except cv2.error:
+            return None
+        return self.resize_to_fit(rgb)
+
     def draw_point(self, location):
         """Draws a circle representing a Point centered at LOCATION."""
-
-        if config.capture.minimap_sample is not None:
-            minimap = cv2.cvtColor(config.capture.minimap_sample, cv2.COLOR_BGR2RGB)
-            img = self.resize_to_fit(minimap)
-            utils.draw_location(img, location, (0, 255, 0))
-            self.draw(img)
+        img = self._get_resized_minimap()
+        if img is None:
+            return
+        utils.draw_location(img, location, (0, 255, 0))
+        self.draw(img)
 
     def draw_default(self):
         """Displays just the minimap sample without any markings."""
-
-        if config.capture.minimap_sample is not None:
-            minimap = cv2.cvtColor(config.capture.minimap_sample, cv2.COLOR_BGR2RGB)
-            img = self.resize_to_fit(minimap)
-            self.draw(img)
+        img = self._get_resized_minimap()
+        if img is None:
+            return
+        self.draw(img)
 
     def redraw(self):
         """Re-draws the current point if it exists, otherwise resets to the default state."""
