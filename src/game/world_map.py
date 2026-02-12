@@ -14,7 +14,6 @@ import time
 import interception
 
 from src.common import config, utils
-from src.common.timing import adaptive_sleep
 from src.common.templates import load_template
 from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
@@ -117,16 +116,20 @@ class WorldMap(WindowInterface):
             return
 
         # Find the bookmark header and click the first bookmark slot
-        result = self._detect()
-        if not result.found or result.position is None:
+        # Use BOOKMARK_HEADER (not BOOKMARK_ICON) — the header sits directly
+        # above the bookmark list, so the Y offset to the first slot is small
+        # and stable.  BOOKMARK_ICON is the tab icon at the top of the world
+        # map and is too far above the slots.
+        header_result = self.detect_template(BOOKMARK_HEADER, threshold=_TH_HEADER)
+        if not header_result.found or header_result.position is None:
             print("[!] Lost bookmark header. Aborting travel.")
             self.close()
             return
 
         window = config.capture.window
         target = (
-            round(result.position[0] + window['left']),
-            round(result.position[1] + window['top'] + _BOOKMARK_SLOT_Y_OFFSET)
+            round(header_result.position[0] + window['left']),
+            round(header_result.position[1] + window['top'] + _BOOKMARK_SLOT_Y_OFFSET)
         )
         interception.move_to(target)
         interception.left_click(2)
