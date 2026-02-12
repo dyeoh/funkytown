@@ -266,10 +266,6 @@ def filter_color(img, ranges):
     :return:        A filtered copy of IMG.
     """
 
-    # Handle BGRA frames from bettercam (DXGI) capture backend
-    if len(img.shape) == 3 and img.shape[2] == 4:
-        img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
-
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, ranges[0][0], ranges[0][1])
     for i in range(1, len(ranges)):

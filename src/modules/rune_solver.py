@@ -94,8 +94,8 @@ def _solve_api():
 
     # Send as raw numpy array (API server expects nested list format)
     try:
-        # Convert BGRA frame to RGB for API compatibility
-        img = cv2.cvtColor(screenshot, cv2.COLOR_BGRA2RGB)
+        # Convert BGR frame to RGB for API compatibility
+        img = cv2.cvtColor(screenshot, cv2.COLOR_BGR2RGB)
         payload = {'image': img.tolist()}
     except Exception as e:
         print(f"[Rune] Failed to prepare payload: {e}")
@@ -159,18 +159,17 @@ def _solve_local():
     Returns:
         list[str]: Arrow directions sorted left-to-right, or empty list on failure.
     """
-    img_bgra = _capture_rune_region()
-    if img_bgra is None:
+    img_bgr = _capture_rune_region()
+    if img_bgr is None:
         return []
 
-    # Frame is already BGRA from capture — pass directly to solver
-    results = _find_arrow_directions(img_bgra)
+    results = _find_arrow_directions(img_bgr)
     return [direction for direction, _pos in results]
 
 
 def _find_arrow_directions(img):
     """
-    Detect arrow directions in a BGRA image using color-agnostic gradient analysis.
+    Detect arrow directions in a BGR image using color-agnostic gradient analysis.
 
     Uses two strategies to handle arrows of any color:
     1. Generalized HSV gradient tracing — scans for saturated, bright pixels
@@ -184,14 +183,13 @@ def _find_arrow_directions(img):
     gradients of any color instead of only red→green.
 
     Args:
-        img: numpy array in BGRA format.
+        img: numpy array in BGR format.
 
     Returns:
         list[tuple[str, tuple[int, int]]]: Directions with pixel positions,
             sorted left-to-right by column coordinate.
     """
-    bgr = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     rows, cols = h.shape
 

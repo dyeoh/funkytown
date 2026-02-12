@@ -83,7 +83,8 @@ The capture loop dynamically adjusts frame rate based on bot state:
 ### Capture Loop
 
 1. **Frame acquisition** — Grabs a screen region covering the game window via the selected backend
-2. **Minimap detection** — Locates the minimap within the frame using template matching
+2. **BGRA→BGR conversion** — Converts 4-channel BGRA output (bettercam/wgc) to 3-channel BGR so all downstream `cv2` calls work uniformly
+3. **Minimap detection** — Locates the minimap within the frame using template matching
 3. **Player tracking** — Finds the player marker on the minimap via template matching with sub-pixel refinement (parabolic interpolation)
 4. **Position calculation** — Converts pixel coordinates to relative position (0.0–1.0) via `convert_to_relative()`
 5. **Frame sharing** — Stores the frame in `config.capture.frame` for use by Notifier, RuneSolver, and detection modules
