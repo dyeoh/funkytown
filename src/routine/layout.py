@@ -268,13 +268,16 @@ class Layout:
         target = os.path.join(get_layouts_dir(), layout_name)
         if isfile(target):
             print(f" -  Found existing Layout file at '{target}'.")
-            with open(target, 'rb') as file:
-                return pickle.load(file)
+            try:
+                with open(target, 'rb') as file:
+                    return pickle.load(file)
+            except (pickle.UnpicklingError, EOFError, Exception) as e:
+                print(f" !  Layout file '{target}' is corrupted ({e}), creating new one.")
         else:
             print(f" -  Created new Layout file at '{target}'.")
-            new_layout = Layout(layout_name)
-            new_layout.save()
-            return new_layout
+        new_layout = Layout(layout_name)
+        new_layout.save()
+        return new_layout
 
     @utils.run_if_enabled
     def save(self):
