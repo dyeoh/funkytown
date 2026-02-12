@@ -524,7 +524,8 @@ class Teleport(Command):
             step('down', (x, y + 0.5))
         # Wait for character to land and stabilize after teleport
         self._wait_grounded(timeout=0.6)
-        config.layout.add(*config.player_pos)
+        if config.layout is not None:
+            config.layout.add(*config.player_pos)
 
 
 class CooldownSkill(Command):
@@ -694,6 +695,8 @@ class Move(Command):
         # This ensures Move uses continuous walk only when step() would walk internally,
         # and calls step() when it would flash jump / teleport.
         walk_threshold = getattr(step, 'walk_threshold', self.WALK_THRESHOLD)
+        if config.layout is None:
+            return
         path = config.layout.shortest_path(config.player_pos, self.target)
         if config.debug_adjust:
             print(f"[Move] target=({self.target[0]:.3f}, {self.target[1]:.3f}) pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) path={len(path)} nodes")
@@ -730,7 +733,8 @@ class Move(Command):
                             if i < len(path) - 1:
                                 # Brief pause after flash jump for position to settle
                                 adaptive_sleep(0.1, min_time=0.05, max_time=0.3)
-                        config.layout.add(*config.player_pos)
+                        if config.layout is not None:
+                            config.layout.add(*config.player_pos)
                         counter -= 1
                 else:
                     d_y = point[1] - config.player_pos[1]
@@ -748,7 +752,8 @@ class Move(Command):
                             print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
                         # Check if vertical step actually moved the character
                         if utils.distance(config.player_pos, pre_step_pos) > 0.001:
-                            config.layout.add(*config.player_pos)
+                            if config.layout is not None:
+                                config.layout.add(*config.player_pos)
                             counter -= 1
                             if i < len(path) - 1:
                                 # Shorter pause for vertical movement
@@ -915,6 +920,8 @@ class Adjust(Command):
         
         # Search layout for nodes near target Y level
         try:
+            if config.layout is None:
+                raise AttributeError("layout not loaded")
             nodes = config.layout.search(0.0, 1.0,
                                          target_y - self._ROPE_SEARCH_Y_TOLERANCE,
                                          target_y + self._ROPE_SEARCH_Y_TOLERANCE)
