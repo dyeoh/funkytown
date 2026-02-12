@@ -254,17 +254,66 @@ class Capture:
         
         print(f"[Capture] Saved minimap borders for '{map_name}'")
 
-    def _main(self):
-        """Constantly monitors the player's position and in-game events."""
+    def _create_backend(self):
+        """Create and validate capture backend with runtime fallback.
 
-        # Create capture backend once
+        bettercam may import successfully but fail at runtime on some
+        Hyper-V VMs (e.g. Windows 10 build 19045). When that happens,
+        fall through to WGC then mss.
+        """
+        global _CAPTURE_BACKEND
+
         if _CAPTURE_BACKEND == 'bettercam':
-            self.camera = bettercam.create(output_color="BGRA")
+            try:
+                camera = bettercam.create(output_color="BGRA")
+                # Runtime validation: attempt a test grab + cvtColor
+                test_frame = camera.grab()
+                if test_frame is not None:
+                    cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
+                self.camera = camera
+                return
+            except Exception as e:
+                print(f'[Capture] bettercam runtime test failed: {e}')
+                print('[Capture] Falling back to next backend...')
+                try:
+                    camera.release()
+                except Exception:
+                    pass
+
+            # Try WGC fallback — inject into module globals so _WGCCamera can use them
+            try:
+                import windows_capture as _wc
+                global WindowsCapture, Frame, InternalCaptureControl
+                WindowsCapture = _wc.WindowsCapture
+                Frame = _wc.Frame
+                InternalCaptureControl = _wc.InternalCaptureControl
+                camera = _WGCCamera()
+                camera.start()
+                self.camera = camera
+                _CAPTURE_BACKEND = 'wgc'
+                print('[Capture] Using windows-capture (WGC Desktop Compositor)')
+                return
+            except (ImportError, OSError) as e:
+                print(f'[Capture] WGC fallback failed: {e}')
+
+            # mss fallback
+            import mss as _mss
+            self.camera = _mss.mss()
+            _CAPTURE_BACKEND = 'mss'
+            print('[Capture] Using mss (GDI BitBlt fallback)')
+
         elif _CAPTURE_BACKEND == 'wgc':
             self.camera = _WGCCamera()
             self.camera.start()
+
         else:
             self.camera = mss.mss()
+
+    def _main(self):
+        """Constantly monitors the player's position and in-game events."""
+
+        # Create capture backend with runtime validation
+        self._create_backend()
 
         while True:
             # Wait for MapleStory window
@@ -363,6 +412,8 @@ class Capture:
 
                 # Crop the frame to only show the minimap
                 minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
+                if minimap.size == 0:
+                    continue
 
                 # Determine the player's position
                 player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)

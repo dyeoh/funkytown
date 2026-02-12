@@ -12,6 +12,7 @@ The canvas scales based on the current DPI settings.
 """
 
 import cv2
+import numpy as np
 import tkinter as tk
 from PIL import ImageTk, Image
 from src.gui.interfaces import LabelFrame
@@ -89,6 +90,11 @@ class Minimap(LabelFrame):
         minimap = config.capture.minimap
         if not minimap:
             return
+
+        # Validate minimap image before conversion
+        minimap_img = minimap.get('minimap')
+        if minimap_img is None or not isinstance(minimap_img, np.ndarray) or minimap_img.size == 0:
+            return
             
         # Extract minimap data
         rune_active = minimap['rune_active']
@@ -97,7 +103,10 @@ class Minimap(LabelFrame):
         player_pos = minimap['player_pos']
 
         # Convert BGR to RGB for display
-        img = cv2.cvtColor(minimap['minimap'], cv2.COLOR_BGR2RGB)
+        try:
+            img = cv2.cvtColor(minimap_img, cv2.COLOR_BGR2RGB)
+        except cv2.error:
+            return
         height, width, _ = img.shape
 
         # Resize minimap to fit the Canvas while maintaining aspect ratio
