@@ -66,6 +66,11 @@ class Layout:
 
     TOLERANCE = settings.move_tolerance / 2
 
+    # Default horizontal search radius for A* neighbor expansion.
+    # Set at runtime by command books via step function's walk_threshold,
+    # or defaults to 0.15 (FLASH_JUMP_CONFIG.skill_distance).
+    step_distance = 0.15
+
     def __init__(self, name):
         """
         Creates a new Layout object with the given NAME.
@@ -188,13 +193,17 @@ class Layout:
             y_error = (target[1] - point[1])
             delta = settings.move_tolerance / math.sqrt(2)
 
-            # Push best possible node using horizontal teleport
+            # Horizontal search radius matches the movement skill distance
+            # so A* can find nodes reachable by a single flash jump / teleport.
+            h_reach = max(self.step_distance, settings.move_tolerance * 2)
+
+            # Push best possible node using horizontal movement
             if abs(x_error) > settings.move_tolerance:
                 if x_error > 0:
                     x_min = point[0] + settings.move_tolerance / 4
-                    x_max = point[0] + settings.move_tolerance * 2
+                    x_max = point[0] + h_reach
                 else:
-                    x_min = point[0] - settings.move_tolerance * 2
+                    x_min = point[0] - h_reach
                     x_max = point[0] - settings.move_tolerance / 4
                 candidates = self.search(x_min,
                                          x_max,

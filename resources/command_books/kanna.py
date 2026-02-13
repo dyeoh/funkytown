@@ -78,22 +78,7 @@ step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Teleport for vertical movement."""
-
-    def _move_up(self, target_y=None):
-        """
-        Use Teleport to move upward.
-        
-        Args:
-            target_y: Target Y position (unused for teleport - instant movement)
-        """
-        Teleport('up').main()
-
-    def _move_down(self):
-        """Drop down through platform."""
-        key_down('down')
-        t.sleep_fast()  # Wait for direction to register
-        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
-        key_up('down')
+    VERTICAL_METHOD = 'teleport'
 
 
 class Buff(Command):

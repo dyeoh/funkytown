@@ -22,7 +22,7 @@ The movement system handles all character positioning: horizontal walking, flash
 class MovementType(Enum):
     FLASH_JUMP = auto()    # Double-space flash jump
     TELEPORT = auto()      # Teleport skill (Bishop, Lumi, etc.)
-    WALK = auto()          # Walk only (no movement skill)
+    ROPE_ONLY = auto()     # Walk + rope only (no movement skill)
 ```
 
 ### MovementConfig
@@ -32,8 +32,8 @@ Each command book configures movement behavior via `MovementConfig`:
 ```python
 @dataclass
 class MovementConfig:
-    skill_distance: float = 0.15      # Distance for movement skill usage
-    walk_threshold: float = 0.75      # Below this fraction, walk instead
+    skill_distance: float = 0.12      # Distance for movement skill usage
+    walk_threshold: float = 0.7       # Below this fraction, walk instead
     brake_after_flash: bool = True    # Hold opposite direction after flash jump
     brake_duration: float = 0.12      # Brake hold time (seconds)
     post_skill_delay: float = 0.12    # Settle time after flash jump landing
@@ -53,6 +53,40 @@ Priority 2: X Adjustment   — Horizontal micro-walk to target X (deferred when 
 Priority 3: Y Adjustment   — Rope up or jump down to target Y
 ```
 
+#### Configurable Class Variables
+
+Command books override these class variables to customize Adjust behavior without rewriting methods:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `VERTICAL_METHOD` | `'rope'` | Vertical movement strategy: `'rope'` or `'teleport'` |
+| `ROPE_KEY` | `'alt'` | Key for rope/ladder (matches `Key.ROPE`) |
+| `ROPE_CANCEL_KEY` | `None` | Key to cancel rope (None → uses `ROPE_KEY`) |
+| `JUMP_KEY` | `'space'` | Key for jumping (matches `Key.JUMP`) |
+
+**Default `_move_up()`**: Dispatches by `VERTICAL_METHOD` — `'rope'` calls `rope_with_monitoring()` with `ROPE_KEY`/`ROPE_CANCEL_KEY`, `'teleport'` calls `Teleport('up').main()`.
+
+**Default `_move_down()`**: Down-jump with try/finally for key safety — `key_down('down')` + `press(JUMP_KEY)` + guaranteed `key_up('down')` in finally.
+
+#### Command Book Configuration
+
+Three patterns for command book Adjust classes:
+
+```python
+# Standard rope (11 classes: mech, da, hayato, len, pala, shadower, viper, wh, xbow, kanna, nl):
+class Adjust(Adjust):
+    pass  # Defaults match: ROPE_KEY='alt', JUMP_KEY='space'
+
+# Non-default keys (nl, db):
+class Adjust(Adjust):
+    ROPE_KEY = Key.ROPE    # e.g., 'f'
+    JUMP_KEY = Key.JUMP    # e.g., 'x'
+
+# Teleport (bishop, kanna, icelight, lumi):
+class Adjust(Adjust):
+    VERTICAL_METHOD = 'teleport'
+```
+
 **X deferral for Y priority**: X adjustment is skipped (Y goes first) when:
 - **Rope First**: Y needs significant adjustment AND X is within rope-able range (`≤ adjust_tolerance × 4`). Prevents wasting steps adjusting X on the wrong platform before roping to the target Y.
 - **Rope Overshot**: After rope overshoots past target (sign flip in Y direction with error > `_PLATFORM_Y_TOLERANCE`), X walks are deferred until Y is recovered. Prevents edge falls on wrong platforms after overshoot.
@@ -66,6 +100,7 @@ Priority 3: Y Adjustment   — Rope up or jump down to target Y
 | **Character stabilization** | `_wait_for_y_stable()` at entry ensures character has landed before first position read |
 | **Hybrid walking** | 70% smooth continuous hold + 30% precise short-pulse walking |
 | **Velocity prediction** | Measures walking speed, compensates for capture pipeline latency, predicts stop position, releases key early. Constants are class-level for per-class tuning. |
+| **Latency persistence** | `_measured_latency` persists across `_micro_walk` calls within one Adjust execution, so later walks benefit from earlier calibration |
 | **Dead-band** | Skips correction walks when error < `_DEAD_BAND` (1.5× pixel quantum ≈ 0.0063), since sub-pixel errors cannot be corrected |
 | **Oscillation detection** | Requires 2+ consecutive direction reversals before aborting (allows 1 correction walk) |
 | **Immediate key release** | Direction key released on velocity-predicted stop, not at loop end |
@@ -73,6 +108,8 @@ Priority 3: Y Adjustment   — Rope up or jump down to target Y
 | **Post-walk momentum settle** | `_wait_for_x_stable()` in `finally` block waits for deceleration to complete |
 | **Post-rope input settle** | 30ms delay before first X walk after rope disconnect, improving key registration reliability |
 | **Reversal reset after rope** | Direction tracking resets after vertical movement to avoid false oscillation |
+| **Key leak safety** | try/finally blocks in `_move_down()`, `_do_vertical_move()`, `_teleport_step()`, and flash jump brake ensure keys are released on exception |
+| **Instance edge tracking** | `_edge_hit_count` is per-instance (not class-level), preventing shared state between Adjust calls |
 
 **Velocity predictor parameters** (class-level, override per command book for different walk speeds):
 | Parameter | Value | Purpose |
@@ -115,8 +152,7 @@ value; slower classes need less.
 3. **Adaptive polling** — 15ms for short distances (< 0.10), 30ms for standard
 4. **Stopped detection** — 2 consecutive stable polls with target verification (tightened for native hardware)
 5. **Position-based cancel** — When character is within reach tolerance of target Y
-6. **Minimum elapsed time** — Prevents premature cancel (`min_start_delay + max(0.06, distance × 1.5)`)
-
+6. **Minimum elapsed time** — Prevents premature cancel (`min_start_delay + max(0.06, distance × 1.5)`)8. **Timeout cancel** — On timeout, presses cancel key to dismount from rope before returning (prevents character stuck on rope)
 **Short distance handling** (< 0.08 Y gap):
 - Tight reach tolerance (20% of distance) for precise landing
 - Faster polling (15ms) for tighter cancel timing
@@ -146,9 +182,9 @@ After `_do_vertical_move()`, if position error more than doubled and exceeds 0.1
 
 `Move` handles long-distance traversal between routine points:
 
-1. **Shortest path** — A* search on layout graph with visited set and 200-iteration cap (prevents infinite loops in dense quadtrees)
+1. **Shortest path** — A* search on layout graph with visited set and 200-iteration cap (prevents infinite loops in dense quadtrees). Horizontal search radius matches `step_distance` (set from step function's `walk_threshold`) so A* can find nodes reachable by a single flash jump.
 2. **Step execution** — Calls `step()` per path node (flash jump, teleport, or walk)
-3. **Continuous walk** — For distances below `WALK_THRESHOLD` (0.12), uses `_continuous_walk_to()` instead of repeated `step()` calls, eliminating stuttery press-release cycles
+3. **Continuous walk** — For distances below `WALK_THRESHOLD` (0.12), uses `_continuous_walk_to()` instead of repeated `step()` calls, eliminating stuttery press-release cycles. Includes edge detection (Y threshold 0.020) to abort if character falls off a platform mid-walk.
 4. **Vertical step handling** — Down: single down-jump (1 press, prevents multi-platform drop). Up: delegates to `_move_up()` via Adjust (flash jump classes can't step up).
 
 ### Step Vertical Movement
@@ -167,7 +203,7 @@ After flash jumping near platform edges, opposite-direction braking prevents sli
 
 ### Mobbing Key Animation Lock
 
-Before rope climbing, mobbing keys are released with an `input_registration` delay (~50ms scaled) to clear the animation lock. Only applies to classes with active mobbing keys (Len, WH, etc.).
+Before rope climbing, mobbing keys are released with an `input_registration` delay (~50ms scaled) to clear the animation lock. Wrapped in try/finally to guarantee `restore_all_mobbing_keys()` is called even on exception. Only applies to classes with active mobbing keys (Len, WH, etc.).
 
 ## Configuration
 

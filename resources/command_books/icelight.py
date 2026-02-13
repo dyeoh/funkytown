@@ -76,26 +76,11 @@ step = teleport_step_factory(Key.TELEPORT)
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Teleport for vertical movement."""
-
-    def _move_up(self, target_y=None):
-        """
-        Use Teleport to move upward.
-        
-        Args:
-            target_y: Target Y position (unused for teleport - instant movement)
-        """
-        Teleport('up').main()
-
-    def _move_down(self):
-        """Drop down through platform."""
-        key_down('down')
-        t.sleep_fast()
-        press(Key.JUMP, 1, down_time=t.key_hold(0.1))
-        key_up('down')
+    VERTICAL_METHOD = 'teleport'
 
 
 class Buff(Command):
-    """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
+    """Uses each of Ice/Lightning's buffs once."""
     ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
