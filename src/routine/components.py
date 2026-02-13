@@ -658,6 +658,7 @@ class Move(Command):
         start = time.time()
         last_x = config.player_pos[0]
         stuck_time = start
+        retapped = False
         max_time = 2.0
 
         while time.time() - start < max_time:
@@ -673,10 +674,20 @@ class Move(Command):
                (direction == 'right' and current_x >= target_x):
                 break
 
-            # Stuck detection every 250ms
+            # Stuck detection every 250ms with one re-tap attempt
             now = time.time()
             if now - stuck_time > 0.25:
                 if abs(current_x - last_x) < 0.002:
+                    if not retapped:
+                        # Re-tap key once before declaring stuck (input may not have registered)
+                        key_up(direction)
+                        time.sleep(0.010)
+                        key_down(direction)
+                        self.prev_direction = direction
+                        retapped = True
+                        last_x = current_x
+                        stuck_time = now
+                        continue
                     if config.debug_adjust:
                         print(f"    [Move] walk stuck at {current_x:.3f}")
                     break
@@ -798,6 +809,7 @@ class Adjust(Command):
     _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe (half of normal)
     _PLATFORM_Y_TOLERANCE = 0.025   # Accept Y within this range after rope (platforms have fixed heights)
     _MIN_Y_MOVEMENT = 0.015           # Minimum Y error before triggering vertical movement (avoids rope for rune marker offsets)
+    _RELAXED_Y_MULTIPLIER = 1.5       # Relaxed tolerance multiplier for Y oscillation acceptance
     _MAX_CONSECUTIVE_STUCK = 2        # Break out of X walk deadlocks after N stuck walks
     
     # Velocity prediction tuning — override in command book subclass for
@@ -916,6 +928,8 @@ class Adjust(Command):
     _MAX_ROPE_RETRIES = 3         # Max retries from displaced positions before X-correction resumes
     _MAX_SEARCH_WALK_SEGMENTS = 3 # Max walk segments per search (each covers ~0.1)
     _MAX_TOTAL_ROPE_FAILURES = 8  # Total rope failures before giving up on Y entirely
+    _ROPE_CLOSE_X_THRESHOLD = 4   # Multiplier of adjust_tolerance for "close enough to rope" check
+    _MAX_Y_DRIFT_RESETS = 2       # Max times Y can drift and re-trigger vertical adjustment
 
     def _find_rope_search_x(self):
         """
@@ -1127,7 +1141,8 @@ class Adjust(Command):
         # (no position change) are skipped, and variable dt between fresh
         # samples adjusts the effective alpha so delayed frames don't
         # distort the velocity estimate.
-        _STUCK_CHECK_INTERVAL = 25      # Check every 25 polls (~100-125ms)
+        _STUCK_INITIAL_GRACE = 50       # First check at 50 polls (~250ms) for key registration
+        _STUCK_CHECK_INTERVAL = 25      # Subsequent checks every 25 polls (~125ms)
         _STUCK_THRESHOLD = 0.002
         _MAX_RETAPS = 2                 # Allow 2 retaps before giving up
         _MAX_WALK_POLLS = 200
@@ -1142,6 +1157,7 @@ class Adjust(Command):
         measured_latency = self._POSITION_LATENCY  # Runtime latency estimate
         poll_start_x = config.player_pos[0]
         retap_count = 0
+        next_stuck_check = _STUCK_INITIAL_GRACE  # Grace period before first check
         
         for i in range(_MAX_WALK_POLLS):
             # Adaptive poll interval: faster near target for precision
@@ -1206,8 +1222,10 @@ class Adjust(Command):
                 self._release_direction()
                 break
             
-            # Zero-movement detection with faster checking and more retaps
-            if i > 0 and i % _STUCK_CHECK_INTERVAL == 0:
+            # Zero-movement detection with initial grace period for key registration.
+            # First check at ~250ms (game needs ~100-200ms to register input + update
+            # minimap position). Subsequent checks every ~125ms for fast recovery.
+            if i >= next_stuck_check:
                 moved_since_start = abs(current_x - poll_start_x)
                 if moved_since_start < _STUCK_THRESHOLD:
                     if retap_count < _MAX_RETAPS:
@@ -1222,6 +1240,7 @@ class Adjust(Command):
                     else:
                         self._log(f"  ✗ Still stuck after {_MAX_RETAPS} re-tap(s), aborting walk")
                         break
+                next_stuck_check = i + _STUCK_CHECK_INTERVAL
         
         # Brief pause for position to update (key already released on should_stop)
         time.sleep(0.015)
@@ -1291,6 +1310,8 @@ class Adjust(Command):
         self._rope_search_pending = False
         self._total_rope_failures = 0
         self._did_post_rope_x = False
+        self._rope_overshot = False
+        self._y_drift_resets = 0
 
         # Class-level and instance resets
         Adjust._edge_hit_count = 0
@@ -1330,6 +1351,7 @@ class Adjust(Command):
             remaining_y_error = abs(self.target[1] - config.player_pos[1])
             if remaining_y_error <= self._PLATFORM_Y_TOLERANCE:
                 self._y_settled = True
+                self._rope_overshot = False
             else:
                 self._log(f"  → Y error still large ({remaining_y_error:.4f}), will retry rope after X correction")
                 self._y_settled = False
@@ -1339,7 +1361,7 @@ class Adjust(Command):
             return 'continue'
 
         # Too far from target X to rope — walk there first
-        if d_y < 0 and abs(d_x) > settings.adjust_tolerance * 4:
+        if d_y < 0 and abs(d_x) > settings.adjust_tolerance * self._ROPE_CLOSE_X_THRESHOLD:
             self._log(f"  ⊘ Too far from target X ({abs(d_x):.4f}) to rope, walking to target X first")
             self._edge_fall_direction = None
             self._edge_hits = 0
@@ -1353,6 +1375,7 @@ class Adjust(Command):
         if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
             self._log(f"  ✓ Y recovered (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
             self._y_settled = True
+            self._rope_overshot = False
             self._edge_fall_direction = None
             self._edge_hits = max(0, self._edge_hits - 1)
             self._y_recovery_attempts = 0
@@ -1422,6 +1445,7 @@ class Adjust(Command):
                     self._consecutive_stuck = 0
                     if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                         self._y_settled = True
+                        self._rope_overshot = False
                     self._direction_reversals = 0
                     self._last_walk_direction = None
                 else:
@@ -1468,6 +1492,7 @@ class Adjust(Command):
                 self._log(f"  ✗ Rope failed {self._total_rope_failures}× total, "
                           f"accepting current Y position")
                 self._y_settled = True
+                self._rope_overshot = False
                 return 'done'
 
             # Search wider for a valid rope position using layout data
@@ -1498,6 +1523,7 @@ class Adjust(Command):
                           f"({self._rope_search_walks}/{self._MAX_ROPE_SEARCH_WALKS}), "
                           f"accepting current Y position")
                 self._y_settled = True
+                self._rope_overshot = False
                 self._consecutive_rope_failures = 0
                 return 'done'
         else:
@@ -1508,6 +1534,7 @@ class Adjust(Command):
         if moved_correct and new_d_y <= self._PLATFORM_Y_TOLERANCE:
             self._log(f"  ✓ Platform Y accepted (within {self._PLATFORM_Y_TOLERANCE:.3f} tolerance)")
             self._y_settled = True
+            self._rope_overshot = False
         elif moved_correct:
             self._check_y_oscillation(d_y, new_d_y)
 
@@ -1525,18 +1552,25 @@ class Adjust(Command):
         new_d_y_signed = self.target[1] - config.player_pos[1]
         if d_y * new_d_y_signed < 0:
             self._y_sign_flips += 1
+            # Rope overshot past target — defer X walks until Y is recovered
+            # to avoid edge falls on the wrong platform
+            if new_d_y > self._PLATFORM_Y_TOLERANCE:
+                self._rope_overshot = True
             if self._y_sign_flips == 1 and new_d_y <= self._PLATFORM_Y_TOLERANCE:
                 self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < {self._PLATFORM_Y_TOLERANCE:.3f})")
                 self._y_settled = True
+                self._rope_overshot = False
             elif self._y_sign_flips >= 2:
-                relaxed_tol = self._PLATFORM_Y_TOLERANCE * 1.5
+                relaxed_tol = self._PLATFORM_Y_TOLERANCE * self._RELAXED_Y_MULTIPLIER
                 if new_d_y <= relaxed_tol:
                     self._log(f"  ✓ Y overshoot accepted (error {new_d_y:.4f} < relaxed {relaxed_tol:.4f})")
                     self._y_settled = True
+                    self._rope_overshot = False
                 elif self._y_sign_flips >= 3:
                     self._log(f"  ⊘ Y oscillation ({self._y_sign_flips} overshoots), "
                               f"accepting position (error {new_d_y:.4f})")
                     self._y_settled = True
+                    self._rope_overshot = False
 
     def _post_rope_x_correction(self):
         """After vertical movement, re-check X and correct if needed."""
@@ -1619,6 +1653,28 @@ class Adjust(Command):
                                      and abs(d_y) > self._threshold
                                      and x_direction == self._edge_fall_direction)
 
+                # Y drift detection: character slid off platform after Y was settled
+                if (self._y_settled
+                        and abs(d_y) > self._PLATFORM_Y_TOLERANCE
+                        and self._y_drift_resets < self._MAX_Y_DRIFT_RESETS):
+                    self._y_drift_resets += 1
+                    self._log(f"  ⚠ Y drifted after settling (error {abs(d_y):.4f}), re-evaluating Y")
+                    self._y_settled = False
+                    y_needs_adjust = abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT)
+
+                # Clear rope_overshot if Y no longer needs adjustment
+                if self._rope_overshot and not y_needs_adjust:
+                    self._rope_overshot = False
+
+                # Defer X when Y needs significant adjustment and either:
+                # - X is close enough to rope from current position (rope first)
+                # - Rope overshot past target (avoid edge falls on wrong platform)
+                rope_close_x = abs(d_x) <= settings.adjust_tolerance * self._ROPE_CLOSE_X_THRESHOLD
+                x_deferred_for_y = (
+                    y_needs_adjust
+                    and (rope_close_x or self._rope_overshot)
+                )
+
                 self._log(f"  Step {self.max_steps - self._counter + 1}: "
                           f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}), "
                           f"d_x={d_x:.4f}, d_y={d_y:.4f}, x_needs={x_needs_adjust}, "
@@ -1630,7 +1686,8 @@ class Adjust(Command):
                     result = self._handle_y_recovery(d_x, d_y)
                 elif (x_needs_adjust and not self._rope_search_pending
                       and not self._should_defer_x_for_rope(d_x, d_y)
-                      and not self._did_post_rope_x):
+                      and not self._did_post_rope_x
+                      and not x_deferred_for_y):
                     result = self._handle_x_adjustment(d_x, d_y, x_direction, y_needs_adjust)
                 elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
                     result = self._handle_y_adjustment(d_y)
