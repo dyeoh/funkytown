@@ -316,15 +316,16 @@ def rope_with_monitoring(
     base_fast_poll = timing.get('position_update') * 0.5  # 0.015s
 
     if y_distance < 0.08:
-        # VERY SHORT rope (<0.08): Fast polling, tighter tolerance on native.
+        # VERY SHORT rope (<0.08): Fast polling, early cancel to compensate
+        # for rope cancel-to-stop overshoot (~0.05 observed).
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.20)
-        min_start_delay = 0.10
+        reach_tolerance = max(reach_tolerance, 0.045)
+        min_start_delay = 0.05
     elif y_distance < 0.10:
         # SHORT rope: Fast polling, moderate tolerance
         poll_interval = min(poll_interval, base_fast_poll)
-        reach_tolerance = max(reach_tolerance, y_distance * 0.20)
-        min_start_delay = min(min_start_delay, 0.08)
+        reach_tolerance = max(reach_tolerance, y_distance * 0.30)
+        min_start_delay = min(min_start_delay, 0.06)
     
     # Minimum CORRECT-DIRECTION movement before stopped detection can trigger
     # Higher than before (0.02 vs 0.01) to prevent jitter-triggered false stops
@@ -431,8 +432,7 @@ def _teleport_step(direction: str, target: tuple, skill_key: str, movement_confi
     
     # VERTICAL MOVEMENT
     elif direction in ('up', 'down'):
-        if abs(d_y) > settings.move_tolerance * movement_config.vertical_tolerance_mult:
-            press('space', 1 if direction == 'up' else 3)
+        press('space', 1)
         key_down(direction)
         time.sleep(movement_config.direction_hold)
         press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
@@ -462,15 +462,19 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
     if movement_config.pre_skill_callback:
         movement_config.pre_skill_callback()
     
-    # Handle vertical movement
-    if abs(d_y) > settings.move_tolerance * movement_config.vertical_tolerance_mult:
-        if direction == 'down':
-            press(jump_key, 3)
-        elif direction == 'up':
-            # Regular jump can't reach upper platforms for flash jump classes.
-            # Vertical positioning is handled by Adjust._move_up() via rope/teleport.
-            # Pressing jump here causes mid-air drift and wastes Move steps.
-            return
+    # VERTICAL MOVEMENT — caller (Move) already validated the distance threshold.
+    # No redundant tolerance check here; the caller decides when vertical movement
+    # is needed. Without this, a dead zone exists between Move's threshold
+    # (move_tolerance / √2 ≈ 0.050) and step's threshold (move_tolerance × 1.5 = 0.105)
+    # where step(down) silently does nothing.
+    if direction == 'up':
+        # Regular jump can't reach upper platforms for flash jump classes.
+        # Vertical positioning is handled by Adjust._move_up() via rope/teleport.
+        return
+    elif direction == 'down':
+        press(jump_key, 1)
+        time.sleep(movement_config.post_skill_delay)
+        return
     
     # HORIZONTAL MOVEMENT
     if direction in ('left', 'right'):
