@@ -1,3 +1,9 @@
+## 1.18.13 (2026-02-13)
+
+### Fix
+
+- **movement**: eliminate step vertical dead zone and rope overshoot
+
 ## 1.18.12 (2026-02-13)
 
 ### Fix
