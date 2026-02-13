@@ -1,3 +1,9 @@
+## 1.18.15 (2026-02-13)
+
+### Refactor
+
+- **movement**: add Adjust class vars, key safety, eliminate boilerplate
+
 ## 1.18.14 (2026-02-13)
 
 ### Fix
