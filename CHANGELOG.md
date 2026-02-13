@@ -1,3 +1,9 @@
+## 1.18.12 (2026-02-13)
+
+### Fix
+
+- **adjust**: defer X walks for rope overshoot and Y drift
+
 ## 1.18.11 (2026-02-12)
 
 ### Perf
