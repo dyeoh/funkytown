@@ -1,3 +1,9 @@
+## 1.18.14 (2026-02-13)
+
+### Fix
+
+- **movement**: key leak in micro-walk, faster stuck detection, remove pala Upper Charge from step
+
 ## 1.18.13 (2026-02-13)
 
 ### Fix
