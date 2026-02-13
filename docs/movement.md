@@ -49,9 +49,15 @@ Default configs: `FLASH_JUMP_CONFIG`, `TELEPORT_CONFIG` — applied per `Movemen
 
 ```
 Priority 1: Y Recovery     — If Y has drifted far from target (fell off platform)
-Priority 2: X Adjustment   — Horizontal micro-walk to target X
+Priority 2: X Adjustment   — Horizontal micro-walk to target X (deferred when Y should go first)
 Priority 3: Y Adjustment   — Rope up or jump down to target Y
 ```
+
+**X deferral for Y priority**: X adjustment is skipped (Y goes first) when:
+- **Rope First**: Y needs significant adjustment AND X is within rope-able range (`≤ adjust_tolerance × 4`). Prevents wasting steps adjusting X on the wrong platform before roping to the target Y.
+- **Rope Overshot**: After rope overshoots past target (sign flip in Y direction with error > `_PLATFORM_Y_TOLERANCE`), X walks are deferred until Y is recovered. Prevents edge falls on wrong platforms after overshoot.
+
+**Y drift detection**: After Y is settled, if the character slides off the platform (Y error exceeds `_PLATFORM_Y_TOLERANCE`), Y adjustment is re-enabled (up to `_MAX_Y_DRIFT_RESETS` times) to prevent accepting a position where the character has drifted off the target platform.
 
 **Key behaviors**:
 
