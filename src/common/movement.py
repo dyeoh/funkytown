@@ -146,9 +146,9 @@ def do_flash_jump(flash_jump_key, presses: int = 2, gap: float = 0.0):
         press(flash_jump_key, 1)
 
 
-def _should_walk(distance: float, config: MovementConfig) -> bool:
+def _should_walk(distance: float, movement_config: MovementConfig) -> bool:
     """Determine if we should walk instead of using movement skill."""
-    threshold = config.skill_distance * config.walk_threshold
+    threshold = movement_config.skill_distance * movement_config.walk_threshold
     return distance < threshold
 
 
@@ -205,13 +205,13 @@ def wait_for_y_stable(
     
     stable_count = 0
     prev_y = config.player_pos[1]
-    start_time = time.time()
+    start_time = time.perf_counter()
     checks = 0
     
     while True:
         if max_checks is not None and checks >= max_checks:
             break
-        if max_time is not None and time.time() - start_time >= max_time:
+        if max_time is not None and time.perf_counter() - start_time >= max_time:
             break
         
         time.sleep(poll_interval)
@@ -305,7 +305,7 @@ def rope_with_monitoring(
             t.sleep_after_rope()
         return False
     
-    start_time = time.time()
+    start_time = time.perf_counter()
     start_y = config.player_pos[1]
     
     # Determine direction: going_up means target_y < start_y (lower Y = higher on screen)
@@ -345,9 +345,9 @@ def rope_with_monitoring(
     # Platform tolerance for verifying stopped position is near target
     NEAR_TARGET_TOLERANCE = 0.025
     
-    while time.time() - start_time < max_rope_time:
+    while time.perf_counter() - start_time < max_rope_time:
         current_y = config.player_pos[1]
-        elapsed = time.time() - start_time
+        elapsed = time.perf_counter() - start_time
         
         # Check if we've reached or passed the target Y (position-based)
         if going_up:
@@ -388,7 +388,8 @@ def rope_with_monitoring(
         prev_y = current_y
         time.sleep(poll_interval)
     
-    # Timeout - wait settle time anyway
+    # Timeout — cancel rope (character may still be climbing) and settle
+    press(cancel_key, 1, down_time=0.05)
     time.sleep(settle_time)
     return False
 
@@ -424,19 +425,23 @@ def _teleport_step(direction: str, target: tuple, skill_key: str, movement_confi
         if _should_walk(abs(d_x), movement_config):
             _walk(direction, movement_config.walk_delay)
         else:
-            key_down(direction)
-            time.sleep(movement_config.direction_hold)
-            press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
-            key_up(direction)
+            try:
+                key_down(direction)
+                time.sleep(movement_config.direction_hold)
+                press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
+            finally:
+                key_up(direction)
             time.sleep(movement_config.post_skill_delay)
     
     # VERTICAL MOVEMENT
     elif direction in ('up', 'down'):
         press('space', 1)
-        key_down(direction)
-        time.sleep(movement_config.direction_hold)
-        press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
-        key_up(direction)
+        try:
+            key_down(direction)
+            time.sleep(movement_config.direction_hold)
+            press(skill_key, movement_config.teleport_presses, down_time=_TELEPORT_DOWN_TIME, up_time=_TELEPORT_UP_TIME)
+        finally:
+            key_up(direction)
         time.sleep(movement_config.post_skill_delay)
     
     # Post-skill callback
@@ -491,22 +496,22 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
             
             # Flash jump with optional gap between presses
             if movement_config.flash_jump_gap > 0:
-                # Separate presses with gap for reliable registration
                 for i in range(movement_config.flash_jump_presses):
                     press(skill_key, 1)
                     if i < movement_config.flash_jump_presses - 1:
                         time.sleep(movement_config.flash_jump_gap)
             else:
-                # Single press call (standard)
                 press(skill_key, movement_config.flash_jump_presses)
             
             # Brake by holding opposite direction to decelerate
             # This prevents sliding off platform edges after landing
             if movement_config.brake_after_flash:
                 opposite = 'right' if direction == 'left' else 'left'
-                key_down(opposite)
-                time.sleep(movement_config.brake_duration)
-                key_up(opposite)
+                try:
+                    key_down(opposite)
+                    time.sleep(movement_config.brake_duration)
+                finally:
+                    key_up(opposite)
             
             time.sleep(movement_config.post_skill_delay)
     
