@@ -118,6 +118,7 @@ value; slower classes need less.
 **Short distance handling** (< 0.08 Y gap):
 - Tight reach tolerance (20% of distance) for precise landing
 - Faster polling (15ms) for tighter cancel timing
+- Early cancel for very short distances (<0.08): `reach_tolerance=0.045`, `min_start_delay=50ms` to compensate for ~0.05 cancel-to-stop overshoot
 - Reduced stopped-time floor (60ms vs 80ms) for quicker detection
 
 **Post-rope stabilization**:
@@ -146,7 +147,14 @@ After `_do_vertical_move()`, if position error more than doubled and exceeds 0.1
 1. **Shortest path** — A* search on layout graph with visited set and 200-iteration cap (prevents infinite loops in dense quadtrees)
 2. **Step execution** — Calls `step()` per path node (flash jump, teleport, or walk)
 3. **Continuous walk** — For distances below `WALK_THRESHOLD` (0.12), uses `_continuous_walk_to()` instead of repeated `step()` calls, eliminating stuttery press-release cycles
-4. **Vertical step no-op detection** — Skips vertical `step()` calls that produce zero movement (flash jump classes can't step 'up')
+4. **Vertical step handling** — Down: single down-jump (1 press, prevents multi-platform drop). Up: delegates to `_move_up()` via Adjust (flash jump classes can't step up).
+
+### Step Vertical Movement
+
+The step function trusts the caller's distance check — no internal vertical tolerance gate. Move already validates `abs(d_y) > move_tolerance / √2` before calling `step('down')`. A redundant stricter check in step would create a dead zone where Move requests movement but step does nothing.
+
+- **Down**: Single `press(jump_key, 1)` — one platform drop per step. Previous 3-press pattern could fall through 2–3 platforms.
+- **Up**: Returns immediately for flash jump classes. `custom_vertical_up` (Upper Charge, Shadow Leap) handles ascent when configured.
 
 ### Flash Jump Braking
 
