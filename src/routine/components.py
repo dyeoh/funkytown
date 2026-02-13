@@ -1141,8 +1141,8 @@ class Adjust(Command):
         # (no position change) are skipped, and variable dt between fresh
         # samples adjusts the effective alpha so delayed frames don't
         # distort the velocity estimate.
-        _STUCK_INITIAL_GRACE = 50       # First check at 50 polls (~250ms) for key registration
-        _STUCK_CHECK_INTERVAL = 25      # Subsequent checks every 25 polls (~125ms)
+        _STUCK_INITIAL_GRACE = 35       # First check at 35 polls (~175ms) for key registration
+        _STUCK_CHECK_INTERVAL = 15      # Subsequent checks every 15 polls (~75ms)
         _STUCK_THRESHOLD = 0.002
         _MAX_RETAPS = 2                 # Allow 2 retaps before giving up
         _MAX_WALK_POLLS = 200
@@ -1223,8 +1223,8 @@ class Adjust(Command):
                 break
             
             # Zero-movement detection with initial grace period for key registration.
-            # First check at ~250ms (game needs ~100-200ms to register input + update
-            # minimap position). Subsequent checks every ~125ms for fast recovery.
+            # First check at ~175ms (game needs ~100-150ms to register input + update
+            # minimap position). Subsequent checks every ~75ms for fast recovery.
             if i >= next_stuck_check:
                 moved_since_start = abs(current_x - poll_start_x)
                 if moved_since_start < _STUCK_THRESHOLD:
@@ -1242,7 +1242,12 @@ class Adjust(Command):
                         break
                 next_stuck_check = i + _STUCK_CHECK_INTERVAL
         
-        # Brief pause for position to update (key already released on should_stop)
+        # Release direction key for all exit paths (stuck break, loop exhaustion).
+        # should_stop already released; _release_direction is a safe no-op then.
+        # Without this, stale _held_direction causes the next _micro_walk's probe
+        # to raw key_up without updating state, making _update_direction a no-op.
+        self._release_direction()
+        # Brief pause for position to update
         time.sleep(0.015)
         
         end_x = config.player_pos[0]
@@ -1579,6 +1584,10 @@ class Adjust(Command):
         post_rope_x_threshold = settings.adjust_tolerance * 2
 
         if abs(d_x) > post_rope_x_threshold and self._counter > 0 and d_y_after_rope < self._PLATFORM_Y_TOLERANCE:
+            # Brief settle after rope disconnect before first X walk.
+            # Game may still be processing rope animation; without this
+            # the first direction key often fails to register.
+            time.sleep(0.03)
             direction = 'left' if d_x < 0 else 'right'
             walk_result = self._micro_walk(direction, self.target[0])
             self._counter -= 1

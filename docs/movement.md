@@ -69,7 +69,9 @@ Priority 3: Y Adjustment   — Rope up or jump down to target Y
 | **Dead-band** | Skips correction walks when error < `_DEAD_BAND` (1.5× pixel quantum ≈ 0.0063), since sub-pixel errors cannot be corrected |
 | **Oscillation detection** | Requires 2+ consecutive direction reversals before aborting (allows 1 correction walk) |
 | **Immediate key release** | Direction key released on velocity-predicted stop, not at loop end |
+| **Clean exit key release** | Direction key released on all `_micro_walk` exit paths (stuck, timeout, normal) to prevent stale `_held_direction` state |
 | **Post-walk momentum settle** | `_wait_for_x_stable()` in `finally` block waits for deceleration to complete |
+| **Post-rope input settle** | 30ms delay before first X walk after rope disconnect, improving key registration reliability |
 | **Reversal reset after rope** | Direction tracking resets after vertical movement to avoid false oscillation |
 
 **Velocity predictor parameters** (class-level, override per command book for different walk speeds):
@@ -97,8 +99,8 @@ Priority 3: Y Adjustment   — Rope up or jump down to target Y
   constant with a value that tracks real system performance.
 - **Adaptive polling**: Poll interval shifts from 5ms (far) to 3ms (near target < 0.02)
   for finer control during the critical stopping phase.
-- **Faster stuck detection**: Checks every 25 polls (~100-125ms) instead of 50 (~250ms),
-  with 2 retap attempts instead of 1.
+- **Faster stuck detection**: Checks every 15 polls (~75ms) instead of 25 (~125ms),
+  with 2 retap attempts. Initial grace period of 35 polls (~175ms) before first check.
 
 **Per-class tuning**: Override `_DECEL_TIME` in command book `Adjust` subclasses for classes
 with different walk speeds. Faster classes coast further after key release and need a larger
@@ -154,7 +156,7 @@ After `_do_vertical_move()`, if position error more than doubled and exceeds 0.1
 The step function trusts the caller's distance check — no internal vertical tolerance gate. Move already validates `abs(d_y) > move_tolerance / √2` before calling `step('down')`. A redundant stricter check in step would create a dead zone where Move requests movement but step does nothing.
 
 - **Down**: Single `press(jump_key, 1)` — one platform drop per step. Previous 3-press pattern could fall through 2–3 platforms.
-- **Up**: Returns immediately for flash jump classes. `custom_vertical_up` (Upper Charge, Shadow Leap) handles ascent when configured.
+- **Up**: Returns immediately for flash jump classes. `custom_vertical_up` (e.g., Shadow Leap) handles ascent when configured; most classes delegate vertical positioning to `Adjust._move_up()` via rope.
 
 ### Flash Jump Braking
 
