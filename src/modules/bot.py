@@ -179,15 +179,11 @@ class Bot(Configurable):
         # Use proper interact timing - too short fails to register on edges
         # Human-like variance prevents detection
         interact_down = uniform(0.08, 0.12)
-        press(self.config['Interact'], 2, down_time=interact_down)
-        
+        press(self.config['Interact'], 1, down_time=interact_down)
+
         # Wait for rune activation animation to start
         # Generous delay so arrows render even on slower machines
         time.sleep(uniform(0.6, 0.85))
-
-        # Ensure no keys are held that could dismiss the rune UI
-        release_all_keys()
-
         post_interact_pos = config.player_pos
         if post_interact_pos and final_pos:
             y_drift = abs(post_interact_pos[1] - final_pos[1])
