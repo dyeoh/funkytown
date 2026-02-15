@@ -183,7 +183,7 @@ class Bot(Configurable):
         
         # Wait for rune activation animation to start
         # Generous delay so arrows render even on slower machines
-        time.sleep(uniform(0.35, 0.55))
+        time.sleep(uniform(0.6, 0.85))
         post_interact_pos = config.player_pos
         if post_interact_pos and final_pos:
             y_drift = abs(post_interact_pos[1] - final_pos[1])
