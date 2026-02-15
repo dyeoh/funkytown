@@ -113,31 +113,15 @@ If gradient tracing finds fewer than 4 arrows, falls back to contour analysis:
 
 ### Problem
 
-On slower machines the rune arrow UI takes longer to render after pressing interact. The bot was capturing screenshots before arrows appeared, causing the API solver to receive blank frames and return empty results. The early-abort threshold (2 empty results) meant the bot gave up before the arrows ever rendered.
+On slower machines the API rune solver was receiving blank frames (no arrows visible), returning empty results and aborting.
 
 ### Root Cause
 
-1. Post-interact delay too short (0.15–0.25 s) — arrows not yet on screen
-2. First-attempt wait too short (0.5 s)
-3. Only 3 retry attempts with an aggressive 2-empty abort
-4. Interact pressed twice — second press could dismiss the rune UI
+Interact was pressed twice (`press(..., 2)`). The second press dismissed the rune UI before arrows could be captured.
 
 ### Solution
 
-Increased delays, retries, and abort threshold in `bot.py _solve_rune()`:
-
-| Parameter | Before | After |
-|-----------|--------|-------|
-| Interact presses | 2 | 1 |
-| Post-interact delay | 0.15–0.25 s | 0.6–0.85 s |
-| First-attempt wait | 0.5 s | 1.0 s |
-| Retry wait | 0.2 s | 0.4 s |
-| Max attempts | 3 | 6 |
-| Empty-result abort | 2 | 4 |
-
-Keys are released before interact via `release_all_keys()` to ensure a clean state.
-
-Total time budget before giving up: ~3.7 s (was ~0.9 s).
+Changed interact to a single press (`press(..., 1)`) in `bot.py _solve_rune()`. All timing values left at their original defaults — the double-press was the sole cause.
 
 ### References
 
