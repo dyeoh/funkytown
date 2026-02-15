@@ -133,6 +133,9 @@ class Capture:
     TARGET_FPS_ACTIVE = 60   # When bot is running
     TARGET_FPS_IDLE = 15     # When bot is paused
 
+    # Consecutive screenshot failures before switching to the next backend
+    MAX_SCREENSHOT_FAILURES = 3
+
     def __init__(self):
         """Initializes this Capture object's main thread."""
 
@@ -153,6 +156,7 @@ class Capture:
         # Performance tracking
         self._last_frame_time = 0
         self._frame_count = 0
+        self._screenshot_failures = 0
 
         self.ready = False
         self.calibrated = False
@@ -260,6 +264,52 @@ class Capture:
         self.camera = _mss.mss()
         _CAPTURE_BACKEND = 'mss'
         print('[Capture] Using mss (GDI BitBlt fallback)')
+
+    def _next_backend(self):
+        """Switch to the next capture backend after repeated screenshot failures.
+
+        Chain: bettercam → WGC → mss.  Returns True if a new backend was
+        activated, False if there is nothing left to fall back to.
+        """
+        global _CAPTURE_BACKEND
+
+        if _CAPTURE_BACKEND == 'bettercam':
+            # Release bettercam handle
+            try:
+                self.camera.release()
+            except Exception:
+                pass
+            # Try WGC
+            try:
+                import windows_capture as _wc
+                global WindowsCapture, Frame, InternalCaptureControl
+                WindowsCapture = _wc.WindowsCapture
+                Frame = _wc.Frame
+                InternalCaptureControl = _wc.InternalCaptureControl
+                camera = _WGCCamera()
+                camera.start()
+                self.camera = camera
+                _CAPTURE_BACKEND = 'wgc'
+                print('[Capture] bettercam failed — switched to windows-capture (WGC)')
+                return True
+            except Exception:
+                pass
+            # WGC unavailable, fall to mss
+            self._fallback_to_mss()
+            print('[Capture] bettercam failed — switched to mss (GDI BitBlt)')
+            return True
+
+        if _CAPTURE_BACKEND == 'wgc':
+            try:
+                self.camera.release()
+            except Exception:
+                pass
+            self._fallback_to_mss()
+            print('[Capture] WGC failed — switched to mss (GDI BitBlt)')
+            return True
+
+        # Already on mss, nowhere left to go
+        return False
 
     def _create_backend(self):
         """Create and validate capture backend with runtime fallback.
@@ -460,9 +510,17 @@ class Capture:
             # cv2 calls (COLOR_BGR2GRAY, COLOR_BGR2HSV, etc.) work correctly
             if len(frame.shape) == 3 and frame.shape[2] == 4:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+            self._screenshot_failures = 0
             return frame
-        except Exception:
-            print(f'\n[!] Error while taking screenshot, retrying in {delay} second'
-                  + ('s' if delay != 1 else ''))
+        except Exception as e:
+            self._screenshot_failures += 1
+            if self._screenshot_failures >= self.MAX_SCREENSHOT_FAILURES:
+                print(f'\n[!] {self._screenshot_failures} consecutive screenshot '
+                      f'failures on {_CAPTURE_BACKEND} ({e})')
+                if self._next_backend():
+                    self._screenshot_failures = 0
+                    return None
+            print(f'\n[!] Error while taking screenshot ({e}), '
+                  f'retrying in {delay} second' + ('s' if delay != 1 else ''))
             time.sleep(delay)
             return None
