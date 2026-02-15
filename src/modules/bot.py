@@ -182,8 +182,7 @@ class Bot(Configurable):
         press(self.config['Interact'], 1, down_time=interact_down)
 
         # Wait for rune activation animation to start
-        # Generous delay so arrows render even on slower machines
-        time.sleep(uniform(0.6, 0.85))
+        time.sleep(uniform(0.15, 0.25))
         post_interact_pos = config.player_pos
         if post_interact_pos and final_pos:
             y_drift = abs(post_interact_pos[1] - final_pos[1])
@@ -198,12 +197,12 @@ class Bot(Configurable):
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
-        for attempt in range(6):    # Try up to 6 times to solve the rune
-            # Wait for rune UI to fully render (longer on first attempt for slow machines)
+        for attempt in range(3):    # Try up to 3 times to solve the rune
+            # Wait a bit for rune UI to fully render (longer on first attempt)
             if attempt == 0:
-                adaptive_sleep(1.0, min_time=0.7, max_time=1.5)
+                adaptive_sleep(0.5, min_time=0.3, max_time=0.8)
             else:
-                adaptive_sleep(0.4, min_time=0.3, max_time=0.6)
+                adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
             
             # Note: We don't check Y drift during solving anymore.
             # If we got here, interact was successful and rune UI should be showing.
@@ -212,11 +211,11 @@ class Bot(Configurable):
             directions = solve_rune()
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
             
-            # Track empty results - if we get many empties, rune UI probably never appeared
+            # Track empty results - if we get 2 empties, rune UI probably never appeared
             if len(directions) == 0:
                 empty_count += 1
-                if empty_count >= 4:
-                    print('[Rune] ⚠ No rune UI detected after 4 attempts, aborting')
+                if empty_count >= 2:
+                    print('[Rune] ⚠ No rune UI detected after 2 attempts, aborting')
                     self.rune_active = False
                     return
                 print(f'[Rune] ⚠ Empty result (no arrows detected) - retrying...')
