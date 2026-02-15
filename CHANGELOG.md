@@ -1,8 +1,18 @@
+## 1.19.0 (2026-02-15)
+
 ## 1.18.16 (2026-02-15)
+
+### Feat
+
+- **disconnect**: handle disconnected dialog on login screen
 
 ### Fix
 
 - **input**: prevent cursor blocking and NoneType crash in PIN keyboard
+
+### Refactor
+
+- improve code quality across core modules and command books
 
 ## 1.18.15 (2026-02-13)
 
