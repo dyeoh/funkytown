@@ -182,7 +182,8 @@ class Bot(Configurable):
         press(self.config['Interact'], 2, down_time=interact_down)
         
         # Wait for rune activation animation to start
-        time.sleep(uniform(0.15, 0.25))
+        # Generous delay so arrows render even on slower machines
+        time.sleep(uniform(0.35, 0.55))
         post_interact_pos = config.player_pos
         if post_interact_pos and final_pos:
             y_drift = abs(post_interact_pos[1] - final_pos[1])
@@ -197,12 +198,12 @@ class Bot(Configurable):
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
-        for attempt in range(3):    # Try up to 3 times to solve the rune
-            # Wait a bit for rune UI to fully render (longer on first attempt)
+        for attempt in range(4):    # Try up to 4 times to solve the rune
+            # Wait for rune UI to fully render (longer on first attempt for slow machines)
             if attempt == 0:
-                adaptive_sleep(0.5, min_time=0.3, max_time=0.8)
+                adaptive_sleep(0.8, min_time=0.5, max_time=1.2)
             else:
-                adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
+                adaptive_sleep(0.35, min_time=0.25, max_time=0.5)
             
             # Note: We don't check Y drift during solving anymore.
             # If we got here, interact was successful and rune UI should be showing.
