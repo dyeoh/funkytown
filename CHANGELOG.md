@@ -1,4 +1,14 @@
+## 1.19.1 (2026-02-15)
+
+### Fix
+
+- **detection**: guard against None window and template-size mismatch in matchTemplate
+
 ## 1.19.0 (2026-02-15)
+
+### Perf
+
+- **movement**: improve micro-walk accuracy with adaptive margins and self-calibrating deceleration
 
 ## 1.18.16 (2026-02-15)
 
