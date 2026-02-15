@@ -360,40 +360,36 @@ class Notifier(Configurable):
     def _handle_possible_disconnect(self):
         """
         Handle case where we're NOT in game after black screen.
-        Check for login screen or 'unable to connect' which indicates server disconnect.
+
+        Checks for disconnected dialog first (dismiss with ESC), then
+        checks for the login screen. Both detect_disconnected_dialog()
+        and is_active() move the cursor to a safe position internally
+        before template detection.
         """
+        from src.login.login_screen import login_screen
+
         print("[BlackScreen] Not in game — checking for server disconnect...")
         time.sleep(1)
 
-        # Check for login screen (indicates server kicked us out)
-        if self._detect_login_screen():
-            print("[BlackScreen] Login screen detected — server disconnected!")
-            config.state_manager.set_state(BotState.LOGIN)
-            self._alert('siren', message='Server disconnected — at login screen')
-            return
+        for attempt in range(2):
+            if attempt > 0:
+                time.sleep(2)
 
-        # Retry after a short delay (login screen may still be loading)
-        time.sleep(2)
-        if self._detect_login_screen():
-            print("[BlackScreen] Login screen detected on retry — server disconnected!")
-            config.state_manager.set_state(BotState.LOGIN)
-            self._alert('siren', message='Server disconnected — at login screen')
-            return
+            # Dismiss disconnected dialog first (must clear before login screen is usable)
+            if login_screen.detect_disconnected_dialog():
+                login_screen.dismiss_disconnected_dialog()
+
+            # Check for login screen (indicates server kicked us out)
+            if login_screen.is_active(use_cache=False):
+                suffix = " on retry" if attempt > 0 else ""
+                print(f"[BlackScreen] Login screen detected{suffix} — server disconnected!")
+                config.state_manager.set_state(BotState.LOGIN)
+                self._alert('siren', message='Server disconnected — at login screen')
+                return
 
         # Neither in-game nor at login — unknown state
         print("[BlackScreen] Unknown state after black screen — alerting")
         self._alert('siren')
-
-    def _detect_login_screen(self):
-        """Check if the login screen is visible (server disconnect indicator)."""
-        try:
-            from src.login.login_screen import login_screen, LOGIN_BUTTON
-            if LOGIN_BUTTON is None:
-                return False
-            matches = utils.multi_match(config.capture.frame, LOGIN_BUTTON, threshold=0.8)
-            return len(matches) > 0
-        except Exception:
-            return False
 
     # ==================================================================
     #  Scheduled tasks

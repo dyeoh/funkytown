@@ -55,6 +55,9 @@ def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.n
 # Login button (screen detection anchor + input field positioning)
 LOGIN_BUTTON = _load_login_template('login_button.png')
 
+# Disconnected dialog (appears on login screen after server disconnect)
+DISCONNECTED_DIALOG = _load_login_template('disconnected_dialog.png')
+
 # Wrong password dialog
 WRONG_PASSWORD_DIALOG = _load_login_template('wrong_password_dialog.png')
 
@@ -231,6 +234,29 @@ class LoginScreen(ScreenInterface):
     def click_login(self) -> bool:
         """Click the login button."""
         return self._click_login()
+
+    # ------------------------------------------------------------------
+    # Disconnected Dialog
+    # ------------------------------------------------------------------
+
+    def detect_disconnected_dialog(self) -> bool:
+        """Detect if the disconnected dialog is visible on the login screen."""
+        if DISCONNECTED_DIALOG is None:
+            return False
+        result = self.detect_template(DISCONNECTED_DIALOG, threshold=_TH_POPUP)
+        return result.found
+
+    def dismiss_disconnected_dialog(self) -> bool:
+        """
+        Dismiss the disconnected dialog by pressing ESC.
+
+        Returns:
+            True if dismissed.
+        """
+        print(f"[{self.name}] Disconnected dialog detected, dismissing...")
+        operational_press('esc', 1, down_time=0.3)
+        adaptive_sleep(1.0)
+        return True
 
     # ------------------------------------------------------------------
     # Wrong Password Dialog

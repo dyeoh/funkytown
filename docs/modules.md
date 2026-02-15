@@ -188,6 +188,13 @@ Non-priority handler calls (scheduled tasks, UI cleanup, player detection, rune 
 - Previous state tracking via `BotStateManager.should_check_black_screen()`
 - Persistent black screen triggers re-login flow
 
+When the black screen ends and the game is no longer in-game (no world map icon), `_handle_possible_disconnect()` runs:
+1. Cursor safety is handled internally by the `LoginScreen` detection methods (via `ScreenInterface.detect_template` and `is_active`)
+2. Checks for the **disconnected dialog** first — if present, dismisses it with ESC before proceeding
+3. Checks for the **login screen** (via `login_screen.is_active()`) — if found, sets state to `LOGIN` and alerts
+4. Retries both checks after a short delay if neither is detected on the first pass
+5. If neither login screen nor in-game state is found, alerts for unknown state
+
 ### Character Swap Scheduling
 
 Notifier coordinates character swap scheduling via `src/game/scheduler.py` and `src/game/character_swap.py`, enabling automated rotation between characters.
