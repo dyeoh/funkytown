@@ -1,3 +1,9 @@
+## 1.18.16 (2026-02-15)
+
+### Fix
+
+- **input**: prevent cursor blocking and NoneType crash in PIN keyboard
+
 ## 1.18.15 (2026-02-13)
 
 ### Refactor
