@@ -166,51 +166,30 @@ class DarkFlare(Command):
             self.cd = now
 
 
-class FumaShuriken(Command):
+class FumaShuriken(CooldownSkill):
     """Uses 'Fuma Shuriken' (25s cooldown)."""
+    SKILL_KEY = Key.FUMA
+    COOLDOWN = 25
+    SKILL_DOWN_TIME = 0.2
     ACTION_TYPE = ActionType.SKILL
     POST_DELAY = 0.30
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
 
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 25:
-            press(Key.FUMA, 2, down_time=t.key_hold(0.2))
-            self.cd = now
-
-
-class FourSeasons(Command):
+class FourSeasons(CooldownSkill):
     """Uses 'Four Seasons' (14s cooldown)."""
+    SKILL_KEY = Key.FOUR_SEASONS
+    COOLDOWN = 14
+    SKILL_DOWN_TIME = 0.2
     ACTION_TYPE = ActionType.SKILL
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
 
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 14:
-            press(Key.FOUR_SEASONS, 2, down_time=t.key_hold(0.2))
-            self.cd = now
-
-
-class DarkLordScroll(Command):
+class DarkLordScroll(CooldownSkill):
     """Uses 'Dark Lord Scroll' (90s cooldown)."""
+    SKILL_KEY = Key.DARK_LORD_SCROLL
+    COOLDOWN = 90
+    SKILL_DOWN_TIME = 0.2
     ACTION_TYPE = ActionType.SKILL
     POST_DELAY = 0.30
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 90:
-            press(Key.DARK_LORD_SCROLL, 2, down_time=t.key_hold(0.2))
-            self.cd = now
 
 
 class JumpShowdown(JumpAttack):

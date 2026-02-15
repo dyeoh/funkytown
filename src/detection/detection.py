@@ -7,47 +7,62 @@ from src.common import utils
 from src.common.bot_state import BotState
 
 
+#############################
+#       Constants           #
+#############################
+# HSV range for filtering rune arrow colors (orange through green)
+_ARROW_HSV_LOWER = (1, 100, 100)
+_ARROW_HSV_UPPER = (75, 255, 255)
+
+# Canny edge detection thresholds
+_CANNY_LOW = 200
+_CANNY_HIGH = 300
+
+# Crop region for isolating rune area from full frame
+_RUNE_CROP_TOP = 120            # Pixels from top to skip HUD
+_RUNE_CROP_BOTTOM_FRAC = 0.5   # Use top half of frame
+_RUNE_CROP_LEFT_FRAC = 0.25    # Skip left quarter
+_RUNE_CROP_RIGHT_FRAC = 0.75   # Skip right quarter
+
+# Padding dimensions for rune box preprocessing (model input size)
+_RUNE_PAD_HEIGHT = 384
+_RUNE_PAD_WIDTH = 455
+
+_MODEL_DIR = 'assets/models/rune_model_rnn_filtered_cannied/saved_model'
+
+
 #########################
 #       Functions       #
 #########################
 def load_model():
     """
-    Loads the saved model's weights into an Tensorflow model.
-    :return:    The Tensorflow model object.
+    Loads the saved model's weights into a TensorFlow model.
+    :return:    The TensorFlow model object.
     """
-
-    model_dir = f'assets/models/rune_model_rnn_filtered_cannied/saved_model'
-    return tf.saved_model.load(model_dir)
+    return tf.saved_model.load(_MODEL_DIR)
 
 
 def canny(image):
     """
-    Performs Canny edge detection on IMAGE.
+    Performs Canny edge detection on IMAGE and converts to BGR for model input.
     :param image:   The input image as a Numpy array.
-    :return:        The edges in IMAGE.
+    :return:        The edges in IMAGE as a 3-channel BGR array.
     """
-
-    image = cv2.Canny(image, 200, 300)
+    image = cv2.Canny(image, _CANNY_LOW, _CANNY_HIGH)
     colored = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     return colored
 
 
 def filter_color(image):
     """
-    Filters out all colors not between orange and green on the HSV scale, which
-    eliminates some noise around the arrows.
+    Filters out all colors outside the rune arrow HSV range,
+    eliminating noise around the arrows.
     :param image:   The input image.
     :return:        The color-filtered image.
     """
-
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, (1, 100, 100), (75, 255, 255))
-
-    # Mask the image
-    color_mask = mask > 0
-    arrows = np.zeros_like(image, np.uint8)
-    arrows[color_mask] = image[color_mask]
-    return arrows
+    mask = cv2.inRange(hsv, _ARROW_HSV_LOWER, _ARROW_HSV_UPPER)
+    return cv2.bitwise_and(image, image, mask=mask)
 
 
 def run_inference_for_single_image(model, image):
@@ -121,9 +136,12 @@ def merge_detection(model, image):
     converter = {'up': 'right', 'down': 'left'}         # For the 'rotated inferences'
     classes = []
     
-    # Preprocessing
+    # Preprocessing: crop to rune region, filter colors, detect edges
     height, width, channels = image.shape
-    cropped = image[120:height//2, width//4:3*width//4]
+    cropped = image[
+        _RUNE_CROP_TOP:int(height * _RUNE_CROP_BOTTOM_FRAC),
+        int(width * _RUNE_CROP_LEFT_FRAC):int(width * _RUNE_CROP_RIGHT_FRAC)
+    ]
     filtered = filter_color(cropped)
     cannied = canny(filtered)
 
@@ -143,10 +161,9 @@ def merge_detection(model, image):
 
         # Pad the rune box with black borders, effectively eliminating the noise around it
         height, width, channels = rune_box.shape
-        pad_height, pad_width = 384, 455
-        preprocessed = np.full((pad_height, pad_width, channels), (0, 0, 0), dtype=np.uint8)
-        x_offset = (pad_width - width) // 2
-        y_offset = (pad_height - height) // 2
+        preprocessed = np.full((_RUNE_PAD_HEIGHT, _RUNE_PAD_WIDTH, channels), (0, 0, 0), dtype=np.uint8)
+        x_offset = (_RUNE_PAD_WIDTH - width) // 2
+        y_offset = (_RUNE_PAD_HEIGHT - height) // 2
 
         if x_offset > 0 and y_offset > 0:
             preprocessed[y_offset:y_offset+height, x_offset:x_offset+width] = rune_box

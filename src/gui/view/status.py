@@ -102,6 +102,9 @@ class Status(LabelFrame):
         # ----- Preset Buttons -----
         self._create_preset_buttons()
 
+        # Subscribe to bot state changes
+        config.state_manager.add_listener(self.set_bot_state)
+
     def _create_preset_buttons(self):
         """Create numbered preset buttons for quick configuration loading."""
         self.button_frame = Frame(self)

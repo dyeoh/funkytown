@@ -36,7 +36,6 @@ class Key:
     # Buffs
     BLESSING = 'page up'
     BAHAMUT = 'page down'
-    MAPLE_WARRIOR = '7'
     INFINITY = 'shift'
     INFINITY_TWO = 'delete'
     SPEED_INFUSION = '4'
@@ -208,19 +207,10 @@ class UpJump(BaseUpJump):
     pass
 
 
-class Fountain(Command):
+class Fountain(CooldownSkill):
     """Uses 'Holy Fountain' (50s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 50:
-            press(Key.FOUNTAIN, 2, down_time=t.skill_delay())
-            self.cd = now
+    SKILL_KEY = Key.FOUNTAIN
+    COOLDOWN = 50
 
 
 class ErdaShower(CooldownSkill):
@@ -237,19 +227,11 @@ class SolJanus(CooldownSkill):
     SKILL_DOWN_TIME = 0.2
 
 
-class Arachnid(Command):
+class Arachnid(CooldownSkill):
     """Uses 'True Arachnid Reflection' (180s cooldown)."""
+    SKILL_KEY = Key.ARACHNID
+    COOLDOWN = 180
     ACTION_TYPE = ActionType.BUFF
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 180:
-            press(Key.ARACHNID, 2, down_time=t.skill_delay())
-            self.cd = now
 
 
 class PressUp(BasePressUp):
