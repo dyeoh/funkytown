@@ -1,3 +1,9 @@
+## 1.20.3 (2026-02-15)
+
+### Fix
+
+- **rune**: press interact once and remove redundant release_all_keys
+
 ## 1.20.2 (2026-02-15)
 
 ### Fix
