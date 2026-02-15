@@ -1,3 +1,9 @@
+## 1.20.0 (2026-02-15)
+
+### Feat
+
+- **capture**: auto-fallback to next backend on repeated screenshot failures
+
 ## 1.19.1 (2026-02-15)
 
 ### Fix
