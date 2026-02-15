@@ -145,19 +145,10 @@ class UpJump(BaseUpJump):
     """Performs an upward jump."""
     pass
 
-class Fountain(Command):
-    """Uses 'Thunder Spear' once in turret mode"""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 50:
-            press(Key.FOUNTAIN, 2, down_time=t.skill_delay()) 
-            self.cd = now  
+class Fountain(CooldownSkill):
+    """Uses 'Fountain' (50s cooldown)."""
+    SKILL_KEY = Key.FOUNTAIN
+    COOLDOWN = 50
 
 class ErdaShower(CooldownSkill):
     """Uses 'Erda Shower' (60s cooldown)."""
@@ -170,19 +161,11 @@ class SolJanus(CooldownSkill):
     COOLDOWN = 60
 
 
-class Arachnid(Command):
-    """Uses 'True Arachnid Reflection' once."""
+class Arachnid(CooldownSkill):
+    """Uses 'True Arachnid Reflection' (180s cooldown)."""
+    SKILL_KEY = Key.ARACHNID
+    COOLDOWN = 180
     ACTION_TYPE = ActionType.BUFF
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 180:
-            press(Key.ARACHNID, 2, down_time=t.skill_delay())
-            self.cd = now
 
 class PressUp(BasePressUp):
     """Presses the up key briefly."""

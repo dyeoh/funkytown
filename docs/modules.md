@@ -53,6 +53,28 @@ config.enabled = False                # Bot running flag
 config.layout = Layout()             # Platform graph
 ```
 
+### State Change Notifications (Observer Pattern)
+
+`BotStateManager` uses the observer pattern to decouple state changes from
+specific modules. Any module can subscribe to state change notifications
+without creating import dependencies:
+
+```python
+# Subscribe (e.g., in GUI init):
+config.state_manager.add_listener(self.on_state_changed)
+
+# Unsubscribe when no longer needed:
+config.state_manager.remove_listener(self.on_state_changed)
+
+# Callback signature:
+def on_state_changed(new_state: BotState):
+    ...
+```
+
+The GUI status panel subscribes during `Status.__init__()` to update the
+displayed bot state. Other modules can subscribe without modifying
+`bot_state.py`.
+
 ## Bot Module
 
 `src/modules/bot.py` — The main execution engine:

@@ -65,21 +65,23 @@ def validate_horizontal_arrows(key):
 #########################
 #       Settings        #
 #########################
-# A dictionary that maps each setting to its validator function
-SETTING_VALIDATORS = {
-    'move_tolerance': float,
-    'adjust_tolerance': float,
-    'buff_cooldown': validate_nonnegative_int
+# Single source of truth: setting name -> (validator, default_value)
+# To add a new setting, add one entry here — reset() and SETTING_VALIDATORS
+# are derived automatically.
+SETTINGS = {
+    'move_tolerance':   (float, 0.07),
+    'adjust_tolerance': (float, 0.005),
+    'buff_cooldown':    (validate_nonnegative_int, 180),
 }
+
+# Validator-only dict for backward compatibility (used by Setting component)
+SETTING_VALIDATORS = {name: validator for name, (validator, _) in SETTINGS.items()}
 
 
 def reset():
     """Resets all settings to their default values."""
-
-    global move_tolerance, adjust_tolerance, buff_cooldown
-    move_tolerance =  0.07
-    adjust_tolerance = 0.005
-    buff_cooldown = 180
+    for name, (_, default) in SETTINGS.items():
+        globals()[name] = default
 
 
 reset()

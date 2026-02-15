@@ -162,33 +162,18 @@ class FlashJump(BaseFlashJump):
     FJ_KEY = Key.FLASH_JUMP
 
 
-class Arachnid(Command):
+class Arachnid(CooldownSkill):
+    """Uses 'True Arachnid Reflection' (250s cooldown)."""
+    SKILL_KEY = Key.ARACHNID
+    COOLDOWN = 250
     ACTION_TYPE = ActionType.BUFF
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
 
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 250:
-            press(Key.ARACHNID, 2, down_time=t.skill_delay())
-            self.cd = now
-
-class CrestOfSolar(Command):
+class CrestOfSolar(CooldownSkill):
+    """Uses 'Crest of Solar' (250s cooldown)."""
+    SKILL_KEY = Key.CREST_OF_SOLAR
+    COOLDOWN = 250
     ACTION_TYPE = ActionType.BUFF
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd \
-            > 250:
-            press(Key.CREST_OF_SOLAR, 2, down_time=t.skill_delay())
-            self.cd = now
 
 class JumpHookBomber(JumpAttack):
     """Performs a flash jump followed by Hook Bomber attack."""

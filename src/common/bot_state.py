@@ -54,36 +54,58 @@ LOGIN_STATES = frozenset({
 
 
 class BotStateManager:
-    """Centralizes bot state management and provides semantic checks."""
-    
+    """Centralizes bot state management and provides semantic checks.
+
+    Uses the observer pattern to notify listeners of state changes,
+    avoiding circular imports and tight coupling to specific modules.
+
+    Usage::
+
+        # Subscribe to state changes (e.g., in GUI init):
+        config.state_manager.add_listener(self.on_state_changed)
+
+        # Unsubscribe when no longer needed:
+        config.state_manager.remove_listener(self.on_state_changed)
+    """
+
     BLACK_SCREEN_GRACE_PERIOD = 3  # Seconds to wait after certain states before checking black screen
-    
+
     def __init__(self):
         self._state = BotState.IDLE
         self._previous_state = BotState.IDLE
         self._state_change_time = 0
-    
+        self._listeners = []
+
     @property
     def state(self):
         """Get current bot state."""
         return self._state
-    
+
+    def add_listener(self, callback):
+        """Register a callback to be notified on state changes.
+
+        Callback signature: callback(new_state: BotState)
+        """
+        self._listeners.append(callback)
+
+    def remove_listener(self, callback):
+        """Unregister a previously registered callback."""
+        try:
+            self._listeners.remove(callback)
+        except ValueError:
+            pass
+
     def set_state(self, new_state: BotState):
-        """Set bot state and notify GUI."""
+        """Set bot state and notify all registered listeners."""
         if self._state != new_state:
             old_state = self._state
             self._previous_state = old_state
             self._state = new_state
             self._state_change_time = time.time()
-            
-            # Late import to avoid circular dependency
-            from src.common import config
-            
-            # Update GUI if it exists
-            if config.gui is not None and hasattr(config.gui, 'view') and hasattr(config.gui.view, 'status'):
-                config.gui.view.status.set_bot_state(new_state)
-            
-            # Add logging
+
+            for listener in self._listeners:
+                listener(new_state)
+
             print(f"Bot state changed: {old_state.value} -> {new_state.value}")
     
     def can_run_routine(self) -> bool:

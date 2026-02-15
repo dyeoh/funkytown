@@ -143,12 +143,29 @@ def key_up(key):
        
 
 
+# Jitter parameters for humanized key timing
+_ROUTINE_JITTER_BASE = 0.85
+_ROUTINE_JITTER_RANGE = 0.3
+_OPERATIONAL_JITTER_BASE = 0.8
+_OPERATIONAL_JITTER_RANGE = 0.4
+_OPERATIONAL_TIMING_MULTIPLIER = 1.2
+
+
+def _press_core(key, n, down_time, up_time, jitter_base, jitter_range):
+    """Core press loop shared by press() and operational_press()."""
+    for _ in range(n):
+        key_down(key)
+        time.sleep(down_time * (jitter_base + jitter_range * random()))
+        key_up(key)
+        time.sleep(up_time * (jitter_base + jitter_range * random()))
+
+
 @utils.run_if_enabled
 def press(key, n, down_time=None, up_time=None):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
     Uses adaptive timing if down_time/up_time not specified.
-    
+
     :param key:         The keyboard input to press.
     :param n:           Number of times to press KEY.
     :param down_time:   Duration of down-press (in seconds). Uses adaptive timing if None.
@@ -157,15 +174,11 @@ def press(key, n, down_time=None, up_time=None):
     """
     is_direction = key.lower() in directions if isinstance(key, str) else False
     adaptive_down, adaptive_up = timing.get_key_timing(is_direction)
-    
+
     actual_down = down_time if down_time is not None else adaptive_down
     actual_up = up_time if up_time is not None else adaptive_up
-    
-    for _ in range(n):
-        key_down(key)
-        time.sleep(actual_down * (0.85 + 0.3 * random()))
-        key_up(key)
-        time.sleep(actual_up * (0.85 + 0.3 * random()))
+
+    _press_core(key, n, actual_down, actual_up, _ROUTINE_JITTER_BASE, _ROUTINE_JITTER_RANGE)
 
 
 @utils.run_if_enabled
@@ -198,12 +211,14 @@ def select_all():
     The interception driver does not accept combo strings like 'ctrl+a'.
     """
     key_down('ctrl')
-    time.sleep(0.03)
-    key_down('a')
-    time.sleep(0.05)
-    key_up('a')
-    time.sleep(0.03)
-    key_up('ctrl')
+    try:
+        time.sleep(0.03)
+        key_down('a')
+        time.sleep(0.05)
+        key_up('a')
+        time.sleep(0.03)
+    finally:
+        key_up('ctrl')
     time.sleep(0.05)
 
 
@@ -211,7 +226,7 @@ def operational_press(key, n=1, down_time=None, up_time=None):
     """
     Presses KEY N times, holding it for DOWN_TIME seconds, and releasing for UP_TIME seconds.
     Only works when Auto Maple is disabled. Uses adaptive timing if times not specified.
-    
+
     :param key:         The keyboard input to press.
     :param n:           Number of times to press KEY.
     :param down_time:   Duration of down-press (in seconds). Uses adaptive timing if None.
@@ -220,16 +235,12 @@ def operational_press(key, n=1, down_time=None, up_time=None):
     """
     is_direction = key.lower() in directions if isinstance(key, str) else False
     adaptive_down, adaptive_up = timing.get_key_timing(is_direction)
-    
+
     # Use slightly longer defaults for operational (non-routine) presses
-    actual_down = down_time if down_time is not None else (adaptive_down * 1.2)
-    actual_up = up_time if up_time is not None else (adaptive_up * 1.2)
-    
-    for _ in range(n):
-        key_down(key)
-        time.sleep(actual_down * (0.8 + 0.4 * random()))
-        key_up(key)
-        time.sleep(actual_up * (0.8 + 0.4 * random()))
+    actual_down = down_time if down_time is not None else (adaptive_down * _OPERATIONAL_TIMING_MULTIPLIER)
+    actual_up = up_time if up_time is not None else (adaptive_up * _OPERATIONAL_TIMING_MULTIPLIER)
+
+    _press_core(key, n, actual_down, actual_up, _OPERATIONAL_JITTER_BASE, _OPERATIONAL_JITTER_RANGE)
 
 
 def operational_click(position, button='left', pre_delay=None, post_delay=None, clicks=1):
@@ -406,5 +417,5 @@ def release_all_keys():
         try:
             key_up(key)
             print(f"Released key: {key}")
-        except:
-            pass
+        except (ValueError, OSError) as e:
+            print(f"Failed to release key '{key}': {e}")
