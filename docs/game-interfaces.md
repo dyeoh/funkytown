@@ -101,9 +101,12 @@ LOGIN ──► LOGIN_CHANNEL_SELECT ──► LOGIN_CHARACTER_SELECT ──► 
 
 ### PIN Entry
 
-`GamePin` (`src/game/game_pin.py`) handles the randomized PIN pad:
-- Detects each digit button position via template matching
-- Clicks digits in sequence using verified clicks
+`GamePin` (`src/game/game_pin.py`) delegates key entry to the shared `PinKeyboard` (`src/common/pin_keyboard.py`):
+- Detects each key position via template matching against `assets/pin/` templates
+- Clicks keys in sequence with pixel-diff verification on the input field ROI
+- **Same-key caching**: Consecutive identical characters (case-insensitive) reuse the cached click position, skipping template matching
+- **Cursor safety**: Cursor is moved away after every click (success or failure) so it doesn't obstruct subsequent template matches
+- **Case toggle preservation**: Toggling CASE preserves the cached position since key locations don't change
 - Shared between login flow (character select) and in-game (storage, trade)
 
 ## How It Works

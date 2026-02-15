@@ -25,7 +25,6 @@ Usage:
     pin_keyboard.enter_pin(pin_string, header_pos)
 """
 
-import os
 import time
 from typing import Dict, List, Optional, Tuple
 
@@ -38,22 +37,9 @@ from src.common.vkeys import operational_click
 from src.common.ui_interfaces import CursorSafety
 
 
-# ---------------------------------------------------------------------------
-# Asset directory
-# ---------------------------------------------------------------------------
-_PIN_ASSETS_DIR = os.path.join(
-    os.path.dirname(__file__), '..', '..', 'assets', 'pin'
-)
-
-
 def _load_pin_template(filename: str, quiet: bool = False) -> Optional[np.ndarray]:
     """Load a template image from ``assets/pin/``."""
-    import cv2
-    path = os.path.join(_PIN_ASSETS_DIR, filename)
-    template = cv2.imread(path, 0)  # grayscale
-    if template is None and not quiet:
-        print(f"[!] Warning: Failed to load pin template: {filename}")
-    return template
+    return load_template(f'pin/{filename}', quiet=quiet)
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +203,10 @@ class PinKeyboard:
                 print(f"[PinKeyboard] Failed to toggle CASE for '{letter}'")
                 return False
 
-        if letter == self._last_char and self._last_click_pos is not None:
+        # Case-insensitive: same physical key regardless of case
+        if (self._last_char is not None
+                and letter.lower() == self._last_char.lower()
+                and self._last_click_pos is not None):
             return self._click_cached(letter)
 
         if need_upper:
@@ -252,8 +241,10 @@ class PinKeyboard:
                     self._click_at(pos)
                     adaptive_sleep(_POST_CLICK_DELAY)
                     self._is_uppercase = not self._is_uppercase
-                    self._last_char = None
-                    self._last_click_pos = None
+                    # Preserve cached click position — key positions
+                    # don't change when toggling case
+                    CursorSafety.move_cursor_safe()
+                    adaptive_sleep(0.1)
                     return True
 
             print(f"[PinKeyboard] CASE button not found "
@@ -275,6 +266,7 @@ class PinKeyboard:
             if pos is None:
                 print(f"[PinKeyboard] Key '{char}' not found "
                       f"(attempt {attempt + 1})")
+                CursorSafety.move_cursor_safe()
                 adaptive_sleep(0.3)
                 continue
 
@@ -290,6 +282,8 @@ class PinKeyboard:
 
             print(f"[PinKeyboard] Key '{char}' click didn't register "
                   f"(attempt {attempt + 1})")
+            # Move cursor away so next template match isn't obstructed
+            CursorSafety.move_cursor_safe()
             adaptive_sleep(0.2)
 
         return False
@@ -303,16 +297,21 @@ class PinKeyboard:
             adaptive_sleep(_POST_CLICK_DELAY)
 
             if self._verify_input_changed(before_roi):
+                self._last_char = char
                 CursorSafety.move_cursor_safe()
                 adaptive_sleep(0.1)
                 return True
 
             print(f"[PinKeyboard] Cached click for '{char}' failed "
                   f"(attempt {attempt + 1})")
-            if attempt == 0:
-                self._last_click_pos = None
-                self._last_char = None
             adaptive_sleep(0.2)
+
+        # All cached attempts failed — clear cache and move cursor
+        # away so template matching can find keys unobstructed
+        self._last_click_pos = None
+        self._last_char = None
+        CursorSafety.move_cursor_safe()
+        adaptive_sleep(0.1)
 
         # Fall back to full template matching
         if char.isdigit():
@@ -329,8 +328,8 @@ class PinKeyboard:
 
     def _find_key(self, template: np.ndarray) -> Optional[Tuple[int, int]]:
         """Find a key template in the current frame, return screen coords."""
-        start = time.time()
-        while time.time() - start < _KEY_FIND_TIMEOUT:
+        start = time.perf_counter()
+        while time.perf_counter() - start < _KEY_FIND_TIMEOUT:
             frame = config.capture.frame
             if frame is None:
                 adaptive_sleep(0.2)
