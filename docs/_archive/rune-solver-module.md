@@ -120,7 +120,7 @@ On slower machines the rune arrow UI takes longer to render after pressing inter
 1. Post-interact delay too short (0.15–0.25 s) — arrows not yet on screen
 2. First-attempt wait too short (0.5 s)
 3. Only 3 retry attempts with an aggressive 2-empty abort
-4. No `release_all_keys()` after interact — stale held keys could dismiss the rune UI
+4. Interact pressed twice — second press could dismiss the rune UI
 
 ### Solution
 
@@ -128,13 +128,14 @@ Increased delays, retries, and abort threshold in `bot.py _solve_rune()`:
 
 | Parameter | Before | After |
 |-----------|--------|-------|
+| Interact presses | 2 | 1 |
 | Post-interact delay | 0.15–0.25 s | 0.6–0.85 s |
 | First-attempt wait | 0.5 s | 1.0 s |
 | Retry wait | 0.2 s | 0.4 s |
 | Max attempts | 3 | 6 |
 | Empty-result abort | 2 | 4 |
 
-Added `release_all_keys()` after the post-interact delay to ensure no held keys interfere with the rune UI.
+Keys are released before interact via `release_all_keys()` to ensure a clean state.
 
 Total time budget before giving up: ~3.7 s (was ~0.9 s).
 
