@@ -472,7 +472,7 @@ class Notifier(Configurable):
         if END_CHAT_HASH is not None and utils.hash_match(bottom_half_gray, END_CHAT_HASH, max_distance=12):
             end_chat = utils.multi_match_roi(frame, END_CHAT_TEMPLATE, 'bottom_half',
                                              threshold=thresholds.END_CHAT, gray=gray)
-            if len(end_chat) > 0:
+            if len(end_chat) > 0 and config.capture.window is not None:
                 end_chat_pos = min(end_chat, key=lambda p: p[0])
                 target = (
                     round(end_chat_pos[0] + config.capture.window['left']),

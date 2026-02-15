@@ -365,6 +365,8 @@ class PinKeyboard:
             return None
 
         window = config.capture.window
+        if window is None:
+            return None
         dx, dy, w, h = _INPUT_ROI_OFFSET
 
         frame_x = self._header_pos[0] - window['left'] + dx

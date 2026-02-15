@@ -173,7 +173,10 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
         return []
     if gray is None:
         gray = get_gray_frame(frame)
-    
+
+    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
+        return []
+
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     locations = np.where(result >= threshold)
     
