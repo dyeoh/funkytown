@@ -836,7 +836,8 @@ class Adjust(Command):
     # classes with different walk speeds (e.g., faster classes need larger
     # _DECEL_TIME because they coast further after key release).
     _DECEL_TIME = 0.018         # Game deceleration coast after key release (seconds)
-    _STOP_MARGIN = 0.005        # Safety buffer before target (>= 1 pixel quantum)
+    _DECEL_CALIBRATION_ALPHA = 0.3  # EMA alpha for self-calibrating deceleration time
+    _MARGIN_VELOCITY_SCALE = 0.008  # Stop margin per unit velocity (dynamic, replaces fixed margin)
     _POSITION_LATENCY = 0.015   # Initial capture→position pipeline lag estimate (seconds)
 
     # EMA velocity estimation — replaces fixed-window linear regression.
@@ -1082,8 +1083,10 @@ class Adjust(Command):
         start_y = config.player_pos[1]
         distance = abs(target_x - start_x)
         
-        # Skip probes for long distances (speed) and short distances (micro-adjustments)
-        skip_probes = distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
+        # Skip probes for long distances (speed), short distances (micro-adjustments),
+        # and when no edges have been hit (probe overhead not justified)
+        skip_probes = (distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
+                       or self._edge_hit_count == 0)
         
         if skip_probes:
             walk_start_x = start_x
@@ -1173,6 +1176,8 @@ class Adjust(Command):
         poll_start_x = config.player_pos[0]
         retap_count = 0
         next_stuck_check = _STUCK_INITIAL_GRACE  # Grace period before first check
+        release_x = None                # Position at predictive stop (for decel calibration)
+        release_velocity = None         # Velocity at predictive stop (for decel calibration)
         
         for i in range(_MAX_WALK_POLLS):
             # Adaptive poll interval: faster near target for precision
@@ -1223,17 +1228,20 @@ class Adjust(Command):
             # Velocity-based predictive stop with adaptive latency compensation
             should_stop = False
             if fresh_sample_count >= self._MIN_VELOCITY_SAMPLES:
-                coast_time = self._DECEL_TIME + self._measured_latency
+                coast_time = self._calibrated_decel + self._measured_latency
                 predicted_stop = current_x + ema_velocity * coast_time
+                margin = max(self._PIXEL_QUANTUM, abs(ema_velocity) * self._MARGIN_VELOCITY_SCALE)
                 if direction == 'left':
-                    should_stop = predicted_stop <= target_x + self._STOP_MARGIN
+                    should_stop = predicted_stop <= target_x + margin
                 else:
-                    should_stop = predicted_stop >= target_x - self._STOP_MARGIN
+                    should_stop = predicted_stop >= target_x - margin
             else:
                 # Not enough fresh data yet — use simple position check
                 should_stop = (direction == 'left' and current_x <= target_x) or \
                               (direction == 'right' and current_x >= target_x)
             if should_stop:
+                release_x = current_x
+                release_velocity = ema_velocity
                 self._release_direction()
                 break
             
@@ -1262,10 +1270,19 @@ class Adjust(Command):
         # Without this, stale _held_direction causes the next _micro_walk's probe
         # to raw key_up without updating state, making _update_direction a no-op.
         self._release_direction()
-        # Brief pause for position to update
-        time.sleep(0.015)
+        # Adaptive pause scaled to measured pipeline latency
+        time.sleep(max(0.010, self._measured_latency * 1.2))
         
         end_x = config.player_pos[0]
+
+        # Self-calibrate deceleration from observed coast distance
+        if release_x is not None and abs(release_velocity) > 0.05:
+            actual_coast = abs(end_x - release_x)
+            observed_decel = actual_coast / abs(release_velocity) - self._measured_latency
+            if observed_decel > 0.002:
+                self._calibrated_decel = (self._DECEL_CALIBRATION_ALPHA * observed_decel
+                                          + (1 - self._DECEL_CALIBRATION_ALPHA) * self._calibrated_decel)
+
         actual_distance = abs(end_x - start_x)
         final_error = abs(end_x - target_x)
         self._log(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} (moved {actual_distance:.4f}, error {final_error:.4f})")
@@ -1321,6 +1338,7 @@ class Adjust(Command):
         self._error = utils.distance(config.player_pos, self.target)
         self._threshold = settings.adjust_tolerance / self._SQRT2
         self._measured_latency = self._POSITION_LATENCY  # Persists across micro-walks
+        self._calibrated_decel = self._DECEL_TIME  # Self-calibrates from observed coast distance
         self._edge_hits = 0
         self._y_settled = False
         self._y_recovery_attempts = 0

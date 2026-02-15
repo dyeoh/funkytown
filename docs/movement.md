@@ -114,8 +114,9 @@ class Adjust(Adjust):
 **Velocity predictor parameters** (class-level, override per command book for different walk speeds):
 | Parameter | Value | Purpose |
 |-----------|-------|--------|
-| `_DECEL_TIME` | 0.018s | Game deceleration coast after key release |
-| `_STOP_MARGIN` | 0.005 | Safety buffer before target (≥ 1 pixel quantum) |
+| `_DECEL_TIME` | 0.018s | Initial deceleration coast estimate (self-calibrates at runtime) |
+| `_DECEL_CALIBRATION_ALPHA` | 0.3 | EMA alpha for self-calibrating deceleration time |
+| `_MARGIN_VELOCITY_SCALE` | 0.008 | Stop margin per unit velocity (replaces fixed `_STOP_MARGIN`) |
 | `_POSITION_LATENCY` | 0.015s | Initial capture→position pipeline lag estimate (adapts at runtime) |
 | `_EMA_ALPHA` | 0.35 | Base EMA smoothing factor for velocity estimation |
 | `_EMA_EXPECTED_DT` | 0.005s | Expected poll interval for time-adaptive alpha normalization |
@@ -134,6 +135,16 @@ class Adjust(Adjust):
 - **Adaptive latency**: Actual capture pipeline lag is measured at runtime from the gap
   between position changes and EMA-smoothed. This replaces the fixed `_POSITION_LATENCY`
   constant with a value that tracks real system performance.
+- **Velocity-proportional stop margin**: Stop margin scales with current velocity
+  (`max(_PIXEL_QUANTUM, |velocity| × _MARGIN_VELOCITY_SCALE)`). At low velocities (fine-tuning),
+  margin shrinks to reduce undershoot. At high velocities, margin grows to account for
+  greater position uncertainty.
+- **Self-calibrating deceleration**: `_DECEL_TIME` is the initial estimate; actual coast
+  distance is measured after each predictive stop and used to EMA-update `_calibrated_decel`.
+  This eliminates the need for manual per-class deceleration tuning in most cases.
+- **Adaptive post-release settle**: The pause after key release scales with measured pipeline
+  latency (`max(10ms, latency × 1.2)`) instead of a fixed 15ms, avoiding stale reads on
+  high-latency systems and saving time on fast ones.
 - **Adaptive polling**: Poll interval shifts from 5ms (far) to 3ms (near target < 0.02)
   for finer control during the critical stopping phase.
 - **Faster stuck detection**: Checks every 15 polls (~75ms) instead of 25 (~125ms),
@@ -141,7 +152,8 @@ class Adjust(Adjust):
 
 **Per-class tuning**: Override `_DECEL_TIME` in command book `Adjust` subclasses for classes
 with different walk speeds. Faster classes coast further after key release and need a larger
-value; slower classes need less.
+initial value. The self-calibrating deceleration will converge from this initial estimate
+toward the actual coast time during execution.
 
 ### Rope Climbing (`rope_with_monitoring`)
 
