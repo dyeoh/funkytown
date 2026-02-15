@@ -8,7 +8,7 @@ The Capture module (`src/modules/capture.py`) provides screen capture with autom
 
 ### 3-Tier Backend Chain
 
-Backend selection happens at import time with automatic fallback. Additionally, backends undergo **runtime validation** at startup — if they import successfully but fail to capture frames (bettercam on Hyper-V, WGC DirectX errors), they fall through to the next backend automatically. All three paths converge on `_fallback_to_mss()` as the final safety net.
+Backend selection happens at import time with automatic fallback. Backends undergo **runtime validation** at startup — if they import successfully but fail to capture frames (bettercam on Hyper-V, WGC DirectX errors), they fall through to the next backend automatically. Additionally, if a backend starts failing **during operation** (3 consecutive screenshot failures), `_next_backend()` switches to the next backend in the chain without restarting. All paths converge on `_fallback_to_mss()` as the final safety net.
 
 | Priority | Backend | API | Best For | Limitation |
 |----------|---------|-----|----------|------------|
@@ -106,11 +106,21 @@ def _subpixel_refine(result, py, px):
 
 Windows system timer is set to 1ms resolution at startup (`timeBeginPeriod(1)` in `main.py`) so `time.sleep()` calls throughout the capture and movement systems are accurate to ~1ms instead of the default ~15ms.
 
+### Runtime Backend Failover
+
+If a backend fails repeatedly during operation (e.g. GPU driver reset, display disconnect), the system automatically switches to the next backend without requiring a restart:
+
+1. `screenshot()` tracks consecutive failures via `_screenshot_failures`
+2. After `MAX_SCREENSHOT_FAILURES` (3) consecutive failures, `_next_backend()` is called
+3. The old camera is released and the next backend in the chain is activated
+4. The failure counter resets and capture continues seamlessly
+
 ## Configuration
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Adaptive FPS | 60/15 | Active/idle frame rates |
+| MAX_SCREENSHOT_FAILURES | 3 | Consecutive failures before backend switch |
 | Monitor index | 1 | Primary monitor (WGC backend) |
 | DPI awareness | Enabled | `SetProcessDPIAware()` on startup |
 
