@@ -1,3 +1,10 @@
+## 1.20.2 (2026-02-15)
+
+### Fix
+
+- **rune**: release held keys after interact and increase solve retries
+- **rune**: increase post-interact delay for slower machines
+
 ## 1.20.1 (2026-02-15)
 
 ### Fix
