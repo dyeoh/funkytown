@@ -1,3 +1,9 @@
+## 1.20.4 (2026-02-15)
+
+### Fix
+
+- **rune**: revert timing changes — double interact was the root cause
+
 ## 1.20.3 (2026-02-15)
 
 ### Fix
