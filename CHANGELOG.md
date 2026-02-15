@@ -1,3 +1,9 @@
+## 1.20.1 (2026-02-15)
+
+### Fix
+
+- **rune**: increase wait times for arrow UI to render on slower machines
+
 ## 1.20.0 (2026-02-15)
 
 ### Feat
