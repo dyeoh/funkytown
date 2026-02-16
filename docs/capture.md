@@ -46,20 +46,28 @@ def _create_backend(self):
 
 ### Hyper-V VM Patches (bettercam monkey-patches)
 
-bettercam's DXGI `AcquireNextFrame` can return `E_INVALIDARG (0x80070057)` on Hyper-V VMs when the duplicator state goes stale (GPU-PV driver changes, display mode switches). Three monkey-patches are applied at import time to handle this:
+bettercam's DXGI calls can return `E_INVALIDARG (0x80070057)` on Hyper-V VMs when the duplicator state goes stale (GPU-PV driver changes, display mode switches). Four monkey-patches are applied at import time to handle this:
 
 | Patch | Target | What It Does |
 |-------|--------|--------------|
-| `Duplicator.update_frame` | `E_INVALIDARG` from `AcquireNextFrame` | Returns `False` (same as `ACCESS_LOST`), triggering `_on_output_change` recovery |
-| `BetterCam._on_output_change` | Infinite retry loop in upstream code | Caps at 10 attempts with 100ms delays; raises on persistent failure so fallback chain continues |
+| `Duplicator.__post_init__` | `E_INVALIDARG` from `DuplicateOutput` during construction | Retries up to 5 times with 300ms delays and output desc refresh between attempts |
+| `Duplicator.update_frame` | `E_INVALIDARG` from `AcquireNextFrame` during grabs | Returns `False` (same as `ACCESS_LOST`), triggering `_on_output_change` recovery |
+| `BetterCam._on_output_change` | Infinite retry loop in upstream code | Caps at 5 attempts with 300ms delays; raises on persistent failure so fallback chain continues |
 | `BetterCam.__del__` | `AttributeError` during interpreter shutdown | Suppresses errors when `is_capturing` attr is missing |
 
-Recovery flow on VMs:
-1. `grab()` → `update_frame()` gets `E_INVALIDARG` → returns `False`
+Recovery flow on VMs — two failure points are handled:
+
+**During construction** (`bettercam.create()`):
+1. `Duplicator.__post_init__` calls `DuplicateOutput` → gets `E_INVALIDARG`
+2. Patch retries with `output.update_desc()` between attempts (refreshes DXGI output state)
+3. `_create_backend` retries the full `create() + grab()` cycle up to 3 times with 1s delays
+4. DXFactory's `WeakValueDictionary` camera cache is cleared between attempts
+
+**During operation** (`camera.grab()`):
+1. `update_frame()` → `AcquireNextFrame` gets `E_INVALIDARG` → returns `False`
 2. `_grab()` sees `False` → calls `_on_output_change()`
-3. `_on_output_change` releases and rebuilds the duplicator + stage surface (up to 10 attempts)
+3. `_on_output_change` releases and rebuilds the duplicator + stage surface (up to 5 attempts)
 4. Next `grab()` uses the fresh duplicator
-5. `_create_backend` retries up to 3 times to let recovery complete
 
 ### WGC Camera Adapter
 
