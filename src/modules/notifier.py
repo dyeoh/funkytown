@@ -341,11 +341,17 @@ class Notifier(Configurable):
         if in_town:
             print("[BlackScreen] Sent back to town! Checking for exposed message")
             time.sleep(10)
-            exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
-            if len(exposed) > 0:
-                print("[BlackScreen] Exposed dialog detected, dismissing")
-                operational_press('enter', 1, down_time=0.5)
-                time.sleep(2)
+            MAX_EXPOSED_RETRIES = 5
+            EXPOSED_CHECK_INTERVAL = 3
+            for attempt in range(1, MAX_EXPOSED_RETRIES + 1):
+                exposed = utils.multi_match(config.capture.frame, EXPOSED_TEMPLATE, threshold=0.8)
+                if len(exposed) > 0:
+                    print(f"[BlackScreen] Exposed dialog detected on attempt {attempt}, dismissing")
+                    operational_press('enter', 1, down_time=0.5)
+                    time.sleep(2)
+                    break
+                print(f"[BlackScreen] Exposed check attempt {attempt}/{MAX_EXPOSED_RETRIES} — not found")
+                time.sleep(EXPOSED_CHECK_INTERVAL)
 
         # Try to travel back via world map
         print("[BlackScreen] World map detected, attempting to travel back to bookmark...")
