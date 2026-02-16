@@ -1,3 +1,9 @@
+## 1.20.7 (2026-02-16)
+
+### Fix
+
+- **capture**: patch BetterCam.__del__ to suppress AttributeError
+
 ## 1.20.6 (2026-02-16)
 
 ## 1.20.5 (2026-02-16)
