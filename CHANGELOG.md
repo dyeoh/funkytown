@@ -1,4 +1,10 @@
+## 1.21.0 (2026-02-16)
+
 ## 1.20.9 (2026-02-16)
+
+### Feat
+
+- **login**: add disconnected dialog template
 
 ### Fix
 
