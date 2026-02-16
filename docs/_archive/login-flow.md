@@ -565,8 +565,9 @@ Handles character selection at login (different from in-game `CharacterSwap` whi
 
 **Strategy:**
 - Detect the "START GAME" button as the screen anchor
-- Find the character slot template (wooden house frame) to locate the first character
-- Double-click the first character slot to enter game
+- Derive target slot from active preset (`config.current_preset`): preset N → slot N-1
+- Calculate grid row/column and double-click the target character slot
+- Falls back to slot 0 (top-left) when no preset is set
 - Wait for PIN dialog (reuses `GamePin` with expanded `VALID_STATES`)
 
 **Templates:**

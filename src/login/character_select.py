@@ -4,21 +4,21 @@ Character Select Controller
 
 Controller for the character selection screen that appears after
 choosing a world/channel. Detects the screen by matching the
-"START GAME" button, then double-clicks the currently selected
-character slot to enter the game.
+"START GAME" button, then double-clicks the correct character
+slot based on the active preset to enter the game.
 
 Flow: Login → OTP → Channel Select → Character Select (this) → PIN → Game
 
 The character select screen shows characters in a grid layout
-(6 per row, 2 rows per page). The first character is always the
-one in the current preset's first slot and is pre-selected when
-the screen loads.
+(6 per row, 2 rows per page). The slot to click is derived from
+``config.current_preset``: preset N selects slot N-1 (0-indexed).
+Falls back to slot 0 (top-left) when no preset is set.
 
 Strategy:
     - Detect the "START GAME" button as the screen anchor
-    - Find the character slot template (the wooden house frame)
-      to locate the first character's clickable position
-    - Double-click the first character slot to enter game
+    - Derive the target slot from the active preset number
+    - Calculate grid row/column from the slot index
+    - Double-click the target character slot to enter game
     - Wait for PIN dialog to appear (handled by GamePin)
 """
 
@@ -72,16 +72,15 @@ _TH_WEAK_SECURITY_FIRST_PASSWORD = 0.80
 # ---------------------------------------------------------------------------
 _DOUBLE_CLICK_SETTLE = 2.0     # Wait after double-clicking character
 _PIN_WAIT_TIMEOUT = 10.0       # Max wait for PIN dialog to appear
-_SCREEN_DETECT_TIMEOUT = 15.0  # Max wait for character select to appear
 
 
 class CharacterSelect(ScreenInterface):
     """
     Controller for the character selection screen.
 
-    Detects the "START GAME" button as a screen anchor. Finds the
-    first character slot (top-left) and double-clicks it to enter
-    the game. The PIN dialog appears automatically after selection.
+    Detects the "START GAME" button as a screen anchor. Clicks the
+    character slot matching the active preset (preset N → slot N-1)
+    and double-clicks it to enter the game.
 
     Usage:
         from src.login.character_select import character_select
@@ -120,11 +119,10 @@ class CharacterSelect(ScreenInterface):
 
     def select_and_enter(self) -> bool:
         """
-        Double-click the first character slot to enter the game.
+        Double-click the character slot for the active preset.
 
-        The character select screen always pre-selects the first
-        character in the current preset. Double-clicking that slot
-        is equivalent to selecting it and clicking "START GAME".
+        Preset N maps to slot N-1 (0-indexed). Falls back to slot 0
+        when no preset is active.
 
         Returns:
             True if character was double-clicked successfully.
@@ -132,27 +130,31 @@ class CharacterSelect(ScreenInterface):
         if not self._check_state():
             return False
 
-        return self._click_first_character()
+        slot = 0
+        if config.current_preset is not None:
+            slot = config.current_preset - 1
+        return self._click_character_slot(slot)
 
     # ------------------------------------------------------------------
     # Internal — Character Click
     # ------------------------------------------------------------------
 
-    # First character slot position relative to frame dimensions.
-    # The character select grid is a fixed MapleStory UI layout:
-    #   - 6 characters per row, 2 rows per page
-    #   - First slot (top-left) is at ~12.4% from left, ~43% from top
-    # These values are derived from the 1366×768 character select screen.
-    _FIRST_CHAR_REL_X = 0.124
-    _FIRST_CHAR_REL_Y = 0.43
+    # Character select grid layout (frame-relative positions).
+    # The grid is a fixed MapleStory UI: 6 columns × 2 rows per page.
+    # Values derived from the 1366×768 character select screen.
+    _FIRST_CHAR_REL_X = 0.124   # First slot X (top-left)
+    _FIRST_CHAR_REL_Y = 0.43    # First slot Y (top-left)
+    _COL_STEP_REL = 0.121       # Horizontal spacing between columns
+    _ROW_STEP_REL = 0.260       # Vertical spacing between rows
+    _COLS_PER_ROW = 6
 
-    def _click_first_character(self) -> bool:
+    def _click_character_slot(self, slot: int) -> bool:
         """
-        Double-click the first character slot.
+        Double-click a character slot by its 0-indexed position.
 
-        Uses frame-relative positioning since the character select
-        grid layout is fixed in MapleStory. The first character is
-        always at a consistent relative position in the frame.
+        Grid layout (page 1):
+            Slot 0  Slot 1  Slot 2  Slot 3  Slot 4  Slot 5   ← Row 0
+            Slot 6  Slot 7  Slot 8  Slot 9  Slot 10 Slot 11  ← Row 1
 
         Returns:
             True if character was double-clicked.
@@ -167,9 +169,11 @@ class CharacterSelect(ScreenInterface):
 
         frame_h, frame_w = frame.shape[:2]
 
-        # First character position in frame coordinates
-        char_x = round(frame_w * self._FIRST_CHAR_REL_X)
-        char_y = round(frame_h * self._FIRST_CHAR_REL_Y)
+        col = slot % self._COLS_PER_ROW
+        row = slot // self._COLS_PER_ROW
+
+        char_x = round(frame_w * (self._FIRST_CHAR_REL_X + col * self._COL_STEP_REL))
+        char_y = round(frame_h * (self._FIRST_CHAR_REL_Y + row * self._ROW_STEP_REL))
 
         # Convert to screen coordinates
         window = config.capture.window
@@ -178,12 +182,12 @@ class CharacterSelect(ScreenInterface):
             char_y + window['top']
         )
 
-        print(f"[{self.name}] First character at frame=({char_x},{char_y}), "
-              f"click target={target}")
+        print(f"[{self.name}] Slot {slot} (row={row}, col={col}) at "
+              f"frame=({char_x},{char_y}), click target={target}")
         operational_click(target, button='left', clicks=2)
         adaptive_sleep(_DOUBLE_CLICK_SETTLE)
 
-        print(f"[{self.name}] ✓ Character double-clicked")
+        print(f"[{self.name}] ✓ Character slot {slot} double-clicked")
         return True
 
     def wait_for_pin_or_game(self, timeout: float = _PIN_WAIT_TIMEOUT) -> str:
