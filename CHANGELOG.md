@@ -1,3 +1,9 @@
+## 1.21.1 (2026-02-16)
+
+### Fix
+
+- **capture**: recreate DXFactory singleton between bettercam retries
+
 ## 1.21.0 (2026-02-16)
 
 ## 1.20.9 (2026-02-16)
