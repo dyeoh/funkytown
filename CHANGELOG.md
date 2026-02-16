@@ -1,3 +1,9 @@
+## 1.20.5 (2026-02-16)
+
+### Fix
+
+- **notifier**: add retries for exposed dialog detection
+
 ## 1.20.4 (2026-02-15)
 
 ### Fix
