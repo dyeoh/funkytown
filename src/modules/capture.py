@@ -20,6 +20,21 @@ try:
     import bettercam
     _CAPTURE_BACKEND = 'bettercam'
     print('[Capture] Using bettercam (DXGI Desktop Duplication)')
+
+    # Patch BetterCam.__del__ to suppress AttributeError.
+    # If BetterCam.__init__ throws before 'is_capturing' is assigned
+    # (e.g. StageSurface/Duplicator creation fails on VMs), or if
+    # interpreter shutdown clears instance attrs before __del__ fires,
+    # the unpatched __del__ raises AttributeError on 'is_capturing'.
+    _BetterCam = bettercam.bettercam.BetterCam
+    _original_del = _BetterCam.__del__
+    def _safe_del(self):
+        try:
+            _original_del(self)
+        except (AttributeError, Exception):
+            pass
+    _BetterCam.__del__ = _safe_del
+    del _BetterCam, _original_del
 except (ValueError, OSError, ImportError):
     try:
         from windows_capture import WindowsCapture, Frame, InternalCaptureControl
@@ -175,17 +190,20 @@ class Capture:
         """Explicitly release the capture backend camera.
 
         Registered with atexit so the camera is released cleanly before
-        Python's interpreter shutdown tears down object attributes, which
-        would cause bettercam's __del__ to raise AttributeError.
+        Python's interpreter shutdown tears down object attributes.
+        Forces immediate GC so __del__ runs while interpreter is alive.
         """
+        import gc
         camera = self.camera
+        self.camera = None
         if camera is None:
             return
         try:
             camera.release()
         except Exception:
             pass
-        self.camera = None
+        del camera
+        gc.collect()
 
     def start(self):
         """Starts this Capture's thread."""
