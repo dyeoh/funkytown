@@ -384,9 +384,9 @@ class LoginFlow:
         """
         Step 3: Handle character selection and optional PIN.
 
-        Double-clicks the first character slot, then waits for the
-        PIN dialog. If PIN appears, enters it via GamePin. If the
-        game loads directly (no PIN), proceeds.
+        Double-clicks the character slot for the active preset, then
+        waits for the PIN dialog. If PIN appears, enters it via
+        GamePin. If the game loads directly (no PIN), proceeds.
         """
         from src.login.character_select import character_select
         from src.game.game_pin import game_pin
