@@ -1,3 +1,9 @@
+## 1.20.9 (2026-02-16)
+
+### Fix
+
+- **capture**: retry bettercam DuplicateOutput during construction
+
 ## 1.20.8 (2026-02-16)
 
 ### Fix
