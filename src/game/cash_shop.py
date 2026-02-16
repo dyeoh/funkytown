@@ -20,8 +20,6 @@ Screenshots reference:
 
 import time
 
-import interception
-
 from src.common import config, utils
 from src.common.click_verify import verified_interception_click
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout
@@ -63,7 +61,6 @@ _TH_ICON = thresholds.MENU_ICON
 
 # How long to wait between server-sided interactions (mouse move, click)
 _SERVER_DELAY = 1.2     # Base delay for server-registered interactions
-_MOVE_DELAY = 0.6       # Delay after moving cursor before clicking
 _TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
 
 
@@ -512,20 +509,23 @@ class CashShop(ScreenInterface):
 
         target = self._to_screen(inv_header.position)
 
-        # Click "Deco" sub-tab (rightmost tab) — position relative to header
+        # Click "Deco" sub-tab (verified — wrong tab = wrong items selected)
         # From the screenshot: tabs are BELOW the inventory header
-        # The "Cash" tab area is approximately at header_x + 275, header_y + 25
         deco_tab_pos = (target[0] + 275, target[1] + 25)
-        interception.move_to(deco_tab_pos[0], deco_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            deco_tab_pos, max_wait=2.0, label="Deco sub-tab",
+        ):
+            print(f"[{self.name}] Deco tab click failed")
+            return False
         time.sleep(_SERVER_DELAY)
 
-        # Click "Cash" sub-tab — it's to the left of Deco
+        # Click "Cash" sub-tab (verified — it's to the left of Deco)
         cash_tab_pos = (target[0], target[1] + 75)
-        interception.move_to(cash_tab_pos[0], cash_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            cash_tab_pos, max_wait=2.0, label="Cash sub-tab",
+        ):
+            print(f"[{self.name}] Cash tab click failed")
+            return False
         time.sleep(_SERVER_DELAY)
 
         # Select items in the inventory grid (full-length single row)
@@ -544,12 +544,13 @@ class CashShop(ScreenInterface):
                 label=f"Select item {i + 1}",
             )
 
-        # Click "Move to Cash Storage" button
-        # From the screenshot this is approximately at header_x + 125, header_y + 65
+        # Click "Move to Cash Storage" button (verified)
         store_button_pos = (target[0] + 125, target[1] + 65)
-        interception.move_to(store_button_pos[0], store_button_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            store_button_pos, max_wait=2.0, label="Move to Cash Storage",
+        ):
+            print(f"[{self.name}] Move to Cash Storage click failed")
+            return False
         time.sleep(_SERVER_DELAY)
         time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 
@@ -578,18 +579,22 @@ class CashShop(ScreenInterface):
 
         target = self._to_screen(storage_header.position)
 
-        # Click "Cash" filter in storage (similar to Deco position)
+        # Click "Cash" filter in storage (verified — wrong tab = wrong items)
         cash_filter_pos = (target[0] + 675, target[1] + 30)
-        interception.move_to(cash_filter_pos[0], cash_filter_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            cash_filter_pos, max_wait=2.0, label="Cash filter tab",
+        ):
+            print(f"[{self.name}] Cash filter click failed")
+            return False
         time.sleep(_SERVER_DELAY)
 
-        # Click the filter tab for correct category
+        # Click the filter tab for correct category (verified)
         filter_tab_pos = (target[0], target[1] + 75)
-        interception.move_to(filter_tab_pos[0], filter_tab_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            filter_tab_pos, max_wait=2.0, label="Category filter tab",
+        ):
+            print(f"[{self.name}] Category filter click failed")
+            return False
         time.sleep(_SERVER_DELAY)
 
         # Select items in the storage grid (full-length single row)
@@ -608,11 +613,13 @@ class CashShop(ScreenInterface):
                 label=f"Select item {i + 1}",
             )
 
-        # Click "Move to Inventory" button
+        # Click "Move to Inventory" button (verified)
         move_button_pos = (target[0] + 100, target[1] + 65)
-        interception.move_to(move_button_pos[0], move_button_pos[1])
-        time.sleep(_MOVE_DELAY)
-        interception.left_click(1)
+        if not verified_interception_click(
+            move_button_pos, max_wait=2.0, label="Move to Inventory",
+        ):
+            print(f"[{self.name}] Move to Inventory click failed")
+            return False
         time.sleep(_SERVER_DELAY)
         time.sleep(_TRANSITION_DELAY)  # Extra wait for server transfer
 

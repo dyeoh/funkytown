@@ -14,7 +14,8 @@ import time
 
 from src.common import config, utils
 from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
+from src.common.click_verify import verified_interception_click
+from src.common.vkeys import operational_press
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import WindowInterface, DetectionResult
 
@@ -30,6 +31,7 @@ NOW_LOADING = load_template('now_loading.png')
 _PRESET_SLOT_WIDTH = 115
 _PRESET_SLOT_Y_OFFSET = 100
 _MAX_PRESETS = 4
+_LOADING_TIMEOUT = 30  # Max seconds to wait for loading screen to clear
 
 
 class CharacterSwap(WindowInterface):
@@ -139,11 +141,16 @@ class CharacterSwap(WindowInterface):
         target_x = round(header_pos[0] + window['left'])
         target_y = round(header_pos[1] + window['top'])
 
-        # Click the target preset slot
+        # Click the target preset slot (verified double-click)
         offset = next_preset - 1
         slot_x = target_x + (_PRESET_SLOT_WIDTH * offset)
         slot_y = target_y + _PRESET_SLOT_Y_OFFSET
-        operational_click((slot_x, slot_y), button='left', clicks=2)
+        if not verified_interception_click(
+            (slot_x, slot_y), clicks=2, max_wait=3.0,
+            label=f"Preset slot {next_preset}",
+        ):
+            print("[!] Preset slot click failed. Aborting swap.")
+            return
 
         # Wait for and confirm the "Yes" dialog
         yes_found = False
@@ -153,18 +160,24 @@ class CharacterSwap(WindowInterface):
                 break
             time.sleep(0.5)
 
-        if yes_found:
-            operational_press('enter', 1, down_time=0.5)
+        if not yes_found:
+            print("[!] Yes dialog not found. Aborting swap.")
+            return
+
+        operational_press('enter', 1, down_time=0.5)
 
         # Enter PIN
         from src.game.game_pin import game_pin
-        game_pin.enter_pin()
+        if not game_pin.enter_pin():
+            print("[!] PIN entry failed. Aborting swap.")
+            return
 
-        # Wait for loading screen to finish
+        # Wait for loading screen to finish (with timeout)
         time.sleep(1)
-        loading = utils.multi_match(config.capture.frame, NOW_LOADING, threshold=0.8)
-        while loading:
-            loading = utils.multi_match(config.capture.frame, NOW_LOADING, threshold=0.8)
+        start = time.time()
+        while time.time() - start < _LOADING_TIMEOUT:
+            if not utils.multi_match(config.capture.frame, NOW_LOADING, threshold=0.8):
+                break
             time.sleep(0.5)
 
         print("[~] Character swap complete.")

@@ -134,6 +134,12 @@ controller.close()
 
 Critical UI clicks use `verified_interception_click()` from `src/common/click_verify.py` — captures ROI before and after click, computes pixel-change MAD (Mean Absolute Difference), retries if change is below threshold. This ensures clicks on PIN buttons, menu items, and dialog buttons actually register.
 
+Verified clicks are used for all server-sided interactions where a dropped click causes silent failure:
+- **Cash storage**: Filter/category tab clicks and Move to Inventory/Cash Storage buttons
+- **Character swap**: Preset slot double-click
+- **Pet equip/unequip**: Pet tab clicks and pet slot double-clicks
+- **Cash storage items**: Individual item selection in the grid
+
 ### Ardent/Revival Race Condition Protection
 
 State changes to ARDENT and REVIVING are protected against race conditions:
