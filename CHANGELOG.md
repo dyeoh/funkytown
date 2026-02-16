@@ -1,3 +1,9 @@
+## 1.20.8 (2026-02-16)
+
+### Fix
+
+- **capture**: handle bettercam E_INVALIDARG on Hyper-V VMs
+
 ## 1.20.7 (2026-02-16)
 
 ### Fix
