@@ -61,7 +61,7 @@ Recovery flow on VMs — two failure points are handled:
 1. `Duplicator.__post_init__` calls `DuplicateOutput` → gets `E_INVALIDARG`
 2. Patch retries with `output.update_desc()` between attempts (refreshes DXGI output state)
 3. `_create_backend` retries the full `create() + grab()` cycle up to 3 times with 1s delays
-4. DXFactory's `WeakValueDictionary` camera cache is cleared between attempts
+4. Between retries, the `DXFactory` singleton is destroyed and recreated — this obtains fresh DXGI adapters, D3D devices, and `IDXGIOutput1` COM pointers (just clearing the camera cache reuses the same stale interfaces)
 
 **During operation** (`camera.grab()`):
 1. `update_frame()` → `AcquireNextFrame` gets `E_INVALIDARG` → returns `False`

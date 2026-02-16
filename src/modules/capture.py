@@ -471,10 +471,17 @@ class Capture:
                         except Exception:
                             pass
                     try:
-                        # Clear DXFactory's WeakValueDictionary so the next
-                        # bettercam.create() builds a fresh BetterCam instance
-                        # instead of returning a cached (broken) one.
-                        getattr(bettercam, '__factory')._camera_instances.clear()
+                        # Recreate the DXFactory singleton from scratch so the
+                        # next attempt gets fresh DXGI adapters, D3D devices,
+                        # and IDXGIOutput1 pointers. On GPU-PV VMs the COM
+                        # interfaces cached at import time can go permanently
+                        # stale — clearing just _camera_instances reuses the
+                        # same broken output pointers.
+                        _factory = getattr(bettercam, '__factory')
+                        _factory._camera_instances.clear()
+                        _DXF = type(_factory)
+                        _DXF._instances.pop(_DXF, None)
+                        setattr(bettercam, '__factory', _DXF())
                     except Exception:
                         pass
                     if attempt < self.BETTERCAM_TEST_RETRIES - 1:
