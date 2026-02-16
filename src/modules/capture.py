@@ -18,6 +18,7 @@ from src.common import config, utils
 _CAPTURE_BACKEND = None
 try:
     import bettercam
+    import comtypes
     _CAPTURE_BACKEND = 'bettercam'
     print('[Capture] Using bettercam (DXGI Desktop Duplication)')
 
@@ -35,6 +36,56 @@ try:
             pass
     _BetterCam.__del__ = _safe_del
     del _BetterCam, _original_del
+
+    # Patch Duplicator.update_frame to handle E_INVALIDARG on Hyper-V VMs.
+    # AcquireNextFrame can return E_INVALIDARG (0x80070057) when the DXGI
+    # duplicator state is stale (GPU-PV driver changes, display mode switch).
+    # Treating it like ACCESS_LOST triggers bettercam's _on_output_change
+    # recovery, which rebuilds the duplicator and stage surface.
+    _E_INVALIDARG = -2147024809  # 0x80070057
+    _Duplicator = bettercam.core.duplicator.Duplicator
+    _original_update_frame = _Duplicator.update_frame
+    def _patched_update_frame(self):
+        try:
+            return _original_update_frame(self)
+        except comtypes.COMError as ce:
+            if ce.args[0] == _E_INVALIDARG:
+                return False  # Trigger _on_output_change recovery
+            raise
+    _Duplicator.update_frame = _patched_update_frame
+    del _Duplicator, _original_update_frame
+
+    # Patch _on_output_change to add a max retry limit.
+    # The upstream code loops forever if DuplicateOutput keeps failing.
+    # Cap at 10 attempts so we fail fast and fall through to WGC/mss.
+    _MAX_OUTPUT_CHANGE_RETRIES = 10
+    _original_on_output_change = bettercam.bettercam.BetterCam._on_output_change
+    def _patched_on_output_change(self):
+        import time as _time
+        _time.sleep(0.1)
+        self._duplicator.release()
+        self._stagesurf.release()
+        self._output.update_desc()
+        self.width, self.height = self._output.resolution
+        if self.region is None or not self._region_set_by_user:
+            self.region = (0, 0, self.width, self.height)
+        self._validate_region(self.region)
+        if self.is_capturing:
+            self._rebuild_frame_buffer(self.region)
+        self.rotation_angle = self._output.rotation_angle
+        from bettercam.core.duplicator import Duplicator as _Dup
+        last_err = None
+        for _ in range(_MAX_OUTPUT_CHANGE_RETRIES):
+            try:
+                self._stagesurf.rebuild(output=self._output, device=self._device)
+                self._duplicator = _Dup(output=self._output, device=self._device)
+                return
+            except comtypes.COMError as ce:
+                last_err = ce
+                _time.sleep(0.1)
+        raise last_err
+    bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
+    del _original_on_output_change
 except (ValueError, OSError, ImportError):
     try:
         from windows_capture import WindowsCapture, Frame, InternalCaptureControl
@@ -350,24 +401,44 @@ class Capture:
         # Already on mss, nowhere left to go
         return False
 
+    # Max retries for bettercam runtime test on VMs (duplicator recovery)
+    BETTERCAM_TEST_RETRIES = 3
+    BETTERCAM_TEST_DELAY = 0.5  # seconds between retries
+
     def _create_backend(self):
         """Create and validate capture backend with runtime fallback.
 
         bettercam may import successfully but fail at runtime on some
         Hyper-V VMs (e.g. Windows 10 build 19045). When that happens,
         fall through to WGC then mss.
+
+        The Duplicator.update_frame patch converts E_INVALIDARG into a
+        recovery cycle (_on_output_change), which rebuilds the duplicator.
+        We retry grab() a few times to let the recovery take effect.
         """
         global _CAPTURE_BACKEND
 
         if _CAPTURE_BACKEND == 'bettercam':
             try:
                 camera = bettercam.create(output_color="BGRA")
-                # Runtime validation: attempt a test grab + cvtColor
-                test_frame = camera.grab()
-                if test_frame is not None:
-                    cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
-                self.camera = camera
-                return
+                # Runtime validation: attempt test grabs with retries.
+                # First grab may trigger duplicator recovery on VMs,
+                # so subsequent grabs may succeed after the rebuild.
+                for attempt in range(self.BETTERCAM_TEST_RETRIES):
+                    try:
+                        test_frame = camera.grab()
+                        if test_frame is not None:
+                            cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
+                        self.camera = camera
+                        if attempt > 0:
+                            print(f'[Capture] bettercam recovered after {attempt + 1} attempts')
+                        return
+                    except Exception as e:
+                        if attempt < self.BETTERCAM_TEST_RETRIES - 1:
+                            print(f'[Capture] bettercam test grab failed (attempt {attempt + 1}): {e}')
+                            time.sleep(self.BETTERCAM_TEST_DELAY)
+                        else:
+                            raise
             except Exception as e:
                 print(f'[Capture] bettercam runtime test failed: {e}')
                 print('[Capture] Falling back to next backend...')
