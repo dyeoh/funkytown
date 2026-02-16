@@ -12,35 +12,54 @@ Backend selection happens at import time with automatic fallback. Backends under
 
 | Priority | Backend | API | Best For | Limitation |
 |----------|---------|-----|----------|------------|
-| 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | Fails on Hyper-V GPU-PV VMs (may import OK but crash at runtime) |
+| 1 | **bettercam** | DXGI Desktop Duplication | Bare metal, highest FPS | DXGI duplicator can go stale on Hyper-V GPU-PV VMs; monkey-patches recover automatically |
 | 2 | **windows-capture** | Windows Graphics Capture (WGC) | VMs, DWM compositor | Requires Windows 10 1903+; DirectX errors on some VM configs |
 | 3 | **mss** | GDI BitBlt | Universal fallback | ~75 FPS max, highest CPU |
 
-Import-time selection picks the first available backend. Then `_create_backend()` validates bettercam with a test `grab()` + `cvtColor()` before committing to it:
+Import-time selection picks the first available backend and applies monkey-patches. Then `_create_backend()` validates bettercam with retry-capable test grabs before committing to it:
 
 ```python
-# Import-time: picks first importable backend
+# Import-time: picks first importable backend + applies patches
 _CAPTURE_BACKEND = None
 try:
     import bettercam
     _CAPTURE_BACKEND = 'bettercam'
+    # Monkey-patches applied here (see below)
 except (ValueError, OSError, ImportError):
     ...
 
-# Runtime: _create_backend() validates bettercam actually works
+# Runtime: _create_backend() validates with retries
 def _create_backend(self):
     if _CAPTURE_BACKEND == 'bettercam':
-        try:
-            camera = bettercam.create(output_color="BGRA")
-            test_frame = camera.grab()
-            if test_frame is not None:
-                cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
-            self.camera = camera
-            return
-        except Exception:
-            # Fall through to WGC → mss
-            ...
+        camera = bettercam.create(output_color="BGRA")
+        for attempt in range(BETTERCAM_TEST_RETRIES):  # 3
+            try:
+                test_frame = camera.grab()
+                if test_frame is not None:
+                    cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
+                self.camera = camera
+                return
+            except Exception:
+                time.sleep(BETTERCAM_TEST_DELAY)  # 0.5s
+        # Fall through to WGC → mss
 ```
+
+### Hyper-V VM Patches (bettercam monkey-patches)
+
+bettercam's DXGI `AcquireNextFrame` can return `E_INVALIDARG (0x80070057)` on Hyper-V VMs when the duplicator state goes stale (GPU-PV driver changes, display mode switches). Three monkey-patches are applied at import time to handle this:
+
+| Patch | Target | What It Does |
+|-------|--------|--------------|
+| `Duplicator.update_frame` | `E_INVALIDARG` from `AcquireNextFrame` | Returns `False` (same as `ACCESS_LOST`), triggering `_on_output_change` recovery |
+| `BetterCam._on_output_change` | Infinite retry loop in upstream code | Caps at 10 attempts with 100ms delays; raises on persistent failure so fallback chain continues |
+| `BetterCam.__del__` | `AttributeError` during interpreter shutdown | Suppresses errors when `is_capturing` attr is missing |
+
+Recovery flow on VMs:
+1. `grab()` → `update_frame()` gets `E_INVALIDARG` → returns `False`
+2. `_grab()` sees `False` → calls `_on_output_change()`
+3. `_on_output_change` releases and rebuilds the duplicator + stage surface (up to 10 attempts)
+4. Next `grab()` uses the fresh duplicator
+5. `_create_backend` retries up to 3 times to let recovery complete
 
 ### WGC Camera Adapter
 
