@@ -6,6 +6,7 @@ import threading
 import ctypes
 import json
 import os
+import atexit
 import numpy as np
 from os.path import basename, splitext
 from src.common import config, utils
@@ -165,6 +166,26 @@ class Capture:
         self.force_recalibrate = False
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
+
+        # Release camera before interpreter shutdown to prevent
+        # bettercam __del__ AttributeError ('is_capturing')
+        atexit.register(self._release_camera)
+
+    def _release_camera(self):
+        """Explicitly release the capture backend camera.
+
+        Registered with atexit so the camera is released cleanly before
+        Python's interpreter shutdown tears down object attributes, which
+        would cause bettercam's __del__ to raise AttributeError.
+        """
+        camera = self.camera
+        if camera is None:
+            return
+        try:
+            camera.release()
+        except Exception:
+            pass
+        self.camera = None
 
     def start(self):
         """Starts this Capture's thread."""
