@@ -37,30 +37,58 @@ try:
     _BetterCam.__del__ = _safe_del
     del _BetterCam, _original_del
 
-    # Patch Duplicator.update_frame to handle E_INVALIDARG on Hyper-V VMs.
-    # AcquireNextFrame can return E_INVALIDARG (0x80070057) when the DXGI
-    # duplicator state is stale (GPU-PV driver changes, display mode switch).
-    # Treating it like ACCESS_LOST triggers bettercam's _on_output_change
-    # recovery, which rebuilds the duplicator and stage surface.
+    # E_INVALIDARG constant — returned by DuplicateOutput and AcquireNextFrame
+    # on Hyper-V GPU-PV VMs when the DXGI duplicator state is stale.
     _E_INVALIDARG = -2147024809  # 0x80070057
+    _MAX_DXGI_RETRIES = 5
+
+    # Patch Duplicator.__post_init__ to retry DuplicateOutput on VMs.
+    # DuplicateOutput can throw E_INVALIDARG during construction when the
+    # DXGI output duplicator state is stale (GPU-PV driver transition,
+    # display mode change after VM resume). Retrying with a delay lets
+    # the DXGI subsystem settle.
     _Duplicator = bettercam.core.duplicator.Duplicator
-    _original_update_frame = _Duplicator.update_frame
-    def _patched_update_frame(self):
+    def _patched_post_init(self, output, device,
+                           _retries=_MAX_DXGI_RETRIES,
+                           _e_inv=_E_INVALIDARG):
+        import time as _time
+        self.duplicator = __import__('ctypes').POINTER(
+            bettercam._libs.dxgi.IDXGIOutputDuplication
+        )()
+        for attempt in range(_retries):
+            try:
+                output.output.DuplicateOutput(
+                    device.device, __import__('ctypes').byref(self.duplicator)
+                )
+                return
+            except comtypes.COMError as ce:
+                if ce.args[0] != _e_inv or attempt == _retries - 1:
+                    raise
+                _time.sleep(0.3)
+                output.update_desc()
+    _Duplicator.__post_init__ = _patched_post_init
+    del _Duplicator
+
+    # Patch Duplicator.update_frame to handle E_INVALIDARG during grabs.
+    # AcquireNextFrame can also return E_INVALIDARG when the duplicator
+    # goes stale mid-session. Treating it like ACCESS_LOST triggers
+    # bettercam's _on_output_change recovery (rebuild duplicator + stage surface).
+    _Duplicator2 = bettercam.core.duplicator.Duplicator
+    _orig_update = _Duplicator2.update_frame
+    def _patched_update_frame(self, _orig=_orig_update, _e_inv=_E_INVALIDARG):
         try:
-            return _original_update_frame(self)
+            return _orig(self)
         except comtypes.COMError as ce:
-            if ce.args[0] == _E_INVALIDARG:
+            if ce.args[0] == _e_inv:
                 return False  # Trigger _on_output_change recovery
             raise
-    _Duplicator.update_frame = _patched_update_frame
-    del _Duplicator, _original_update_frame
+    _Duplicator2.update_frame = _patched_update_frame
+    del _Duplicator2, _orig_update
 
     # Patch _on_output_change to add a max retry limit.
     # The upstream code loops forever if DuplicateOutput keeps failing.
-    # Cap at 10 attempts so we fail fast and fall through to WGC/mss.
-    _MAX_OUTPUT_CHANGE_RETRIES = 10
-    _original_on_output_change = bettercam.bettercam.BetterCam._on_output_change
-    def _patched_on_output_change(self):
+    # Cap retries so we fail fast and fall through to WGC/mss.
+    def _patched_on_output_change(self, _retries=_MAX_DXGI_RETRIES):
         import time as _time
         _time.sleep(0.1)
         self._duplicator.release()
@@ -75,17 +103,17 @@ try:
         self.rotation_angle = self._output.rotation_angle
         from bettercam.core.duplicator import Duplicator as _Dup
         last_err = None
-        for _ in range(_MAX_OUTPUT_CHANGE_RETRIES):
+        for _ in range(_retries):
             try:
                 self._stagesurf.rebuild(output=self._output, device=self._device)
                 self._duplicator = _Dup(output=self._output, device=self._device)
                 return
             except comtypes.COMError as ce:
                 last_err = ce
-                _time.sleep(0.1)
+                _time.sleep(0.3)
         raise last_err
     bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
-    del _original_on_output_change
+    del _E_INVALIDARG, _MAX_DXGI_RETRIES
 except (ValueError, OSError, ImportError):
     try:
         from windows_capture import WindowsCapture, Frame, InternalCaptureControl
@@ -403,49 +431,57 @@ class Capture:
 
     # Max retries for bettercam runtime test on VMs (duplicator recovery)
     BETTERCAM_TEST_RETRIES = 3
-    BETTERCAM_TEST_DELAY = 0.5  # seconds between retries
+    BETTERCAM_TEST_DELAY = 1.0  # seconds between retries
 
     def _create_backend(self):
         """Create and validate capture backend with runtime fallback.
 
         bettercam may import successfully but fail at runtime on some
-        Hyper-V VMs (e.g. Windows 10 build 19045). When that happens,
-        fall through to WGC then mss.
+        Hyper-V VMs (e.g. Windows 10 build 19045). E_INVALIDARG can occur
+        at two points:
+        1. During bettercam.create() — DuplicateOutput in Duplicator.__post_init__
+        2. During camera.grab() — AcquireNextFrame in Duplicator.update_frame
 
-        The Duplicator.update_frame patch converts E_INVALIDARG into a
-        recovery cycle (_on_output_change), which rebuilds the duplicator.
-        We retry grab() a few times to let the recovery take effect.
+        Both are patched with retries, but we also retry the full create+grab
+        cycle since the DXFactory singleton may need a fresh attempt after
+        DXGI state settles.
         """
         global _CAPTURE_BACKEND
 
         if _CAPTURE_BACKEND == 'bettercam':
-            try:
-                camera = bettercam.create(output_color="BGRA")
-                # Runtime validation: attempt test grabs with retries.
-                # First grab may trigger duplicator recovery on VMs,
-                # so subsequent grabs may succeed after the rebuild.
-                for attempt in range(self.BETTERCAM_TEST_RETRIES):
-                    try:
-                        test_frame = camera.grab()
-                        if test_frame is not None:
-                            cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
-                        self.camera = camera
-                        if attempt > 0:
-                            print(f'[Capture] bettercam recovered after {attempt + 1} attempts')
-                        return
-                    except Exception as e:
-                        if attempt < self.BETTERCAM_TEST_RETRIES - 1:
-                            print(f'[Capture] bettercam test grab failed (attempt {attempt + 1}): {e}')
-                            time.sleep(self.BETTERCAM_TEST_DELAY)
-                        else:
-                            raise
-            except Exception as e:
-                print(f'[Capture] bettercam runtime test failed: {e}')
-                print('[Capture] Falling back to next backend...')
+            for attempt in range(self.BETTERCAM_TEST_RETRIES):
+                camera = None
                 try:
-                    camera.release()
-                except Exception:
-                    pass
+                    camera = bettercam.create(output_color="BGRA")
+                    # Runtime validation: test grab + cvtColor
+                    test_frame = camera.grab()
+                    if test_frame is not None:
+                        cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
+                    self.camera = camera
+                    if attempt > 0:
+                        print(f'[Capture] bettercam recovered after {attempt + 1} attempts')
+                    return
+                except Exception as e:
+                    print(f'[Capture] bettercam attempt {attempt + 1}/{self.BETTERCAM_TEST_RETRIES} '
+                          f'failed: {e}')
+                    # Release failed camera and clear factory cache for next attempt
+                    if camera is not None:
+                        try:
+                            camera.release()
+                        except Exception:
+                            pass
+                    try:
+                        # Clear DXFactory's WeakValueDictionary so the next
+                        # bettercam.create() builds a fresh BetterCam instance
+                        # instead of returning a cached (broken) one.
+                        getattr(bettercam, '__factory')._camera_instances.clear()
+                    except Exception:
+                        pass
+                    if attempt < self.BETTERCAM_TEST_RETRIES - 1:
+                        time.sleep(self.BETTERCAM_TEST_DELAY)
+
+            print('[Capture] bettercam failed after all retries')
+            print('[Capture] Falling back to next backend...')
 
             # Try WGC fallback — inject into module globals so _WGCCamera can use them
             try:
