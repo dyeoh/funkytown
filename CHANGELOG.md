@@ -1,7 +1,10 @@
+## 1.20.6 (2026-02-16)
+
 ## 1.20.5 (2026-02-16)
 
 ### Fix
 
+- **capture**: release bettercam camera before interpreter shutdown
 - **notifier**: add retries for exposed dialog detection
 
 ## 1.20.4 (2026-02-15)
