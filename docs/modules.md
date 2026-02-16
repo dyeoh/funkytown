@@ -195,6 +195,8 @@ When the black screen ends and the game is no longer in-game (no world map icon)
 4. Retries both checks after a short delay if neither is detected on the first pass
 5. If neither login screen nor in-game state is found, alerts for unknown state
 
+**Exposed Dialog Handling** — After town warp recovery, notifier waits 10 seconds then performs up to 5 retries (3-second intervals) to detect the exposed dialog. If found, dismisses with Enter key. This extends detection time to ~25 seconds total, accommodating slower UI rendering in some scenarios.
+
 ### Character Swap Scheduling
 
 Notifier coordinates character swap scheduling via `src/game/scheduler.py` and `src/game/character_swap.py`, enabling automated rotation between characters.
