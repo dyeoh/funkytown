@@ -564,7 +564,10 @@ class Notifier(Configurable):
         Plays an alert to notify user of a dangerous event. Stops the alert
         once the key bound to 'Start/stop' is pressed.
         """
-        config.state_manager.set_state(BotState.IDLE)
+        # Preserve LOGIN state — don't clobber it with IDLE when alerting
+        # after a disconnect detection
+        if not config.state_manager.is_in_login_flow():
+            config.state_manager.set_state(BotState.IDLE)
         config.listener.enabled = False
         self.mixer.load(get_alert_path(name))
         self.mixer.set_volume(volume)
