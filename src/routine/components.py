@@ -835,9 +835,9 @@ class Adjust(Command):
     # Velocity prediction tuning — override in command book subclass for
     # classes with different walk speeds (e.g., faster classes need larger
     # _DECEL_TIME because they coast further after key release).
-    _DECEL_TIME = 0.018         # Game deceleration coast after key release (seconds)
+    _DECEL_TIME = 0.022         # Game deceleration coast after key release (seconds)
     _DECEL_CALIBRATION_ALPHA = 0.3  # EMA alpha for self-calibrating deceleration time
-    _MARGIN_VELOCITY_SCALE = 0.008  # Stop margin per unit velocity (dynamic, replaces fixed margin)
+    _MARGIN_VELOCITY_SCALE = 0.012  # Stop margin per unit velocity (dynamic, replaces fixed margin)
     _POSITION_LATENCY = 0.015   # Initial capture→position pipeline lag estimate (seconds)
 
     # EMA velocity estimation — replaces fixed-window linear regression.
@@ -856,7 +856,11 @@ class Adjust(Command):
     # oscillation (walk overshoot → reverse → overshoot → reversal detect).
     _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
     _DEAD_BAND = _PIXEL_QUANTUM * 1.5  # Sub-pixel noise threshold (~0.0063)
-    
+
+    # Shared calibration state — persists across Adjust calls so the first
+    # walk of each Adjust benefits from prior coast-distance observations.
+    _shared_calibrated_decel = None  # Initialized on first use from _DECEL_TIME
+
     # Return values for _micro_walk
     _WALK_OK = 0
     _WALK_EDGE = 1
@@ -1299,13 +1303,16 @@ class Adjust(Command):
         
         end_x = config.player_pos[0]
 
-        # Self-calibrate deceleration from observed coast distance
+        # Self-calibrate deceleration from observed coast distance.
+        # Persist to class variable so future Adjust calls start with a
+        # calibrated estimate instead of the default _DECEL_TIME.
         if release_x is not None and abs(release_velocity) > 0.05:
             actual_coast = abs(end_x - release_x)
             observed_decel = actual_coast / abs(release_velocity) - self._measured_latency
             if observed_decel > 0.002:
                 self._calibrated_decel = (self._DECEL_CALIBRATION_ALPHA * observed_decel
                                           + (1 - self._DECEL_CALIBRATION_ALPHA) * self._calibrated_decel)
+                Adjust._shared_calibrated_decel = self._calibrated_decel
 
         actual_distance = abs(end_x - start_x)
         final_error = abs(end_x - target_x)
@@ -1362,7 +1369,12 @@ class Adjust(Command):
         self._error = utils.distance(config.player_pos, self.target)
         self._threshold = settings.adjust_tolerance / self._SQRT2
         self._measured_latency = self._POSITION_LATENCY  # Persists across micro-walks
-        self._calibrated_decel = self._DECEL_TIME  # Self-calibrates from observed coast distance
+        # Use shared calibration if available (persists across Adjust calls),
+        # otherwise start from the class default.
+        if Adjust._shared_calibrated_decel is not None:
+            self._calibrated_decel = Adjust._shared_calibrated_decel
+        else:
+            self._calibrated_decel = self._DECEL_TIME
         self._edge_hits = 0
         self._y_settled = False
         self._y_recovery_attempts = 0
@@ -1679,7 +1691,9 @@ class Adjust(Command):
         self._wait_for_x_stable(max_checks=10, required_stable=3)
 
         final_error = utils.distance(config.player_pos, self.target)
-        status = '✓' if final_error <= settings.adjust_tolerance else '✗'
+        # Use dead-band as success threshold — errors below it are sub-pixel
+        # noise that cannot be corrected, so they count as success.
+        status = '✓' if final_error <= self._DEAD_BAND else '✗'
         final_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
         print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, "
               f"Steps: {self.max_steps - self._counter}/{self.max_steps}")
@@ -1695,12 +1709,13 @@ class Adjust(Command):
         current_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
         print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {self._error:.4f}")
 
-        # Wait for character to land/stabilize before reading position
-        entry_stable = 3
-        entry_poll = 0.04
-        entry_settle = 0.15
-        wait_for_y_stable(poll_interval=entry_poll, threshold=0.003,
-                          required_stable=entry_stable, max_checks=15,
+        # Wait for character to land/stabilize before reading position.
+        # Skip the long settle_time when Y is already on the target platform
+        # to avoid momentum drift away from an already-good position.
+        y_error = abs(self.target[1] - config.player_pos[1])
+        entry_settle = 0.03 if y_error < self._PLATFORM_Y_TOLERANCE else 0.15
+        wait_for_y_stable(poll_interval=0.04, threshold=0.003,
+                          required_stable=3, max_checks=15,
                           settle_time=entry_settle)
 
         # Refresh error from stabilized position — pre-stabilization reading
