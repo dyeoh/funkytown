@@ -97,11 +97,12 @@ class Adjust(Adjust):
 
 | Feature | Description |
 |---------|-------------|
-| **Character stabilization** | `_wait_for_y_stable()` at entry ensures character has landed before first position read |
+| **Character stabilization** | `_wait_for_y_stable()` at entry ensures character has landed before first position read; adaptive settle time (30ms if already on target platform, 150ms otherwise) |
 | **Hybrid walking** | 70% smooth continuous hold + 30% precise short-pulse walking |
 | **Velocity prediction** | Measures walking speed, compensates for capture pipeline latency, predicts stop position, releases key early. Constants are class-level for per-class tuning. |
 | **Latency persistence** | `_measured_latency` persists across `_micro_walk` calls within one Adjust execution, so later walks benefit from earlier calibration |
-| **Dead-band** | Skips correction walks when error < `_DEAD_BAND` (1.5× pixel quantum ≈ 0.0063), since sub-pixel errors cannot be corrected |
+| **Persistent decel calibration** | Calibrated deceleration persists across Adjust calls via `_shared_calibrated_decel` class variable, so each new Adjust starts with a refined estimate |
+| **Dead-band** | Skips correction walks when error < `_DEAD_BAND` (1.5× pixel quantum ≈ 0.0063), since sub-pixel errors cannot be corrected; also used as success threshold for log reporting |
 | **Oscillation detection** | Requires 2+ consecutive direction reversals before aborting (allows 1 correction walk) |
 | **Immediate key release** | Direction key released on velocity-predicted stop, not at loop end |
 | **Clean exit key release** | Direction key released on all `_micro_walk` exit paths (stuck, timeout, normal) to prevent stale `_held_direction` state |
@@ -114,9 +115,9 @@ class Adjust(Adjust):
 **Velocity predictor parameters** (class-level, override per command book for different walk speeds):
 | Parameter | Value | Purpose |
 |-----------|-------|--------|
-| `_DECEL_TIME` | 0.018s | Initial deceleration coast estimate (self-calibrates at runtime) |
+| `_DECEL_TIME` | 0.022s | Initial deceleration coast estimate (self-calibrates at runtime, higher for conservative overshoot prevention) |
 | `_DECEL_CALIBRATION_ALPHA` | 0.3 | EMA alpha for self-calibrating deceleration time |
-| `_MARGIN_VELOCITY_SCALE` | 0.008 | Stop margin per unit velocity (replaces fixed `_STOP_MARGIN`) |
+| `_MARGIN_VELOCITY_SCALE` | 0.012 | Stop margin per unit velocity (50% wider safety margin scales with velocity) |
 | `_POSITION_LATENCY` | 0.015s | Initial capture→position pipeline lag estimate (adapts at runtime) |
 | `_EMA_ALPHA` | 0.35 | Base EMA smoothing factor for velocity estimation |
 | `_EMA_EXPECTED_DT` | 0.005s | Expected poll interval for time-adaptive alpha normalization |
@@ -142,6 +143,12 @@ class Adjust(Adjust):
 - **Self-calibrating deceleration**: `_DECEL_TIME` is the initial estimate; actual coast
   distance is measured after each predictive stop and used to EMA-update `_calibrated_decel`.
   This eliminates the need for manual per-class deceleration tuning in most cases.
+  **Persistent calibration** across Adjust calls: The calibrated value persists in
+  `_shared_calibrated_decel` class variable, so every first-walk of each Adjust instance
+  starts with a refined estimate instead of resetting to the default, reducing overshoot.
+- **Adaptive Y settle timing**: The character stabilization wait at Adjust entry is
+  conditional — if Y is already within `_PLATFORM_Y_TOLERANCE` of target, settle time is
+  reduced from 150ms to 30ms to prevent momentum drift away from an already-good position.
 - **Adaptive post-release settle**: The pause after key release scales with measured pipeline
   latency (`max(10ms, latency × 1.2)`) instead of a fixed 15ms, avoiding stale reads on
   high-latency systems and saving time on fast ones.
