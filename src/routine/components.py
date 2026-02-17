@@ -851,8 +851,10 @@ class Adjust(Command):
 
     # Minimap pixel quantization — position is discrete, not continuous.
     # Errors below the dead-band are sub-pixel noise and cannot be corrected.
+    # Dead-band must stay below adjust_tolerance (0.005) so the in-loop
+    # dead-band filter never skips errors that the final check would reject.
     _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
-    _DEAD_BAND = _PIXEL_QUANTUM * 1.5  # Sub-pixel noise threshold (~0.0063)
+    _DEAD_BAND = _PIXEL_QUANTUM * 1.0  # Sub-pixel noise threshold (~0.0042)
     
     # Return values for _micro_walk
     _WALK_OK = 0
@@ -1160,8 +1162,15 @@ class Adjust(Command):
         # (no position change) are skipped, and variable dt between fresh
         # samples adjusts the effective alpha so delayed frames don't
         # distort the velocity estimate.
-        _STUCK_INITIAL_GRACE = 35       # First check at 35 polls (~175ms) for key registration
-        _STUCK_CHECK_INTERVAL = 15      # Subsequent checks every 15 polls (~75ms)
+        #
+        # Stuck detection uses wall-clock time (not poll counts) so it
+        # behaves consistently regardless of the adaptive poll interval
+        # (3ms near vs 5ms far).  250ms grace accommodates the full VM
+        # input pipeline: key press → game register → minimap update →
+        # screen capture → position read.
+        _STUCK_GRACE_SEC = 0.25         # 250ms grace for key registration (VM-safe)
+        _STUCK_RECHECK_SEC = 0.075      # Re-check every 75ms after grace
+        _STUCK_PATIENCE_SEC = 0.05      # Brief wait to confirm stuck before re-tapping
         _STUCK_THRESHOLD = 0.002
         _MAX_RETAPS = 2                 # Allow 2 retaps before giving up
         _MAX_WALK_POLLS = 200
@@ -1175,7 +1184,8 @@ class Adjust(Command):
         last_fresh_time = time.perf_counter()
         poll_start_x = config.player_pos[0]
         retap_count = 0
-        next_stuck_check = _STUCK_INITIAL_GRACE  # Grace period before first check
+        walk_start_time = time.perf_counter()
+        next_stuck_time = walk_start_time + _STUCK_GRACE_SEC
         release_x = None                # Position at predictive stop (for decel calibration)
         release_velocity = None         # Velocity at predictive stop (for decel calibration)
         
@@ -1245,12 +1255,25 @@ class Adjust(Command):
                 self._release_direction()
                 break
             
-            # Zero-movement detection with initial grace period for key registration.
-            # First check at ~175ms (game needs ~100-150ms to register input + update
-            # minimap position). Subsequent checks every ~75ms for fast recovery.
-            if i >= next_stuck_check:
+            # Zero-movement detection using wall-clock time.
+            # Grace period (250ms) covers VM input pipeline latency.
+            # Before re-tapping, a brief patience wait confirms the
+            # character is genuinely stuck — not just slow to start on a VM.
+            if now >= next_stuck_time:
                 moved_since_start = abs(current_x - poll_start_x)
                 if moved_since_start < _STUCK_THRESHOLD:
+                    # Patience: wait briefly and re-check before re-tapping.
+                    # On VMs, the key may have just registered after the grace
+                    # period; a wasteful re-tap would restart the game's input
+                    # processing pipeline.
+                    time.sleep(_STUCK_PATIENCE_SEC)
+                    patience_x = config.player_pos[0]
+                    if abs(patience_x - poll_start_x) >= _STUCK_THRESHOLD:
+                        # Movement appeared — key registered late, skip re-tap
+                        poll_start_x = patience_x
+                        next_stuck_time = time.perf_counter() + _STUCK_RECHECK_SEC
+                        continue
+
                     if retap_count < _MAX_RETAPS:
                         retap_count += 1
                         self._log(f"  ⚠ No movement detected, re-tapping {direction} key "
@@ -1263,7 +1286,7 @@ class Adjust(Command):
                     else:
                         self._log(f"  ✗ Still stuck after {_MAX_RETAPS} re-tap(s), aborting walk")
                         break
-                next_stuck_check = i + _STUCK_CHECK_INTERVAL
+                next_stuck_time = time.perf_counter() + _STUCK_RECHECK_SEC
         
         # Release direction key for all exit paths (stuck break, loop exhaustion).
         # should_stop already released; _release_direction is a safe no-op then.
