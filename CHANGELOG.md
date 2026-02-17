@@ -1,3 +1,14 @@
+## 1.22.0 (2026-02-17)
+
+### Feat
+
+- **rune-solver**: add base64 PNG image encoding for API solver
+
+### Fix
+
+- **login**: select correct character slot based on active preset
+- **game**: add click verification to character swap and cash storage
+
 ## 1.21.1 (2026-02-16)
 
 ### Fix
