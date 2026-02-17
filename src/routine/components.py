@@ -851,10 +851,11 @@ class Adjust(Command):
 
     # Minimap pixel quantization — position is discrete, not continuous.
     # Errors below the dead-band are sub-pixel noise and cannot be corrected.
-    # Dead-band must stay below adjust_tolerance (0.005) so the in-loop
-    # dead-band filter never skips errors that the final check would reject.
+    # Dead-band is intentionally above adjust_tolerance (0.005): errors of
+    # 1–1.5 pixels can't be reliably corrected and attempting them causes
+    # oscillation (walk overshoot → reverse → overshoot → reversal detect).
     _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
-    _DEAD_BAND = _PIXEL_QUANTUM * 1.0  # Sub-pixel noise threshold (~0.0042)
+    _DEAD_BAND = _PIXEL_QUANTUM * 1.5  # Sub-pixel noise threshold (~0.0063)
     
     # Return values for _micro_walk
     _WALK_OK = 0

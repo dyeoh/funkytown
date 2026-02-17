@@ -147,8 +147,9 @@ class Adjust(Adjust):
   high-latency systems and saving time on fast ones.
 - **Adaptive polling**: Poll interval shifts from 5ms (far) to 3ms (near target < 0.02)
   for finer control during the critical stopping phase.
-- **Faster stuck detection**: Checks every 15 polls (~75ms) instead of 25 (~125ms),
-  with 2 retap attempts. Initial grace period of 35 polls (~175ms) before first check.
+- **Wall-clock stuck detection**: Uses wall-clock time (not poll counts) so behavior is
+  consistent regardless of adaptive poll interval. 250ms grace for VM input pipeline,
+  75ms re-check interval, 50ms patience wait to confirm stuck before re-tapping (2 max).
 
 **Per-class tuning**: Override `_DECEL_TIME` in command book `Adjust` subclasses for classes
 with different walk speeds. Faster classes coast further after key release and need a larger
