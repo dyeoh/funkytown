@@ -1,3 +1,9 @@
+## 1.22.2 (2026-02-17)
+
+### Perf
+
+- **adjust**: fix dead-band/tolerance mismatch and VM-safe stuck detection
+
 ## 1.22.1 (2026-02-17)
 
 ### Fix
