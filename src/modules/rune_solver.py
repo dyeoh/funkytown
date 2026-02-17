@@ -6,6 +6,7 @@ Rune solver module providing two solver backends:
 The active solver is selected via GUI config (Automation > Rune Solver Mode).
 """
 
+import base64
 import json
 import os
 
@@ -81,9 +82,8 @@ def _solve_api():
     """
     Capture a screenshot and send it to the external rune solver API.
     
-    Sends the image as a raw numpy array (img.tolist()) for compatibility
-    with the current API server. TODO: migrate API server to accept base64
-    PNG for ~50-100x smaller payloads and ~2s latency improvement.
+    Sends the image as base64-encoded PNG for compact payloads (~50-100x
+    smaller than raw array format) and improved latency (~2s faster).
     
     Returns:
         list[str]: Arrow directions, or empty list on failure.
@@ -92,11 +92,19 @@ def _solve_api():
     if screenshot is None:
         return []
 
-    # Send as raw numpy array (API server expects nested list format)
+    # Encode as base64 PNG for efficient transmission
     try:
         # Convert BGR frame to RGB for API compatibility
         img = cv2.cvtColor(screenshot, cv2.COLOR_BGR2RGB)
-        payload = {'image': img.tolist()}
+        
+        # Encode to PNG and then base64
+        success, png_buffer = cv2.imencode('.png', img)
+        if not success:
+            print("[Rune] Failed to encode image to PNG")
+            return []
+        
+        base64_image = base64.b64encode(png_buffer).decode('utf-8')
+        payload = {'image': base64_image}
     except Exception as e:
         print(f"[Rune] Failed to prepare payload: {e}")
         return []
