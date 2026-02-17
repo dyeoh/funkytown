@@ -1,71 +1,76 @@
-# Funkytown — Claude Code Instructions
+# Funkytown
 
-See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the full project reference (architecture, coding standards, patterns, commit conventions).
+MapleStory automation bot. Python 3.11, OpenCV, numpy, tkinter, Interception driver.
+No game API — all state from screen captures (template matching, pixel analysis).
 
-This file adds Claude-specific workflow instructions.
+## Architecture
 
----
+```
+src/
+├── command_book/     # Dynamic per-class skill loader
+├── common/           # Config, timing, input, movement, CV helpers (18 files)
+├── detection/        # TF rune model, template matching pipeline
+├── game/             # GameInterface controllers (10 files)
+├── gui/              # tkinter GUI, Gruvbox theme (16 files)
+├── login/            # Login flow (5 controllers)
+├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver
+└── routine/          # Components, Layout (A* pathfinding), Routine loader
 
-## Agent Workflow (6-Step Process)
+resources/
+├── command_books/    # Per-class skill definitions (16 classes)
+├── keybindings/      # Per-class key configs
+├── layouts/          # Map platforms and edges
+└── routines/         # Per-class routine CSVs
+```
 
-Every non-trivial task follows this strict process:
+## Standards
 
-### Step 1: Identify Problem
-- Problem statement (1-2 sentences): what's broken or missing
-- Context: file paths, line numbers, error messages, logs
-- Expected behavior
-- Check `docs/` for related prior art before proposing solutions
+- No nested ternaries — if/else or early returns
+- Max 3 indent levels — guard clauses, early returns
+- Named constants — `CAST_TIME = 0.6` not `sleep(0.6)`
+- Single responsibility — one function, one job
+- Docstrings for public methods; comments for non-obvious logic only
+- Explicit over compact — 5-line if/else > dense one-liner
+- `time.perf_counter()` for all precision timing
+- Timeouts on all waits — no unbounded loops
+- Keys always released — `finally` blocks for held keys
 
-### Step 2: Research Solutions
-Use a subagent with the research-analyst prompt (`.github/prompts/research-analyst.prompt.md`) for:
-- Unfamiliar domains (control theory, algorithms, signal processing)
-- Complex trade-offs with non-obvious performance implications
-- External best practices
-- Skip when the fix is straightforward or documented in `docs/`
+## Patterns
 
-### Step 3: List Solutions & Choose
-- Generate 2-4 approaches
-- Evaluate each: input lag, frame drops, CPU/memory, reliability, code simplicity
-- Consider combinations (A+B may cover more edge cases)
-- Pick objectively best solution — effort is NOT a factor
-- Only prompt user if solutions are equally viable
+- **Action Types** — `ACTION_TYPE` per skill, centralized timing (`action_types.py`)
+- **GameInterface ABC** — UI via controllers in `src/game/`, never raw pixel clicks
+- **11 Base Commands** — inherit from `src/routine/components.py`
+- **Mobbing Keys** — `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
+- **3-Tier Capture** — bettercam (DXGI) → windows-capture (WGC) → mss (GDI)
+- **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
+- **Click Verification** — ROI pixel-diff (`click_verify.py`)
 
-### Step 4: Implement & Simplify
-- Run skill-architect subagent (`.github/prompts/skill-architect.prompt.md`) on command book changes BEFORE implementing
-- Write the implementation
-- Run code-simplifier subagent (`.github/prompts/code-simplifier.prompt.md`) on ALL modified files
+## Performance
 
-### Step 5: Update Documentation
-- Update the relevant doc in `docs/` (organized by module — see copilot-instructions.md)
-- Format: current-state reference, not changelog
-- If no doc exists for the affected system, create one
+- Cheap checks first — cooldown timestamp before template match
+- ROI template matching — never full-frame search
+- One capture per loop — share frame across all checks
+- Adaptive FPS — 60 active, 15 idle
 
-### Step 6: Create Commit
-- Use conventional commits: `<type>(<scope>): <subject>`
-- Types: feat, fix, docs, refactor, perf, style
-- Imperative mood, 50 char max subject
+## Commits
 
----
+Conventional: `<type>(<scope>): <subject>` — imperative mood, 50 char max
+Types: feat, fix, docs, refactor, perf, style
+Scopes: capture, movement, adjust, gui, timing, detection, login, etc.
 
-## Evaluation Criteria (Priority Order)
+## Workflow
 
-1. **Input Lag** — minimize delay between command and action
-2. **Frame Drops** — avoid stuttering or dropped frames
-3. **CPU/Memory** — prefer lightweight solutions
-4. **Reliability** — consistent across VMs, low-end, high-end
-5. **Code Simplicity** — clean, maintainable implementations
+Every non-trivial task:
 
----
+1. **Identify** — Problem + context + check `docs/` for prior art
+2. **Research** — Subagent `.github/prompts/research-analyst.prompt.md` for complex domains (skip if straightforward)
+3. **Evaluate** — 2-4 options ranked by: input lag > frame drops > CPU > reliability > simplicity
+4. **Implement** — Subagent `.github/prompts/skill-architect.prompt.md` for command book changes
+5. **Simplify** — Subagent `.github/prompts/code-simplifier.prompt.md` on modified files
+6. **Document** — Update `docs/` (current-state reference, not changelog)
+7. **Commit** — Conventional commit
 
-## Task Completion Checklist
+## Docs (`docs/`)
 
-- [ ] Checked `docs/` for related prior art
-- [ ] Clear problem statement with context
-- [ ] Research done (or justified skipping)
-- [ ] Solution chosen with comparison
-- [ ] Skill-architect run (if command book changes)
-- [ ] Code implemented following project patterns
-- [ ] Code-simplifier run on modified files
-- [ ] Documentation updated in `docs/`
-- [ ] Conventional commit created
-- [ ] No breaking changes (or documented)
+capture.md, command-books.md, detection.md, game-interfaces.md,
+gui.md, input.md, movement.md, modules.md, hyperv-capture.md
