@@ -1,3 +1,9 @@
+## 1.22.1 (2026-02-17)
+
+### Fix
+
+- **notifier**: preserve login state when alerting on disconnect
+
 ## 1.22.0 (2026-02-17)
 
 ### Feat
