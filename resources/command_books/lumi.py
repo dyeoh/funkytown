@@ -145,11 +145,6 @@ class UpJump(BaseUpJump):
     """Performs an upward jump."""
     pass
 
-class Fountain(CooldownSkill):
-    """Uses 'Fountain' (50s cooldown)."""
-    SKILL_KEY = Key.FOUNTAIN
-    COOLDOWN = 50
-
 class ErdaShower(CooldownSkill):
     """Uses 'Erda Shower' (60s cooldown)."""
     SKILL_KEY = Key.ERDA_SHOWER
@@ -159,7 +154,6 @@ class SolJanus(CooldownSkill):
     """Uses 'Sol Janus' (60s cooldown)."""
     SKILL_KEY = Key.SOL_JANUS
     COOLDOWN = 60
-
 
 class Arachnid(CooldownSkill):
     """Uses 'True Arachnid Reflection' (180s cooldown)."""
