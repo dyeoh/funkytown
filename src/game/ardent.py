@@ -420,6 +420,9 @@ class Ardent(WindowInterface, Configurable):
             operational_press('esc', 1, down_time=0.3)
             time.sleep(0.3)
 
+        # Reset timer to prevent immediate re-trigger after failure
+        self.last_visit_time = time.time()
+
         if config.state_manager.state == BotState.ARDENT:
             config.state_manager.set_state(BotState.ENABLED)
     
