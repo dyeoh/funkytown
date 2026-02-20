@@ -440,6 +440,29 @@ class WindowInterface(UIInterface):
 
         return False
 
+    def close_with_verification(self, max_presses: int = 5) -> bool:
+        """Close this window with verified ESC cascade.
+
+        Presses ESC repeatedly, checking after each press whether the
+        window is still detected. Stops when the window is gone or
+        max_presses is reached.
+
+        Returns:
+            True if the window is confirmed closed
+        """
+        from src.common.vkeys import operational_press
+
+        for i in range(max_presses):
+            if not self.is_open(use_cache=False):
+                return True
+            operational_press('esc', 1, down_time=0.5)
+            adaptive_sleep(timing.get('menu_close_wait'))
+
+        closed = not self.is_open(use_cache=False)
+        if not closed:
+            print(f"[{self.name}] WARNING: still open after {max_presses} ESC presses")
+        return closed
+
     def wait_until_closed(self, timeout: float = 5.0, poll_interval: float = None) -> bool:
         """
         Wait for the window to be detected as closed.
@@ -546,10 +569,40 @@ class ScreenInterface(UIInterface):
         return False
 
 
+def close_all_windows(windows: list, max_rounds: int = 3) -> bool:
+    """Close all known open windows in cascade order.
+
+    Checks each window for visibility and closes any that are open.
+    Repeats for max_rounds to handle stacked windows where closing one
+    reveals another underneath.
+
+    Args:
+        windows: List of WindowInterface instances to check
+        max_rounds: Maximum cascade rounds
+
+    Returns:
+        True if all windows are confirmed closed
+    """
+    from src.common.vkeys import release_all_keys
+    release_all_keys()
+
+    for _ in range(max_rounds):
+        any_open = False
+        for window in windows:
+            if window.is_open(use_cache=False):
+                any_open = True
+                window.close_with_verification(max_presses=3)
+        if not any_open:
+            return True
+
+    return all(not w.is_open(use_cache=False) for w in windows)
+
+
 __all__ = [
     'DetectionResult',
     'CursorSafety',
     'UIInterface',
     'WindowInterface',
     'ScreenInterface',
+    'close_all_windows',
 ]

@@ -106,6 +106,15 @@ class BotStateManager:
             for listener in self._listeners:
                 listener(new_state)
 
+            # Emit structured event for API/logging
+            try:
+                from src.common.events import event_bus
+                event_bus.emit('state_change', {
+                    'old': old_state.value, 'new': new_state.value
+                })
+            except Exception:
+                pass
+
             print(f"Bot state changed: {old_state.value} -> {new_state.value}")
     
     def can_run_routine(self) -> bool:

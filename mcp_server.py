@@ -1,0 +1,353 @@
+"""
+Funkytown MCP Server — Claude Code Bridge
+==========================================
+
+Thin MCP server that translates Claude Code tool calls into HTTP requests
+to the running bot's API server (localhost:8377).
+
+Launch: Claude Code starts this as a stdio subprocess via .mcp.json config.
+
+Requirements:
+    pip install mcp httpx
+"""
+
+import asyncio
+import base64
+import sys
+from typing import Optional
+
+import httpx
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import TextContent, ImageContent, Tool
+
+BOT_API_URL = "http://127.0.0.1:8377"
+TIMEOUT = httpx.Timeout(10.0, read=30.0)
+
+server = Server("funkytown")
+
+
+async def _get(path: str, params: dict = None) -> dict:
+    """Make GET request to bot API."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        r = await client.get(f"{BOT_API_URL}{path}", params=params)
+        r.raise_for_status()
+        return r.json()
+
+
+async def _post(path: str, json_body: dict = None) -> dict:
+    """Make POST request to bot API."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        r = await client.post(f"{BOT_API_URL}{path}", json=json_body or {})
+        r.raise_for_status()
+        return r.json()
+
+
+async def _get_screenshot_b64(region: str = None, quality: int = 80) -> dict:
+    """Get screenshot as base64 from bot API."""
+    params = {"quality": str(quality)}
+    if region:
+        params["region"] = region
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        r = await client.get(
+            f"{BOT_API_URL}/screenshot",
+            params=params,
+            headers={"Accept": "application/json"},
+        )
+        r.raise_for_status()
+        return r.json()
+
+
+# ---------------------------------------------------------------------------
+# MCP Tools
+# ---------------------------------------------------------------------------
+
+@server.list_tools()
+async def list_tools():
+    return [
+        Tool(
+            name="capture_screenshot",
+            description="Capture a screenshot of the game window. Returns a JPEG image. Optionally crop to a region.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "region": {
+                        "type": "string",
+                        "description": "Optional crop region as 'x,y,w,h' in frame coordinates",
+                    },
+                    "quality": {
+                        "type": "integer",
+                        "description": "JPEG quality 1-100 (default 80)",
+                        "default": 80,
+                    },
+                },
+            },
+        ),
+        Tool(
+            name="get_bot_status",
+            description="Get current bot state, player position, routine info, and capture status.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="read_logs",
+            description="Read recent log output from the bot's session log.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "lines": {
+                        "type": "integer",
+                        "description": "Number of recent lines to return (default 50, max 5000)",
+                        "default": 50,
+                    },
+                },
+            },
+        ),
+        Tool(
+            name="send_key",
+            description="Send a keyboard input to the game via Interception driver. Key names: 'a'-'z', '0'-'9', 'space', 'enter', 'esc', 'left', 'right', 'up', 'down', 'f1'-'f12', etc.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string", "description": "Key name to press"},
+                    "count": {"type": "integer", "description": "Number of presses (default 1)", "default": 1},
+                    "duration": {"type": "number", "description": "Key hold duration in seconds (default 0.05)", "default": 0.05},
+                },
+                "required": ["key"],
+            },
+        ),
+        Tool(
+            name="send_click",
+            description="Click at screen coordinates via Interception driver.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "x": {"type": "integer", "description": "Screen X coordinate"},
+                    "y": {"type": "integer", "description": "Screen Y coordinate"},
+                    "button": {"type": "string", "description": "'left' or 'right' (default 'left')", "default": "left"},
+                    "clicks": {"type": "integer", "description": "Number of clicks (default 1)", "default": 1},
+                },
+                "required": ["x", "y"],
+            },
+        ),
+        Tool(
+            name="move_cursor",
+            description="Move the cursor to screen coordinates without clicking.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "x": {"type": "integer", "description": "Screen X coordinate"},
+                    "y": {"type": "integer", "description": "Screen Y coordinate"},
+                },
+                "required": ["x", "y"],
+            },
+        ),
+        Tool(
+            name="focus_game_window",
+            description="Bring the MapleStory game window to the foreground.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="create_template",
+            description="Crop a region from the current game frame and save it as a template image in assets/. Templates are saved as grayscale PNGs by default to match existing conventions.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Template filename relative to assets/ (e.g., 'ui/my_button.png')"},
+                    "x": {"type": "integer", "description": "Left edge of crop region (frame coords)"},
+                    "y": {"type": "integer", "description": "Top edge of crop region (frame coords)"},
+                    "w": {"type": "integer", "description": "Width of crop region"},
+                    "h": {"type": "integer", "description": "Height of crop region"},
+                    "grayscale": {"type": "boolean", "description": "Save as grayscale (default true)", "default": True},
+                },
+                "required": ["name", "x", "y", "w", "h"],
+            },
+        ),
+        Tool(
+            name="test_template",
+            description="Test if a template matches in the current game frame. Returns match positions and count.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "template": {"type": "string", "description": "Template filename relative to assets/"},
+                    "threshold": {"type": "number", "description": "Match threshold 0.0-1.0 (default 0.8)", "default": 0.8},
+                },
+                "required": ["template"],
+            },
+        ),
+        Tool(
+            name="get_minimap",
+            description="Get the current minimap image showing player position and platform layout.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="toggle_bot",
+            description="Toggle the bot between enabled and disabled states.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="reload_routine",
+            description="Reload the current routine CSV and recalibrate the minimap.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="get_routine",
+            description="Get the current routine as structured data showing all points and commands.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="list_templates",
+            description="List all template image files in assets/.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "subdir": {"type": "string", "description": "Subdirectory to filter (e.g., 'ui/game')"},
+                },
+            },
+        ),
+        Tool(
+            name="set_config",
+            description="Set a bot configuration value at runtime.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "debug_adjust": {"type": "boolean", "description": "Enable/disable detailed Adjust movement logging"},
+                },
+            },
+        ),
+    ]
+
+
+@server.call_tool()
+async def call_tool(name: str, arguments: dict):
+    try:
+        if name == "capture_screenshot":
+            data = await _get_screenshot_b64(
+                region=arguments.get("region"),
+                quality=arguments.get("quality", 80),
+            )
+            return [
+                ImageContent(
+                    type="image",
+                    data=data["image"],
+                    mimeType="image/jpeg",
+                ),
+                TextContent(
+                    type="text",
+                    text=f"Frame size: {data['width']}x{data['height']}",
+                ),
+            ]
+
+        if name == "get_bot_status":
+            data = await _get("/status")
+            import json
+            return [TextContent(type="text", text=json.dumps(data, indent=2))]
+
+        if name == "read_logs":
+            data = await _get("/logs", {"lines": str(arguments.get("lines", 50))})
+            lines = data.get("lines", [])
+            return [TextContent(type="text", text="\n".join(lines) if lines else "(no logs)")]
+
+        if name == "send_key":
+            data = await _post("/input/key", {
+                "key": arguments["key"],
+                "count": arguments.get("count", 1),
+                "duration": arguments.get("duration", 0.05),
+            })
+            return [TextContent(type="text", text=f"Key '{arguments['key']}' sent")]
+
+        if name == "send_click":
+            data = await _post("/input/click", {
+                "x": arguments["x"],
+                "y": arguments["y"],
+                "button": arguments.get("button", "left"),
+                "clicks": arguments.get("clicks", 1),
+            })
+            return [TextContent(type="text", text=f"Clicked ({arguments['x']}, {arguments['y']})")]
+
+        if name == "move_cursor":
+            data = await _post("/input/move", {"x": arguments["x"], "y": arguments["y"]})
+            return [TextContent(type="text", text=f"Cursor moved to ({arguments['x']}, {arguments['y']})")]
+
+        if name == "focus_game_window":
+            data = await _post("/focus")
+            return [TextContent(type="text", text="Game window focused")]
+
+        if name == "create_template":
+            data = await _post("/template/create", {
+                "name": arguments["name"],
+                "x": arguments["x"],
+                "y": arguments["y"],
+                "w": arguments["w"],
+                "h": arguments["h"],
+                "grayscale": arguments.get("grayscale", True),
+            })
+            return [TextContent(type="text", text=f"Template saved: {data.get('path')} ({data.get('size', [0,0])[0]}x{data.get('size', [0,0])[1]})")]
+
+        if name == "test_template":
+            data = await _post("/template/match", {
+                "template": arguments["template"],
+                "threshold": arguments.get("threshold", 0.8),
+            })
+            matches = data.get("matches", [])
+            if matches:
+                match_strs = [f"  ({m['x']}, {m['y']})" for m in matches]
+                return [TextContent(type="text", text=f"Found {len(matches)} match(es):\n" + "\n".join(match_strs))]
+            return [TextContent(type="text", text="No matches found")]
+
+        if name == "get_minimap":
+            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                r = await client.get(
+                    f"{BOT_API_URL}/minimap",
+                    headers={"Accept": "application/json"},
+                )
+                r.raise_for_status()
+                data = r.json()
+            return [
+                ImageContent(type="image", data=data["image"], mimeType="image/png"),
+            ]
+
+        if name == "toggle_bot":
+            data = await _post("/bot/toggle")
+            return [TextContent(type="text", text=f"Bot toggled. State: {data.get('state', 'unknown')}")]
+
+        if name == "reload_routine":
+            data = await _post("/bot/reload")
+            return [TextContent(type="text", text="Routine reloaded")]
+
+        if name == "get_routine":
+            data = await _get("/routine")
+            import json
+            return [TextContent(type="text", text=json.dumps(data, indent=2))]
+
+        if name == "list_templates":
+            params = {}
+            if "subdir" in arguments:
+                params["subdir"] = arguments["subdir"]
+            data = await _get("/templates", params)
+            templates = data.get("templates", [])
+            return [TextContent(type="text", text=f"{len(templates)} templates:\n" + "\n".join(templates))]
+
+        if name == "set_config":
+            body = {}
+            if "debug_adjust" in arguments:
+                body["debug_adjust"] = arguments["debug_adjust"]
+            data = await _post("/config", body)
+            return [TextContent(type="text", text=f"Config updated: {data.get('updated', {})}")]
+
+        return [TextContent(type="text", text=f"Unknown tool: {name}")]
+
+    except httpx.ConnectError:
+        return [TextContent(type="text", text="ERROR: Cannot connect to bot API server. Is the bot running?")]
+    except httpx.HTTPStatusError as e:
+        return [TextContent(type="text", text=f"ERROR: Bot API returned {e.response.status_code}: {e.response.text}")]
+    except Exception as e:
+        return [TextContent(type="text", text=f"ERROR: {type(e).__name__}: {e}")]
+
+
+async def main():
+    async with stdio_server() as (read_stream, write_stream):
+        await server.run(read_stream, write_stream, server.create_initialization_options())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

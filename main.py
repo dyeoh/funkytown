@@ -170,6 +170,13 @@ from src.common import config
 config.ardent = ardent
 print("[✓] Ardent manager initialized")
 
+# Start API server for dev bridge (MCP, WebSocket events)
+from src.modules.api_server import BotAPIServer
+api_server = BotAPIServer()
+config.api_server = api_server
+api_server.start()
+print("[✓] API server started on http://127.0.0.1:8377")
+
 print('\n[~] Successfully initialized Auto Maple')
 print("=" * 50 + "\n")
 

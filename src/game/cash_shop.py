@@ -788,17 +788,24 @@ class CashShop(ScreenInterface):
             return 3
 
     def _abort(self, reason: str):
-        """Clean up after a failed operation."""
+        """Clean up after a failed operation with verified exit attempts."""
         print(f"[{self.name}] Aborting: {reason}")
         release_all_keys()
-        # Try to get back to game world
-        try:
-            operational_press('esc', 1, down_time=0.5)
-            time.sleep(1)
-            operational_press('enter', 1, down_time=0.5)
-            time.sleep(_TRANSITION_DELAY)
-        except Exception:
-            pass
+
+        # Try ESC+Enter up to 3 times, verifying we actually left
+        for attempt in range(3):
+            try:
+                operational_press('esc', 1, down_time=0.5)
+                time.sleep(_SERVER_DELAY)
+                operational_press('enter', 1, down_time=0.5)
+                time.sleep(_TRANSITION_DELAY)
+            except Exception:
+                pass
+
+            if not self.is_active(use_cache=False):
+                break
+            print(f"[{self.name}] Still in cash shop after abort attempt {attempt + 1}/3")
+
         self._restore_state()
 
     def _restore_state(self):

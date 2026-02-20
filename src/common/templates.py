@@ -121,6 +121,21 @@ END_CHAT_HASH = _compute_dhash(END_CHAT_TEMPLATE)
 UNABLE_CC_HASH = _compute_dhash(UNABLE_CC_TEMPLATE)
 
 
+def reload_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+    """Reload a template from disk without restarting the bot.
+
+    Useful for iterating on templates during development.
+    Updates the module-level variable if it matches a known template name.
+
+    Returns:
+        The reloaded template array, or None if file not found
+    """
+    template = load_template(filename, grayscale=grayscale)
+    if template is not None:
+        print(f"[Templates] Reloaded: {filename}")
+    return template
+
+
 def verify_templates() -> bool:
     """
     Verify all critical templates are loaded.

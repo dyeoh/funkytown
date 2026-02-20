@@ -400,13 +400,14 @@ class Ardent(WindowInterface, Configurable):
     
     def _abort_visit(self):
         """Clean up after a failed visit attempt.
-        
+
+        Uses verified close to ensure the window actually closed.
         Only resets state to ENABLED if still in ARDENT state.
         This prevents overwriting critical states like REVIVING
         when death occurs during an ardent visit.
         """
         release_all_keys()
-        self.close()
+        self.close_with_verification(max_presses=5)
         if config.state_manager.state == BotState.ARDENT:
             config.state_manager.set_state(BotState.ENABLED)
     
