@@ -303,7 +303,13 @@ class Ardent(WindowInterface, Configurable):
         
         # Wait for confirmation dialog
         adaptive_sleep(timing.get('ui_transition'))
-        
+
+        # Re-check state before OK click (death may have occurred during transition)
+        if not config.state_manager.can_visit_ardent():
+            print(f"[{self.name}] Aborting — state changed to {config.state_manager.state.value}")
+            self.close()
+            return False
+
         # Click OK to confirm
         if not self.click_ok_button():
             print(f"[{self.name}] Failed to click OK button")
@@ -401,13 +407,19 @@ class Ardent(WindowInterface, Configurable):
     def _abort_visit(self):
         """Clean up after a failed visit attempt.
 
-        Uses verified close to ensure the window actually closed.
-        Only resets state to ENABLED if still in ARDENT state.
-        This prevents overwriting critical states like REVIVING
-        when death occurs during an ardent visit.
+        Uses verified close for Ardent windows, then generic ESC cascade
+        for any remaining stray windows (e.g. Production Skill opened
+        during failed travel). Only resets state to ENABLED if still in
+        ARDENT state to avoid overwriting REVIVING.
         """
         release_all_keys()
         self.close_with_verification(max_presses=5)
+
+        # Generic cleanup: ESC cascade for non-Ardent windows
+        for _ in range(3):
+            operational_press('esc', 1, down_time=0.3)
+            time.sleep(0.3)
+
         if config.state_manager.state == BotState.ARDENT:
             config.state_manager.set_state(BotState.ENABLED)
     

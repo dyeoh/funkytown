@@ -80,6 +80,7 @@ WORLD_MAP_ICON = load_template('world_map_icon.png')
 MAX_MESO = load_template('max_meso.png')
 END_CHAT_TEMPLATE = load_template('end_chat.png')
 UNABLE_CC_TEMPLATE = load_template('unable_cc.png')
+MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 
 def get_loaded_templates() -> Dict[str, bool]:
@@ -98,6 +99,7 @@ def get_loaded_templates() -> Dict[str, bool]:
         'max_meso': MAX_MESO is not None,
         'end_chat': END_CHAT_TEMPLATE is not None,
         'unable_cc': UNABLE_CC_TEMPLATE is not None,
+        'menu_icon': MENU_ICON is not None,
     }
 
 

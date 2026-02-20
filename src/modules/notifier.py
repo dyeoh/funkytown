@@ -29,6 +29,7 @@ import cv2
 from src.common.templates import (
     REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
     WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
+    MENU_ICON,
     thresholds,
     END_CHAT_HASH, UNABLE_CC_HASH
 )
@@ -173,6 +174,7 @@ class Notifier(Configurable):
         self._others = 0
         self._rune_start_time = 0
         self._frame_counter = 0
+        self._stray_window_misses = 0
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -232,6 +234,7 @@ class Notifier(Configurable):
                     # --- UI cleanup (periodic) ---
                     self._handle_unable_cc(frame, gray, height)
                     self._handle_end_chat(frame, gray, height)
+                    self._handle_stray_windows(frame)
 
                     # --- Player detection & auto CC ---
                     self._handle_other_players(minimap, minimap_changed, auto_settings)
@@ -282,9 +285,9 @@ class Notifier(Configurable):
             print("[Revive] Black screen wait timed out")
 
         print("[Revive] Map loaded. Resuming bot.")
+        self._dismiss_stray_after_revive()
         time.sleep(1)
         config.bot.rune_active = False
-        ardent_win.ensure_closed()
 
         # Reset ardent timer so it doesn't immediately trigger after revival
         if config.ardent:
@@ -600,6 +603,61 @@ class Notifier(Configurable):
                 time.sleep(0.2)
                 click((target[0] + 350, target[1]), button='left')
                 time.sleep(5)
+
+    def _handle_stray_windows(self, frame):
+        """Dismiss stray popup windows blocking the game UI.
+
+        Runs every 30th frame (~1.5s). Only active in ENABLED state.
+        Uses menu icon absence as signal that a window is covering the UI.
+        Requires 3 consecutive misses (~4.5s) to avoid false positives
+        from skill effects or brief visual transitions.
+        """
+        if self._frame_counter % 30 != 0:
+            return
+        if config.state_manager.state != BotState.ENABLED:
+            self._stray_window_misses = 0
+            return
+        if MENU_ICON is None:
+            return
+        if is_black_screen(frame, threshold=0.5):
+            self._stray_window_misses = 0
+            return
+
+        menu_matches = utils.multi_match(frame, MENU_ICON, threshold=thresholds.MENU_ICON)
+        if menu_matches:
+            self._stray_window_misses = 0
+            return
+
+        self._stray_window_misses += 1
+        if self._stray_window_misses < 3:
+            return
+
+        print("[Notifier] Stray window detected — dismissing with ESC")
+        event_bus.emit('stray_window', severity='warning')
+        operational_press('esc', 1, down_time=0.3)
+        time.sleep(0.5)
+        self._stray_window_misses = 0
+
+    def _dismiss_stray_after_revive(self):
+        """Press ESC to dismiss stray windows after revival.
+
+        Stops when the menu icon becomes visible (game UI is clear)
+        or after max attempts.
+        """
+        if MENU_ICON is None:
+            return
+        for i in range(5):
+            time.sleep(0.3)
+            frame = config.capture.frame
+            if frame is None:
+                continue
+            menu_matches = utils.multi_match(frame, MENU_ICON, threshold=thresholds.MENU_ICON)
+            if menu_matches:
+                if i > 0:
+                    print(f"[Revive] Cleared stray windows after {i} ESC press(es)")
+                return
+            operational_press('esc', 1, down_time=0.3)
+        print("[Revive] Warning: could not confirm clear UI after 5 ESC presses")
 
     # ==================================================================
     #  Player detection & auto CC
