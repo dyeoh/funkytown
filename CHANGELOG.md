@@ -1,3 +1,9 @@
+## 1.29.0 (2026-02-20)
+
+### Feat
+
+- **devices**: HWID-based device ID persistence across restarts
+
 ## 1.28.0 (2026-02-20)
 
 ### Feat
