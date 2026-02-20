@@ -1,3 +1,9 @@
+## 1.26.0 (2026-02-20)
+
+### Feat
+
+- **notifier**: bulletproof midnight and max-meso swap flows
+
 ## 1.25.0 (2026-02-20)
 
 ## 1.24.0 (2026-02-20)
