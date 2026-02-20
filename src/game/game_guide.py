@@ -73,21 +73,26 @@ class GameGuide(WindowInterface):
     # Public API
     # ------------------------------------------------------------------
 
-    def travel_henesys(self):
-        """Open the Guide and click the Henesys destination to teleport."""
+    def travel_henesys(self) -> bool:
+        """Open the Guide and click the Henesys destination to teleport.
+
+        Returns:
+            True if the teleport was initiated, False on failure.
+        """
         print("Traveling to Henesys...")
 
         if not self.open(timeout=10.0, max_attempts=3):
             print("[!] Could not open Guide. Aborting travel to Henesys.")
-            return
+            return False
 
         # Find and click Henesys
         if not self.click_template(GUIDE_HENESYS, threshold=_TH_DESTINATION):
             print("[!] Could not find Henesys in Guide. Aborting.")
             self.close()
-            return
+            return False
 
         time.sleep(0.3)
+        return True
 
 
 # Singleton instance

@@ -410,21 +410,29 @@ class Notifier(Configurable):
         if not auto_settings.check_swap_to_first():
             return
 
+        event_bus.emit('midnight_swap_start', severity='info')
         config.state_manager.set_state(BotState.IDLE)
-        print("[Swap] Swapping to first character at midnight")
+        print("[MidnightSwap] Swapping to first character at midnight")
         time.sleep(0.3)
         release_all_keys()
-        game_guide.travel_henesys()
-        time.sleep(5)
-        storage.store_meso()
-        cash_shop_win.store_pets()
-        character_swap.swap_to_first()
-        cash_shop_win.retrieve_pets()
-        dailies.start_dailies()
-        world_map.travel_to_bookmark()
-        time.sleep(1.5)
-        config.ardent.reset_timer()
-        Listener.toggle_enabled()
+
+        if not self._travel_to_town('MidnightSwap'):
+            return
+
+        steps = [
+            (storage.store_meso, 'Store meso'),
+            (cash_shop_win.store_pets, 'Store pets'),
+            (character_swap.swap_to_first, 'Swap to preset 1'),
+            (cash_shop_win.retrieve_pets, 'Retrieve pets'),
+            (dailies.start_dailies, 'Start dailies'),
+        ]
+
+        for fn, desc in steps:
+            if not self._safe_step(fn, desc, 'MidnightSwap'):
+                return
+
+        self._resume_farming('MidnightSwap')
+        event_bus.emit('midnight_swap_end', severity='info')
 
     def _handle_max_meso(self, frame, gray, height, width, auto_settings):
         """Check for max meso and handle character swap if configured."""
@@ -439,25 +447,123 @@ class Notifier(Configurable):
         if len(max_meso) == 0:
             return
 
+        event_bus.emit('max_meso', severity='info')
         config.state_manager.set_state(BotState.IDLE)
         print("[MaxMeso] Max meso reached")
         time.sleep(0.3)
         release_all_keys()
-        game_guide.travel_henesys()
-        time.sleep(5)
+
+        if not self._travel_to_town('MaxMeso'):
+            return
+
         swap_char = auto_settings.swap_char.get()
-        if swap_char:
-            cash_shop_win.store_pets()
-            dailies.complete_dailies()
-            dailies.collect_union_coins()
-            storage.store_meso()
-            character_swap.swap_character()
-            cash_shop_win.retrieve_pets()
-            dailies.start_dailies()
+        if not swap_char:
+            # No swap configured — store meso and alert
+            self._safe_step(storage.store_meso, 'Store meso', 'MaxMeso')
+            self._alert('siren', message='Max meso reached — no swap configured')
+            return
+
+        # Store meso FIRST to protect gains before risky swap operations
+        steps = [
+            (storage.store_meso, 'Store meso'),
+            (dailies.complete_dailies, 'Complete dailies'),
+            (dailies.collect_union_coins, 'Collect union coins'),
+            (cash_shop_win.store_pets, 'Store pets'),
+            (character_swap.swap_character, 'Swap character'),
+            (cash_shop_win.retrieve_pets, 'Retrieve pets'),
+            (dailies.start_dailies, 'Start dailies'),
+        ]
+
+        for fn, desc in steps:
+            if not self._safe_step(fn, desc, 'MaxMeso'):
+                return
+
+        self._resume_farming('MaxMeso')
+        event_bus.emit('max_meso_swap_end', severity='info')
+
+    # ==================================================================
+    #  Swap helpers (shared by midnight + max meso flows)
+    # ==================================================================
+
+    def _travel_to_town(self, label: str) -> bool:
+        """Travel to Henesys and wait for the map to load.
+
+        Returns True if successfully in town, False on failure (alerts user).
+        """
+        if not game_guide.travel_henesys():
+            print(f"[{label}] Failed to initiate travel to Henesys")
+            self._alert('siren', message=f'{label} failed — could not travel to town')
+            return False
+
+        if not wait_black_screen(timeout=15):
+            print(f"[{label}] Black screen timeout after travel")
+
+        # Verify we're in town (brief settle then check)
+        time.sleep(1)
+        from src.game.town_menu import town_menu
+        for _ in range(3):
+            if town_menu.is_in_town():
+                print(f"[{label}] Arrived in town")
+                return True
+            time.sleep(1)
+
+        # Couldn't confirm town but may still be in-game — proceed cautiously
+        if self._check_in_game():
+            print(f"[{label}] In game but couldn't confirm town — proceeding")
+            return True
+
+        self._alert('siren', message=f'{label} failed — not in game after travel')
+        return False
+
+    def _safe_step(self, fn, desc: str, label: str) -> bool:
+        """Execute a single swap step with error handling.
+
+        Returns True on success, False on failure (attempts recovery + alert).
+        """
+        try:
+            print(f"[{label}] {desc}...")
+            fn()
+            return True
+        except Exception as e:
+            print(f"[{label}] FAILED at '{desc}': {e}")
+            event_bus.emit('swap_error', {
+                'label': label, 'step': desc, 'error': str(e),
+            }, severity='error')
+            self._recover_to_game(label)
+            return False
+
+    def _resume_farming(self, label: str):
+        """Travel back to farming map, reset timers, and enable bot."""
+        try:
             world_map.travel_to_bookmark()
             time.sleep(1.5)
+        except Exception as e:
+            print(f"[{label}] Failed to travel to bookmark: {e}")
+            self._alert('siren', message=f'{label} — could not return to map')
+            return
+
+        if config.ardent:
             config.ardent.reset_timer()
-            Listener.toggle_enabled()
+        Listener.toggle_enabled()
+        print(f"[{label}] Resumed farming")
+
+    def _recover_to_game(self, label: str):
+        """Attempt to close all dialogs and get back to a safe game state."""
+        print(f"[{label}] Attempting recovery...")
+        release_all_keys()
+        MAX_ESC_PRESSES = 8
+        for i in range(MAX_ESC_PRESSES):
+            operational_press('esc', 1, down_time=0.3)
+            time.sleep(0.5)
+            if self._check_in_game():
+                print(f"[{label}] Recovered after {i + 1} ESC presses")
+                break
+
+        if self._check_in_game():
+            # Try to get back to farming
+            self._resume_farming(label)
+        else:
+            self._alert('siren', message=f'{label} failed — manual intervention needed')
 
     # ==================================================================
     #  UI cleanup (periodic)
