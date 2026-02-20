@@ -1,4 +1,11 @@
+## 1.25.0 (2026-02-20)
+
 ## 1.24.0 (2026-02-20)
+
+### Feat
+
+- **api**: enable network access for remote VM bots
+- **events**: wire event_bus.emit() across core modules
 
 ## 1.23.0 (2026-02-20)
 
