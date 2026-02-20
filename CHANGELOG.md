@@ -1,3 +1,9 @@
+## 1.29.2 (2026-02-20)
+
+### Refactor
+
+- **assets**: restructure flat asset folder into organized hierarchy
+
 ## 1.29.1 (2026-02-20)
 
 ### Fix
