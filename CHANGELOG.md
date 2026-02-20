@@ -1,3 +1,9 @@
+## 1.27.0 (2026-02-20)
+
+### Feat
+
+- **api**: add self-update tools for remote code push and restart
+
 ## 1.26.0 (2026-02-20)
 
 ### Feat
