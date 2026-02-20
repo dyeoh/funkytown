@@ -21,6 +21,8 @@ import asyncio
 import base64
 import json
 import os
+import subprocess
+import sys
 import time
 import threading
 from typing import Optional, Set
@@ -40,6 +42,35 @@ DEFAULT_PORT = int(os.environ.get('FUNKYTOWN_API_PORT', '8377'))
 MAX_WS_QUEUE = 256
 POSITION_THROTTLE_SEC = 0.5  # Max 2 position events/sec
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
+
+# ---------------------------------------------------------------------------
+# Path security for file operations
+# ---------------------------------------------------------------------------
+_PROJECT_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..'))
+_BLOCKED_NAMES = {'.git', '.env', '__pycache__', '.venv', 'node_modules'}
+MAX_FILE_READ_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+def _safe_resolve(relative_path: str) -> str:
+    """Resolve a relative path and verify it is within the project root.
+
+    Raises ValueError if the path escapes the project or targets a blocked dir.
+    """
+    normalized = relative_path.replace('\\', '/')
+    if '..' in normalized.split('/'):
+        raise ValueError(f"Path traversal rejected: {relative_path}")
+
+    absolute = os.path.realpath(os.path.join(_PROJECT_ROOT, relative_path))
+
+    if not absolute.startswith(_PROJECT_ROOT + os.sep) and absolute != _PROJECT_ROOT:
+        raise ValueError(f"Path escapes project root: {relative_path}")
+
+    parts = os.path.relpath(absolute, _PROJECT_ROOT).replace('\\', '/').split('/')
+    for part in parts:
+        if part in _BLOCKED_NAMES:
+            raise ValueError(f"Access to '{part}' is not allowed")
+
+    return absolute
 
 
 class BotAPIServer:
@@ -123,7 +154,17 @@ class BotAPIServer:
         app.router.add_post('/template/match', self._handle_match_template)
         app.router.add_post('/bot/toggle', self._handle_toggle)
         app.router.add_post('/bot/reload', self._handle_reload)
+        app.router.add_post('/bot/restart', self._handle_restart)
         app.router.add_post('/config', self._handle_set_config)
+
+        # File operations
+        app.router.add_post('/files/read', self._handle_file_read)
+        app.router.add_post('/files/write', self._handle_file_write)
+        app.router.add_get('/files/list', self._handle_file_list)
+
+        # Git operations
+        app.router.add_post('/git/pull', self._handle_git_pull)
+        app.router.add_get('/git/status', self._handle_git_status)
 
         # WebSocket
         app.router.add_get('/ws', self._handle_ws)
@@ -410,6 +451,184 @@ class BotAPIServer:
             config.debug_adjust = bool(body['debug_adjust'])
             updated['debug_adjust'] = config.debug_adjust
         return web.json_response({'ok': True, 'updated': updated})
+
+    # ------------------------------------------------------------------
+    # File operation handlers
+    # ------------------------------------------------------------------
+    async def _handle_file_read(self, request: web.Request) -> web.Response:
+        """Read a file from the project directory."""
+        body = await request.json()
+        rel_path = body.get('path')
+        if not rel_path:
+            return web.json_response({'error': 'Missing "path" parameter'}, status=400)
+
+        try:
+            abs_path = _safe_resolve(rel_path)
+        except ValueError as e:
+            return web.json_response({'error': str(e)}, status=403)
+
+        if not os.path.isfile(abs_path):
+            return web.json_response({'error': f'File not found: {rel_path}'}, status=404)
+
+        size = os.path.getsize(abs_path)
+        if size > MAX_FILE_READ_SIZE:
+            return web.json_response(
+                {'error': f'File too large ({size} bytes, max {MAX_FILE_READ_SIZE})'}, status=413)
+
+        loop = asyncio.get_event_loop()
+        content = await loop.run_in_executor(None, lambda: open(abs_path, 'r', encoding='utf-8', errors='replace').read())
+        return web.json_response({'path': rel_path, 'content': content, 'size': size})
+
+    async def _handle_file_write(self, request: web.Request) -> web.Response:
+        """Write file content to the project directory."""
+        body = await request.json()
+        rel_path = body.get('path')
+        content = body.get('content')
+        if not rel_path or content is None:
+            return web.json_response({'error': 'Missing "path" or "content"'}, status=400)
+
+        try:
+            abs_path = _safe_resolve(rel_path)
+        except ValueError as e:
+            return web.json_response({'error': str(e)}, status=403)
+
+        create_dirs = body.get('create_dirs', True)
+
+        def _write():
+            parent = os.path.dirname(abs_path)
+            if create_dirs:
+                os.makedirs(parent, exist_ok=True)
+            elif not os.path.isdir(parent):
+                raise FileNotFoundError(f"Parent directory does not exist: {os.path.dirname(rel_path)}")
+            with open(abs_path, 'w', encoding='utf-8', newline='') as f:
+                f.write(content)
+            return os.path.getsize(abs_path)
+
+        loop = asyncio.get_event_loop()
+        try:
+            size = await loop.run_in_executor(None, _write)
+        except FileNotFoundError as e:
+            return web.json_response({'error': str(e)}, status=404)
+        except Exception as e:
+            return web.json_response({'error': str(e)}, status=500)
+
+        return web.json_response({'ok': True, 'path': rel_path, 'size': size})
+
+    async def _handle_file_list(self, request: web.Request) -> web.Response:
+        """List files in a project subdirectory."""
+        rel_path = request.query.get('path', '.')
+
+        try:
+            abs_path = _safe_resolve(rel_path) if rel_path != '.' else _PROJECT_ROOT
+        except ValueError as e:
+            return web.json_response({'error': str(e)}, status=403)
+
+        if not os.path.isdir(abs_path):
+            return web.json_response({'error': f'Not a directory: {rel_path}'}, status=404)
+
+        pattern = request.query.get('pattern', '')
+
+        def _list():
+            entries = []
+            for entry in os.scandir(abs_path):
+                if entry.name in _BLOCKED_NAMES:
+                    continue
+                if pattern and not entry.is_dir():
+                    suffix = pattern.lstrip('*')
+                    if not entry.name.endswith(suffix):
+                        continue
+                entries.append({
+                    'name': entry.name,
+                    'is_dir': entry.is_dir(),
+                    'size': entry.stat().st_size if entry.is_file() else 0,
+                })
+            entries.sort(key=lambda e: (not e['is_dir'], e['name']))
+            return entries
+
+        loop = asyncio.get_event_loop()
+        entries = await loop.run_in_executor(None, _list)
+        return web.json_response({'path': rel_path, 'entries': entries})
+
+    # ------------------------------------------------------------------
+    # Git operation handlers
+    # ------------------------------------------------------------------
+    async def _handle_git_pull(self, request: web.Request) -> web.Response:
+        """Run git pull --rebase in the project directory."""
+        def _pull():
+            return subprocess.run(
+                ['git', 'pull', '--rebase'],
+                capture_output=True, text=True,
+                cwd=_PROJECT_ROOT, timeout=30,
+            )
+
+        loop = asyncio.get_event_loop()
+        try:
+            result = await loop.run_in_executor(None, _pull)
+        except subprocess.TimeoutExpired:
+            return web.json_response({'error': 'git pull timed out after 30s'}, status=504)
+
+        ok = result.returncode == 0
+        return web.json_response({
+            'ok': ok,
+            'output': result.stdout.strip(),
+            'error': result.stderr.strip() if not ok else '',
+        })
+
+    async def _handle_git_status(self, request: web.Request) -> web.Response:
+        """Get git status and current commit info."""
+        def _status():
+            commit = subprocess.run(
+                ['git', 'rev-parse', '--short', 'HEAD'],
+                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
+            ).stdout.strip()
+            branch = subprocess.run(
+                ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
+                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
+            ).stdout.strip()
+            status = subprocess.run(
+                ['git', 'status', '--porcelain'],
+                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
+            ).stdout.strip()
+            return {
+                'commit': commit,
+                'branch': branch,
+                'dirty': len(status) > 0,
+                'changes': status.split('\n') if status else [],
+            }
+
+        loop = asyncio.get_event_loop()
+        try:
+            data = await loop.run_in_executor(None, _status)
+        except Exception as e:
+            return web.json_response({'error': str(e)}, status=500)
+
+        return web.json_response(data)
+
+    # ------------------------------------------------------------------
+    # Bot restart handler
+    # ------------------------------------------------------------------
+    async def _handle_restart(self, request: web.Request) -> web.Response:
+        """Gracefully restart the bot process."""
+        body = await request.json() if request.content_length else {}
+        reason = body.get('reason', 'API request')
+        print(f'[API] Restart requested: {reason}')
+
+        # Send response BEFORE restarting so the caller gets confirmation
+        response = web.json_response({'ok': True, 'message': f'Restarting: {reason}'})
+        await response.prepare(request)
+        await response.write_eof()
+
+        await asyncio.sleep(0.5)
+
+        def _restart():
+            main_script = os.path.join(_PROJECT_ROOT, 'main.py')
+            print(f'[API] Starting new instance: {sys.executable} {main_script}')
+            subprocess.Popen([sys.executable, main_script], cwd=_PROJECT_ROOT)
+            time.sleep(1)
+            os._exit(0)
+
+        threading.Thread(target=_restart, daemon=True).start()
+        return response
 
     # ------------------------------------------------------------------
     # WebSocket handler

@@ -14,6 +14,7 @@ Requirements:
 import argparse
 import asyncio
 import base64
+import json
 import os
 import sys
 from typing import Optional
@@ -219,6 +220,62 @@ async def list_tools():
                 },
             },
         ),
+        # --- Self-update tools ---
+        Tool(
+            name="read_file",
+            description="Read a file from the bot's project directory on the remote machine. Path is relative to the project root.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path relative to project root (e.g., 'src/modules/bot.py')"},
+                },
+                "required": ["path"],
+            },
+        ),
+        Tool(
+            name="write_file",
+            description="Write content to a file in the bot's project directory on the remote machine. Use for rapid iteration: push code changes directly without git.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path relative to project root"},
+                    "content": {"type": "string", "description": "Complete file content to write"},
+                    "create_dirs": {"type": "boolean", "description": "Create parent directories if needed (default true)", "default": True},
+                },
+                "required": ["path", "content"],
+            },
+        ),
+        Tool(
+            name="list_files",
+            description="List files and directories in a project subdirectory on the remote bot machine.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Directory path relative to project root (default: root)", "default": "."},
+                    "pattern": {"type": "string", "description": "Optional filename filter (e.g., '*.py')"},
+                },
+            },
+        ),
+        Tool(
+            name="git_pull",
+            description="Run 'git pull --rebase' on the bot's project directory. Use after pushing commits to the remote repo.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="git_status",
+            description="Get git status of the bot's project: current branch, commit hash, and changed files.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="restart_bot",
+            description="Gracefully restart the bot process. Spawns a new instance and exits. Use after code changes that need a full restart. Bot will be unavailable for ~10 seconds.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "reason": {"type": "string", "description": "Reason for restart (logged)", "default": "Code update via Claude Code"},
+                },
+            },
+        ),
     ]
 
 
@@ -244,7 +301,6 @@ async def call_tool(name: str, arguments: dict):
 
         if name == "get_bot_status":
             data = await _get("/status")
-            import json
             return [TextContent(type="text", text=json.dumps(data, indent=2))]
 
         if name == "read_logs":
@@ -321,7 +377,6 @@ async def call_tool(name: str, arguments: dict):
 
         if name == "get_routine":
             data = await _get("/routine")
-            import json
             return [TextContent(type="text", text=json.dumps(data, indent=2))]
 
         if name == "list_templates":
@@ -338,6 +393,66 @@ async def call_tool(name: str, arguments: dict):
                 body["debug_adjust"] = arguments["debug_adjust"]
             data = await _post("/config", body)
             return [TextContent(type="text", text=f"Config updated: {data.get('updated', {})}")]
+
+        # --- Self-update tools ---
+
+        if name == "read_file":
+            data = await _post("/files/read", {"path": arguments["path"]})
+            return [TextContent(
+                type="text",
+                text=f"# {arguments['path']} ({data.get('size', 0)} bytes)\n\n{data.get('content', '')}",
+            )]
+
+        if name == "write_file":
+            data = await _post("/files/write", {
+                "path": arguments["path"],
+                "content": arguments["content"],
+                "create_dirs": arguments.get("create_dirs", True),
+            })
+            return [TextContent(type="text", text=f"Written {data.get('size', 0)} bytes to {arguments['path']}")]
+
+        if name == "list_files":
+            params = {"path": arguments.get("path", ".")}
+            if "pattern" in arguments:
+                params["pattern"] = arguments["pattern"]
+            data = await _get("/files/list", params)
+            entries = data.get("entries", [])
+            lines = []
+            for e in entries:
+                prefix = "d" if e["is_dir"] else "f"
+                size_str = f" ({e['size']})" if not e["is_dir"] else ""
+                lines.append(f"  [{prefix}] {e['name']}{size_str}")
+            return [TextContent(
+                type="text",
+                text=f"{data.get('path', '.')}/ ({len(entries)} entries)\n" + "\n".join(lines),
+            )]
+
+        if name == "git_pull":
+            data = await _post("/git/pull")
+            if data.get("ok"):
+                return [TextContent(type="text", text=f"git pull succeeded:\n{data.get('output', '')}")]
+            return [TextContent(type="text", text=f"git pull failed:\n{data.get('error', '')}")]
+
+        if name == "git_status":
+            data = await _get("/git/status")
+            return [TextContent(type="text", text=json.dumps(data, indent=2))]
+
+        if name == "restart_bot":
+            reason = arguments.get("reason", "Code update via Claude Code")
+            async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
+                try:
+                    r = await client.post(f"{BOT_API_URL}/bot/restart", json={"reason": reason})
+                    r.raise_for_status()
+                    data = r.json()
+                    return [TextContent(
+                        type="text",
+                        text=f"Restart initiated: {data.get('message', '')}. Bot unavailable for ~10s.",
+                    )]
+                except (httpx.ReadError, httpx.RemoteProtocolError):
+                    return [TextContent(
+                        type="text",
+                        text="Restart initiated (connection closed as expected). Bot unavailable for ~10s.",
+                    )]
 
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
 
