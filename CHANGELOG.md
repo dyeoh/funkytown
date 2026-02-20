@@ -1,3 +1,9 @@
+## 1.28.0 (2026-02-20)
+
+### Feat
+
+- **notifier**: add stray window detection and post-revive cleanup
+
 ## 1.27.0 (2026-02-20)
 
 ### Feat
