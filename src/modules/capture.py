@@ -10,6 +10,7 @@ import atexit
 import numpy as np
 from os.path import basename, splitext
 from src.common import config, utils
+from src.common.events import event_bus
 
 # Capture backend priority: bettercam (DXGI DD) → windows-capture (WGC) → mss (GDI)
 # bettercam is fastest on bare metal but fails on Hyper-V GPU-PV VMs.
@@ -408,12 +409,14 @@ class Capture:
                 camera.start()
                 self.camera = camera
                 _CAPTURE_BACKEND = 'wgc'
+                event_bus.emit('backend_switch', {'from': 'bettercam', 'to': 'wgc'}, severity='warning')
                 print('[Capture] bettercam failed — switched to windows-capture (WGC)')
                 return True
             except Exception:
                 pass
             # WGC unavailable, fall to mss
             self._fallback_to_mss()
+            event_bus.emit('backend_switch', {'from': 'bettercam', 'to': 'mss'}, severity='warning')
             print('[Capture] bettercam failed — switched to mss (GDI BitBlt)')
             return True
 
@@ -423,6 +426,7 @@ class Capture:
             except Exception:
                 pass
             self._fallback_to_mss()
+            event_bus.emit('backend_switch', {'from': 'wgc', 'to': 'mss'}, severity='warning')
             print('[Capture] WGC failed — switched to mss (GDI BitBlt)')
             return True
 
@@ -597,6 +601,11 @@ class Capture:
             self.minimap_ratio = (mm_br[0] - mm_tl[0]) / (mm_br[1] - mm_tl[1])
             self.minimap_sample = minimap_sample
             self.calibrated = True
+            event_bus.emit('calibration', {
+                'mm_tl': list(mm_tl),
+                'mm_br': list(mm_br),
+                'from_cache': bool(cached),
+            })
 
             while True:
                 if not self.calibrated:

@@ -192,10 +192,9 @@ class BotAPIServer:
 
     async def _handle_minimap(self, request: web.Request) -> web.Response:
         """Return current minimap image as PNG."""
-        if not config.capture or not hasattr(config.capture, 'minimap_display'):
-            minimap = config.capture.minimap.get('minimap') if config.capture and config.capture.minimap else None
-        else:
-            minimap = getattr(config.capture, 'minimap_display', None)
+        minimap = None
+        if config.capture and config.capture.minimap:
+            minimap = config.capture.minimap.get('minimap')
 
         if minimap is None:
             return web.json_response({'error': 'No minimap available'}, status=503)

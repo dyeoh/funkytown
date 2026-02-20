@@ -20,6 +20,7 @@ from src.command_book.command_book import CommandBook
 from src.routine.components import Point
 from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
+from src.common.events import event_bus
 
 
 user32 = ctypes.windll.user32
@@ -108,6 +109,10 @@ class Bot(Configurable):
 
                 # Execute next Point in the routine
                 element = config.routine[config.routine.index]
+                event_bus.emit('routine_step', {
+                    'index': config.routine.index,
+                    'type': type(element).__name__,
+                }, severity='debug')
                 if self.rune_active and isinstance(element, Point) \
                         and element.location == self.rune_closest_pos:
                     release_all_mobbing_keys()
@@ -141,6 +146,7 @@ class Bot(Configurable):
         
         adjust = self.command_book['adjust']
         
+        event_bus.emit('rune_solve_start', {'pos': list(self.rune_pos)})
         print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
         
         # Single adjust attempt - Adjust handles all positioning logic internally
@@ -277,6 +283,7 @@ class Bot(Configurable):
         # Restore original debug setting
         config.debug_adjust = original_debug
         self.rune_active = False
+        event_bus.emit('rune_solve_end')
 
     def load_commands(self, file):
         from os.path import basename

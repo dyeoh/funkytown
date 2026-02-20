@@ -41,6 +41,7 @@ from src.common.vkeys import key_down, key_up, operational_press, press, click, 
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.common.interfaces import Configurable
+from src.common.events import event_bus
 
 # A rune's symbol on the minimap
 RUNE_RANGES = (
@@ -260,6 +261,7 @@ class Notifier(Configurable):
             return False
 
         print("[Revive] Death detected. Attempting to revive.")
+        event_bus.emit('death', severity='warning')
         config.state_manager.set_state(BotState.REVIVING)
         release_all_keys()
         ardent_win.ensure_closed()
@@ -303,6 +305,7 @@ class Notifier(Configurable):
             return False
 
         print("[BlackScreen] Detected.")
+        event_bus.emit('black_screen', severity='warning')
         if not wait_black_screen(timeout=30):
             print("[BlackScreen] Wait timed out, resuming anyway")
             return True
@@ -389,6 +392,7 @@ class Notifier(Configurable):
             if login_screen.is_active(use_cache=False):
                 suffix = " on retry" if attempt > 0 else ""
                 print(f"[BlackScreen] Login screen detected{suffix} — server disconnected!")
+                event_bus.emit('disconnect', severity='error')
                 config.state_manager.set_state(BotState.LOGIN)
                 self._alert('siren', message='Server disconnected — at login screen')
                 return
@@ -504,11 +508,14 @@ class Notifier(Configurable):
             self._others = len(utils.multi_match(filtered, OTHER_TEMPLATE,
                                                  threshold=thresholds.OTHER_PLAYER))
         config.stage_fright = self._others > 0
+        if self._others != self._prev_others:
+            event_bus.emit('player_count', {'count': self._others})
 
         auto_cc = auto_settings.auto_cc.get()
         if auto_cc:
             if self._others:
                 config.state_manager.set_state(BotState.CHANGING_CHANNELS)
+                event_bus.emit('channel_change', {'reason': 'other_player'})
                 print("[AutoCC] Attempting channel change")
                 release_all_keys()
                 time.sleep(1)
@@ -550,9 +557,14 @@ class Notifier(Configurable):
                 index = np.argmin(distances)
                 config.bot.rune_closest_pos = config.routine[index].location
                 config.bot.rune_active = True
+                event_bus.emit('rune_detected', {
+                    'pos': list(config.bot.rune_pos),
+                    'closest_point': list(config.bot.rune_closest_pos),
+                })
                 self._ping('rune_appeared', volume=0.75)
         elif now - self._rune_start_time > self.rune_alert_delay:
             config.bot.rune_active = False
+            event_bus.emit('rune_timeout', severity='warning')
             self._alert('siren', message="Couldn't solve a rune")
 
     # ==================================================================
