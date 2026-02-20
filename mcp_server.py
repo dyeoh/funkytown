@@ -11,8 +11,10 @@ Requirements:
     pip install mcp httpx
 """
 
+import argparse
 import asyncio
 import base64
+import os
 import sys
 from typing import Optional
 
@@ -21,7 +23,10 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, ImageContent, Tool
 
-BOT_API_URL = "http://127.0.0.1:8377"
+# Target bot API — override via --host CLI arg or FUNKYTOWN_HOST env var
+_default_host = os.environ.get("FUNKYTOWN_HOST", "127.0.0.1")
+_default_port = os.environ.get("FUNKYTOWN_PORT", "8377")
+BOT_API_URL = f"http://{_default_host}:{_default_port}"
 TIMEOUT = httpx.Timeout(10.0, read=30.0)
 
 server = Server("funkytown")
@@ -350,4 +355,16 @@ async def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Funkytown MCP Server")
+    parser.add_argument("--host", help="Bot API host (overrides FUNKYTOWN_HOST env)")
+    parser.add_argument("--port", help="Bot API port (overrides FUNKYTOWN_PORT env)")
+    args = parser.parse_args()
+
+    # CLI args override env vars
+    if args.host or args.port:
+        host = args.host or _default_host
+        port = args.port or _default_port
+        BOT_API_URL = f"http://{host}:{port}"
+
+    print(f"[MCP] Connecting to bot API at {BOT_API_URL}", file=sys.stderr)
     asyncio.run(main())

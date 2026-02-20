@@ -3,7 +3,11 @@
         "funkytown": {
             "command": "python",
             "args": ["mcp_server.py"],
-            "cwd": "c:/Users/Darren/Desktop/funkytown"
+            "cwd": "c:/Users/Darren/Desktop/funkytown",
+            "env": {
+                "FUNKYTOWN_HOST": "127.0.0.1",
+                "FUNKYTOWN_PORT": "8377"
+            }
         }
     }
 }

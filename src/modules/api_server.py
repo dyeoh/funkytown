@@ -35,8 +35,8 @@ from src.common.bot_state import BotState
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-DEFAULT_HOST = '127.0.0.1'
-DEFAULT_PORT = 8377
+DEFAULT_HOST = os.environ.get('FUNKYTOWN_API_HOST', '0.0.0.0')
+DEFAULT_PORT = int(os.environ.get('FUNKYTOWN_API_PORT', '8377'))
 MAX_WS_QUEUE = 256
 POSITION_THROTTLE_SEC = 0.5  # Max 2 position events/sec
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
