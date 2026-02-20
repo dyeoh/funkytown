@@ -28,6 +28,7 @@ KEY_PRESS_DELAY = 0.025
 # Default device IDs (will be auto-detected or loaded from env)
 keyboard = 1
 mouse = 11
+needs_recalibration = False
 
 
 def auto_detect_devices_quick() -> tuple[int, int]:
@@ -156,75 +157,135 @@ def _detect_from_input(timeout_ms: int = 2000) -> tuple[Optional[int], Optional[
 def _scan_for_device(start: int, end: int) -> Optional[int]:
     """
     Scan for first device with valid hardware ID in given range.
-    
+
     Args:
         start: Start of device ID range (inclusive)
         end: End of device ID range (exclusive)
-    
+
     Returns:
         Device ID if found, None otherwise
     """
     if not INTERCEPTION_INSTALLED:
         return None
-    
+
     for device_id in range(start, end):
         hwid = interception.get_HWID(device_id)
         if hwid:
             return device_id
-    
+
     return None
+
+
+def _find_device_by_hwid(hwid: str, start: int, end: int) -> Optional[int]:
+    """Scan device range for a device whose HWID matches the given string."""
+    if not hwid or not INTERCEPTION_INSTALLED:
+        return None
+    for device_id in range(start, end):
+        candidate = interception.get_HWID(device_id)
+        if candidate and candidate == hwid:
+            return device_id
+    return None
+
+
+def _verify_or_rescan(saved_id: int, saved_hwid: str,
+                      start: int, end: int, label: str) -> int:
+    """Verify saved device ID still matches its HWID; rescan if not.
+
+    Falls back to saved_id if no HWID was stored (backward compat)
+    or if no matching device is found.
+    """
+    global needs_recalibration
+
+    if not saved_hwid:
+        return saved_id
+
+    current_hwid = interception.get_HWID(saved_id)
+    if current_hwid == saved_hwid:
+        return saved_id
+
+    print(f"[!] {label.capitalize()} HWID mismatch at device {saved_id} — scanning...")
+    found_id = _find_device_by_hwid(saved_hwid, start, end)
+    if found_id is not None:
+        print(f"[✓] {label.capitalize()} re-mapped: device {saved_id} → {found_id}")
+        return found_id
+
+    print(f"[!] {label.capitalize()} HWID not found in range {start}-{end-1}, "
+          f"falling back to saved ID {saved_id}")
+    needs_recalibration = True
+    return saved_id
 
 
 def initialize_devices():
     """
     Initialize keyboard and mouse device IDs.
-    
+
     Priority:
     1. Load saved values from devices.json (from previous calibration)
+       - If frozen with HWIDs, verify IDs still match and rescan if needed
     2. HWID scan for devices (only if no saved values)
     3. Default to 1, 11
-    
-    The calibration popup handles interactive device detection,
-    so we just need fast defaults here to avoid blocking startup.
     """
     global keyboard, mouse
     import os
     import json
-    
-    # Compute absolute path - try project root first, fall back to cwd
-    # Project root is 4 levels up from this file (pyinterception/src/interception/inputs.py -> funkytown/)
+
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     config_file = os.path.join(project_root, '.settings', 'devices.json')
-    
-    # Check for saved values from previous calibration
+
     if os.path.exists(config_file):
         try:
             with open(config_file, 'r') as f:
-                config = json.load(f)
-            saved_keyboard = config.get('keyboard_id')
-            saved_mouse = config.get('mouse_id')
-            
+                cfg = json.load(f)
+            saved_keyboard = cfg.get('keyboard_id')
+            saved_mouse = cfg.get('mouse_id')
+
             if saved_keyboard is not None and saved_mouse is not None:
                 keyboard = int(saved_keyboard)
                 mouse = int(saved_mouse)
-                is_frozen = config.get('frozen', False)
+                is_frozen = cfg.get('frozen', False)
                 label = "frozen" if is_frozen else "saved"
+
+                # HWID verification — only when frozen and driver is available
+                remapped = False
+                if is_frozen and INTERCEPTION_INSTALLED:
+                    old_kb, old_ms = keyboard, mouse
+                    keyboard = _verify_or_rescan(
+                        keyboard, cfg.get('keyboard_hwid', ''),
+                        start=0, end=10, label='keyboard')
+                    mouse = _verify_or_rescan(
+                        mouse, cfg.get('mouse_hwid', ''),
+                        start=10, end=20, label='mouse')
+                    remapped = (keyboard != old_kb or mouse != old_ms)
+
                 print(f"[✓] Devices ({label}): keyboard={keyboard}, mouse={mouse}")
+
+                # Persist re-mapped IDs so next restart is clean
+                if remapped:
+                    try:
+                        kb_hwid = interception.get_HWID(keyboard) or ''
+                        ms_hwid = interception.get_HWID(mouse) or ''
+                        with open(config_file, 'w') as f:
+                            json.dump({
+                                'keyboard_id': keyboard, 'keyboard_hwid': kb_hwid,
+                                'mouse_id': mouse, 'mouse_hwid': ms_hwid,
+                                'frozen': True,
+                            }, f)
+                    except Exception:
+                        pass
                 return
         except Exception:
             pass
-    
+
     if not INTERCEPTION_INSTALLED:
         print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
         return
-    
-    # No saved values — fall back to HWID scan
+
     detected_keyboard = _scan_for_device(0, 10)
     detected_mouse = _scan_for_device(10, 20)
-    
+
     keyboard = detected_keyboard if detected_keyboard is not None else 1
     mouse = detected_mouse if detected_mouse is not None else 11
-    
+
     print(f"[~] Devices (HWID scan): keyboard={keyboard}, mouse={mouse}")
 
 

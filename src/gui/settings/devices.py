@@ -36,13 +36,28 @@ def load_saved_devices():
 
 
 def save_devices(keyboard_id: int, mouse_id: int, frozen: bool = None):
-    """Save device IDs and freeze state to config file."""
+    """Save device IDs, HWIDs, and freeze state to config file."""
     os.makedirs(os.path.dirname(DEVICE_CONFIG_FILE), exist_ok=True)
     existing = load_saved_devices()
     if frozen is None:
         frozen = existing.get('frozen', False)
+
+    keyboard_hwid = ''
+    mouse_hwid = ''
+    try:
+        from interception.inputs import interception as _icp
+        if _icp is not None:
+            keyboard_hwid = _icp.get_HWID(keyboard_id) or ''
+            mouse_hwid = _icp.get_HWID(mouse_id) or ''
+    except Exception:
+        pass
+
     with open(DEVICE_CONFIG_FILE, 'w') as f:
-        json.dump({'keyboard_id': keyboard_id, 'mouse_id': mouse_id, 'frozen': frozen}, f)
+        json.dump({
+            'keyboard_id': keyboard_id, 'keyboard_hwid': keyboard_hwid,
+            'mouse_id': mouse_id, 'mouse_hwid': mouse_hwid,
+            'frozen': frozen,
+        }, f)
 
 
 def is_frozen() -> bool:
@@ -654,9 +669,16 @@ def show_startup_calibration(root, on_complete=None):
     """
     # Check if calibration should run
     skip_reason = None
-    if is_frozen():
+    _needs_recal = False
+    try:
+        from interception import inputs as _inputs
+        _needs_recal = getattr(_inputs, 'needs_recalibration', False)
+    except Exception:
+        pass
+
+    if is_frozen() and not _needs_recal:
         skip_reason = 'Device settings frozen'
-    else:
+    elif not is_frozen():
         try:
             import interception
             if not interception.INTERCEPTION_INSTALLED:
