@@ -19,7 +19,7 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-STORE_MESO = load_template('store_meso_icon.png')
+STORE_MESO = load_template('ui/storage/store_meso.png')
 
 
 class Storage(WindowInterface):

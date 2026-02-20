@@ -91,7 +91,7 @@ class GUI:
         
         # Set window icon (for taskbar)
         try:
-            icon = tk.PhotoImage(file='assets/icon.png')
+            icon = tk.PhotoImage(file='assets/app/icon.png')
             self.root.iconphoto(False, icon)
             self._icon = icon  # Keep reference
         except tk.TclError:
@@ -158,7 +158,7 @@ class GUI:
         if self._icon:
             try:
                 # Resize icon for title bar
-                small_icon = tk.PhotoImage(file='assets/icon.png').subsample(4, 4)
+                small_icon = tk.PhotoImage(file='assets/app/icon.png').subsample(4, 4)
                 self._small_icon = small_icon
                 icon_label = tk.Label(self.title_bar, image=small_icon, 
                                       bg=Theme.COLORS['bg_secondary'])
@@ -267,7 +267,7 @@ class GUI:
         """Setup the system tray icon and menu."""
         # Create tray icon image
         try:
-            self._tray_image = Image.open('assets/icon.png')
+            self._tray_image = Image.open('assets/app/icon.png')
         except Exception:
             # Create a simple colored square if icon not found
             self._tray_image = Image.new('RGB', (64, 64), color='#fe8019')

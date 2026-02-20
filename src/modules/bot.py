@@ -28,10 +28,10 @@ user32.SetProcessDPIAware()
 
 
 # The rune's buff icon
-RUNE_BUFF_TEMPLATE = cv2.imread('assets/rune_buff_template.jpg', 0)
+RUNE_BUFF_TEMPLATE = cv2.imread('assets/detection/buffs/rune_buff.jpg', 0)
 
 MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
-MENU_CHARACTER_HEADER = cv2.imread('assets/menu_character_header.png', 0)
+MENU_CHARACTER_HEADER = cv2.imread('assets/ui/menu/character_header.png', 0)
 
 
 

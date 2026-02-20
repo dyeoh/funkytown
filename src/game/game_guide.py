@@ -20,7 +20,7 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-GUIDE_HENESYS = load_template('guide_henesys.png')
+GUIDE_HENESYS = load_template('ui/navigation/guide_henesys.png')
 
 # Threshold
 _TH_DESTINATION = 0.90

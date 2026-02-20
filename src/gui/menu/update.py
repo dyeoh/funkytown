@@ -53,7 +53,7 @@ class Update:
         
         # Try to set window icon
         try:
-            icon = tk.PhotoImage(file='assets/icon.png')
+            icon = tk.PhotoImage(file='assets/app/icon.png')
             dialog.iconphoto(False, icon)
             dialog._icon = icon  # Prevent garbage collection
         except:

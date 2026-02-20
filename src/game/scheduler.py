@@ -22,13 +22,13 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSaf
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-SCHEDULER_ICON = load_template('scheduler_icon.png')
-SCHEDULER_HEADER = load_template('scheduler_header.png')
-SCHEDULER_TEXT = load_template('scheduler_text.png')
-DAILY_GIFT_CLAIM = load_template('daily_gift_claim.png')
-OK_BUTTON = load_template('ok_button.png')
-UNION_RECEIVE_COINS = load_template('union_receive_coins.png')
-MAPLE_ADMIN = load_template('maple_admin.png')
+SCHEDULER_ICON = load_template('ui/daily/scheduler_icon.png')
+SCHEDULER_HEADER = load_template('ui/daily/scheduler_header.png')
+SCHEDULER_TEXT = load_template('ui/daily/scheduler_text.png')
+DAILY_GIFT_CLAIM = load_template('ui/daily/daily_gift_claim.png')
+OK_BUTTON = load_template('ui/buttons/ok.png')
+UNION_RECEIVE_COINS = load_template('ui/union/receive_coins.png')
+MAPLE_ADMIN = load_template('ui/daily/maple_admin.png')
 
 # Pixel offsets from scheduler header center for button clicks
 _START_BUTTON_OFFSET = (200, 75)

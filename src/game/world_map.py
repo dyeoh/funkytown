@@ -23,10 +23,10 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSaf
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-BOOKMARK_ICON = load_template('icon_bookmark.png')
-BOOKMARK_HEADER = load_template('header_bookmark.png')
+BOOKMARK_ICON = load_template('ui/navigation/bookmark_icon.png')
+BOOKMARK_HEADER = load_template('ui/navigation/bookmark_header.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
-MENU_ADVENTURE_HEADER = load_template('menu_adventure_header.png')
+MENU_ADVENTURE_HEADER = load_template('ui/menu/adventure_header.png')
 
 # Offsets from Adventure header to World Map button
 _WORLD_MAP_Y_OFFSET = 150

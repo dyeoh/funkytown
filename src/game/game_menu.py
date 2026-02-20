@@ -34,25 +34,25 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSaf
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 # Column headers (for detecting the menu is open)
-MENU_CHARACTER_HEADER = load_template('menu_character_header.png')
-MENU_ADVENTURE_HEADER = load_template('menu_adventure_header.png')
+MENU_CHARACTER_HEADER = load_template('ui/menu/character_header.png')
+MENU_ADVENTURE_HEADER = load_template('ui/menu/adventure_header.png')
 
 # Menu item buttons — Character column
-MENU_UNION = load_template('menu_union.png')
+MENU_UNION = load_template('ui/menu/union.png')
 
 # Menu item buttons — Item column
-MENU_EQUIP = load_template('menu_equip.png')
-MENU_INVENTORY = load_template('menu_inventory.png')
+MENU_EQUIP = load_template('ui/menu/equip.png')
+MENU_INVENTORY = load_template('ui/menu/inventory.png')
 
 # Menu item buttons — Adventure column
-MENU_GUIDE = load_template('menu_guide.png')
+MENU_GUIDE = load_template('ui/menu/guide.png')
 
 # Menu item buttons — Event·Mileage column
-MENU_DAILY_GIFT = load_template('menu_daily_gift.png')
+MENU_DAILY_GIFT = load_template('ui/menu/daily_gift.png')
 
 # Bottom bar buttons
-MENU_CS = load_template('menu_cs.png')
-MENU_CHANGE_CHARACTER = load_template('menu_change_character.png')
+MENU_CS = load_template('ui/menu/cs.png')
+MENU_CHANGE_CHARACTER = load_template('ui/menu/change_character.png')
 
 
 # ---------------------------------------------------------------------------

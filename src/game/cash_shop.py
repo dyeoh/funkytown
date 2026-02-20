@@ -33,22 +33,22 @@ from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSaf
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 # In the cash shop: bottom-nav "Cash Storage" tab button
-CASH_STORAGE_BUTTON = load_template('menu_cash_storage.png')
+CASH_STORAGE_BUTTON = load_template('ui/cash_shop/storage_button.png')
 
 # Cash storage view header (top panel)
-CASH_STORAGE_HEADER = load_template('cash_storage_header.png')
+CASH_STORAGE_HEADER = load_template('ui/cash_shop/storage_header.png')
 
 # Inventory header inside cash storage view
-CASH_INVENTORY_HEADER = load_template('inventory_header.png')
+CASH_INVENTORY_HEADER = load_template('ui/inventory/header.png')
 
 # Inventory "Cash" sub-tab inside inventory
-INVENTORY_WINDOW_CASH = load_template('inventory_window_cash.png')
+INVENTORY_WINDOW_CASH = load_template('ui/cash_shop/inventory_cash_tab.png')
 
 # Inventory expand arrow
-INVENTORY_EXPAND = load_template('inventory_expand.png')
+INVENTORY_EXPAND = load_template('ui/inventory/expand.png')
 
 # Pet tab icon (unselected state)
-PET_UNSELECTED_TEMPLATE = load_template('pet_unselected.png')
+PET_UNSELECTED_TEMPLATE = load_template('ui/cash_shop/pet_unselected.png')
 
 # Menu icon (back in the game world — confirms we left the cash shop)
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')

@@ -23,9 +23,9 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-CHARACTER_SWITCH_HEADER = load_template('character_switch_header.png')
-YES_BUTTON = load_template('yes_button.png')
-NOW_LOADING = load_template('now_loading.png')
+CHARACTER_SWITCH_HEADER = load_template('ui/character/switch_header.png')
+YES_BUTTON = load_template('ui/buttons/yes.png')
+NOW_LOADING = load_template('ui/character/now_loading.png')
 
 # Character select slot layout offsets (pixels from header center)
 _PRESET_SLOT_WIDTH = 115
@@ -104,16 +104,11 @@ class CharacterSwap(WindowInterface):
 
     def swap_to_first(self):
         """Swap back to preset 1."""
-        if config.current_preset is None:
-            print("[!] No preset selected. Cannot swap character.")
-            return
-
         if config.current_preset == 1:
             print("[!] Already on preset 1. No swap needed.")
             return
 
-        print(f"[~] Swapping from preset {config.current_preset}")
-        print("[~] Swapped to preset 1")
+        print(f"[~] Swapping from preset {config.current_preset} to preset 1")
         self._perform_swap(1)
 
     # ------------------------------------------------------------------

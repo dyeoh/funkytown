@@ -72,14 +72,14 @@ def load_template(filename: str, grayscale: bool = True,
 #    Template Definitions   #
 #############################
 # UI Templates
-REVIVE_TEMPLATE = load_template('revive_template.png')
+REVIVE_TEMPLATE = load_template('ui/dialog/revive.png')
 ARDENT_TEMPLATE = load_template('ui/game/window/ardent/ardent.png')
-TOWN_MENU_EXPAND = load_template('town_menu_expand.png')
-EXPOSED_TEMPLATE = load_template('exposed.png')
-WORLD_MAP_ICON = load_template('world_map_icon.png')
-MAX_MESO = load_template('max_meso.png')
-END_CHAT_TEMPLATE = load_template('end_chat.png')
-UNABLE_CC_TEMPLATE = load_template('unable_cc.png')
+TOWN_MENU_EXPAND = load_template('ui/town/expand_arrow.png')
+EXPOSED_TEMPLATE = load_template('detection/status/exposed.png')
+WORLD_MAP_ICON = load_template('ui/navigation/world_map_icon.png')
+MAX_MESO = load_template('ui/storage/max_meso.png')
+END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
+UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 

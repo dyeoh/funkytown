@@ -26,10 +26,10 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSaf
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 # Expand arrow (clickable arrow to open the sidebar)
-EXPAND_ARROW = load_template('town_menu_expand.png')
+EXPAND_ARROW = load_template('ui/town/expand_arrow.png')
 
 # Menu item icons
-STORAGE_ICON = load_template('storage_icon.png')
+STORAGE_ICON = load_template('ui/storage/icon.png')
 
 # Thresholds
 _TH_EXPAND = 0.80
