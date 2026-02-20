@@ -24,8 +24,6 @@ Usage:
         curve_intensity=0.3
     )
     smooth_move_to(500, 300, config=config)
-
-See docs/smooth-cursor-movement.md for detailed documentation.
 """
 
 import math

@@ -534,25 +534,6 @@ class Adjust(BaseAdjust):
 
 ---
 
-## Documentation
-
-Additional documentation in `docs/`:
-
-- [Action Type Timing System](docs/action-type-timing-system.md) - Centralized action categorization, per-command timing
-- [Ardent Revival State Fix](docs/ardent-revival-state-fix.md) - Ardent/revival race condition, state overwrite
-- [Codebase Simplification](docs/codebase-simplification.md) - Code cleanup decisions, dead code removal
-- [GUI Theme Updates](docs/gui-theme-updates.md) - Theme system, system tray, logs tab
-- [Menu Window Interface](docs/menu-window-interface.md) - Window controllers, state validation
-- [Mobbing Key Management](docs/mobbing-key-management.md) - Mobbing key hold/release, direction key safety
-- [Movement Improvements](docs/movement-improvements.md) - Movement system, adjust, teleport, edge detection
-- [Performance Optimizations](docs/performance-optimizations.md) - CV pipeline, frame capture, template matching
-- [Smooth Cursor Movement](docs/smooth-cursor-movement.md) - Cursor interpolation and smoothing
-- [Startup Optimizations](docs/startup-optimizations.md) - Init sequence, device setup, freeze prevention
-- [Unified Base Commands](docs/unified-base-commands.md) - Unified base classes, class-variable config
-- [X-Axis Oscillation Analysis](docs/x-axis-oscillation-analysis.md) - Oscillation root cause, dead-band analysis
-
----
-
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.

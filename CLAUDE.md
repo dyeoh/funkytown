@@ -62,15 +62,7 @@ Scopes: capture, movement, adjust, gui, timing, detection, login, etc.
 
 Every non-trivial task:
 
-1. **Identify** — Problem + context + check `docs/` for prior art
-2. **Research** — Subagent `.github/prompts/research-analyst.prompt.md` for complex domains (skip if straightforward)
-3. **Evaluate** — 2-4 options ranked by: input lag > frame drops > CPU > reliability > simplicity
-4. **Implement** — Subagent `.github/prompts/skill-architect.prompt.md` for command book changes
-5. **Simplify** — Subagent `.github/prompts/code-simplifier.prompt.md` on modified files
-6. **Document** — Update `docs/` (current-state reference, not changelog)
-7. **Commit** — Conventional commit
-
-## Docs (`docs/`)
-
-capture.md, command-books.md, detection.md, game-interfaces.md,
-gui.md, input.md, movement.md, modules.md, hyperv-capture.md
+1. **Identify** — Problem + context
+2. **Evaluate** — 2-4 options ranked by: input lag > frame drops > CPU > reliability > simplicity
+3. **Implement** — Follow patterns and standards above
+4. **Commit** — Conventional commit

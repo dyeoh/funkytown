@@ -60,15 +60,9 @@ Scopes: capture, movement, adjust, gui, timing, detection, login, etc.
 
 ## Workflow
 
-1. **Identify** — Problem + context + check `docs/` for prior art
-2. **Research** — Complex domains: use `.github/prompts/research-analyst.prompt.md`
-3. **Evaluate** — 2-4 options ranked by: input lag > frame drops > CPU > reliability > simplicity
-4. **Implement** — Command book changes: review with `.github/prompts/skill-architect.prompt.md`
-5. **Verify** — Run `.github/prompts/code-simplifier.prompt.md` on modified files
-6. **Document** — Update `docs/` (current-state reference, not changelog)
-7. **Commit** — Conventional commit
+Every non-trivial task:
 
-## Docs (`docs/`)
-
-capture.md, command-books.md, detection.md, game-interfaces.md,
-gui.md, input.md, movement.md, modules.md, hyperv-capture.md
+1. **Identify** — Problem + context
+2. **Evaluate** — 2-4 options ranked by: input lag > frame drops > CPU > reliability > simplicity
+3. **Implement** — Follow patterns and standards above
+4. **Commit** — Conventional commit
