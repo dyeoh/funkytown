@@ -1,3 +1,9 @@
+## 1.29.1 (2026-02-20)
+
+### Fix
+
+- **ardent**: reset timer on abort to prevent infinite retry loop
+
 ## 1.29.0 (2026-02-20)
 
 ### Feat
