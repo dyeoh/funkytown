@@ -1,7 +1,10 @@
+## 1.24.0 (2026-02-20)
+
 ## 1.23.0 (2026-02-20)
 
 ### Feat
 
+- add API server, MCP bridge, and event system
 - **rune-solver**: add base64 PNG image encoding for API solver
 - **login**: add disconnected dialog template
 - **capture**: auto-fallback to next backend on repeated screenshot failures
