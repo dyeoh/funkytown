@@ -1,3 +1,9 @@
+## 1.33.0 (2026-02-21)
+
+### Feat
+
+- **input**: add win32 mouse fallback for Hyper-V synthetic devices
+
 ## 1.32.0 (2026-02-21)
 
 ### Feat
