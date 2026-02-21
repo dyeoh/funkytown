@@ -14,6 +14,8 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.action_types import ActionType, ACTION_TIMING
 from src.common.movement import do_flash_jump, wait_for_y_stable, rope_with_monitoring
 from src.common.command_timing import t
+from src.common.events import event_bus
+from src.common.movement_state import movement_state
 
 
 #################################
@@ -720,6 +722,14 @@ class Move(Command):
         path = config.layout.shortest_path(config.player_pos, self.target)
         if config.debug_adjust:
             print(f"[Move] target=({self.target[0]:.3f}, {self.target[1]:.3f}) pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) path={len(path)} nodes")
+
+        # Movement telemetry
+        movement_state.start('move', self.target, max_steps=self.max_steps, path=path)
+        event_bus.emit('movement.move.start', {
+            'target': list(self.target),
+            'position': list(config.player_pos),
+            'path_nodes': len(path),
+        })
         for i, point in enumerate(path):
             toggle = True
             self.prev_direction = ''
@@ -790,6 +800,18 @@ class Move(Command):
                 toggle = not toggle
             if self.prev_direction:
                 key_up(self.prev_direction)
+
+        # Movement telemetry — end
+        final_error = utils.distance(config.player_pos, self.target)
+        success = final_error <= settings.move_tolerance
+        movement_state.end(success, final_error)
+        event_bus.emit('movement.move.end', {
+            'success': success,
+            'final_error': round(final_error, 5),
+            'target': list(self.target),
+            'position': list(config.player_pos),
+            'steps_used': self.max_steps - counter,
+        })
 
 
 class Adjust(Command):
@@ -1173,7 +1195,9 @@ class Adjust(Command):
         # (3ms near vs 5ms far).  250ms grace accommodates the full VM
         # input pipeline: key press → game register → minimap update →
         # screen capture → position read.
-        _STUCK_GRACE_SEC = 0.25         # 250ms grace for key registration (VM-safe)
+        # Phase 3.3: Adaptive stuck grace — scales with VM performance profile.
+        # Base 150ms scales to 525ms on 3.5x VMs via timing multiplier.
+        _STUCK_GRACE_SEC = 0.15 * max(1.0, timing.get('input_registration') / 0.05)
         _STUCK_RECHECK_SEC = 0.075      # Re-check every 75ms after grace
         _STUCK_PATIENCE_SEC = 0.05      # Brief wait to confirm stuck before re-tapping
         _STUCK_THRESHOLD = 0.002
@@ -1472,13 +1496,15 @@ class Adjust(Command):
         Includes oscillation detection, edge fall handling, stuck detection
         with vertical dismount fallback.
         """
-        # Oscillation detection: allow one correction walk, abort after 2+ reversals
+        # Oscillation detection: accept early when error is near dead-band
         if self._last_walk_direction is not None and direction != self._last_walk_direction:
             if abs(d_x) < settings.adjust_tolerance * 2:
                 self._direction_reversals += 1
-                if self._direction_reversals >= 2:
-                    self._log(f"  ⊘ Oscillation detected ({self._direction_reversals} reversals), "
-                              f"accepting X position (error {abs(d_x):.4f})")
+                # Phase 3.4: On first reversal, accept if error is within 2x dead-band.
+                # Correction walks at sub-pixel distances always overshoot, so skip them.
+                if self._direction_reversals >= 2 or abs(d_x) < self._DEAD_BAND * 2:
+                    self._log(f"  ⊘ Oscillation detected ({self._direction_reversals} reversals, "
+                              f"error {abs(d_x):.4f}), accepting X position")
                     if y_needs_adjust:
                         self._log(f"  → Proceeding to Y adjustment despite X oscillation")
                         self._direction_reversals = 0
@@ -1693,10 +1719,29 @@ class Adjust(Command):
         final_error = utils.distance(config.player_pos, self.target)
         # Use dead-band as success threshold — errors below it are sub-pixel
         # noise that cannot be corrected, so they count as success.
-        status = '✓' if final_error <= self._DEAD_BAND else '✗'
+        success = final_error <= self._DEAD_BAND
+        status = '✓' if success else '✗'
         final_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
+        steps_used = self.max_steps - self._counter
         print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, "
-              f"Steps: {self.max_steps - self._counter}/{self.max_steps}")
+              f"Steps: {steps_used}/{self.max_steps}")
+
+        # Movement telemetry — end
+        movement_state.end(success, final_error)
+        event_bus.emit('movement.adjust.end', {
+            'success': success,
+            'final_error': round(final_error, 5),
+            'target': list(self.target),
+            'position': list(config.player_pos),
+            'steps_used': steps_used,
+            'max_steps': self.max_steps,
+            'flags': {
+                'edge_hits': self._edge_hits,
+                'reversals': self._direction_reversals,
+                'rope_failures': self._total_rope_failures,
+                'y_sign_flips': self._y_sign_flips,
+            },
+        })
 
     # =====================================================================
     # Main orchestrator
@@ -1708,6 +1753,14 @@ class Adjust(Command):
         target_str = f"({self.target[0]:.3f}, {self.target[1]:.3f})"
         current_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
         print(f"[Adjust] Target: {target_str}, Current: {current_str}, Error: {self._error:.4f}")
+
+        # Movement telemetry — start
+        movement_state.start('adjust', self.target, max_steps=self.max_steps)
+        event_bus.emit('movement.adjust.start', {
+            'target': list(self.target),
+            'position': list(config.player_pos),
+            'error': round(self._error, 5),
+        })
 
         # Wait for character to land/stabilize before reading position.
         # Skip the long settle_time when Y is already on the target platform
@@ -1730,6 +1783,13 @@ class Adjust(Command):
             while (config.state_manager.state == BotState.ENABLED
                    and self._counter > 0
                    and self._error > settings.adjust_tolerance):
+                # Phase 3.1: Dead-band early exit — errors below the minimap
+                # pixel quantum cannot be corrected. Attempting to fix them
+                # causes oscillation (overshoot → reverse → overshoot).
+                if self._error <= self._DEAD_BAND:
+                    self._log(f"  ✓ Within dead-band ({self._error:.4f} <= {self._DEAD_BAND:.4f}), accepting")
+                    break
+
                 d_x = self.target[0] - config.player_pos[0]
                 d_y = self.target[1] - config.player_pos[1]
 
@@ -1762,11 +1822,33 @@ class Adjust(Command):
                     and (rope_close_x or self._rope_overshot)
                 )
 
-                self._log(f"  Step {self.max_steps - self._counter + 1}: "
+                step_num = self.max_steps - self._counter + 1
+                self._log(f"  Step {step_num}: "
                           f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}), "
                           f"d_x={d_x:.4f}, d_y={d_y:.4f}, x_needs={x_needs_adjust}, "
                           f"y_settled={self._y_settled}, edge_hits={self._edge_hits}, "
                           f"y_recovery={y_recovery_needed}")
+
+                # Determine phase for telemetry
+                if y_recovery_needed and not self._y_settled:
+                    _phase = 'y_recovery'
+                elif x_needs_adjust and not x_deferred_for_y:
+                    _phase = 'x_walk'
+                elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
+                    _phase = 'y_rope' if d_y < 0 else 'y_drop'
+                else:
+                    _phase = 'settling'
+                movement_state.update_step(
+                    step=step_num, phase=_phase,
+                    error=self._error, d_x=d_x, d_y=d_y,
+                    flags={
+                        'y_settled': self._y_settled,
+                        'edge_hits': self._edge_hits,
+                        'oscillation_count': self._y_sign_flips,
+                        'stuck_count': self._consecutive_stuck,
+                        'reversals': self._direction_reversals,
+                    },
+                )
 
                 # Dispatch to highest-priority handler
                 if y_recovery_needed and not self._y_settled:

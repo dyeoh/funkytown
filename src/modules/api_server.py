@@ -187,6 +187,7 @@ class BotAPIServer:
         app.router.add_get('/routine', self._handle_routine)
         app.router.add_get('/templates', self._handle_templates)
         app.router.add_get('/config', self._handle_get_config)
+        app.router.add_get('/bot/movement', self._handle_movement_state)
 
         # POST endpoints
         app.router.add_post('/input/key', self._handle_key)
@@ -209,6 +210,9 @@ class BotAPIServer:
         # Git operations
         app.router.add_post('/git/pull', self._handle_git_pull)
         app.router.add_get('/git/status', self._handle_git_status)
+
+        # System operations
+        app.router.add_post('/system/exec', self._handle_exec)
 
         # WebSocket
         app.router.add_get('/ws', self._handle_ws)
@@ -256,7 +260,7 @@ class BotAPIServer:
             'state': state,
             'player_pos': list(config.player_pos),
             'enabled': config.enabled,
-            'stage_fright': config.stage_fright,
+            'stage_fright': getattr(config, 'stage_fright', False),
             'routine': {
                 'name': routine_name,
                 'index': routine_index,
@@ -372,10 +376,19 @@ class BotAPIServer:
     async def _handle_get_config(self, request: web.Request) -> web.Response:
         """Read config values."""
         data = {
-            'debug_adjust': config.debug_adjust,
-            'stage_fright': config.stage_fright,
+            'debug_adjust': getattr(config, 'debug_adjust', False),
+            'stage_fright': getattr(config, 'stage_fright', False),
         }
         return web.json_response(data)
+
+    async def _handle_movement_state(self, request: web.Request) -> web.Response:
+        """Return current movement state snapshot for real-time observation."""
+        from src.common.movement_state import movement_state
+        snapshot = movement_state.snapshot()
+        # Include last completed result if not currently active
+        if not snapshot['active'] and movement_state.last_result:
+            snapshot['last_result'] = movement_state.last_result
+        return web.json_response(snapshot)
 
     # ------------------------------------------------------------------
     # POST handlers
@@ -820,6 +833,39 @@ class BotAPIServer:
             return web.json_response({'error': str(e)}, status=500)
 
         return web.json_response(data)
+
+    # ------------------------------------------------------------------
+    # System exec handler
+    # ------------------------------------------------------------------
+    async def _handle_exec(self, request: web.Request) -> web.Response:
+        """Execute a shell command on the host machine."""
+        body = await request.json()
+        command = body.get('command')
+        if not command:
+            return web.json_response({'error': 'Missing "command" parameter'}, status=400)
+
+        cwd = body.get('cwd', _PROJECT_ROOT)
+        timeout = min(int(body.get('timeout', 30)), 120)
+
+        def _run():
+            return subprocess.run(
+                command, shell=True,
+                capture_output=True, text=True,
+                cwd=cwd, timeout=timeout,
+            )
+
+        loop = asyncio.get_event_loop()
+        try:
+            result = await loop.run_in_executor(None, _run)
+        except subprocess.TimeoutExpired:
+            return web.json_response({'error': f'Command timed out after {timeout}s'}, status=504)
+
+        return web.json_response({
+            'ok': result.returncode == 0,
+            'exit_code': result.returncode,
+            'stdout': result.stdout,
+            'stderr': result.stderr,
+        })
 
     # ------------------------------------------------------------------
     # Bot restart handler

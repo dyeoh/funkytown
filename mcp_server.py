@@ -132,6 +132,7 @@ async def list_tools():
                     "button": {"type": "string", "description": "'left' or 'right' (default 'left')", "default": "left"},
                     "clicks": {"type": "integer", "description": "Number of clicks (default 1)", "default": 1},
                     "frame_coords": {"type": "boolean", "description": "If true, x/y are frame coordinates (auto-converted to screen)", "default": False},
+                    "method": {"type": "string", "description": "'interception' (default) or 'win32' (SetCursorPos + mouse_event, works on Hyper-V)", "default": "interception"},
                 },
                 "required": ["x", "y"],
             },
@@ -212,6 +213,11 @@ async def list_tools():
             },
         ),
         Tool(
+            name="get_movement_state",
+            description="Get real-time movement system state: active Move/Adjust operation, target, position, error, velocity, step count, phase, flags, and position history. Use to observe and diagnose movement accuracy in real-time.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
             name="set_config",
             description="Set a bot configuration value at runtime.",
             inputSchema={
@@ -279,7 +285,7 @@ async def list_tools():
         ),
         Tool(
             name="run_action",
-            description="Run a game controller action on the bot. Available actions: login, load_preset, store_meso, store_pets, retrieve_pets, swap_to_first, swap_character, start_dailies, complete_dailies, collect_union_coins, travel_henesys, travel_to_bookmark, ensure_ardent_closed. Actions may take 10-60s.",
+            description="Run a game controller action on the bot. Available actions: store_meso, store_pets, retrieve_pets, swap_to_first, swap_character, start_dailies, complete_dailies, collect_union_coins, travel_henesys, travel_to_bookmark, ensure_ardent_closed. Actions may take 10-60s.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -343,15 +349,17 @@ async def call_tool(name: str, arguments: dict):
 
         if name == "send_click":
             frame_coords = arguments.get("frame_coords", False)
+            method = arguments.get("method", "interception")
             data = await _post("/input/click", {
                 "x": arguments["x"],
                 "y": arguments["y"],
                 "button": arguments.get("button", "left"),
                 "clicks": arguments.get("clicks", 1),
                 "frame_coords": frame_coords,
+                "method": method,
             })
             coords_label = "frame" if frame_coords else "screen"
-            return [TextContent(type="text", text=f"Clicked ({arguments['x']}, {arguments['y']}) [{coords_label} coords]")]
+            return [TextContent(type="text", text=f"Clicked ({arguments['x']}, {arguments['y']}) [{coords_label} coords, {method}]")]
 
         if name == "move_cursor":
             data = await _post("/input/move", {"x": arguments["x"], "y": arguments["y"]})
@@ -414,6 +422,34 @@ async def call_tool(name: str, arguments: dict):
             data = await _get("/templates", params)
             templates = data.get("templates", [])
             return [TextContent(type="text", text=f"{len(templates)} templates:\n" + "\n".join(templates))]
+
+        if name == "get_movement_state":
+            data = await _get("/bot/movement")
+            # Compact format: show key fields prominently, history summarized
+            active = data.get("active", False)
+            if active:
+                summary = (
+                    f"ACTIVE {data.get('type', '?')} | "
+                    f"target=({data['target'][0]:.3f}, {data['target'][1]:.3f}) | "
+                    f"pos=({data['position'][0]:.3f}, {data['position'][1]:.3f}) | "
+                    f"error={data['error']:.4f} | "
+                    f"step {data['step']}/{data['max_steps']} | "
+                    f"phase={data.get('phase', '?')} | "
+                    f"{data.get('duration_ms', 0)}ms"
+                )
+            else:
+                last = data.get("last_result")
+                if last:
+                    status = "OK" if last.get("success") else "FAIL"
+                    summary = (
+                        f"IDLE | Last: {last.get('type', '?')} {status} | "
+                        f"error={last.get('error', 0):.4f} | "
+                        f"{last.get('duration_ms', 0)}ms | "
+                        f"steps={last.get('step', 0)}/{last.get('max_steps', 0)}"
+                    )
+                else:
+                    summary = "IDLE | No recent movement"
+            return [TextContent(type="text", text=f"{summary}\n\n{json.dumps(data, indent=2)}")]
 
         if name == "set_config":
             body = {}
