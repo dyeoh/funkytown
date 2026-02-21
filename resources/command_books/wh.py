@@ -38,8 +38,7 @@ class Key:
 
     JUMP = 'space'
     FLASH_JUMP = 'space'
-    TELEPORT = 'alt'
-    ROPE = 'alt'
+    ROPE = '4'
 
     # Buffs
 
@@ -60,7 +59,7 @@ class Key:
     CALL_HUNTER = 'q'
     ASSISTANT_HUNTING_UNIT = 'delete'
     SPIDER_EYE = 'r'
-    JAGUAR_RUSH = '4'
+    JAGUAR_RUSH = 'alt'
     CREST_OF_SOLAR = 'l'
 
     #Potions
@@ -88,7 +87,7 @@ step = flash_jump_step_factory(Key.FLASH_JUMP, skill_distance=0.12, walk_thresho
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
-    pass
+    ROPE_KEY = Key.ROPE
 
 
 class Buff(Command):
@@ -144,51 +143,6 @@ class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
     FJ_KEY = Key.FLASH_JUMP
 
-
-class Teleport(Command):
-
-    """
-    Teleports in a given direction, jumping if specified. Adds the player's position
-    to the current Layout if necessary.
-    """
-
-    ACTION_TYPE = ActionType.RAW
-
-    def __init__(
-        self,
-        direction,
-        orientation,
-        jump='False',
-        ):
-
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-        self.orientation = settings.validate_arrows(orientation)
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        num_presses = 3
-        time.sleep(utils.rand_float(0.04, 0.06))
-        if self.direction in ['up', 'down']:
-            num_presses = 2
-        if self.direction != 'up':
-            key_down(self.direction)
-            key_down(self.orientation)
-            time.sleep(utils.rand_float(0.04, 0.06))
-        if self.jump:
-            if self.direction == 'down':
-                press(Key.JUMP, 1, down_time=t.skill_delay())
-            else:
-                press(Key.JUMP, 1, down_time=t.skill_delay())
-        if self.direction == 'up':
-            key_down(self.direction)
-            key_down(self.orientation)
-            time.sleep(utils.rand_float(0.04, 0.06))
-        time.sleep(utils.rand_float(0.28, 0.32))
-        press(Key.TELEPORT, num_presses, down_time=t.skill_delay())
-        time.sleep(utils.rand_float(0.95, 1.05))
-        key_up(self.direction)
-        key_up(self.orientation)
 
 
 class AHU(Command):
