@@ -38,7 +38,6 @@ class Automation(LabelFrame):
         stop_on_max (tk.BooleanVar): Stop on Max Meso toggle state
         swap_char (tk.BooleanVar): Swap Character toggle state
         ignore_automation (tk.BooleanVar): Ignore Automation toggle state
-        stage_fright (tk.BooleanVar): Stage Fright toggle state
     """
     
     def __init__(self, parent, **kwargs):
@@ -54,11 +53,7 @@ class Automation(LabelFrame):
         self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
         self.swap_to_first = tk.BooleanVar(value=self.auto_change_settings.get('Swap to First Character at Midnight'))
-        self.stage_fright = tk.BooleanVar(value=self.auto_change_settings.get('Stage Fright'))
         self.rune_solver_mode = tk.StringVar(value=self.auto_change_settings.get('Rune Solver Mode'))
-        
-        # Initialize global config with saved value
-        config.stage_fright = self.stage_fright.get()
 
         # Create container for checkboxes
         auto_row = Frame(self)
@@ -125,16 +120,6 @@ class Automation(LabelFrame):
         Theme.apply_to_checkbutton(self.swap_to_first_checkbox)
         self.swap_to_first_checkbox.pack()
         
-        # ----- Stage Fright Toggle -----
-        self.stage_fright_checkbox = tk.Checkbutton(
-            auto_row,
-            variable=self.stage_fright,
-            text='Stage Fright (random delays)',
-            command=self._on_stage_fright
-        )
-        Theme.apply_to_checkbutton(self.stage_fright_checkbox)
-        self.stage_fright_checkbox.pack()
-
         # ----- Rune Solver Mode -----
         rune_row = Frame(self)
         rune_row.pack(side=tk.TOP, fill='x', expand=True,
@@ -206,13 +191,6 @@ class Automation(LabelFrame):
         self.auto_change_settings.set('Swap to First Character at Midnight', swap_to_first)
         self.auto_change_settings.save_config()
     
-    def _on_stage_fright(self):
-        """Handle Stage Fright toggle change."""
-        stage_fright = self.stage_fright.get()
-        self.auto_change_settings.set('Stage Fright', stage_fright)
-        config.stage_fright = stage_fright  # Update global config
-        self.auto_change_settings.save_config()
-
     def _on_rune_solver_mode(self):
         """Handle Rune Solver Mode change."""
         mode = self.rune_solver_mode.get()

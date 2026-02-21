@@ -99,7 +99,6 @@ class Buff(Command):
         self.cd250_buff_time = 0
         self.cdaura_weapon = 0
         self.cd90_buff_time = 0
-        self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -114,13 +113,6 @@ class Buff(Command):
             self.pre_buff_enabled = False
 
         now = time.time()
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            potions = [Key.WEALTH_POTION, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.skill_delay())
-                t.sleep_normal()
-            self.wealth = now
         if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
             > 90:
             press(Key.HOLY_UNITY, 3, down_time=t.buff_delay())
@@ -170,8 +162,6 @@ class DivineCharge(Command):
         t.sleep_fast()
         key_down(self.direction)
         t.sleep_fast()
-        if config.stage_fright and utils.bernoulli(0.7):
-            time.sleep(utils.rand_float(0.1, 0.3))
         for _ in range(self.repetitions):
             press(Key.DIVINE_CHARGE, self.attacks, down_time=t.key_hold(0.6))
         key_up(self.direction)

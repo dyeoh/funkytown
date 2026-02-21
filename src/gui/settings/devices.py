@@ -47,8 +47,12 @@ def save_devices(keyboard_id: int, mouse_id: int, frozen: bool = None):
     try:
         from interception.inputs import interception as _icp
         if _icp is not None:
-            keyboard_hwid = _icp.get_HWID(keyboard_id) or ''
-            mouse_hwid = _icp.get_HWID(mouse_id) or ''
+            raw_kb = _icp.get_HWID(keyboard_id) or ''
+            raw_ms = _icp.get_HWID(mouse_id) or ''
+            # Strip trailing null bytes — Interception returns null-terminated
+            # strings that survive JSON round-trips inconsistently
+            keyboard_hwid = raw_kb.rstrip('\x00').strip()
+            mouse_hwid = raw_ms.rstrip('\x00').strip()
     except Exception:
         pass
 

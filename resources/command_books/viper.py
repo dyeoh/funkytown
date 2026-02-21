@@ -73,8 +73,7 @@ class Key:
 # =============================================================================
 # MOVEMENT - Using centralized movement system
 # =============================================================================
-# Buccaneer uses standard flash jump, no stage fright.
-step = flash_jump_step_factory(Key.FLASH_JUMP, stage_fright_enabled=False)
+step = flash_jump_step_factory(Key.FLASH_JUMP)
 
 
 class Adjust(BaseAdjust):
@@ -96,7 +95,6 @@ class Buff(Command):
         self.cd360_buff_time = 0
         self.cd180_buff_time = 0
         self.cd250_buff_time = 0
-        self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -110,14 +108,6 @@ class Buff(Command):
 
         now = time.time()
 
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.skill_delay())
-                t.sleep_normal()
-            self.wealth = now
-        
         if self.cd10_buff_time == 0 or now - self.cd10_buff_time \
             > 10:
             try:

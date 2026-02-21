@@ -86,7 +86,7 @@ class Buff(Command):
     def __init__(self):
         super().__init__(locals())
         self.buff_time = 0
-        self.wealth = 0
+        self.frozen_lightning_time = 0
         self.cd60_buff_time = 0
         self.cd45_buff_time = 0
         self.cd180_buff_time = 0
@@ -99,17 +99,13 @@ class Buff(Command):
         buffs = [ Key.ELQUINES ]
         now = time.time()
 
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
+        # Frozen Lightning (30 min cooldown)
+        if self.frozen_lightning_time == 0 or now - self.frozen_lightning_time > 30 * 60:
             t.sleep_normal()
             press(Key.FROZEN_LIGHTNING, 3, down_time=t.skill_delay())
             time.sleep(utils.rand_float(5.3, 5.7))
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.buff_delay())
-                time.sleep(utils.rand_float(0.4, 0.6))
-            self.wealth = time.time()
-        
+            self.frozen_lightning_time = time.time()
+
         if self.pre_buff_enabled:
             now = time.time()
             toggle_buffs = ['3', '8', '9', '0']

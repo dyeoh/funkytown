@@ -83,7 +83,6 @@ class Buff(Command):
         self.cd_lost_soul = 0
         self.cd120_buff_time = 0
         self.cd250_buff_time = 0
-        self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -91,17 +90,12 @@ class Buff(Command):
             self.pre_buff_enabled = False
 
         now = time.time()
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
+        # Lost Soul (30 min cooldown)
+        if self.cd_lost_soul == 0 or now - self.cd_lost_soul > 30 * 60:
             press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
             press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
             self.cd_lost_soul = time.time()
             time.sleep(utils.rand_float(4.8, 5.2))
-            potions = [Key.WEALTH_POTION, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.buff_delay())
-                time.sleep(utils.rand_float(0.5, 0.7))
-            self.wealth = time.time()
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:
             press(Key.SEQUENCE, 1, down_time=t.buff_delay())

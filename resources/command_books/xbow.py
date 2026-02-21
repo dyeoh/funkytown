@@ -90,8 +90,6 @@ class Buff(Command):
         self.cd360_buff_time = 0
         self.cd120_buff_time = 0
         self.cd250_buff_time = 0
-        self.union_meso = 0
-        self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -105,14 +103,6 @@ class Buff(Command):
             self.pre_buff_enabled = False
 
         now = time.time()
-
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=utils.rand_float(0.15, 0.25))
-                time.sleep(utils.rand_float(0.4, 0.6))
-            self.wealth = time.time()
 
         if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
             > 120:

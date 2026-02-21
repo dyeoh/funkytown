@@ -1850,8 +1850,6 @@ class Fall(Command):
         start = config.player_pos
         key_down('down')
         time.sleep(timing.get('input_registration'))
-        if config.stage_fright and utils.bernoulli(0.5):
-            adaptive_sleep(0.3, min_time=0.2, max_time=0.5)
         counter = 6
         while config.state_manager.state == BotState.ENABLED and \
                 counter > 0 and \

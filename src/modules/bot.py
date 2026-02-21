@@ -21,6 +21,7 @@ from src.routine.components import Point
 from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
 from src.common.events import event_bus
+from src.modules.consumables import ConsumableManager
 
 
 user32 = ctypes.windll.user32
@@ -55,6 +56,8 @@ class Bot(Configurable):
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
         self.command_book = None            # CommandBook instance
+        self.consumables = ConsumableManager()
+        config.consumables = self.consumables
 
         config.routine = Routine()
 
@@ -91,8 +94,9 @@ class Bot(Configurable):
                     print("[Bot] Resuming routine after ardent visit")
                     continue  # Re-check state before running routine
                 
-                # Buff and feed pets
+                # Consumables and buffs (mobbing keys released for duration)
                 release_all_mobbing_keys()
+                self.consumables.check_and_apply()
                 self.command_book.buff.main()
                 restore_all_mobbing_keys()
                 pet_settings = config.gui.settings.pets
@@ -289,6 +293,7 @@ class Bot(Configurable):
         from os.path import basename
         try:
             self.command_book = CommandBook(file)
+            self.consumables.configure(self.command_book.module)
             config.gui.settings.update_class_bindings()
         except ValueError:
             from tkinter.messagebox import showerror

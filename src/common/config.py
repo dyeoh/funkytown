@@ -28,9 +28,6 @@ player_pos: Tuple[float, float] = (0, 0)
 # Describes whether the main bot loop is currently running or not
 enabled: bool = False
 
-# If there is another player in the map, Auto Maple will purposely make random human-like mistakes
-stage_fright: bool = False
-
 
 #################################
 #       Debug Flags             #

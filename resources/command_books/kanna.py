@@ -91,7 +91,7 @@ class Buff(Command):
         self.buff_time = 0
         self.yuki_time = 0
         self.nine_time = 0
-        self.wealth = 0
+        self.yin_yang_time = 0
         self.sengoku_ally_time = 0
         self.ardent = 0
         self.pre_buff_enabled = True
@@ -107,17 +107,13 @@ class Buff(Command):
         
         now = time.time()
 
-        # Wealth potion (~30 min cooldown)
-        if self.wealth == 0 or now - self.wealth > 30.5 * 60:
+        # Yin Yang (30 min cooldown)
+        if self.yin_yang_time == 0 or now - self.yin_yang_time > 30 * 60:
             t.sleep_normal()
             press(Key.YIN_YANG, 1, down_time=t.buff_delay())
             time.sleep(5.5)  # Yin Yang animation
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.key_hold(0.2))
-                t.sleep_after_buff()
-            self.wealth = time.time()
-        
+            self.yin_yang_time = time.time()
+
         # Yukimusume (77s cooldown)
         if self.yuki_time == 0 or now - self.yuki_time > 77:
             press(Key.YUKIONA, 2, down_time=t.buff_delay())
@@ -182,10 +178,6 @@ class Shikigami(Command):
         if self.jump:
             t.sleep_fast()
             press(Key.JUMP, 1, down_time=t.key_hold(0.2))
-        
-        # Stage fright randomization (anti-detection)
-        if config.stage_fright and utils.bernoulli(0.7):
-            time.sleep(utils.rand_float(0.1, 0.3))
         
         # Execute attack combo
         for _ in range(self.repetitions):

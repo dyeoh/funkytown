@@ -82,7 +82,7 @@ class Buff(Command):
 
     def __init__(self):
         super().__init__(locals())
-        self.wealth = 0
+        self.cd30m_buff_time = 0
         self.sequence = 0
         self.pre_buff_enabled = True
 
@@ -96,18 +96,13 @@ class Buff(Command):
 
         now = time.time()
         
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
+        if self.cd30m_buff_time == 0 or now - self.cd30m_buff_time > 30 * 60:
             press(Key.DEATH_SCYTHE, 1, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.35, 0.45))
             press(Key.TWILIGHT_NOVA, 1, down_time=t.skill_delay())
             time.sleep(utils.rand_float(0.35, 0.45))
             time.sleep(utils.rand_float(4.3, 4.7))
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.buff_delay())
-                time.sleep(utils.rand_float(0.6, 0.8))
-            self.wealth = time.time()
+            self.cd30m_buff_time = now
 
         if self.sequence == 0 or now - self.sequence \
             > 120:

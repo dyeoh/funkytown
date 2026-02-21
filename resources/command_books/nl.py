@@ -102,24 +102,9 @@ class Buff(Command):
         super().__init__(locals())
         self.cd250_buff_time = 0
         self.cd180_buff_time = 0
-        self.union_meso = 0
-        self.wealth = 0
 
     def main(self):
         now = time.time()
-
-        # Wealth potion (~7200s cooldown)
-        if self.wealth == 0 or now - self.wealth > 7215:
-            press(Key.WEALTH, 2, down_time=t.key_delay())
-            self.wealth = now
-
-        # Union Meso (~31 min cooldown)
-        if self.union_meso == 0 or now - self.union_meso > 31 * 60:
-            press(Key.UNION_MESO, 2, down_time=t.key_delay())
-            press(Key.EXP_BUFF, 1, down_time=t.buff_delay())
-            press(Key.MUSH_BUFF, 1, down_time=t.buff_delay())
-            press(Key.DOUBLE_EXP, 1, down_time=t.buff_delay())
-            self.union_meso = now
 
         # Spider Eye + Crest of Solar (250s cooldown)
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time > 250:

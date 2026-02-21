@@ -101,7 +101,7 @@ class Buff(Command):
         self.cd250_buff_time = 0
         self.cd150_buff_time = 0
         self.cd10_buff_time = 0
-        self.wealth = 0
+        self.cd30m_buff_time = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -133,18 +133,11 @@ class Buff(Command):
             press('q', 2, down_time=t.buff_delay())
             self.cd150_buff_time = now
 
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
+        if self.cd30m_buff_time == 0 or now - self.cd30m_buff_time > 30 * 60:
             t.sleep_fast()
             press('a', 1, down_time=t.skill_delay())
             time.sleep(utils.rand_float(5.4, 5.6))
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.skill_delay())
-                time.sleep(utils.rand_float(0.65, 0.75))
-            self.wealth = time.time()
-
-            
+            self.cd30m_buff_time = now
 
 
 class FlashJump(BaseFlashJump):

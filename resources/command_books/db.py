@@ -89,29 +89,11 @@ class Buff(Command):
 
     def __init__(self):
         super().__init__(locals())
-        self.wealth = 0
-        self.union_meso = 0
         self.cd90_buff_time = 0
         self.cd250_buff_time = 0
 
     def main(self):
         now = time.time()
-        
-        if self.wealth == 0 or now - self.wealth \
-            > 7210:
-            press(Key.WEALTH, 2, down_time=t.buff_delay())
-            self.wealth = now
-
-        if self.union_meso == 0 or now - self.union_meso \
-            > 30.5 * 60:
-            press(Key.UNION_MESO, 2, down_time=t.buff_delay())
-            t.sleep_fast()
-            press(Key.UNION_LUCK, 2, down_time=t.buff_delay())
-            t.sleep_fast()
-            press(Key.EXP_BUFF, 2, down_time=t.buff_delay())
-            t.sleep_fast()
-            press(Key.DOUBLE_EXP, 2, down_time=t.buff_delay())
-            self.union_meso = now
 
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
             > 250:

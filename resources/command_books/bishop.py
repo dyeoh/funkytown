@@ -87,7 +87,6 @@ class Buff(Command):
     def __init__(self):
         super().__init__(locals())
         self.buff_time = 0
-        self.wealth = 0
         self.cd60_buff_time = 0
         self.cd45_buff_time = 0
         self.cd120_buff_time = 0
@@ -112,8 +111,8 @@ class Buff(Command):
 
         now = time.time()
         
-        # Wealth potion (~30 min cooldown)
-        if self.wealth == 0 or now - self.wealth > 30.5 * 60:
+        # Genesis + Heaven's Door (~45s cooldown)
+        if self.cd45_buff_time == 0 or now - self.cd45_buff_time > 45:
             press(Key.GENESIS, 1, down_time=t.skill_delay())
             self.cd45_buff_time = time.time()
             t.sleep_after_buff()
@@ -121,12 +120,7 @@ class Buff(Command):
             t.sleep_after_buff()
             self.door = time.time()
             time.sleep(4.5)  # Long animation wait
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.key_hold(0.2))
-                t.sleep_after_buff()
-            self.wealth = time.time()
-        
+
         # Regular buffs (243s cooldown)
         if self.buff_time == 0 or now - self.buff_time > 243:
             for key in buffs:

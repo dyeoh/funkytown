@@ -93,7 +93,6 @@ class Buff(Command):
         self.cd90_buff_time = 0
         self.cd30_buff_time = 0
         self.ready_to_die = 0
-        self.wealth = 0
         self.pre_buff_enabled = True
 
     def main(self):
@@ -111,14 +110,6 @@ class Buff(Command):
 
         now = time.time()
 
-        # Wealth potion (~30 min cooldown)
-        if self.wealth == 0 or now - self.wealth > 30.5 * 60:
-            potions = [Key.WEALTH_POTION, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.key_hold(0.25))
-                t.sleep_after_buff()
-            self.wealth = time.time()
-        
         # Arachnid (250s cooldown)
         if self.cd250_buff_time == 0 or now - self.cd250_buff_time > 250:
             press(Key.ARACHNID, 2, down_time=t.buff_delay())

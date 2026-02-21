@@ -176,12 +176,25 @@ def _scan_for_device(start: int, end: int) -> Optional[int]:
     return None
 
 
+def _normalize_hwid(hwid: Optional[str]) -> str:
+    """Strip trailing null bytes and whitespace from HWID strings.
+
+    The Interception driver returns null-terminated strings whose trailing
+    \\x00 characters survive JSON round-trips inconsistently, causing
+    comparison failures across restarts.
+    """
+    if not hwid:
+        return ''
+    return hwid.rstrip('\x00').strip()
+
+
 def _find_device_by_hwid(hwid: str, start: int, end: int) -> Optional[int]:
     """Scan device range for a device whose HWID matches the given string."""
     if not hwid or not INTERCEPTION_INSTALLED:
         return None
+    hwid = _normalize_hwid(hwid)
     for device_id in range(start, end):
-        candidate = interception.get_HWID(device_id)
+        candidate = _normalize_hwid(interception.get_HWID(device_id))
         if candidate and candidate == hwid:
             return device_id
     return None
@@ -196,14 +209,16 @@ def _verify_or_rescan(saved_id: int, saved_hwid: str,
     """
     global needs_recalibration
 
+    saved_hwid = _normalize_hwid(saved_hwid)
     if not saved_hwid:
         return saved_id
 
-    current_hwid = interception.get_HWID(saved_id)
+    current_hwid = _normalize_hwid(interception.get_HWID(saved_id))
     if current_hwid == saved_hwid:
         return saved_id
 
-    print(f"[!] {label.capitalize()} HWID mismatch at device {saved_id} — scanning...")
+    print(f"[!] {label.capitalize()} HWID mismatch at device {saved_id} "
+          f"(expected '{saved_hwid}', got '{current_hwid}') — scanning...")
     found_id = _find_device_by_hwid(saved_hwid, start, end)
     if found_id is not None:
         print(f"[✓] {label.capitalize()} re-mapped: device {saved_id} → {found_id}")
@@ -262,8 +277,8 @@ def initialize_devices():
                 # Persist re-mapped IDs so next restart is clean
                 if remapped:
                     try:
-                        kb_hwid = interception.get_HWID(keyboard) or ''
-                        ms_hwid = interception.get_HWID(mouse) or ''
+                        kb_hwid = _normalize_hwid(interception.get_HWID(keyboard))
+                        ms_hwid = _normalize_hwid(interception.get_HWID(mouse))
                         with open(config_file, 'w') as f:
                             json.dump({
                                 'keyboard_id': keyboard, 'keyboard_hwid': kb_hwid,

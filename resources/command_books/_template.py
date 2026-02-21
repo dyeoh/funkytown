@@ -97,7 +97,6 @@ class Key:
 
 # ========== FLASH JUMP CLASSES (Most classes) ==========
 step = flash_jump_step_factory(Key.FLASH_JUMP)
-# step = flash_jump_step_factory(Key.FLASH_JUMP, stage_fright_enabled=False)
 # step = flash_jump_step_factory(Key.FLASH_JUMP, flash_jump_gap=0.09)  # VM
 
 # ========== TELEPORT CLASSES (Kanna, Bishop, Luminous, Ice/Lightning) ==========

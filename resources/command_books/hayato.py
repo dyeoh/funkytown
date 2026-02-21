@@ -74,8 +74,7 @@ class Key:
 # =============================================================================
 # MOVEMENT - Using centralized movement system
 # =============================================================================
-# Hayato uses standard flash jump with stage fright disabled (fast class).
-step = flash_jump_step_factory(Key.FLASH_JUMP, stage_fright_enabled=False)
+step = flash_jump_step_factory(Key.FLASH_JUMP)
     
 
 
@@ -91,7 +90,6 @@ class Buff(Command):
 
     def __init__(self):
         super().__init__(locals())
-        self.wealth = 0
         self.falcon = 0
         self.cd120_buff_time = 0
         self.cdaura_weapon = 0
@@ -109,17 +107,6 @@ class Buff(Command):
 
         now = time.time()
         
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            press(Key.TACHYON_SLASH, 1, down_time=t.buff_delay())
-            time.sleep(utils.rand_float(5.3, 5.7))
-            self.tachyon = time.time()
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.skill_delay())
-                time.sleep(utils.rand_float(0.5, 0.7))
-            self.wealth = now
-
         if self.falcon == 0 or now - self.falcon \
             > 8:
             press(Key.FALCONS_HONOR, 2, down_time=t.skill_delay())

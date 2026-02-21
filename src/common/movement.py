@@ -33,8 +33,6 @@ CONFIGURATION OPTIONS (pass to factory):
     direction_hold=0.035     # How long to hold direction before skill
     post_skill_delay=0.10    # Delay after skill for position update
     teleport_presses=1       # For Kanna use 2
-    stage_fright_enabled=True  # Random delays for anti-detection
-
 Movement Types:
     - TELEPORT: Mage-style teleport (Kanna, Bishop, Lumi, Ice/Lightning)
     - FLASH_JUMP: Standard flash jump (most classes)
@@ -85,13 +83,7 @@ class MovementConfig:
     
     # Vertical movement
     vertical_tolerance_mult: float = 1.5
-    
-    # Stage fright (anti-detection randomization)
-    stage_fright_enabled: bool = True
-    stage_fright_probability: float = 0.75
-    stage_fright_delay_min: float = 0.075
-    stage_fright_delay_max: float = 0.10
-    
+
     # Custom callbacks for special class behavior
     pre_skill_callback: Optional[Callable] = None
     post_skill_callback: Optional[Callable] = None
@@ -104,7 +96,6 @@ TELEPORT_CONFIG = MovementConfig(
     direction_hold=0.035,
     post_skill_delay=0.10,
     teleport_presses=1,
-    stage_fright_enabled=False,  # Teleport classes usually don't use stage fright
 )
 
 FLASH_JUMP_CONFIG = MovementConfig(
@@ -114,7 +105,6 @@ FLASH_JUMP_CONFIG = MovementConfig(
     post_skill_delay=0.12,           # Allow position to update after landing
     flash_jump_presses=2,
     flash_jump_gap=0.0,              # No delay between presses by default
-    stage_fright_enabled=True,
 )
 
 
@@ -394,15 +384,6 @@ def rope_with_monitoring(
     return False
 
 
-def _apply_stage_fright(movement_config: MovementConfig) -> None:
-    """Apply random delay for anti-detection if enabled globally and in config."""
-    # Check both global setting (GUI toggle) and per-class setting
-    if config.stage_fright and movement_config.stage_fright_enabled:
-        if utils.bernoulli(movement_config.stage_fright_probability):
-            delay = utils.rand_float(movement_config.stage_fright_delay_min, movement_config.stage_fright_delay_max)
-            time.sleep(delay)
-
-
 def _teleport_step(direction: str, target: tuple, skill_key: str, movement_config: MovementConfig) -> None:
     """
     Step function for teleport-based classes.
@@ -486,9 +467,6 @@ def _flash_jump_step(direction: str, target: tuple, skill_key: str, jump_key: st
         if _should_walk(abs(d_x), movement_config):
             _walk(direction, movement_config.walk_delay)
         else:
-            # Apply stage fright randomization
-            _apply_stage_fright(movement_config)
-            
             # Use flash jump
             if movement_config.jump_before_flash:
                 press(jump_key, 1)
@@ -653,7 +631,7 @@ def flash_jump_step_factory(
     Quick factory for flash jump classes (most classes).
     
     Usage:
-        # Simple - uses defaults with stage fright
+        # Simple - uses defaults
         step = flash_jump_step_factory(Key.FLASH_JUMP)
         
         # Night Lord with Shadow Leap for vertical

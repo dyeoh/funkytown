@@ -671,7 +671,6 @@ class Notifier(Configurable):
             filtered = utils.filter_color(minimap, OTHER_RANGES)
             self._others = len(utils.multi_match(filtered, OTHER_TEMPLATE,
                                                  threshold=thresholds.OTHER_PLAYER))
-        config.stage_fright = self._others > 0
         if self._others != self._prev_others:
             event_bus.emit('player_count', {'count': self._others})
 

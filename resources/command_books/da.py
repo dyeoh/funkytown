@@ -95,7 +95,6 @@ class Buff(Command):
 
     def __init__(self):
         super().__init__(locals())
-        self.wealth = 0
         self.shield = 0
         self.cd120_buff_time = 0
         self.cdaura_weapon = 0
@@ -115,15 +114,6 @@ class Buff(Command):
 
         now = time.time()
         
-        if self.wealth == 0 or now - self.wealth \
-            > 30.5 * 60:
-            t.sleep_fast()
-            potions = [Key.WEALTH, Key.UNION_MESO]
-            for potion in potions:
-                press(potion, 1, down_time=t.buff_delay())
-                time.sleep(utils.rand_float(0.6, 0.8))
-            self.wealth = time.time()
-
         if self.shield == 0 or now - self.shield \
             > 6:
             press(Key.SHIELD_CHASING, 2, down_time=t.skill_delay())
