@@ -1,3 +1,16 @@
+## 1.34.0 (2026-02-21)
+
+### Feat
+
+- **mcp**: add funkytown2 server config for second VM
+- **movement**: add telemetry events and adjust accuracy fixes
+- **rune**: add multi-strategy local solver with API fallback
+- **input**: improve win32 mouse reliability on Hyper-V
+
+### Fix
+
+- **cash-shop**: use named constants for click delays
+
 ## 1.33.1 (2026-02-21)
 
 ### Fix
