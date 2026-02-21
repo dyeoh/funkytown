@@ -36,32 +36,13 @@ def load_saved_devices():
 
 
 def save_devices(keyboard_id: int, mouse_id: int, frozen: bool = None):
-    """Save device IDs, HWIDs, and freeze state to config file."""
+    """Save device IDs and freeze state to config file."""
     os.makedirs(os.path.dirname(DEVICE_CONFIG_FILE), exist_ok=True)
     existing = load_saved_devices()
     if frozen is None:
         frozen = existing.get('frozen', False)
-
-    keyboard_hwid = ''
-    mouse_hwid = ''
-    try:
-        from interception.inputs import interception as _icp
-        if _icp is not None:
-            raw_kb = _icp.get_HWID(keyboard_id) or ''
-            raw_ms = _icp.get_HWID(mouse_id) or ''
-            # Strip trailing null bytes — Interception returns null-terminated
-            # strings that survive JSON round-trips inconsistently
-            keyboard_hwid = raw_kb.rstrip('\x00').strip()
-            mouse_hwid = raw_ms.rstrip('\x00').strip()
-    except Exception:
-        pass
-
     with open(DEVICE_CONFIG_FILE, 'w') as f:
-        json.dump({
-            'keyboard_id': keyboard_id, 'keyboard_hwid': keyboard_hwid,
-            'mouse_id': mouse_id, 'mouse_hwid': mouse_hwid,
-            'frozen': frozen,
-        }, f)
+        json.dump({'keyboard_id': keyboard_id, 'mouse_id': mouse_id, 'frozen': frozen}, f)
 
 
 def is_frozen() -> bool:
@@ -80,6 +61,32 @@ def set_frozen(frozen: bool):
         keyboard_id = existing.get('keyboard_id', 1)
         mouse_id = existing.get('mouse_id', 11)
     save_devices(keyboard_id, mouse_id, frozen=frozen)
+
+
+def _apply_frozen_devices():
+    """Apply saved device IDs from project-tree config to interception globals.
+
+    pyinterception's initialize_devices() uses __file__-based path resolution
+    which fails when installed as an egg outside the project. This function
+    loads from the known project-tree config and applies the IDs directly.
+    """
+    saved = load_saved_devices()
+    keyboard_id = saved.get('keyboard_id')
+    mouse_id = saved.get('mouse_id')
+
+    if keyboard_id is None or mouse_id is None:
+        print('[!] Frozen config missing device IDs — using current values')
+        return
+
+    try:
+        import interception
+        old_kb = interception.inputs.keyboard
+        old_mouse = interception.inputs.mouse
+        interception.inputs.keyboard = int(keyboard_id)
+        interception.inputs.mouse = int(mouse_id)
+        print(f'[✓] Applied frozen devices: keyboard={keyboard_id} (was {old_kb}), mouse={mouse_id} (was {old_mouse})')
+    except Exception as e:
+        print(f'[!] Failed to apply frozen devices: {e}')
 
 
 # ---------------------------------------------------------------------------
@@ -664,93 +671,23 @@ class DeviceSettings(LabelFrame):
 # Startup Calibration
 # ---------------------------------------------------------------------------
 
-def _strip_null(s):
-    """Strip trailing null bytes and whitespace from HWID strings."""
-    if not s:
-        return ''
-    return s.rstrip('\x00').strip()
-
-
-def _apply_frozen_devices():
-    """Load frozen device IDs from config and apply to interception globals.
-
-    Self-contained: uses only basic interception globals (keyboard, mouse)
-    and get_HWID(). Does NOT import custom helper functions that only exist
-    in the project's source tree but not in the installed egg.
-    """
-    cfg = load_saved_devices()
-    kb_id = cfg.get('keyboard_id')
-    ms_id = cfg.get('mouse_id')
-    if kb_id is None or ms_id is None:
-        return
-
-    try:
-        from interception import inputs as _inputs
-
-        old_kb, old_ms = _inputs.keyboard, _inputs.mouse
-        _inputs.keyboard = int(kb_id)
-        _inputs.mouse = int(ms_id)
-
-        # HWID verification — rescan if device IDs shifted after restart
-        icp = getattr(_inputs, 'interception', None)
-        if icp is not None:
-            kb_hwid = _strip_null(cfg.get('keyboard_hwid', ''))
-            ms_hwid = _strip_null(cfg.get('mouse_hwid', ''))
-
-            if kb_hwid:
-                actual = _strip_null(icp.get_HWID(_inputs.keyboard))
-                if actual != kb_hwid:
-                    print(f'[!] Keyboard HWID mismatch at device {_inputs.keyboard}'
-                          f' (expected {kb_hwid!r}, got {actual!r}) — scanning...')
-                    for d in range(0, 10):
-                        if _strip_null(icp.get_HWID(d)) == kb_hwid:
-                            _inputs.keyboard = d
-                            print(f'[✓] Keyboard re-mapped: device {kb_id} → {d}')
-                            break
-
-            if ms_hwid:
-                actual = _strip_null(icp.get_HWID(_inputs.mouse))
-                if actual != ms_hwid:
-                    print(f'[!] Mouse HWID mismatch at device {_inputs.mouse}'
-                          f' (expected {ms_hwid!r}, got {actual!r}) — scanning...')
-                    for d in range(10, 20):
-                        if _strip_null(icp.get_HWID(d)) == ms_hwid:
-                            _inputs.mouse = d
-                            print(f'[✓] Mouse re-mapped: device {ms_id} → {d}')
-                            break
-
-        changed = (_inputs.keyboard != old_kb or _inputs.mouse != old_ms)
-        if changed:
-            print(f'[✓] Applied frozen devices: keyboard={_inputs.keyboard}, mouse={_inputs.mouse}'
-                  f' (was {old_kb}, {old_ms})')
-        else:
-            print(f'[✓] Frozen devices confirmed: keyboard={_inputs.keyboard}, mouse={_inputs.mouse}')
-    except Exception as e:
-        print(f'[!] Failed to apply frozen devices: {e}')
-
-
 def show_startup_calibration(root, on_complete=None):
     """
     Show calibration popup on startup if settings are not frozen.
 
+    When frozen, applies saved device IDs from project-tree config
+    (pyinterception's initialize_devices() can't find the config when
+    installed as an egg outside the project directory).
+
     Call after the GUI is fully loaded. If frozen or driver not installed,
-    skips and calls on_complete immediately.
+    skips popup and calls on_complete immediately.
     """
     # Check if calibration should run
     skip_reason = None
-    _needs_recal = False
-    try:
-        from interception import inputs as _inputs
-        _needs_recal = getattr(_inputs, 'needs_recalibration', False)
-    except Exception:
-        pass
-
-    if is_frozen() and not _needs_recal:
-        skip_reason = 'Device settings frozen'
-        # Apply saved device IDs — inputs.py may not find the config if
-        # pyinterception is installed outside the project tree
+    if is_frozen():
         _apply_frozen_devices()
-    elif not is_frozen():
+        skip_reason = 'Device settings frozen'
+    else:
         try:
             import interception
             if not interception.INTERCEPTION_INSTALLED:

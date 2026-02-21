@@ -19,6 +19,7 @@ Usage:
 
 import asyncio
 import base64
+import ctypes
 import json
 import os
 import subprocess
@@ -42,6 +43,12 @@ DEFAULT_PORT = int(os.environ.get('FUNKYTOWN_API_PORT', '8377'))
 MAX_WS_QUEUE = 256
 POSITION_THROTTLE_SEC = 0.5  # Max 2 position events/sec
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
+
+# Win32 mouse event constants
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
 
 # ---------------------------------------------------------------------------
 # Path security for file operations
@@ -71,6 +78,42 @@ def _safe_resolve(relative_path: str) -> str:
             raise ValueError(f"Access to '{part}' is not allowed")
 
     return absolute
+
+
+def _win32_click(x: int, y: int, button: str = 'left', clicks: int = 1):
+    """Click at screen coordinates using win32 SetCursorPos + mouse_event.
+
+    Bypasses Interception driver — works on Hyper-V VMs where the synthetic
+    mouse device doesn't support absolute positioning via Interception.
+    """
+    user32 = ctypes.windll.user32
+    user32.SetCursorPos(x, y)
+    time.sleep(0.05)
+
+    if button == 'left':
+        down, up = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
+    else:
+        down, up = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+
+    for _ in range(clicks):
+        user32.mouse_event(down, 0, 0, 0, 0)
+        time.sleep(0.03)
+        user32.mouse_event(up, 0, 0, 0, 0)
+        time.sleep(0.05)
+
+
+def _focus_game_window():
+    """Focus the MapleStory window before game controller actions.
+
+    API-triggered actions run from a thread pool where the bot's tkinter GUI
+    may have keyboard focus. This ensures key presses (ESC, etc.) go to the
+    game window, not the bot GUI.
+    """
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW(None, 'MapleStory')
+    if hwnd:
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.15)
 
 
 class BotAPIServer:
@@ -167,9 +210,6 @@ class BotAPIServer:
         app.router.add_post('/git/pull', self._handle_git_pull)
         app.router.add_get('/git/status', self._handle_git_status)
 
-        # System operations
-        app.router.add_post('/system/exec', self._handle_system_exec)
-
         # WebSocket
         app.router.add_get('/ws', self._handle_ws)
 
@@ -187,12 +227,36 @@ class BotAPIServer:
             routine_index = getattr(config.routine, 'index', 0)
             routine_length = len(config.routine)
 
-        window = config.capture.window if config.capture else {}
+        # Window geometry for coordinate translation
+        window = None
+        if config.capture and config.capture.window:
+            w = config.capture.window
+            window = {
+                'left': w.get('left', 0),
+                'top': w.get('top', 0),
+                'width': w.get('width', 0),
+                'height': w.get('height', 0),
+            }
+
+        # Input backend info
+        input_info = {}
+        try:
+            from src.common import vkeys
+            input_info['win32_mouse'] = vkeys.USE_WIN32_MOUSE
+        except Exception:
+            pass
+        try:
+            import interception as _icp
+            input_info['keyboard_id'] = _icp.inputs.keyboard
+            input_info['mouse_id'] = _icp.inputs.mouse
+        except Exception:
+            pass
 
         data = {
             'state': state,
             'player_pos': list(config.player_pos),
             'enabled': config.enabled,
+            'stage_fright': config.stage_fright,
             'routine': {
                 'name': routine_name,
                 'index': routine_index,
@@ -201,6 +265,7 @@ class BotAPIServer:
             'capture_ready': config.capture.ready if config.capture else False,
             'current_preset': config.current_preset,
             'window': window,
+            'input': input_info,
         }
         return web.json_response(data)
 
@@ -308,6 +373,7 @@ class BotAPIServer:
         """Read config values."""
         data = {
             'debug_adjust': config.debug_adjust,
+            'stage_fright': config.stage_fright,
         }
         return web.json_response(data)
 
@@ -332,7 +398,12 @@ class BotAPIServer:
             return web.json_response({'error': str(e)}, status=500)
 
     async def _handle_click(self, request: web.Request) -> web.Response:
-        """Send mouse click. Supports frame_coords=true to auto-convert."""
+        """Send mouse click.
+
+        Supports:
+        - frame_coords: auto-translate frame coords to screen coords
+        - method: 'interception' (default) or 'win32' (SetCursorPos + mouse_event)
+        """
         body = await request.json()
         x = body.get('x')
         y = body.get('y')
@@ -341,19 +412,28 @@ class BotAPIServer:
 
         x, y = int(x), int(y)
 
-        # Convert frame coordinates to screen coordinates if requested
-        if body.get('frame_coords', False) and config.capture:
-            window = config.capture.window
-            x += window['left']
-            y += window['top']
+        # Convert frame coordinates to screen coordinates
+        frame_coords = body.get('frame_coords', False)
+        if frame_coords and config.capture and config.capture.window:
+            w = config.capture.window
+            x += w.get('left', 0)
+            y += w.get('top', 0)
 
         button = body.get('button', 'left')
         clicks = int(body.get('clicks', 1))
+        method = body.get('method', 'interception')
 
-        from src.common.vkeys import operational_click
         try:
-            operational_click((x, y), button=button, clicks=clicks)
-            return web.json_response({'ok': True, 'x': x, 'y': y, 'button': button})
+            if method == 'win32':
+                _win32_click(x, y, button=button, clicks=clicks)
+            else:
+                from src.common.vkeys import operational_click
+                operational_click((x, y), button=button, clicks=clicks)
+            return web.json_response({
+                'ok': True, 'x': x, 'y': y,
+                'button': button, 'method': method,
+                'frame_coords': frame_coords,
+            })
         except Exception as e:
             return web.json_response({'error': str(e)}, status=500)
 
@@ -365,13 +445,12 @@ class BotAPIServer:
         if x is None or y is None:
             return web.json_response({'error': 'Missing "x" or "y" parameter'}, status=400)
 
-        import interception
-        interception.move_to(int(x), int(y))
+        from src.common.vkeys import mouse_move_to
+        mouse_move_to(int(x), int(y))
         return web.json_response({'ok': True, 'x': x, 'y': y})
 
     async def _handle_focus(self, request: web.Request) -> web.Response:
         """Bring MapleStory window to foreground."""
-        import ctypes
         user32 = ctypes.windll.user32
 
         hwnd = user32.FindWindowW(None, 'MapleStory')
@@ -464,6 +543,131 @@ class BotAPIServer:
             config.debug_adjust = bool(body['debug_adjust'])
             updated['debug_adjust'] = config.debug_adjust
         return web.json_response({'ok': True, 'updated': updated})
+
+    # ------------------------------------------------------------------
+    # Game action handlers
+    # ------------------------------------------------------------------
+    async def _handle_run_action(self, request: web.Request) -> web.Response:
+        """Run a game controller action. Actions are blocking (10-60s)."""
+        body = await request.json()
+        action = body.get('action')
+        if not action:
+            return web.json_response({'error': 'Missing "action" parameter'}, status=400)
+
+        available = [
+            'store_meso', 'store_pets', 'retrieve_pets',
+            'swap_to_first', 'swap_character',
+            'start_dailies', 'complete_dailies', 'collect_union_coins',
+            'travel_henesys', 'travel_to_bookmark',
+            'ensure_ardent_closed', 'load_preset', 'reset_ardent_timer',
+        ]
+
+        if action not in available:
+            return web.json_response({
+                'error': f'Unknown action: {action}',
+                'available': available,
+            }, status=400)
+
+        loop = asyncio.get_event_loop()
+        try:
+            result = await loop.run_in_executor(
+                None, lambda: self._execute_action(action, body))
+            return web.json_response({'ok': True, 'action': action, 'result': result or {}})
+        except Exception as e:
+            return web.json_response({'error': str(e), 'action': action}, status=500)
+
+    def _execute_action(self, action: str, body: dict) -> dict:
+        """Execute a game controller action (runs in thread pool)."""
+        if action == 'load_preset':
+            return self._load_preset(body)
+
+        if action == 'reset_ardent_timer':
+            config.ardent.reset_timer()
+            print('[API] Ardent timer reset - next visit in 30.5 minutes')
+            return {'next_visit_in': config.ardent.ARDENT_INTERVAL}
+
+        # Focus game window before any game controller action so key presses
+        # (ESC, menu navigation, etc.) go to MapleStory, not the bot GUI.
+        _focus_game_window()
+
+        from src.game.storage import storage
+        from src.game.scheduler import dailies
+        from src.game.character_swap import character_swap
+        from src.game import cash_shop as cash_shop_win
+        from src.game import ardent as ardent_win
+        from src.game.world_map import world_map
+        from src.game.game_guide import game_guide
+
+        dispatch = {
+            'store_meso': storage.store_meso,
+            'store_pets': cash_shop_win.store_pets,
+            'retrieve_pets': cash_shop_win.retrieve_pets,
+            'swap_to_first': character_swap.swap_to_first,
+            'swap_character': character_swap.swap_character,
+            'start_dailies': dailies.start_dailies,
+            'complete_dailies': dailies.complete_dailies,
+            'collect_union_coins': dailies.collect_union_coins,
+            'travel_henesys': game_guide.travel_henesys,
+            'travel_to_bookmark': world_map.travel_to_bookmark,
+            'ensure_ardent_closed': ardent_win.ensure_closed,
+        }
+
+        fn = dispatch[action]
+        fn()
+        return {}
+
+    def _load_preset(self, body: dict) -> dict:
+        """Load a character preset (command book + routine) from environment variables."""
+        preset = int(body.get('preset', 1))
+        if preset < 1 or preset > 4:
+            raise ValueError('Preset must be 1-4')
+
+        if config.enabled:
+            raise RuntimeError('Bot must be disabled before loading a preset')
+
+        cmd_book = os.environ.get(f'CMD_BOOK_{preset}', '')
+        routine_name = os.environ.get(f'ROUTINE_{preset}', '')
+        auto_ardent = os.environ.get(f'AUTO_ARDENT_ENABLED_{preset}', 'false')
+
+        if not cmd_book:
+            raise ValueError(f'CMD_BOOK_{preset} environment variable not set')
+        if not routine_name:
+            raise ValueError(f'ROUTINE_{preset} environment variable not set')
+
+        cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')
+        if not os.path.exists(cmd_book_path):
+            raise FileNotFoundError(f'Command book not found: {cmd_book_path}')
+
+        routine_dir = os.path.join(config.RESOURCES_DIR, 'routines', cmd_book)
+        routine_path = os.path.join(routine_dir, f'{routine_name}.csv')
+        if not os.path.exists(routine_path):
+            raise FileNotFoundError(f'Routine not found: {routine_path}')
+
+        config.current_preset = preset
+        print(f'[API] Loading preset {preset}: cmd_book={cmd_book}, routine={routine_name}')
+
+        config.bot.load_commands(cmd_book_path)
+        config.routine.load(routine_path)
+
+        # Update auto-ardent setting via GUI settings
+        auto_ardent_enabled = auto_ardent.lower() in ('true', '1', 'yes', 'on')
+        try:
+            auto_change = config.gui.settings.auto
+            auto_change.auto_change_settings.set('Auto-Ardent', auto_ardent_enabled)
+            auto_change.auto_ardent.set(auto_ardent_enabled)
+            if auto_ardent_enabled:
+                auto_change.cc_checkbox.deselect()
+            auto_change.auto_change_settings.save_config()
+            print(f'[API] Set Auto-Ardent to {auto_ardent_enabled}')
+        except Exception as e:
+            print(f'[API] Could not update Auto-Ardent GUI setting: {e}')
+
+        return {
+            'preset': preset,
+            'command_book': cmd_book,
+            'routine': routine_name,
+            'auto_ardent': auto_ardent_enabled,
+        }
 
     # ------------------------------------------------------------------
     # File operation handlers
@@ -618,41 +822,6 @@ class BotAPIServer:
         return web.json_response(data)
 
     # ------------------------------------------------------------------
-    # System command execution
-    # ------------------------------------------------------------------
-    async def _handle_system_exec(self, request: web.Request) -> web.Response:
-        """Execute a system command. For dev/automation use only."""
-        body = await request.json()
-        command = body.get('command')
-        if not command:
-            return web.json_response({'error': 'Missing "command" parameter'}, status=400)
-
-        timeout = min(int(body.get('timeout', 30)), 120)
-        cwd = body.get('cwd', _PROJECT_ROOT)
-
-        def _exec():
-            return subprocess.run(
-                command,
-                capture_output=True, text=True,
-                timeout=timeout,
-                shell=True,
-                cwd=cwd,
-            )
-
-        loop = asyncio.get_event_loop()
-        try:
-            result = await loop.run_in_executor(None, _exec)
-        except subprocess.TimeoutExpired:
-            return web.json_response({'error': f'Command timed out after {timeout}s'}, status=504)
-
-        return web.json_response({
-            'ok': result.returncode == 0,
-            'returncode': result.returncode,
-            'stdout': result.stdout,
-            'stderr': result.stderr,
-        })
-
-    # ------------------------------------------------------------------
     # Bot restart handler
     # ------------------------------------------------------------------
     async def _handle_restart(self, request: web.Request) -> web.Response:
@@ -677,105 +846,6 @@ class BotAPIServer:
 
         threading.Thread(target=_restart, daemon=True).start()
         return response
-
-    # ------------------------------------------------------------------
-    # Game controller action runner
-    # ------------------------------------------------------------------
-    async def _handle_run_action(self, request: web.Request) -> web.Response:
-        """Run a named game controller action in a background thread."""
-        body = await request.json()
-        action_name = body.get('action')
-        if not action_name:
-            return web.json_response({'error': 'Missing "action" parameter'}, status=400)
-
-        # Lazy imports — controllers are singletons initialized at startup
-        from src.game.storage import storage
-        from src.game.scheduler import dailies
-        from src.game.character_swap import character_swap
-        from src.game.world_map import world_map
-        from src.game.game_guide import game_guide
-        from src.game import cash_shop as cash_shop_win
-        from src.game import ardent as ardent_win
-        from src.game.game_pin import game_pin
-
-        def _login_action():
-            from src.login.login_flow import login_flow
-            config.state_manager.set_state(BotState.LOGIN)
-            return login_flow.full_login()
-
-        def _load_preset_action():
-            preset = body.get('preset', 1)
-            if not isinstance(preset, int) or preset < 1 or preset > 4:
-                raise ValueError(f'Invalid preset number: {preset} (must be 1-4)')
-            if config.state_manager.state == BotState.ENABLED:
-                raise RuntimeError('Cannot load preset while bot is enabled')
-
-            cmd_book = os.getenv(f'CMD_BOOK_{preset}')
-            routine = os.getenv(f'ROUTINE_{preset}')
-            if not cmd_book or not routine:
-                raise ValueError(f'Preset {preset} not configured (missing CMD_BOOK_{preset} or ROUTINE_{preset})')
-
-            config.current_preset = preset
-
-            # Load command book
-            cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')
-            if not os.path.exists(cmd_book_path):
-                raise FileNotFoundError(f'Command book not found: {cmd_book_path}')
-            config.bot.load_commands(cmd_book_path)
-
-            # Load routine
-            routine_path = os.path.join(config.RESOURCES_DIR, 'routines', cmd_book, f'{routine}.csv')
-            if not os.path.exists(routine_path):
-                raise FileNotFoundError(f'Routine not found: {routine_path}')
-            config.routine.load(routine_path)
-
-            # Apply auto-ardent setting
-            auto_ardent = os.getenv(f'AUTO_ARDENT_ENABLED_{preset}', '').lower() in ('true', '1', 'yes', 'on')
-            auto_settings = config.gui.settings.auto
-            auto_settings.auto_change_settings.set('Auto-Ardent', auto_ardent)
-            auto_settings.auto_ardent.set(auto_ardent)
-            if auto_ardent:
-                auto_settings.cc_checkbox.deselect()
-
-            return f'Loaded preset {preset} (cmd_book={cmd_book}, routine={routine})'
-
-        actions = {
-            'login': _login_action,
-            'enter_pin': game_pin.enter_pin,
-            'load_preset': _load_preset_action,
-            'store_meso': storage.store_meso,
-            'store_pets': cash_shop_win.store_pets,
-            'retrieve_pets': cash_shop_win.retrieve_pets,
-            'swap_to_first': character_swap.swap_to_first,
-            'swap_character': character_swap.swap_character,
-            'start_dailies': dailies.start_dailies,
-            'complete_dailies': dailies.complete_dailies,
-            'collect_union_coins': dailies.collect_union_coins,
-            'travel_henesys': game_guide.travel_henesys,
-            'travel_to_bookmark': world_map.travel_to_bookmark,
-            'ensure_ardent_closed': ardent_win.ensure_closed,
-        }
-
-        if action_name not in actions:
-            available = ', '.join(sorted(actions.keys()))
-            return web.json_response(
-                {'error': f'Unknown action: {action_name}', 'available': available}, status=400)
-
-        fn = actions[action_name]
-        loop = asyncio.get_event_loop()
-        try:
-            print(f'[API] Running action: {action_name}')
-            result = await loop.run_in_executor(None, fn)
-            print(f'[API] Action {action_name} completed')
-            return web.json_response({
-                'ok': True, 'action': action_name,
-                'result': str(result) if result is not None else None,
-            })
-        except Exception as e:
-            import traceback
-            tb = traceback.format_exc()
-            print(f'[API] Action {action_name} failed: {e}\n{tb}')
-            return web.json_response({'error': str(e), 'action': action_name}, status=500)
 
     # ------------------------------------------------------------------
     # WebSocket handler

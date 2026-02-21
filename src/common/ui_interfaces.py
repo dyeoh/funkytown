@@ -54,7 +54,6 @@ Usage:
 """
 
 import time
-import interception
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional, Tuple, FrozenSet
@@ -123,8 +122,9 @@ class CursorSafety:
     @staticmethod
     def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
         """Move cursor to a safe position that won't cover UI elements."""
+        from src.common.vkeys import mouse_move_to
         pos = CursorSafety.get_safe_position(corner)
-        interception.move_to(pos[0], pos[1])
+        mouse_move_to(pos[0], pos[1])
         if delay > 0:
             time.sleep(delay)
 

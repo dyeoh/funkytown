@@ -1,5 +1,6 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
+import ctypes
 import time
 import interception
 from src.common import utils
@@ -9,6 +10,113 @@ from dotenv import load_dotenv
 from src.common import key_state
 
 load_dotenv()
+
+# ---------------------------------------------------------------------------
+# Win32 mouse fallback for Hyper-V VMs
+# ---------------------------------------------------------------------------
+# Interception mouse absolute positioning doesn't work on Hyper-V synthetic
+# mouse devices (TS_INPT\TS_MOU). Detect this at import time by querying
+# the Interception driver for device HWIDs. If any mouse device is synthetic,
+# use SetCursorPos + mouse_event as fallback.
+# Keyboard input via Interception continues to work fine.
+
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+
+_user32 = ctypes.windll.user32
+
+
+def _detect_win32_mouse() -> bool:
+    """Check if we should use win32 mouse instead of Interception.
+
+    Queries the Interception driver directly for mouse device HWIDs.
+    Returns True on Hyper-V VMs where the synthetic mouse device
+    doesn't support Interception absolute positioning.
+    """
+    try:
+        from interception.interception import Interception as _IC
+
+        # Create a fresh context to query HWIDs
+        ctx = _IC()
+        try:
+            mouse_id = interception.inputs.mouse
+            hwid = ctx.get_HWID(mouse_id)
+            print(f'[vkeys] Mouse device {mouse_id} HWID: {repr(hwid)}')
+
+            if hwid and 'TS_INPT' in hwid:
+                print(f'[vkeys] Hyper-V synthetic mouse detected — using win32 fallback')
+                return True
+
+            # Also scan all mouse devices (10-19) in case the cached ID is wrong
+            for dev_id in range(10, 20):
+                if dev_id == mouse_id:
+                    continue
+                dev_hwid = ctx.get_HWID(dev_id)
+                if dev_hwid:
+                    print(f'[vkeys] Mouse device {dev_id} HWID: {repr(dev_hwid)}')
+                    if 'TS_INPT' in dev_hwid:
+                        print(f'[vkeys] Hyper-V synthetic mouse found at device {dev_id} — using win32 fallback')
+                        return True
+        finally:
+            ctx._destroy_context()
+    except Exception as e:
+        print(f'[vkeys] HWID detection failed: {e}')
+    return False
+
+
+USE_WIN32_MOUSE = _detect_win32_mouse()
+print(f'[vkeys] USE_WIN32_MOUSE = {USE_WIN32_MOUSE}')
+
+
+def _win32_move_to(x: int, y: int):
+    """Move cursor using win32 SetCursorPos."""
+    _user32.SetCursorPos(int(x), int(y))
+
+
+def _win32_left_click(count: int = 1):
+    """Left click using win32 mouse_event."""
+    for _ in range(count):
+        _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        time.sleep(0.03)
+        _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        if count > 1:
+            time.sleep(0.05)
+
+
+def _win32_right_click(count: int = 1):
+    """Right click using win32 mouse_event."""
+    for _ in range(count):
+        _user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+        time.sleep(0.03)
+        _user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+        if count > 1:
+            time.sleep(0.05)
+
+
+def mouse_move_to(x, y):
+    """Move cursor to (x, y) using the appropriate backend."""
+    if USE_WIN32_MOUSE:
+        _win32_move_to(x, y)
+    else:
+        interception.move_to(x, y)
+
+
+def mouse_left_click(count=1):
+    """Left click using the appropriate backend."""
+    if USE_WIN32_MOUSE:
+        _win32_left_click(count)
+    else:
+        interception.left_click(count)
+
+
+def mouse_right_click(count=1):
+    """Right click using the appropriate backend."""
+    if USE_WIN32_MOUSE:
+        _win32_right_click(count)
+    else:
+        interception.right_click(count)
 
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
@@ -121,7 +229,7 @@ def key_down(key):
             interception.key_down(key, None, 2)
         else:
             interception.key_down(key)
-       
+
 
 
 def key_up(key):
@@ -140,7 +248,7 @@ def key_up(key):
             interception.key_up(key, None, 3)
         else:
             interception.key_up(key)
-       
+
 
 
 # Jitter parameters for humanized key timing
@@ -186,7 +294,7 @@ def click(position, button='left', verify_move=True):
     """
     Simulate a mouse click with BUTTON at POSITION.
     Uses adaptive timing for more reliable clicks on all systems.
-    
+
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
     :param verify_move: Whether to add a small delay after move to ensure cursor is positioned.
@@ -195,15 +303,14 @@ def click(position, button='left', verify_move=True):
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
     else:
-        interception.move_to(position[0], position[1])
+        mouse_move_to(position[0], position[1])
         if verify_move:
-            # Small delay to ensure cursor position is registered
             time.sleep(timing.get('input_registration'))
         if button == 'left':
-            interception.left_click(1)
+            mouse_left_click(1)
         else:
-            interception.right_click(1)
-       
+            mouse_right_click(1)
+
 
 def select_all():
     """
@@ -247,30 +354,29 @@ def operational_click(position, button='left', pre_delay=None, post_delay=None, 
     """
     Simulate a mouse click with BUTTON at POSITION.
     Only works when Auto Maple is disabled. Uses adaptive timing for reliable UI clicks.
-    
+
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
     :param pre_delay:   Delay before clicking after moving cursor. Uses adaptive timing if None.
     :param post_delay:  Delay after clicking. Uses adaptive timing if None.
     :param clicks:      Number of clicks to perform (e.g. 2 for double-click).
     :return:            None
-    """ 
+    """
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
     else:
-        # Get adaptive timings for menu clicks (typically need longer delays)
         adaptive_pre, adaptive_post = timing.get_click_timing(is_menu=True)
-        
+
         actual_pre = pre_delay if pre_delay is not None else adaptive_pre
         actual_post = post_delay if post_delay is not None else adaptive_post
-        
-        interception.move_to(position[0], position[1])
+
+        mouse_move_to(position[0], position[1])
         time.sleep(actual_pre)
         for i in range(clicks):
             if button == 'left':
-                interception.left_click(1)
+                mouse_left_click(1)
             else:
-                interception.right_click(1)
+                mouse_right_click(1)
             if i < clicks - 1:
                 time.sleep(0.05)
         time.sleep(actual_post)
@@ -281,7 +387,7 @@ def smooth_click(position, button='left', speed='fast', duration=None):
     Simulate a smooth, human-like mouse movement and click at POSITION.
     Uses Bézier curves and easing for natural-looking cursor movement.
     Only works when Auto Maple is disabled.
-    
+
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
     :param speed:       'fast' (0.08-0.25s), 'normal' (0.15-0.8s), or 'slow' (0.4-1.0s)
@@ -291,30 +397,30 @@ def smooth_click(position, button='left', speed='fast', duration=None):
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
         return
-    
+
     from src.common.smooth_cursor import (
         smooth_move_to,
         FAST_CONFIG, DEFAULT_CONFIG, PRECISE_CONFIG
     )
-    
+
     config_map = {
         'fast': FAST_CONFIG,
         'normal': DEFAULT_CONFIG,
         'slow': PRECISE_CONFIG
     }
     config = config_map.get(speed, FAST_CONFIG)
-    
+
     # Smooth move to position
     smooth_move_to(position[0], position[1], config=config, duration=duration)
-    
+
     # Small delay before click (human reaction time)
     time.sleep(timing.get('input_registration'))
-    
+
     # Perform click
     if button == 'left':
-        interception.left_click(1)
+        mouse_left_click(1)
     else:
-        interception.right_click(1)
+        mouse_right_click(1)
 
 
 @utils.run_if_enabled
@@ -322,7 +428,7 @@ def smooth_click_enabled(position, button='left', speed='normal', duration=None)
     """
     Same as smooth_click but only works when bot is enabled.
     Uses human-like cursor movement with Bézier curves.
-    
+
     :param position:    The (x, y) position at which to click.
     :param button:      Either the left or right mouse button.
     :param speed:       'fast', 'normal', or 'slow'
@@ -355,10 +461,10 @@ def release_mobbing_key(key):
 
 def release_all_mobbing_keys():
     """Temporarily release all held mobbing keys (system action).
-    
+
     Nesting-safe: only physically releases on the outermost call.
     Call restore_all_mobbing_keys() when the interrupting action completes.
-    
+
     Returns:
         True if keys were physically released, False otherwise.
     """
@@ -374,7 +480,7 @@ def release_all_mobbing_keys():
 
 def restore_all_mobbing_keys():
     """Re-press all mobbing keys after a temporary release.
-    
+
     Nesting-safe: only physically restores on the outermost call.
     """
     global _suppress_count
@@ -396,23 +502,23 @@ def clear_mobbing_keys():
 def check_held_keys():
     """Check what keys are currently held down."""
     held_keys = []
-    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right', 
+    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right',
                 #   'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
                   'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
                   'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
                   '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
-    
+
     for key in common_keys:
         if key_state.is_pressed(key):
             held_keys.append(key)
-    
+
     return held_keys
 
 def release_all_keys():
     """Release all keys that are currently held down."""
     held_keys = check_held_keys()
     print(f"Keys currently held: {held_keys}")
-    
+
     for key in held_keys:
         try:
             key_up(key)

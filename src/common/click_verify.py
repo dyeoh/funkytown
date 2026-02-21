@@ -259,6 +259,9 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
     On retries, the cursor is re-moved to the target position in case
     it drifted, and a fresh "before" frame is captured.
 
+    Uses vkeys wrappers for mouse input so the win32 fallback is used
+    automatically on Hyper-V VMs where Interception mouse doesn't work.
+
     :param screen_pos:     (x, y) absolute screen position
     :param button:         'left' or 'right'
     :param clicks:         Number of clicks (1 for single, 2 for double)
@@ -271,7 +274,7 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
     :param label:          Optional label for log messages
     :return: True if click verified, False if all attempts failed
     """
-    import interception
+    from src.common.vkeys import mouse_move_to, mouse_left_click, mouse_right_click
 
     frame_pos = _to_frame_pos(screen_pos)
     prefix = f"[ClickVerify] {label} " if label else "[ClickVerify] "
@@ -285,14 +288,14 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
         frame_before = config.capture.frame
 
         # Move cursor to click target
-        interception.move_to(screen_pos[0], screen_pos[1])
+        mouse_move_to(screen_pos[0], screen_pos[1])
         time.sleep(move_delay)
 
         # Perform click
         if button == 'left':
-            interception.left_click(clicks)
+            mouse_left_click(clicks)
         else:
-            interception.right_click(clicks)
+            mouse_right_click(clicks)
 
         # Verify visual change, passing the pre-move frame and old cursor pos
         if verify_click_change(
