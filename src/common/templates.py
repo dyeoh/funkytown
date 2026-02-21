@@ -31,7 +31,11 @@ class Thresholds:
     
     # Rune Solver
     RUNE_BUFF: float = 0.90
-    
+
+    # Consumable Buff Icons
+    WEALTH_BUFF: float = 0.80
+    UNION_MESO_BUFF: float = 0.80
+
     # General defaults
     DEFAULT: float = 0.80
     STRICT: float = 0.95
@@ -82,6 +86,10 @@ END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
+# Consumable buff icons (quiet=True: templates captured from live game, may not exist yet)
+WEALTH_BUFF = load_template('detection/buffs/wealth_buff.png', quiet=True)
+UNION_MESO_BUFF = load_template('detection/buffs/union_meso_buff.png', quiet=True)
+
 
 def get_loaded_templates() -> Dict[str, bool]:
     """
@@ -100,6 +108,8 @@ def get_loaded_templates() -> Dict[str, bool]:
         'end_chat': END_CHAT_TEMPLATE is not None,
         'unable_cc': UNABLE_CC_TEMPLATE is not None,
         'menu_icon': MENU_ICON is not None,
+        'wealth_buff': WEALTH_BUFF is not None,
+        'union_meso_buff': UNION_MESO_BUFF is not None,
     }
 
 
