@@ -279,7 +279,7 @@ async def list_tools():
         ),
         Tool(
             name="run_action",
-            description="Run a game controller action on the bot. Available actions: login, store_meso, store_pets, retrieve_pets, swap_to_first, swap_character, start_dailies, complete_dailies, collect_union_coins, travel_henesys, travel_to_bookmark, ensure_ardent_closed. Actions may take 10-60s.",
+            description="Run a game controller action on the bot. Available actions: login, load_preset, store_meso, store_pets, retrieve_pets, swap_to_first, swap_character, start_dailies, complete_dailies, collect_union_coins, travel_henesys, travel_to_bookmark, ensure_ardent_closed. Actions may take 10-60s.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -485,9 +485,10 @@ async def call_tool(name: str, arguments: dict):
         if name == "run_action":
             action = arguments["action"]
             # Longer timeout — game actions involve menu navigation and sleeps
+            payload = dict(arguments)  # Forward all arguments (action, preset, etc.)
             async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
                 try:
-                    r = await client.post(f"{BOT_API_URL}/bot/run-action", json={"action": action})
+                    r = await client.post(f"{BOT_API_URL}/bot/run-action", json=payload)
                     r.raise_for_status()
                     data = r.json()
                 except httpx.ReadTimeout:

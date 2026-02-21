@@ -703,9 +703,46 @@ class BotAPIServer:
             config.state_manager.set_state(BotState.LOGIN)
             return login_flow.full_login()
 
+        def _load_preset_action():
+            preset = body.get('preset', 1)
+            if not isinstance(preset, int) or preset < 1 or preset > 4:
+                raise ValueError(f'Invalid preset number: {preset} (must be 1-4)')
+            if config.state_manager.state == BotState.ENABLED:
+                raise RuntimeError('Cannot load preset while bot is enabled')
+
+            cmd_book = os.getenv(f'CMD_BOOK_{preset}')
+            routine = os.getenv(f'ROUTINE_{preset}')
+            if not cmd_book or not routine:
+                raise ValueError(f'Preset {preset} not configured (missing CMD_BOOK_{preset} or ROUTINE_{preset})')
+
+            config.current_preset = preset
+
+            # Load command book
+            cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')
+            if not os.path.exists(cmd_book_path):
+                raise FileNotFoundError(f'Command book not found: {cmd_book_path}')
+            config.bot.load_commands(cmd_book_path)
+
+            # Load routine
+            routine_path = os.path.join(config.RESOURCES_DIR, 'routines', cmd_book, f'{routine}.csv')
+            if not os.path.exists(routine_path):
+                raise FileNotFoundError(f'Routine not found: {routine_path}')
+            config.routine.load(routine_path)
+
+            # Apply auto-ardent setting
+            auto_ardent = os.getenv(f'AUTO_ARDENT_ENABLED_{preset}', '').lower() in ('true', '1', 'yes', 'on')
+            auto_settings = config.gui.settings.auto
+            auto_settings.auto_change_settings.set('Auto-Ardent', auto_ardent)
+            auto_settings.auto_ardent.set(auto_ardent)
+            if auto_ardent:
+                auto_settings.cc_checkbox.deselect()
+
+            return f'Loaded preset {preset} (cmd_book={cmd_book}, routine={routine})'
+
         actions = {
             'login': _login_action,
             'enter_pin': game_pin.enter_pin,
+            'load_preset': _load_preset_action,
             'store_meso': storage.store_meso,
             'store_pets': cash_shop_win.store_pets,
             'retrieve_pets': cash_shop_win.retrieve_pets,
