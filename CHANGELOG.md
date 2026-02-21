@@ -1,3 +1,9 @@
+## 1.31.0 (2026-02-21)
+
+### Feat
+
+- **mcp**: add run_action, run_command tools and frame_coords click support
+
 ## 1.30.2 (2026-02-21)
 
 ### Fix
