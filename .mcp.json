@@ -5,6 +5,15 @@
             "args": ["mcp_server.py"],
             "cwd": "c:/Users/Darren/Desktop/funkytown",
             "env": {
+                "FUNKYTOWN_HOST": "172.24.85.28",
+                "FUNKYTOWN_PORT": "8377"
+            }
+        },
+        "funkytown2": {
+            "command": "python",
+            "args": ["mcp_server.py"],
+            "cwd": "c:/Users/Darren/Desktop/funkytown",
+            "env": {
                 "FUNKYTOWN_HOST": "172.24.80.208",
                 "FUNKYTOWN_PORT": "8377"
             }
