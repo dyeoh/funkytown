@@ -1,3 +1,9 @@
+## 1.30.1 (2026-02-21)
+
+### Fix
+
+- **interception**: robust device config path resolution
+
 ## 1.30.0 (2026-02-21)
 
 ### Feat
