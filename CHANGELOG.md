@@ -1,3 +1,10 @@
+## 1.32.0 (2026-02-21)
+
+### Feat
+
+- **api**: add load_preset action for programmatic preset loading
+- **consumables**: meso cap rotation tracking and buff icon verification
+
 ## 1.31.0 (2026-02-21)
 
 ### Feat
