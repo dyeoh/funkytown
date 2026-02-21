@@ -131,6 +131,7 @@ async def list_tools():
                     "y": {"type": "integer", "description": "Screen Y coordinate"},
                     "button": {"type": "string", "description": "'left' or 'right' (default 'left')", "default": "left"},
                     "clicks": {"type": "integer", "description": "Number of clicks (default 1)", "default": 1},
+                    "frame_coords": {"type": "boolean", "description": "If true, x/y are frame coordinates (auto-converted to screen)", "default": False},
                 },
                 "required": ["x", "y"],
             },
@@ -276,6 +277,30 @@ async def list_tools():
                 },
             },
         ),
+        Tool(
+            name="run_action",
+            description="Run a game controller action on the bot. Available actions: login, store_meso, store_pets, retrieve_pets, swap_to_first, swap_character, start_dailies, complete_dailies, collect_union_coins, travel_henesys, travel_to_bookmark, ensure_ardent_closed. Actions may take 10-60s.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "Action name to execute"},
+                },
+                "required": ["action"],
+            },
+        ),
+        Tool(
+            name="run_command",
+            description="Execute a shell command on the remote bot machine. Use for system tasks like launching programs, checking processes, or inspecting the environment.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Shell command to execute"},
+                    "timeout": {"type": "integer", "description": "Timeout in seconds (default 30, max 120)", "default": 30},
+                    "cwd": {"type": "string", "description": "Working directory (default: project root)"},
+                },
+                "required": ["command"],
+            },
+        ),
     ]
 
 
@@ -317,13 +342,16 @@ async def call_tool(name: str, arguments: dict):
             return [TextContent(type="text", text=f"Key '{arguments['key']}' sent")]
 
         if name == "send_click":
+            frame_coords = arguments.get("frame_coords", False)
             data = await _post("/input/click", {
                 "x": arguments["x"],
                 "y": arguments["y"],
                 "button": arguments.get("button", "left"),
                 "clicks": arguments.get("clicks", 1),
+                "frame_coords": frame_coords,
             })
-            return [TextContent(type="text", text=f"Clicked ({arguments['x']}, {arguments['y']})")]
+            coords_label = "frame" if frame_coords else "screen"
+            return [TextContent(type="text", text=f"Clicked ({arguments['x']}, {arguments['y']}) [{coords_label} coords]")]
 
         if name == "move_cursor":
             data = await _post("/input/move", {"x": arguments["x"], "y": arguments["y"]})
@@ -453,6 +481,37 @@ async def call_tool(name: str, arguments: dict):
                         type="text",
                         text="Restart initiated (connection closed as expected). Bot unavailable for ~10s.",
                     )]
+
+        if name == "run_action":
+            action = arguments["action"]
+            # Longer timeout — game actions involve menu navigation and sleeps
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as client:
+                try:
+                    r = await client.post(f"{BOT_API_URL}/bot/run-action", json={"action": action})
+                    r.raise_for_status()
+                    data = r.json()
+                except httpx.ReadTimeout:
+                    return [TextContent(type="text", text=f"Action '{action}' timed out (120s). May still be running.")]
+            if data.get("ok"):
+                return [TextContent(type="text", text=f"Action '{action}' completed. Result: {data.get('result')}")]
+            return [TextContent(type="text", text=f"Action '{action}' failed: {data.get('error', 'unknown')}")]
+
+        if name == "run_command":
+            body = {"command": arguments["command"]}
+            if "timeout" in arguments:
+                body["timeout"] = arguments["timeout"]
+            if "cwd" in arguments:
+                body["cwd"] = arguments["cwd"]
+            data = await _post("/system/exec", body)
+            output = data.get("stdout", "")
+            errors = data.get("stderr", "")
+            rc = data.get("returncode", -1)
+            text = f"Exit code: {rc}"
+            if output:
+                text += f"\n\n{output.rstrip()}"
+            if errors:
+                text += f"\n\nSTDERR:\n{errors.rstrip()}"
+            return [TextContent(type="text", text=text)]
 
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
 
