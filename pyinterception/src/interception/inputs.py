@@ -230,6 +230,31 @@ def _verify_or_rescan(saved_id: int, saved_hwid: str,
     return saved_id
 
 
+def _find_config_file() -> Optional[str]:
+    """Locate .settings/devices.json using multiple strategies.
+
+    Returns the first existing path, or None.
+    """
+    import os
+    candidates = []
+
+    # 1. CWD-based — most reliable when bot runs from project root
+    candidates.append(os.path.join(os.getcwd(), '.settings', 'devices.json'))
+
+    # 2. __file__-based — works when package lives inside the project tree
+    try:
+        file_root = os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        candidates.append(os.path.join(file_root, '.settings', 'devices.json'))
+    except Exception:
+        pass
+
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
 def initialize_devices():
     """
     Initialize keyboard and mouse device IDs.
@@ -244,10 +269,12 @@ def initialize_devices():
     import os
     import json
 
-    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    config_file = os.path.join(project_root, '.settings', 'devices.json')
+    config_file = _find_config_file()
+    print(f"[~] Device config: {config_file or 'not found'} (cwd={os.getcwd()})")
 
-    if os.path.exists(config_file):
+    if config_file is None:
+        print("[~] No device config found — will use HWID scan or defaults")
+    else:
         try:
             with open(config_file, 'r') as f:
                 cfg = json.load(f)
@@ -285,11 +312,11 @@ def initialize_devices():
                                 'mouse_id': mouse, 'mouse_hwid': ms_hwid,
                                 'frozen': True,
                             }, f)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        print(f"[!] Failed to persist remapped device IDs: {e}")
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[!] Failed to load device config from {config_file}: {e}")
 
     if not INTERCEPTION_INSTALLED:
         print("[~] Interception not installed, using defaults: keyboard=1, mouse=11")
