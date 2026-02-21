@@ -1,3 +1,9 @@
+## 1.30.0 (2026-02-21)
+
+### Feat
+
+- **consumables**: centralized potion manager + remove stage fright
+
 ## 1.29.2 (2026-02-20)
 
 ### Refactor
