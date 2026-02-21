@@ -20,12 +20,18 @@ load_dotenv()
 # use SetCursorPos + mouse_event as fallback.
 # Keyboard input via Interception continues to work fine.
 
+MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_ABSOLUTE = 0x8000
 
 _user32 = ctypes.windll.user32
+
+# Screen metrics for absolute coordinate conversion
+_SM_CXSCREEN = 0
+_SM_CYSCREEN = 1
 
 
 def _detect_win32_mouse() -> bool:
@@ -70,29 +76,52 @@ USE_WIN32_MOUSE = _detect_win32_mouse()
 print(f'[vkeys] USE_WIN32_MOUSE = {USE_WIN32_MOUSE}')
 
 
+def _to_absolute(x: int, y: int) -> tuple:
+    """Convert screen coordinates to 0-65535 absolute range for mouse_event."""
+    screen_w = _user32.GetSystemMetrics(_SM_CXSCREEN)
+    screen_h = _user32.GetSystemMetrics(_SM_CYSCREEN)
+    if screen_w <= 0 or screen_h <= 0:
+        screen_w, screen_h = 1920, 1080
+    return (
+        int(x * 65536 / screen_w),
+        int(y * 65536 / screen_h),
+    )
+
+
 def _win32_move_to(x: int, y: int):
-    """Move cursor using win32 SetCursorPos."""
-    _user32.SetCursorPos(int(x), int(y))
+    """Move cursor using SetCursorPos + absolute mouse_event for reliability.
+
+    On Hyper-V VMs, SetCursorPos alone may not take effect before a
+    subsequent mouse_event fires. Sending an additional MOVE|ABSOLUTE
+    event ensures the cursor is at the target position through the
+    same input pipeline used by clicks.
+    """
+    x, y = int(x), int(y)
+    _user32.SetCursorPos(x, y)
+    abs_x, abs_y = _to_absolute(x, y)
+    _user32.mouse_event(
+        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, abs_x, abs_y, 0, 0
+    )
 
 
 def _win32_left_click(count: int = 1):
     """Left click using win32 mouse_event."""
     for _ in range(count):
         _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        time.sleep(0.03)
+        time.sleep(0.05)
         _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
         if count > 1:
-            time.sleep(0.05)
+            time.sleep(0.08)
 
 
 def _win32_right_click(count: int = 1):
     """Right click using win32 mouse_event."""
     for _ in range(count):
         _user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-        time.sleep(0.03)
+        time.sleep(0.05)
         _user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
         if count > 1:
-            time.sleep(0.05)
+            time.sleep(0.08)
 
 
 def mouse_move_to(x, y):
