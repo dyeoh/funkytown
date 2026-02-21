@@ -1,3 +1,9 @@
+## 1.30.2 (2026-02-21)
+
+### Fix
+
+- **devices**: apply frozen device IDs from project config on startup
+
 ## 1.30.1 (2026-02-21)
 
 ### Fix
