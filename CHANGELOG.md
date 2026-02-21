@@ -1,3 +1,9 @@
+## 1.33.1 (2026-02-21)
+
+### Fix
+
+- **wh**: swap ROPE/JAGUAR_RUSH keys and remove unused Teleport command
+
 ## 1.33.0 (2026-02-21)
 
 ### Feat
