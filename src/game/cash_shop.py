@@ -60,8 +60,11 @@ _TH_HEADER = 0.80      # Panel headers
 _TH_ICON = thresholds.MENU_ICON
 
 # How long to wait between server-sided interactions (mouse move, click)
-_SERVER_DELAY = 1.2     # Base delay for server-registered interactions
-_TRANSITION_DELAY = 3.0  # Delay for screen transitions (entering/exiting cash shop)
+# Cash Shop is entirely server-sided — generous delays prevent missed inputs
+_SERVER_DELAY = 1.5     # Base delay for server-registered interactions
+_TRANSITION_DELAY = 4.0  # Delay for screen transitions (entering/exiting cash shop)
+_CLICK_MAX_WAIT = 4.0   # Max wait for click verification (server response can be slow)
+_CLICK_MOVE_DELAY = 0.8  # Delay between cursor move and click (ensures cursor arrives)
 
 
 class CashShop(ScreenInterface):
@@ -380,8 +383,8 @@ class CashShop(ScreenInterface):
 
         target = self._to_screen(pet_pos.position)
         if not verified_interception_click(
-            target, clicks=1, max_wait=2.0,
-            label="Pet tab",
+            target, clicks=1, max_wait=_CLICK_MAX_WAIT,
+            move_delay=_CLICK_MOVE_DELAY, label="Pet tab",
         ):
             print(f"[{self.name}] Pet tab click failed")
             operational_press('esc', 1, down_time=0.5)
@@ -395,7 +398,8 @@ class CashShop(ScreenInterface):
             x_offset = -205 + (i * 100)
             pet_target = (target[0] + x_offset, target[1] + 95)
             success = verified_interception_click(
-                pet_target, clicks=2, max_wait=3.0,
+                pet_target, clicks=2, max_wait=_CLICK_MAX_WAIT,
+                move_delay=_CLICK_MOVE_DELAY,
                 label=f"Unequip pet {i + 1}",
             )
             if not success:
@@ -439,8 +443,8 @@ class CashShop(ScreenInterface):
 
         cash_target = self._to_screen(cash_tab.position)
         if not verified_interception_click(
-            cash_target, clicks=1, max_wait=2.0,
-            label="Cash tab",
+            cash_target, clicks=1, max_wait=_CLICK_MAX_WAIT,
+            move_delay=_CLICK_MOVE_DELAY, label="Cash tab",
         ):
             print(f"[{self.name}] Cash tab click failed")
             operational_press('esc', 1, down_time=0.5)
@@ -464,7 +468,8 @@ class CashShop(ScreenInterface):
             x_pos = base_x + (col * col_spacing)
             y_pos = base_y + (row * row_spacing)
             success = verified_interception_click(
-                (x_pos, y_pos), clicks=2, max_wait=4.0,
+                (x_pos, y_pos), clicks=2, max_wait=_CLICK_MAX_WAIT,
+                move_delay=_CLICK_MOVE_DELAY,
                 label=f"Equip pet {i + 1}",
             )
             if not success:
@@ -513,7 +518,8 @@ class CashShop(ScreenInterface):
         # From the screenshot: tabs are BELOW the inventory header
         deco_tab_pos = (target[0] + 275, target[1] + 25)
         if not verified_interception_click(
-            deco_tab_pos, max_wait=2.0, label="Deco sub-tab",
+            deco_tab_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Deco sub-tab",
         ):
             print(f"[{self.name}] Deco tab click failed")
             return False
@@ -522,7 +528,8 @@ class CashShop(ScreenInterface):
         # Click "Cash" sub-tab (verified — it's to the left of Deco)
         cash_tab_pos = (target[0], target[1] + 75)
         if not verified_interception_click(
-            cash_tab_pos, max_wait=2.0, label="Cash sub-tab",
+            cash_tab_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Cash sub-tab",
         ):
             print(f"[{self.name}] Cash tab click failed")
             return False
@@ -540,14 +547,16 @@ class CashShop(ScreenInterface):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
             verified_interception_click(
-                (x_pos, y_pos), max_wait=2.0,
+                (x_pos, y_pos), max_wait=_CLICK_MAX_WAIT,
+                move_delay=_CLICK_MOVE_DELAY,
                 label=f"Select item {i + 1}",
             )
 
         # Click "Move to Cash Storage" button (verified)
         store_button_pos = (target[0] + 125, target[1] + 65)
         if not verified_interception_click(
-            store_button_pos, max_wait=2.0, label="Move to Cash Storage",
+            store_button_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Move to Cash Storage",
         ):
             print(f"[{self.name}] Move to Cash Storage click failed")
             return False
@@ -582,7 +591,8 @@ class CashShop(ScreenInterface):
         # Click "Cash" filter in storage (verified — wrong tab = wrong items)
         cash_filter_pos = (target[0] + 675, target[1] + 30)
         if not verified_interception_click(
-            cash_filter_pos, max_wait=2.0, label="Cash filter tab",
+            cash_filter_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Cash filter tab",
         ):
             print(f"[{self.name}] Cash filter click failed")
             return False
@@ -591,7 +601,8 @@ class CashShop(ScreenInterface):
         # Click the filter tab for correct category (verified)
         filter_tab_pos = (target[0], target[1] + 75)
         if not verified_interception_click(
-            filter_tab_pos, max_wait=2.0, label="Category filter tab",
+            filter_tab_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Category filter tab",
         ):
             print(f"[{self.name}] Category filter click failed")
             return False
@@ -609,14 +620,16 @@ class CashShop(ScreenInterface):
             x_pos = base_x + (i * col_spacing)
             y_pos = base_y
             verified_interception_click(
-                (x_pos, y_pos), max_wait=2.0,
+                (x_pos, y_pos), max_wait=_CLICK_MAX_WAIT,
+                move_delay=_CLICK_MOVE_DELAY,
                 label=f"Select item {i + 1}",
             )
 
         # Click "Move to Inventory" button (verified)
         move_button_pos = (target[0] + 100, target[1] + 65)
         if not verified_interception_click(
-            move_button_pos, max_wait=2.0, label="Move to Inventory",
+            move_button_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
+            label="Move to Inventory",
         ):
             print(f"[{self.name}] Move to Inventory click failed")
             return False
