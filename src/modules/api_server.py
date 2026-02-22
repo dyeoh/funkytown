@@ -394,10 +394,16 @@ class BotAPIServer:
         return web.json_response({'templates': templates, 'count': len(templates)})
 
     async def _handle_get_config(self, request: web.Request) -> web.Response:
-        """Read config values."""
+        """Read config values (credentials masked by default)."""
         data = {
             'debug_adjust': getattr(config, 'debug_adjust', False),
             'stage_fright': getattr(config, 'stage_fright', False),
+            'current_preset': config.current_preset,
+            'login_username': config.login_username,
+            'login_username_saved': config.login_username_saved,
+            'has_password': bool(config.login_password),
+            'has_pin': bool(config.pin),
+            'has_otp_secret': bool(config.otp_secret),
         }
         return web.json_response(data)
 
@@ -569,13 +575,67 @@ class BotAPIServer:
         return web.json_response({'error': 'Listener not available'}, status=503)
 
     async def _handle_set_config(self, request: web.Request) -> web.Response:
-        """Set config values."""
+        """Set config values. Supports debug flags, credentials, and preset."""
         body = await request.json()
         updated = {}
+
         if 'debug_adjust' in body:
             config.debug_adjust = bool(body['debug_adjust'])
             updated['debug_adjust'] = config.debug_adjust
+
+        # Security settings — update both runtime config and persistent storage
+        security_keys = {
+            'login_username': 'login_username',
+            'login_password': 'login_password',
+            'login_username_saved': 'login_username_saved',
+            'pin': 'pin',
+            'otp_secret': 'otp_secret',
+        }
+        security_changed = False
+        for api_key, config_key in security_keys.items():
+            if api_key in body:
+                value = body[api_key]
+                setattr(config, config_key, value)
+                updated[api_key] = True if api_key in ('login_password', 'pin', 'otp_secret') else value
+                security_changed = True
+
+        if security_changed:
+            self._persist_security_settings()
+
+        # Preset tracking
+        if 'current_preset' in body:
+            preset = body['current_preset']
+            if preset is None or (isinstance(preset, int) and 1 <= preset <= 4):
+                config.save_preset(preset)
+                updated['current_preset'] = preset
+
         return web.json_response({'ok': True, 'updated': updated})
+
+    @staticmethod
+    def _persist_security_settings():
+        """Save current security config values to persistent storage."""
+        try:
+            from src.common.interfaces import Configurable
+            import pickle
+
+            path = os.path.join('.settings', 'security')
+            data = {}
+            if os.path.isfile(path):
+                with open(path, 'rb') as f:
+                    data = pickle.load(f)
+
+            data['login_username'] = config.login_username
+            data['login_password'] = config.login_password
+            data['login_username_saved'] = config.login_username_saved
+            data['pin'] = config.pin
+            data['otp_secret'] = config.otp_secret
+
+            os.makedirs('.settings', exist_ok=True)
+            with open(path, 'wb') as f:
+                pickle.dump(data, f)
+            print('[API] Security settings persisted to disk')
+        except Exception as e:
+            print(f'[API] Failed to persist security settings: {e}')
 
     # ------------------------------------------------------------------
     # Game action handlers
@@ -680,7 +740,7 @@ class BotAPIServer:
         if not os.path.exists(routine_path):
             raise FileNotFoundError(f'Routine not found: {routine_path}')
 
-        config.current_preset = preset
+        config.save_preset(preset)
         print(f'[API] Loading preset {preset}: cmd_book={cmd_book}, routine={routine_name}')
 
         config.bot.load_commands(cmd_book_path)
