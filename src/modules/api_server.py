@@ -147,9 +147,29 @@ class BotAPIServer:
         asyncio.set_event_loop(self._loop)
         self._loop.run_until_complete(self._start_server())
 
+    @staticmethod
+    @web.middleware
+    async def _json_error_middleware(request, handler):
+        """Return 400 on malformed JSON instead of crashing the handler."""
+        try:
+            return await handler(request)
+        except json.JSONDecodeError as e:
+            # Log raw body snippet for debugging the culprit client
+            try:
+                raw = await request.text()
+                snippet = raw[:200]
+            except Exception:
+                snippet = '<unreadable>'
+            print(f"[API] Malformed JSON from {request.remote} "
+                  f"on {request.method} {request.path}: {e} — body: {snippet!r}")
+            return web.json_response(
+                {'error': f'Invalid JSON in request body: {e}'},
+                status=400,
+            )
+
     async def _start_server(self):
         """Build the aiohttp app and run it."""
-        app = web.Application()
+        app = web.Application(middlewares=[self._json_error_middleware])
         self._register_routes(app)
 
         runner = web.AppRunner(app)
