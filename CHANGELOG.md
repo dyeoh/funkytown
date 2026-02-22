@@ -1,3 +1,9 @@
+## 1.35.0 (2026-02-22)
+
+### Feat
+
+- **skills**: add /feature-dev and /improve workflows
+
 ## 1.34.0 (2026-02-21)
 
 ### Feat
