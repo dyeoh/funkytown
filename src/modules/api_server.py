@@ -593,6 +593,7 @@ class BotAPIServer:
             'start_dailies', 'complete_dailies', 'collect_union_coins',
             'travel_henesys', 'travel_to_bookmark',
             'ensure_ardent_closed', 'load_preset', 'reset_ardent_timer',
+            'login',
         ]
 
         if action not in available:
@@ -618,6 +619,9 @@ class BotAPIServer:
             config.ardent.reset_timer()
             print('[API] Ardent timer reset - next visit in 30.5 minutes')
             return {'next_visit_in': config.ardent.ARDENT_INTERVAL}
+
+        if action == 'login':
+            return self._run_login()
 
         # Focus game window before any game controller action so key presses
         # (ESC, menu navigation, etc.) go to MapleStory, not the bot GUI.
@@ -701,6 +705,12 @@ class BotAPIServer:
             'routine': routine_name,
             'auto_ardent': auto_ardent_enabled,
         }
+
+    def _run_login(self) -> dict:
+        """Trigger the login flow (same as pressing F3)."""
+        from src.modules.listener import Listener
+        Listener.start_login()
+        return {'started': True}
 
     # ------------------------------------------------------------------
     # File operation handlers
