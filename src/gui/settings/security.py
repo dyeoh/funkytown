@@ -263,8 +263,8 @@ class SecuritySettings(Configurable):
     """
 
     DEFAULT_CONFIG = {
-        'login_username': '',
-        'login_password': '',
+        'login_username': os.getenv('LOGIN_USERNAME', ''),
+        'login_password': os.getenv('LOGIN_PASSWORD', ''),
         'login_username_saved': False,
         'pin': os.getenv('2ND_PASSWORD', ''),
         'otp_secret': os.getenv('OTP_SECRET', '')
