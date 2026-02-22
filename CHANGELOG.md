@@ -1,3 +1,9 @@
+## 1.35.1 (2026-02-22)
+
+### Fix
+
+- **api**: return 400 on malformed JSON instead of unhandled crash
+
 ## 1.35.0 (2026-02-22)
 
 ### Feat
