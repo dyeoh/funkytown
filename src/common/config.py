@@ -40,8 +40,34 @@ debug_adjust: bool = False
 # Represents the current shortest path that the bot is taking
 path: List[Tuple[float, float]] = []
 
-# Current Preset
+# Current Preset (persisted to .settings/preset)
 current_preset: Optional[int] = None
+
+
+def save_preset(preset_num: Optional[int]) -> None:
+    """Save current preset to disk so it survives restarts."""
+    import os, pickle
+    global current_preset
+    current_preset = preset_num
+    settings_dir = '.settings'
+    os.makedirs(settings_dir, exist_ok=True)
+    path = os.path.join(settings_dir, 'preset')
+    with open(path, 'wb') as f:
+        pickle.dump({'current_preset': preset_num}, f)
+
+
+def load_saved_preset() -> Optional[int]:
+    """Load last active preset from disk. Returns None if not saved."""
+    import os, pickle
+    path = os.path.join('.settings', 'preset')
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, 'rb') as f:
+            data = pickle.load(f)
+        return data.get('current_preset')
+    except (EOFError, pickle.UnpicklingError, KeyError):
+        return None
 
 
 #############################

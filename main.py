@@ -131,6 +131,13 @@ print_startup_banner()
 # Ensure settings directory exists before any module initialization
 ensure_settings_directory()
 
+# Restore last active preset from disk (survives restarts)
+from src.common import config as _cfg
+_saved_preset = _cfg.load_saved_preset()
+if _saved_preset is not None:
+    _cfg.current_preset = _saved_preset
+    print(f"[✓] Restored last preset: {_saved_preset}")
+
 # Skip health checks at startup - they will run in background after GUI loads
 # This ensures the GUI appears immediately for better UX
 
