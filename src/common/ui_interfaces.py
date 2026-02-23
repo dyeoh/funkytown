@@ -94,6 +94,9 @@ class CursorSafety:
         'center': (0.5, 0.5),
     }
 
+    _MIN_INTERVAL = 0.3  # Don't move cursor more often than this (seconds)
+    _last_move_time = 0.0
+
     @staticmethod
     def get_safe_position(corner: str = 'top_left') -> Tuple[int, int]:
         """Get absolute screen position for a safe cursor location."""
@@ -121,10 +124,19 @@ class CursorSafety:
 
     @staticmethod
     def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
-        """Move cursor to a safe position that won't cover UI elements."""
+        """Move cursor to a safe position that won't cover UI elements.
+
+        Rate-limited to prevent tight loops from spamming cursor moves,
+        which makes it impossible for users to interact with the GUI.
+        """
+        now = time.time()
+        if now - CursorSafety._last_move_time < CursorSafety._MIN_INTERVAL:
+            return
+
         from src.common.vkeys import mouse_move_to
         pos = CursorSafety.get_safe_position(corner)
         mouse_move_to(pos[0], pos[1])
+        CursorSafety._last_move_time = time.time()
         if delay > 0:
             time.sleep(delay)
 
