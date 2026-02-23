@@ -1,13 +1,22 @@
 {
   "permissions": {
     "allow": [
-      "Bash(ls:*)",
-      "Bash(git add:*)",
-      "Bash(git commit:*)",
-      "Bash(find:*)",
-      "Bash(git push:*)",
-      "Bash(git pull:*)",
-      "Bash(wc:*)"
+      "Bash(*)",
+      "Read(*)",
+      "Write(*)",
+      "Edit(*)",
+      "Glob(*)",
+      "Grep(*)",
+      "WebFetch(*)",
+      "WebSearch(*)",
+      "mcp__funkytown__run_action",
+      "Task(*)",
+      "NotebookEdit(*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "funkytown",
+    "funkytown2"
+  ],
+  "enableAllProjectMcpServers": true
 }
