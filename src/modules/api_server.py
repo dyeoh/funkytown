@@ -20,12 +20,15 @@ Usage:
 import asyncio
 import base64
 import ctypes
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 import threading
+import zipfile
 from typing import Optional, Set
 
 import cv2
@@ -170,7 +173,10 @@ class BotAPIServer:
 
     async def _start_server(self):
         """Build the aiohttp app and run it."""
-        app = web.Application(middlewares=[self._json_error_middleware])
+        app = web.Application(
+            middlewares=[self._json_error_middleware],
+            client_max_size=10 * 1024 * 1024,  # 10 MB for deploy archives
+        )
         self._register_routes(app)
 
         runner = web.AppRunner(app)
@@ -235,9 +241,9 @@ class BotAPIServer:
         app.router.add_post('/files/write', self._handle_file_write)
         app.router.add_get('/files/list', self._handle_file_list)
 
-        # Git operations
-        app.router.add_post('/git/pull', self._handle_git_pull)
-        app.router.add_get('/git/status', self._handle_git_status)
+        # Deploy operations
+        app.router.add_post('/deploy', self._handle_deploy)
+        app.router.add_get('/version', self._handle_version)
 
         # System operations
         app.router.add_post('/system/exec', self._handle_exec)
@@ -938,59 +944,136 @@ class BotAPIServer:
         return web.json_response({'path': rel_path, 'entries': entries})
 
     # ------------------------------------------------------------------
-    # Git operation handlers
+    # Deploy operation handlers
     # ------------------------------------------------------------------
-    async def _handle_git_pull(self, request: web.Request) -> web.Response:
-        """Run git pull --rebase in the project directory."""
-        def _pull():
-            return subprocess.run(
-                ['git', 'pull', '--rebase'],
-                capture_output=True, text=True,
-                cwd=_PROJECT_ROOT, timeout=30,
-            )
+    DEPLOY_BACKUP_DIR = os.path.join(_PROJECT_ROOT, '.deploy_backup')
+
+    async def _handle_deploy(self, request: web.Request) -> web.Response:
+        """Accept a base64-encoded zip, validate, back up, and extract.
+
+        Body: {"archive": "<base64 zip>", "validate": true, "restart": false}
+        """
+        body = await request.json()
+        archive_b64 = body.get('archive')
+        if not archive_b64:
+            return web.json_response({'error': 'Missing "archive" parameter'}, status=400)
+
+        validate = body.get('validate', True)
+        restart = body.get('restart', False)
 
         loop = asyncio.get_event_loop()
         try:
-            result = await loop.run_in_executor(None, _pull)
-        except subprocess.TimeoutExpired:
-            return web.json_response({'error': 'git pull timed out after 30s'}, status=504)
-
-        ok = result.returncode == 0
-        return web.json_response({
-            'ok': ok,
-            'output': result.stdout.strip(),
-            'error': result.stderr.strip() if not ok else '',
-        })
-
-    async def _handle_git_status(self, request: web.Request) -> web.Response:
-        """Get git status and current commit info."""
-        def _status():
-            commit = subprocess.run(
-                ['git', 'rev-parse', '--short', 'HEAD'],
-                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
-            ).stdout.strip()
-            branch = subprocess.run(
-                ['git', 'rev-parse', '--abbrev-ref', 'HEAD'],
-                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
-            ).stdout.strip()
-            status = subprocess.run(
-                ['git', 'status', '--porcelain'],
-                capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=5,
-            ).stdout.strip()
-            return {
-                'commit': commit,
-                'branch': branch,
-                'dirty': len(status) > 0,
-                'changes': status.split('\n') if status else [],
-            }
-
-        loop = asyncio.get_event_loop()
-        try:
-            data = await loop.run_in_executor(None, _status)
+            result = await loop.run_in_executor(
+                None, lambda: self._execute_deploy(archive_b64, validate))
+        except ValueError as e:
+            return web.json_response({'error': str(e)}, status=400)
         except Exception as e:
             return web.json_response({'error': str(e)}, status=500)
 
-        return web.json_response(data)
+        if restart:
+            # Schedule restart after response is sent
+            async def _delayed_restart():
+                await asyncio.sleep(0.5)
+                def _do_restart():
+                    main_script = os.path.join(_PROJECT_ROOT, 'main.py')
+                    subprocess.Popen([sys.executable, main_script], cwd=_PROJECT_ROOT)
+                    time.sleep(1)
+                    os._exit(0)
+                threading.Thread(target=_do_restart, daemon=True).start()
+
+            asyncio.ensure_future(_delayed_restart())
+            result['restarting'] = True
+
+        return web.json_response(result)
+
+    @staticmethod
+    def _execute_deploy(archive_b64: str, validate: bool) -> dict:
+        """Decode, validate, back up, and extract a deploy archive.
+
+        Returns manifest dict. Raises ValueError on validation failure.
+        """
+        # Decode base64 to bytes
+        try:
+            archive_bytes = base64.b64decode(archive_b64)
+        except Exception as e:
+            raise ValueError(f'Invalid base64 archive: {e}')
+
+        # Open as zipfile
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(archive_bytes))
+        except zipfile.BadZipFile as e:
+            raise ValueError(f'Invalid zip archive: {e}')
+
+        # Validate all paths and collect file list
+        manifest = []
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            rel_path = info.filename.replace('\\', '/')
+            try:
+                _safe_resolve(rel_path)
+            except ValueError as e:
+                raise ValueError(f'Blocked path "{rel_path}": {e}')
+            manifest.append(rel_path)
+
+        if not manifest:
+            raise ValueError('Archive contains no files')
+
+        # Syntax-check all .py files
+        if validate:
+            for rel_path in manifest:
+                if rel_path.endswith('.py'):
+                    source = zf.read(rel_path)
+                    try:
+                        compile(source, rel_path, 'exec')
+                    except SyntaxError as e:
+                        raise ValueError(
+                            f'Syntax error in {rel_path} line {e.lineno}: {e.msg}')
+
+        # Back up existing files that will be overwritten
+        backup_dir = os.path.join(_PROJECT_ROOT, '.deploy_backup')
+        if os.path.isdir(backup_dir):
+            shutil.rmtree(backup_dir)
+        backed_up = []
+        for rel_path in manifest:
+            abs_path = os.path.join(_PROJECT_ROOT, rel_path.replace('/', os.sep))
+            if os.path.isfile(abs_path):
+                backup_path = os.path.join(backup_dir, rel_path.replace('/', os.sep))
+                os.makedirs(os.path.dirname(backup_path), exist_ok=True)
+                shutil.copy2(abs_path, backup_path)
+                backed_up.append(rel_path)
+
+        # Extract files in-place
+        for rel_path in manifest:
+            data = zf.read(rel_path)
+            abs_path = os.path.join(_PROJECT_ROOT, rel_path.replace('/', os.sep))
+            os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+            with open(abs_path, 'wb') as f:
+                f.write(data)
+
+        zf.close()
+
+        # Write deploy info
+        deploy_info = {
+            'timestamp': time.time(),
+            'files': manifest,
+            'backed_up': backed_up,
+            'file_count': len(manifest),
+        }
+        info_path = os.path.join(_PROJECT_ROOT, '.deploy_info.json')
+        with open(info_path, 'w', encoding='utf-8') as f:
+            json.dump(deploy_info, f, indent=2)
+
+        print(f'[API] Deploy complete: {len(manifest)} files, {len(backed_up)} backed up')
+        return {'ok': True, **deploy_info}
+
+    async def _handle_version(self, request: web.Request) -> web.Response:
+        """Return version from pyproject.toml and last deploy info."""
+        from src.common.version import get_version, get_deploy_info
+        return web.json_response({
+            'version': get_version(),
+            'deploy': get_deploy_info(),
+        })
 
     # ------------------------------------------------------------------
     # System exec handler

@@ -1,21 +1,8 @@
 """Custom title bar with window controls and drag support."""
 
 import tkinter as tk
+from src.common.version import get_version
 from src.gui.theme import Theme
-
-
-def get_version():
-    """Read version from pyproject.toml."""
-    try:
-        try:
-            import tomllib
-        except ImportError:
-            import tomli as tomllib
-        with open('pyproject.toml', 'rb') as f:
-            data = tomllib.load(f)
-            return data.get('project', {}).get('version', '0.0.0')
-    except Exception:
-        return '0.0.0'
 
 
 class TitleBar:

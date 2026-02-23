@@ -264,13 +264,21 @@ async def list_tools():
             },
         ),
         Tool(
-            name="git_pull",
-            description="Run 'git pull --rebase' on the bot's project directory. Use after pushing commits to the remote repo.",
-            inputSchema={"type": "object", "properties": {}},
+            name="deploy",
+            description="Deploy a zip archive of changed files to the bot. Validates .py syntax, backs up overwritten files, extracts in-place. Optionally restarts the bot.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "archive": {"type": "string", "description": "Base64-encoded zip archive of files to deploy (paths relative to project root)"},
+                    "validate": {"type": "boolean", "description": "Syntax-check .py files before extracting (default true)", "default": True},
+                    "restart": {"type": "boolean", "description": "Restart bot after deploy (default false)", "default": False},
+                },
+                "required": ["archive"],
+            },
         ),
         Tool(
-            name="git_status",
-            description="Get git status of the bot's project: current branch, commit hash, and changed files.",
+            name="get_version",
+            description="Get the bot's version from pyproject.toml and last deploy info (timestamp, files updated).",
             inputSchema={"type": "object", "properties": {}},
         ),
         Tool(
@@ -491,14 +499,33 @@ async def call_tool(name: str, arguments: dict):
                 text=f"{data.get('path', '.')}/ ({len(entries)} entries)\n" + "\n".join(lines),
             )]
 
-        if name == "git_pull":
-            data = await _post("/git/pull")
-            if data.get("ok"):
-                return [TextContent(type="text", text=f"git pull succeeded:\n{data.get('output', '')}")]
-            return [TextContent(type="text", text=f"git pull failed:\n{data.get('error', '')}")]
+        if name == "deploy":
+            body = {
+                "archive": arguments["archive"],
+                "validate": arguments.get("validate", True),
+                "restart": arguments.get("restart", False),
+            }
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+                try:
+                    r = await client.post(f"{BOT_API_URL}/deploy", json=body)
+                    r.raise_for_status()
+                    data = r.json()
+                except (httpx.ReadError, httpx.RemoteProtocolError):
+                    return [TextContent(
+                        type="text",
+                        text="Deploy initiated with restart (connection closed as expected).",
+                    )]
+            files = data.get("files", [])
+            summary = f"Deployed {data.get('file_count', 0)} files"
+            if data.get("restarting"):
+                summary += " — bot restarting (~10s)"
+            summary += f"\nFiles: {', '.join(files[:20])}"
+            if len(files) > 20:
+                summary += f"\n... and {len(files) - 20} more"
+            return [TextContent(type="text", text=summary)]
 
-        if name == "git_status":
-            data = await _get("/git/status")
+        if name == "get_version":
+            data = await _get("/version")
             return [TextContent(type="text", text=json.dumps(data, indent=2))]
 
         if name == "restart_bot":

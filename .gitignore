@@ -492,6 +492,10 @@ dmypy.json
 
 assets/models/rune_model_rnn_filtered_cannied/*
 
+# Deploy artifacts
+.deploy_backup/
+.deploy_info.json
+
 # Runtime map cache
 resources/maps/
 

@@ -119,15 +119,15 @@ class Menu(tk.Frame):
             self._show_dropdown(self._file_btn, self._file_dropdown)
     
     def _create_update_menu(self):
-        """Create the Update menu button."""
-        self._update_btn = self._create_menu_button('Update')
+        """Create the Version menu button."""
+        self._update_btn = self._create_menu_button('Version')
         self._update_handler = Update(None)  # Handler only, no menu
         self._update_btn.bind('<Button-1>', lambda e: self._on_update_click())
-    
+
     def _on_update_click(self):
-        """Handle Update button click."""
+        """Handle Version button click."""
         self._close_menus()
-        self._update_handler.show_update_confirmation()
+        self._update_handler.show_version()
     
     def _show_dropdown(self, button, menu):
         """

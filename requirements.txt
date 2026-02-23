@@ -1,4 +1,3 @@
-GitPython
 bettercam
 miniaudio
 mss

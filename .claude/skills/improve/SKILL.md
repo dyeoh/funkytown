@@ -330,7 +330,8 @@ Only Maple and Maple2 have MCP tools available. Remote instances use HTTP API on
 - `run_action(action)` — execute game action (store_meso, travel_henesys, etc.)
 
 ### Deployment
-- `git_pull()` — pull latest code (Maple only)
-- `write_file(path, content)` — push file directly (Maple2)
+- `deploy(archive, validate, restart)` — deploy zip of changed files with syntax validation
+- `get_version()` — get bot version and last deploy info
+- `write_file(path, content)` — push single file directly
 - `restart_bot(reason)` — graceful restart (~10s downtime)
 - `run_command(command)` — execute shell command on VM

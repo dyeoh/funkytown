@@ -231,15 +231,10 @@ Launch `bot-reviewer` agent on all modified files with the tiered audit:
 
 **Actions**:
 
-1. **Deploy to Maple VM** (10.0.100.10):
-   - Push to git remote first: `git push`
-   - Use MCP: `mcp__funkytown__git_pull()` to pull on VM
-   - Use MCP: `mcp__funkytown__restart_bot(reason="Deploy: <commit subject>")` to restart
-
-2. **Deploy to Maple2 VM** (10.0.100.11):
-   - SSH keys revoked — cannot git pull
-   - Use MCP: `mcp__funkytown2__write_file(path, content)` for each changed file
-   - Use MCP: `mcp__funkytown2__restart_bot(reason="Deploy: <commit subject>")` to restart
+1. **Deploy to VMs** (all instances):
+   - Use MCP: `mcp__funkytown__deploy(archive, restart=true)` to push zip of changed files
+   - Or use MCP: `mcp__funkytown__write_file(path, content)` for single-file changes
+   - Use MCP: `mcp__funkytown__restart_bot(reason="Deploy: <commit subject>")` if not using deploy restart
 
 3. **Verify deployment**:
    - Wait ~10 seconds for restart
