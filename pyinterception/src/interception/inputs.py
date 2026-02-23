@@ -176,6 +176,14 @@ def _scan_for_device(start: int, end: int) -> Optional[int]:
     return None
 
 
+def _safe_print(msg: str):
+    """Print with fallback for consoles that can't encode Unicode (e.g. cp1252)."""
+    try:
+        print(msg)
+    except UnicodeEncodeError:
+        print(msg.encode('ascii', errors='replace').decode('ascii'))
+
+
 def _normalize_hwid(hwid: Optional[str]) -> str:
     """Strip trailing null bytes and whitespace from HWID strings.
 
@@ -217,15 +225,15 @@ def _verify_or_rescan(saved_id: int, saved_hwid: str,
     if current_hwid == saved_hwid:
         return saved_id
 
-    print(f"[!] {label.capitalize()} HWID mismatch at device {saved_id} "
-          f"(expected '{saved_hwid}', got '{current_hwid}') — scanning...")
+    _safe_print(f"[!] {label.capitalize()} HWID mismatch at device {saved_id} "
+               f"(expected '{saved_hwid}', got '{current_hwid}') -- scanning...")
     found_id = _find_device_by_hwid(saved_hwid, start, end)
     if found_id is not None:
-        print(f"[✓] {label.capitalize()} re-mapped: device {saved_id} → {found_id}")
+        _safe_print(f"[+] {label.capitalize()} re-mapped: device {saved_id} -> {found_id}")
         return found_id
 
-    print(f"[!] {label.capitalize()} HWID not found in range {start}-{end-1}, "
-          f"falling back to saved ID {saved_id}")
+    _safe_print(f"[!] {label.capitalize()} HWID not found in range {start}-{end-1}, "
+                f"falling back to saved ID {saved_id}")
     needs_recalibration = True
     return saved_id
 
@@ -299,8 +307,6 @@ def initialize_devices():
                         start=10, end=20, label='mouse')
                     remapped = (keyboard != old_kb or mouse != old_ms)
 
-                print(f"[✓] Devices ({label}): keyboard={keyboard}, mouse={mouse}")
-
                 # Persist re-mapped IDs so next restart is clean
                 if remapped:
                     try:
@@ -314,6 +320,8 @@ def initialize_devices():
                             }, f)
                     except Exception as e:
                         print(f"[!] Failed to persist remapped device IDs: {e}")
+
+                _safe_print(f"[+] Devices ({label}): keyboard={keyboard}, mouse={mouse}")
                 return
         except Exception as e:
             print(f"[!] Failed to load device config from {config_file}: {e}")
