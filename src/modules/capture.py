@@ -115,7 +115,9 @@ try:
         raise last_err
     bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
     del _E_INVALIDARG, _MAX_DXGI_RETRIES
-except (ValueError, OSError, ImportError):
+except Exception:
+    # COMError, ValueError, OSError, ImportError — any bettercam init failure
+    # falls through to the next capture backend.
     try:
         from windows_capture import WindowsCapture, Frame, InternalCaptureControl
         _CAPTURE_BACKEND = 'wgc'
