@@ -9,7 +9,6 @@ Provides configuration for security-related settings:
 Settings are persisted to a configuration file.
 """
 
-import os
 import tkinter as tk
 from src.gui.interfaces import LabelFrame, Frame
 from src.common.interfaces import Configurable
@@ -263,11 +262,11 @@ class SecuritySettings(Configurable):
     """
 
     DEFAULT_CONFIG = {
-        'login_username': os.getenv('LOGIN_USERNAME', ''),
-        'login_password': os.getenv('LOGIN_PASSWORD', ''),
+        'login_username': '',
+        'login_password': '',
         'login_username_saved': False,
-        'pin': os.getenv('2ND_PASSWORD', ''),
-        'otp_secret': os.getenv('OTP_SECRET', '')
+        'pin': '',
+        'otp_secret': '',
     }
 
     def get(self, key):

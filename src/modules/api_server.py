@@ -34,12 +34,13 @@ from aiohttp import web
 
 from src.common import config, utils
 from src.common.bot_state import BotState
+from src.common.local_settings import local_settings
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-DEFAULT_HOST = os.environ.get('FUNKYTOWN_API_HOST', '0.0.0.0')
-DEFAULT_PORT = int(os.environ.get('FUNKYTOWN_API_PORT', '8377'))
+DEFAULT_HOST = local_settings.get_api_host()
+DEFAULT_PORT = local_settings.get_api_port()
 MAX_WS_QUEUE = 256
 POSITION_THROTTLE_SEC = 0.5  # Max 2 position events/sec
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
@@ -208,6 +209,9 @@ class BotAPIServer:
         app.router.add_get('/templates', self._handle_templates)
         app.router.add_get('/config', self._handle_get_config)
         app.router.add_get('/bot/movement', self._handle_movement_state)
+        app.router.add_get('/bot/movement/stats', self._handle_movement_stats)
+        app.router.add_get('/bot/movement/history', self._handle_movement_history)
+        app.router.add_get('/bot/movement/analysis', self._handle_movement_analysis)
 
         # POST endpoints
         app.router.add_post('/input/key', self._handle_key)
@@ -221,6 +225,10 @@ class BotAPIServer:
         app.router.add_post('/bot/restart', self._handle_restart)
         app.router.add_post('/bot/run-action', self._handle_run_action)
         app.router.add_post('/config', self._handle_set_config)
+
+        # Preset management
+        app.router.add_get('/presets', self._handle_get_presets)
+        app.router.add_post('/presets/{n}', self._handle_set_preset)
 
         # File operations
         app.router.add_post('/files/read', self._handle_file_read)
@@ -264,11 +272,6 @@ class BotAPIServer:
 
         # Input backend info
         input_info = {}
-        try:
-            from src.common import vkeys
-            input_info['win32_mouse'] = vkeys.USE_WIN32_MOUSE
-        except Exception:
-            pass
         try:
             import interception as _icp
             input_info['keyboard_id'] = _icp.inputs.keyboard
@@ -415,6 +418,60 @@ class BotAPIServer:
         if not snapshot['active'] and movement_state.last_result:
             snapshot['last_result'] = movement_state.last_result
         return web.json_response(snapshot)
+
+    async def _handle_movement_stats(self, request: web.Request) -> web.Response:
+        """Return session-level movement statistics."""
+        from src.common.movement_state import movement_state
+        return web.json_response(movement_state.session_stats())
+
+    async def _handle_movement_history(self, request: web.Request) -> web.Response:
+        """Return last N completed movements."""
+        from src.common.movement_state import movement_state
+        limit = int(request.query.get('limit', '50'))
+        limit = max(1, min(200, limit))
+        return web.json_response({'movements': movement_state.movement_history(limit)})
+
+    async def _handle_movement_analysis(self, request: web.Request) -> web.Response:
+        """Return per-type accuracy analysis and pattern detection."""
+        from src.common.movement_state import movement_state
+        return web.json_response(movement_state.movement_analysis())
+
+    # ------------------------------------------------------------------
+    # Preset handlers
+    # ------------------------------------------------------------------
+    async def _handle_get_presets(self, request: web.Request) -> web.Response:
+        """Return all configured presets."""
+        presets = {}
+        for n in range(1, 5):
+            presets[str(n)] = local_settings.get_preset(n)
+        return web.json_response({
+            'presets': presets,
+            'current': config.current_preset,
+            'available_command_books': local_settings.list_available_command_books(),
+        })
+
+    async def _handle_set_preset(self, request: web.Request) -> web.Response:
+        """Update a preset configuration."""
+        n = int(request.match_info['n'])
+        if n < 1 or n > 4:
+            return web.json_response({'error': 'Preset must be 1-4'}, status=400)
+
+        body = await request.json()
+        cmd_book = body.get('command_book', '')
+        routine = body.get('routine', '')
+        auto_ardent = body.get('auto_ardent', False)
+
+        if cmd_book and routine:
+            local_settings.set_preset(n, cmd_book, routine, auto_ardent)
+        else:
+            local_settings.set(f'presets.{n}', None)
+        local_settings.save()
+
+        return web.json_response({
+            'ok': True,
+            'preset': n,
+            'data': local_settings.get_preset(n),
+        })
 
     # ------------------------------------------------------------------
     # POST handlers
@@ -649,7 +706,7 @@ class BotAPIServer:
 
         available = [
             'store_meso', 'store_pets', 'retrieve_pets',
-            'swap_to_first', 'swap_character',
+            'swap_to_first', 'swap_to', 'swap_character',
             'start_dailies', 'complete_dailies', 'collect_union_coins',
             'travel_henesys', 'travel_to_bookmark',
             'ensure_ardent_closed', 'load_preset', 'reset_ardent_timer',
@@ -695,6 +752,14 @@ class BotAPIServer:
         from src.game.world_map import world_map
         from src.game.game_guide import game_guide
 
+        # Actions that accept parameters from the request body
+        if action == 'swap_to':
+            preset = int(body.get('preset', 0))
+            if preset < 1 or preset > 4:
+                raise ValueError('preset must be 1-4')
+            character_swap.swap_to(preset)
+            return {}
+
         dispatch = {
             'store_meso': storage.store_meso,
             'store_pets': cash_shop_win.store_pets,
@@ -714,7 +779,7 @@ class BotAPIServer:
         return {}
 
     def _load_preset(self, body: dict) -> dict:
-        """Load a character preset (command book + routine) from environment variables."""
+        """Load a character preset (command book + routine) from local settings."""
         preset = int(body.get('preset', 1))
         if preset < 1 or preset > 4:
             raise ValueError('Preset must be 1-4')
@@ -722,14 +787,18 @@ class BotAPIServer:
         if config.enabled:
             raise RuntimeError('Bot must be disabled before loading a preset')
 
-        cmd_book = os.environ.get(f'CMD_BOOK_{preset}', '')
-        routine_name = os.environ.get(f'ROUTINE_{preset}', '')
-        auto_ardent = os.environ.get(f'AUTO_ARDENT_ENABLED_{preset}', 'false')
+        preset_data = local_settings.get_preset(preset)
+        if not preset_data:
+            raise ValueError(f'Preset {preset} not configured')
+
+        cmd_book = preset_data.get('command_book', '')
+        routine_name = preset_data.get('routine', '')
+        auto_ardent_enabled = preset_data.get('auto_ardent', False)
 
         if not cmd_book:
-            raise ValueError(f'CMD_BOOK_{preset} environment variable not set')
+            raise ValueError(f'Preset {preset} has no command_book configured')
         if not routine_name:
-            raise ValueError(f'ROUTINE_{preset} environment variable not set')
+            raise ValueError(f'Preset {preset} has no routine configured')
 
         cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')
         if not os.path.exists(cmd_book_path):
@@ -747,7 +816,6 @@ class BotAPIServer:
         config.routine.load(routine_path)
 
         # Update auto-ardent setting via GUI settings
-        auto_ardent_enabled = auto_ardent.lower() in ('true', '1', 'yes', 'on')
         try:
             auto_change = config.gui.settings.auto
             auto_change.auto_change_settings.set('Auto-Ardent', auto_ardent_enabled)

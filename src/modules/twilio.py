@@ -1,19 +1,19 @@
-import os
+"""SMS notification via Twilio. Settings read from local_settings."""
+
 from twilio.rest import Client
 from twilio.base.exceptions import TwilioRestException
 
-from dotenv import load_dotenv
+from src.common.local_settings import local_settings
 
-load_dotenv()
+# Read notification config from local settings
+_notif = local_settings.get_notification_config()
+fromNumber = _notif.get('twilio_from_number', '')
+toNumber = _notif.get('twilio_to_number', '')
+charName = _notif.get('char_name', '')
 
-#Twilio Messaging settings
-fromNumber = os.getenv("TWILIO_FROM_NUMBER", "")
-toNumber = os.getenv("TWILIO_TO_NUMBER", "")
-charName = os.getenv("CHAR_NAME", "")
-
-account_sid = os.getenv("TWILIO_ACCOUNT_SID", "123")
-auth_token = os.getenv("TWILIO_AUTH_TOKEN", "123")
-sms_enabled = os.getenv("SMS_ENABLED", "false").lower() == "true"
+account_sid = _notif.get('twilio_account_sid', '') or '123'
+auth_token = _notif.get('twilio_auth_token', '') or '123'
+sms_enabled = _notif.get('sms_enabled', False)
 
 # Only create client if SMS is enabled
 client = Client(account_sid, auth_token) if sms_enabled else None
@@ -31,5 +31,3 @@ def notify_number(message):
             print(f"Twilio error: {e.msg} (Error code: {e.code})")
         except Exception as e:
             print(f"Failed to send SMS: {str(e)}")
-            # Optional: Log the error or take alternative action
-            # You could also try to send again after a delay, or disable SMS temporarily

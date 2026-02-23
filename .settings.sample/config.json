@@ -1,0 +1,31 @@
+{
+  "presets": {
+    "1": {
+      "command_book": "kanna",
+      "routine": "lowerlevel3loot",
+      "auto_ardent": true
+    },
+    "2": {
+      "command_book": "hayato",
+      "routine": "lockeddoorloot",
+      "auto_ardent": false
+    },
+    "3": null,
+    "4": null
+  },
+  "notifications": {
+    "sms_enabled": false,
+    "twilio_account_sid": "",
+    "twilio_auth_token": "",
+    "twilio_from_number": "",
+    "twilio_to_number": "",
+    "char_name": ""
+  },
+  "rune_solver": {
+    "base_url": "http://127.0.0.1:8001"
+  },
+  "api_server": {
+    "host": "0.0.0.0",
+    "port": 8377
+  }
+}

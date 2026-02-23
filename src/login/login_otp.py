@@ -438,8 +438,8 @@ class LoginOtp(WindowInterface):
         return screen_pos
 
     def _get_otp_secret(self) -> str:
-        """Get OTP secret from GUI settings or OTP_SECRET env var."""
-        return getattr(config, 'otp_secret', '') or os.getenv('OTP_SECRET', '')
+        """Get OTP secret from GUI settings."""
+        return getattr(config, 'otp_secret', '')
 
 
 # Singleton instance

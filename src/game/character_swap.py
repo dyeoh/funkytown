@@ -9,7 +9,6 @@ Uses the GameMenu to open the character switch screen, then clicks
 the target preset slot and confirms the swap.
 """
 
-import os
 import time
 
 from src.common import config, utils
@@ -18,6 +17,7 @@ from src.common.click_verify import verified_interception_click
 from src.common.vkeys import operational_press
 from src.common.bot_state import BotState
 from src.common.ui_interfaces import WindowInterface, DetectionResult
+from src.common.local_settings import local_settings
 
 
 # ---------------------------------------------------------------------------
@@ -89,9 +89,8 @@ class CharacterSwap(WindowInterface):
         next_preset = None
         for offset in range(1, _MAX_PRESETS + 1):
             i = ((current_preset - 1 + offset) % _MAX_PRESETS) + 1
-            cmd_book_key = f'CMD_BOOK_{i}'
-            routine_key = f'ROUTINE_{i}'
-            if os.getenv(cmd_book_key) and os.getenv(routine_key) and i != current_preset:
+            preset_data = local_settings.get_preset(i)
+            if preset_data and i != current_preset:
                 next_preset = i
                 break
 
@@ -102,14 +101,22 @@ class CharacterSwap(WindowInterface):
         print(f"[~] Swapped to preset {next_preset}")
         self._perform_swap(next_preset)
 
-    def swap_to_first(self):
-        """Swap back to preset 1."""
-        if config.current_preset == 1:
-            print("[!] Already on preset 1. No swap needed.")
+    def swap_to(self, preset: int):
+        """Swap to a specific preset (1-4)."""
+        if preset < 1 or preset > _MAX_PRESETS:
+            print(f"[!] Invalid preset {preset}. Must be 1-{_MAX_PRESETS}.")
             return
 
-        print(f"[~] Swapping from preset {config.current_preset} to preset 1")
-        self._perform_swap(1)
+        if config.current_preset == preset:
+            print(f"[!] Already on preset {preset}. No swap needed.")
+            return
+
+        print(f"[~] Swapping from preset {config.current_preset} to preset {preset}")
+        self._perform_swap(preset)
+
+    def swap_to_first(self):
+        """Swap back to preset 1."""
+        self.swap_to(1)
 
     # ------------------------------------------------------------------
     # Internal
@@ -117,9 +124,6 @@ class CharacterSwap(WindowInterface):
 
     def _perform_swap(self, next_preset: int):
         """Execute the UI sequence to swap to the given preset."""
-        config.gui.view.status._load_preset(next_preset)
-        time.sleep(1)
-
         # Open character switch dialog
         if not self.open(timeout=10.0, max_attempts=3):
             print("[!] Could not open character switch dialog. Aborting swap.")
@@ -175,7 +179,9 @@ class CharacterSwap(WindowInterface):
                 break
             time.sleep(0.5)
 
-        print("[~] Character swap complete.")
+        # Update preset tracking after successful swap
+        config.save_preset(next_preset)
+        print(f"[~] Character swap complete. Now on preset {next_preset}.")
         time.sleep(1)
 
 

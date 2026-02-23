@@ -9,11 +9,24 @@
 # Test run logs
 logs/
 
-# Debug screenshots and raw captures (from VM debugging sessions)
+# Debug screenshots, raw captures, and stale images
 *.raw
 *.bmp
-maple*.jpg
-maple*.png
+*.jpg
+*.png
+# Keep intentional image assets
+!assets/**/*.png
+!assets/**/*.jpg
+!src/**/assets/**/*.png
+!src/**/assets/**/*.jpg
+!resources/**/*.png
+
+# Orchestration scripts (managed by mushroom-world)
+scripts/
+
+# Old batch scripts (superseded by API server)
+autorun*.bat
+autogit.bat
 
 # Auto-generated codebase cache
 .gamebot-cache.md
@@ -407,7 +420,6 @@ coverage.xml
 
 # Django stuff:
 *.log
-local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
@@ -478,9 +490,10 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-assets/models/rune_model_rnn_filtered_cannied/* 
- #   R u n t i m e   m a p   c a c h e  
- r e s o u r c e s / m a p s /  
- 
+assets/models/rune_model_rnn_filtered_cannied/*
+
+# Runtime map cache
+resources/maps/
+
 # Runtime model cache
 assets/models/

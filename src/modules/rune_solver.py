@@ -10,15 +10,13 @@ When API mode fails, automatically falls back to local solver.
 
 import base64
 import json
-import os
 
 import cv2
 import numpy as np
 import requests
 
 from src.common import config
-
-RUNE_SOLVER_BASE_URL = os.getenv('RUNE_SOLVER_BASE_URL', "http://127.0.0.1:8001")
+from src.common.local_settings import local_settings
 
 
 def solve_rune():
@@ -121,7 +119,7 @@ def _solve_api():
     # Send request
     r = None
     try:
-        link = RUNE_SOLVER_BASE_URL + '/predict'
+        link = local_settings.get_rune_solver_url() + '/predict'
         r = requests.post(url=link, json=payload, timeout=10)
         r.raise_for_status()
     except requests.exceptions.Timeout:

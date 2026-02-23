@@ -14,7 +14,7 @@ lives in ``src/common/pin_keyboard.py`` so it can be reused across
 any context where the PIN dialog appears.
 """
 
-import os
+
 from typing import Optional, Tuple
 
 from src.common import config, utils
@@ -182,19 +182,12 @@ class GamePin(WindowInterface):
         )
 
     def _get_pin(self) -> str:
-        """
-        Get the PIN from GUI settings or environment variable.
+        """Get the PIN from GUI settings.
 
-        Priority:
-            1. GUI settings (config.pin)
-            2. 2ND_PASSWORD env var
-            3. Empty string
+        Returns:
+            The configured PIN string, or empty string if not set.
         """
-        gui_pin = getattr(config, 'pin', None)
-        if gui_pin:
-            return gui_pin
-
-        return os.getenv('2ND_PASSWORD', '')
+        return getattr(config, 'pin', '') or ''
 
 
 # Singleton instance

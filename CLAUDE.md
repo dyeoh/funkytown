@@ -8,12 +8,25 @@ No game API — all state from screen captures (template matching, pixel analysi
 ```
 src/
 ├── command_book/     # Dynamic per-class skill loader
-├── common/           # Config, timing, input, movement, CV helpers (18 files)
+├── common/           # Config, timing, input, movement, CV helpers
+│   ├── config.py         # Global shared state
+│   ├── local_settings.py # JSON settings (.settings/config.json)
+│   ├── movement_state.py # Movement telemetry + session stats
+│   ├── events.py         # Structured event bus (JSONL + WebSocket)
+│   └── interfaces.py     # Configurable base (pickle persistence)
 ├── detection/        # TF rune model, template matching pipeline
 ├── game/             # GameInterface controllers (10 files)
-├── gui/              # tkinter GUI, Gruvbox theme (16 files)
+├── gui/              # tkinter GUI, Gruvbox theme
+│   ├── window_manager.py  # Geometry, resize, drag, DPI scaling
+│   ├── title_bar.py       # Custom dark title bar with controls
+│   ├── system_tray.py     # pystray icon + menu
+│   └── settings/
+│       ├── presets.py     # Preset management (command book/routine)
+│       ├── devices.py     # Interception device calibration
+│       ├── security.py    # Login credentials
+│       └── automation.py  # Automation toggles
 ├── login/            # Login flow (5 controllers)
-├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver
+├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver, GUI, API
 └── routine/          # Components, Layout (A* pathfinding), Routine loader
 
 resources/
@@ -22,6 +35,47 @@ resources/
 ├── layouts/          # Map platforms and edges
 └── routines/         # Per-class routine CSVs
 ```
+
+## Configuration
+
+Settings stored in `.settings/config.json` (auto-migrated from .env on first run):
+
+```json
+{
+  "presets": {
+    "1": {"command_book": "kanna", "routine": "lowerlevel3loot", "auto_ardent": true},
+    "2": null
+  },
+  "notifications": {"sms_enabled": false, "char_name": ""},
+  "rune_solver": {"base_url": "http://127.0.0.1:8001"},
+  "api_server": {"host": "0.0.0.0", "port": 8377}
+}
+```
+
+Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`.
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/status` | Bot state, player position, routine info |
+| GET | `/screenshot` | Current frame (JPEG or base64 JSON) |
+| GET | `/minimap` | Current minimap (PNG or base64 JSON) |
+| GET | `/logs` | Session log lines |
+| GET | `/routine` | Current routine components |
+| GET | `/config` | Config values |
+| GET | `/presets` | All presets + available command books |
+| GET | `/bot/movement` | Real-time movement state |
+| GET | `/bot/movement/stats` | Session movement statistics |
+| GET | `/bot/movement/history` | Last N completed movements |
+| GET | `/bot/movement/analysis` | Per-type accuracy analysis |
+| POST | `/bot/toggle` | Toggle bot enabled/disabled |
+| POST | `/bot/run-action` | Execute game controller action |
+| POST | `/bot/reload` | Reload current routine |
+| POST | `/presets/{n}` | Update preset N (1-4) |
+| POST | `/input/key` | Send key press |
+| POST | `/input/click` | Send mouse click |
+| WS | `/ws` | Real-time event streaming |
 
 ## Standards
 
@@ -44,6 +98,8 @@ resources/
 - **3-Tier Capture** — bettercam (DXGI) → windows-capture (WGC) → mss (GDI)
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
 - **Click Verification** — ROI pixel-diff (`click_verify.py`)
+- **Local Settings** — `local_settings.get('presets.1.command_book')` for all config
+- **Event Bus** — `event_bus.emit('type', data)` for structured events + WS broadcast
 
 ## Performance
 
@@ -56,7 +112,7 @@ resources/
 
 Conventional: `<type>(<scope>): <subject>` — imperative mood, 50 char max
 Types: feat, fix, docs, refactor, perf, style
-Scopes: capture, movement, adjust, gui, timing, detection, login, etc.
+Scopes: capture, movement, adjust, gui, timing, detection, login, settings, api
 
 ## Workflow
 

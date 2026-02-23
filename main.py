@@ -92,13 +92,13 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     if not os.path.exists('assets'):
         errors.append("Assets directory not found")
     
-    # Check 4: Verify environment loaded
+    # Check 4: Verify local settings loaded
     try:
-        from dotenv import load_dotenv
-        load_dotenv()
+        from src.common.local_settings import local_settings
+        local_settings.load()
     except Exception as e:
-        errors.append(f"Environment loading error: {e}")
-    
+        errors.append(f"Settings loading error: {e}")
+
     return len(errors) == 0, errors
 
 
@@ -130,6 +130,10 @@ print_startup_banner()
 
 # Ensure settings directory exists before any module initialization
 ensure_settings_directory()
+
+# Load local settings (auto-migrates from .env on first run)
+from src.common.local_settings import local_settings
+local_settings.load()
 
 # Restore last active preset from disk (survives restarts)
 from src.common import config as _cfg

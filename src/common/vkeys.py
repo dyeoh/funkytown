@@ -1,151 +1,26 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
-import ctypes
 import time
 import interception
 from src.common import utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
-from dotenv import load_dotenv
 from src.common import key_state
-
-load_dotenv()
-
-# ---------------------------------------------------------------------------
-# Win32 mouse fallback for Hyper-V VMs
-# ---------------------------------------------------------------------------
-# Interception mouse absolute positioning doesn't work on Hyper-V synthetic
-# mouse devices (TS_INPT\TS_MOU). Detect this at import time by querying
-# the Interception driver for device HWIDs. If any mouse device is synthetic,
-# use SetCursorPos + mouse_event as fallback.
-# Keyboard input via Interception continues to work fine.
-
-MOUSEEVENTF_MOVE = 0x0001
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-MOUSEEVENTF_ABSOLUTE = 0x8000
-
-_user32 = ctypes.windll.user32
-
-# Screen metrics for absolute coordinate conversion
-_SM_CXSCREEN = 0
-_SM_CYSCREEN = 1
-
-
-def _detect_win32_mouse() -> bool:
-    """Check if we should use win32 mouse instead of Interception.
-
-    Queries the Interception driver directly for mouse device HWIDs.
-    Returns True on Hyper-V VMs where the synthetic mouse device
-    doesn't support Interception absolute positioning.
-    """
-    try:
-        from interception.interception import Interception as _IC
-
-        # Create a fresh context to query HWIDs
-        ctx = _IC()
-        try:
-            mouse_id = interception.inputs.mouse
-            hwid = ctx.get_HWID(mouse_id)
-            print(f'[vkeys] Mouse device {mouse_id} HWID: {repr(hwid)}')
-
-            if hwid and 'TS_INPT' in hwid:
-                print(f'[vkeys] Hyper-V synthetic mouse detected — using win32 fallback')
-                return True
-
-            # Also scan all mouse devices (10-19) in case the cached ID is wrong
-            for dev_id in range(10, 20):
-                if dev_id == mouse_id:
-                    continue
-                dev_hwid = ctx.get_HWID(dev_id)
-                if dev_hwid:
-                    print(f'[vkeys] Mouse device {dev_id} HWID: {repr(dev_hwid)}')
-                    if 'TS_INPT' in dev_hwid:
-                        print(f'[vkeys] Hyper-V synthetic mouse found at device {dev_id} — using win32 fallback')
-                        return True
-        finally:
-            ctx._destroy_context()
-    except Exception as e:
-        print(f'[vkeys] HWID detection failed: {e}')
-    return False
-
-
-USE_WIN32_MOUSE = _detect_win32_mouse()
-print(f'[vkeys] USE_WIN32_MOUSE = {USE_WIN32_MOUSE}')
-
-
-def _to_absolute(x: int, y: int) -> tuple:
-    """Convert screen coordinates to 0-65535 absolute range for mouse_event."""
-    screen_w = _user32.GetSystemMetrics(_SM_CXSCREEN)
-    screen_h = _user32.GetSystemMetrics(_SM_CYSCREEN)
-    if screen_w <= 0 or screen_h <= 0:
-        screen_w, screen_h = 1920, 1080
-    return (
-        int(x * 65536 / screen_w),
-        int(y * 65536 / screen_h),
-    )
-
-
-def _win32_move_to(x: int, y: int):
-    """Move cursor using SetCursorPos + absolute mouse_event for reliability.
-
-    On Hyper-V VMs, SetCursorPos alone may not take effect before a
-    subsequent mouse_event fires. Sending an additional MOVE|ABSOLUTE
-    event ensures the cursor is at the target position through the
-    same input pipeline used by clicks.
-    """
-    x, y = int(x), int(y)
-    _user32.SetCursorPos(x, y)
-    abs_x, abs_y = _to_absolute(x, y)
-    _user32.mouse_event(
-        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, abs_x, abs_y, 0, 0
-    )
-
-
-def _win32_left_click(count: int = 1):
-    """Left click using win32 mouse_event."""
-    for _ in range(count):
-        _user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        time.sleep(0.05)
-        _user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        if count > 1:
-            time.sleep(0.08)
-
-
-def _win32_right_click(count: int = 1):
-    """Right click using win32 mouse_event."""
-    for _ in range(count):
-        _user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-        time.sleep(0.05)
-        _user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-        if count > 1:
-            time.sleep(0.08)
 
 
 def mouse_move_to(x, y):
-    """Move cursor to (x, y) using the appropriate backend."""
-    if USE_WIN32_MOUSE:
-        _win32_move_to(x, y)
-    else:
-        interception.move_to(x, y)
+    """Move cursor to (x, y) via Interception."""
+    interception.move_to(x, y)
 
 
 def mouse_left_click(count=1):
-    """Left click using the appropriate backend."""
-    if USE_WIN32_MOUSE:
-        _win32_left_click(count)
-    else:
-        interception.left_click(count)
+    """Left click via Interception."""
+    interception.left_click(count)
 
 
 def mouse_right_click(count=1):
-    """Right click using the appropriate backend."""
-    if USE_WIN32_MOUSE:
-        _win32_right_click(count)
-    else:
-        interception.right_click(count)
+    """Right click via Interception."""
+    interception.right_click(count)
 
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
@@ -239,6 +114,30 @@ KEY_MAP = {
 
 directions = {'left', 'down', 'up', 'right'}
 
+# Alias map: normalize common alternative names to KEY_MAP keys.
+# Keeps KEY_MAP clean (one canonical name per key) while accepting
+# any reasonable spelling from callers or the API.
+_KEY_ALIASES = {
+    'escape': 'esc',
+    'pageup': 'page up',
+    'pagedown': 'page down',
+    'capslock': 'caps lock',
+    'caps': 'caps lock',
+    'numlock': 'num lock',
+    'scrolllock': 'scroll lock',
+    'del': 'delete',
+    'ins': 'insert',
+    'bs': 'backspace',
+    'return': 'enter',
+    'control': 'ctrl',
+}
+
+
+def _normalize_key(key: str) -> str:
+    """Normalize a key name to its canonical KEY_MAP form."""
+    key = key.lower()
+    return _KEY_ALIASES.get(key, key)
+
 
 #################################
 #           Functions           #
@@ -250,7 +149,7 @@ def key_down(key):
     :return:        None
     """
 
-    key = key.lower()
+    key = _normalize_key(key)
     if key not in KEY_MAP.keys():
         print(f"Invalid keyboard input: '{key}'.")
     else:
@@ -269,7 +168,7 @@ def key_up(key):
     :return:        None
     """
 
-    key = key.lower()
+    key = _normalize_key(key)
     if key not in KEY_MAP.keys():
         print(f"Invalid keyboard input: '{key}'.")
     else:

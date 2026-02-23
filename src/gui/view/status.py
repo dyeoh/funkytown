@@ -15,6 +15,7 @@ import os
 from src.gui.interfaces import LabelFrame, Frame
 from src.common import config, utils
 from src.common.bot_state import BotState
+from src.common.local_settings import local_settings
 from tkinter.messagebox import askyesno
 from src.gui.theme import Theme
 
@@ -108,31 +109,24 @@ class Status(LabelFrame):
     def _create_preset_buttons(self):
         """Create numbered preset buttons for quick configuration loading."""
         self.button_frame = Frame(self)
-        self.button_frame.grid(row=3, column=1, columnspan=2, 
+        self.button_frame.grid(row=3, column=1, columnspan=2,
                               pady=(Theme.PADDING['small'], Theme.PADDING['medium']))
-        
-        # Check environment variables for each preset
-        presets = [
-            (1, os.getenv('CMD_BOOK_1'), os.getenv('ROUTINE_1')),
-            (2, os.getenv('CMD_BOOK_2'), os.getenv('ROUTINE_2')),
-            (3, os.getenv('CMD_BOOK_3'), os.getenv('ROUTINE_3')),
-            (4, os.getenv('CMD_BOOK_4'), os.getenv('ROUTINE_4')),
-        ]
-        
-        for num, cmd_book, routine in presets:
+
+        for num in range(1, 5):
+            preset = local_settings.get_preset(num)
             btn = tk.Button(
-                self.button_frame, 
-                text=str(num), 
+                self.button_frame,
+                text=str(num),
                 command=utils.async_callback(self, lambda n=num: self._load_preset(n)),
                 width=3
             )
             Theme.apply_to_button(btn, secondary=True)
             btn.pack(side=tk.LEFT, padx=Theme.PADDING['small'])
-            
-            # Disable button if environment variables not set
-            if not cmd_book or not routine:
+
+            # Disable button if preset not configured
+            if not preset:
                 btn.config(state=tk.DISABLED)
-            
+
             # Store reference
             setattr(self, f'button{num}', btn)
 
@@ -165,27 +159,24 @@ class Status(LabelFrame):
 
     @utils.run_if_disabled('\n[!] Cannot load presets while Auto Maple is enabled')
     def _load_preset(self, preset_num):
-        """
-        Load command book and routine based on environment variables.
-        
-        Reads CMD_BOOK_N, ROUTINE_N, and AUTO_ARDENT_ENABLED_N environment
-        variables where N is the preset number (1-4).
-        
+        """Load command book and routine from local settings preset.
+
         Args:
             preset_num: The preset number to load (1-4)
         """
-        cmd_book_var = f'CMD_BOOK_{preset_num}'
-        routine_var = f'ROUTINE_{preset_num}'
-        auto_ardent_var = f'AUTO_ARDENT_ENABLED_{preset_num}'
-        config.save_preset(preset_num)
+        preset = local_settings.get_preset(preset_num)
+        if not preset:
+            return
 
-        cmd_book = os.getenv(cmd_book_var)
-        routine = os.getenv(routine_var)
-        auto_ardent_enabled = os.getenv(auto_ardent_var, '').lower() in ('true', '1', 'yes', 'on')
-        
+        cmd_book = preset.get('command_book', '')
+        routine = preset.get('routine', '')
+        auto_ardent_enabled = preset.get('auto_ardent', False)
+
         if not cmd_book or not routine:
             return
-            
+
+        config.save_preset(preset_num)
+
         # Check if current routine has unsaved changes
         if config.routine.dirty:
             if not askyesno(
@@ -195,38 +186,29 @@ class Status(LabelFrame):
                 icon='warning'
             ):
                 return
-        
+
         # Load command book
         cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')
         if os.path.exists(cmd_book_path):
             config.bot.load_commands(cmd_book_path)
-            
+
             # Load routine after command book is loaded
             routine_dir = os.path.join(config.RESOURCES_DIR, 'routines', cmd_book)
             routine_path = os.path.join(routine_dir, f'{routine}.csv')
-            
+
             if os.path.exists(routine_path):
                 config.routine.load(routine_path)
             else:
                 print(f"[!] Routine file not found: {routine_path}")
-                
-            # Set Auto-Ardent setting based on environment variable
+
+            # Set Auto-Ardent setting
             auto_change = config.gui.settings.auto
-            
-            # Update the backend settings
             auto_change.auto_change_settings.set('Auto-Ardent', auto_ardent_enabled)
-            
-            # Update the UI checkbox
             auto_change.auto_ardent.set(auto_ardent_enabled)
-            
-            # If auto-ardent is enabled, deselect auto-cc
             if auto_ardent_enabled:
                 auto_change.cc_checkbox.deselect()
-                
-            # Save the configuration
             auto_change.auto_change_settings.save_config()
-            
+
             print(f"[~] Set Auto-Ardent to {auto_ardent_enabled} for preset {preset_num}")
-            
         else:
             print(f"[!] Command book file not found: {cmd_book_path}")
