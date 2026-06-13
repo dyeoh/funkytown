@@ -188,6 +188,14 @@ config.api_server = api_server
 api_server.start()
 print("[✓] API server started on http://127.0.0.1:8377")
 
+# Start Daisy-Mem integration
+from src.modules.memory_client import memory_client
+memory_client.start()
+
+# Start Server Status Monitor & Launcher
+from src.modules.server_monitor import server_monitor
+server_monitor.start()
+
 print('\n[~] Successfully initialized Auto Maple')
 print("=" * 50 + "\n")
 
