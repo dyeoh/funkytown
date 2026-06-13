@@ -129,21 +129,28 @@ class ServerMonitor:
 
             game_open = self.is_maplestory_open()
             
-            # We only check server status if the game client is currently closed
+            # If the game client is closed, synchronize state machine with game state
             if not game_open:
-                online = self.check_sea_online()
-                
-                if online:
-                    if self._last_state_online is False or self._last_state_online is None:
-                        print("[ServerMonitor] MapleStorySEA is ONLINE! Launching client...")
-                        self.launch_game()
-                    self._last_state_online = True
-                else:
-                    if self._last_state_online is True or self._last_state_online is None:
-                        print("[ServerMonitor] MapleStorySEA is currently OFFLINE / MAINTENANCE.")
-                    self._last_state_online = False
+                # Force state to IDLE if it was previously active (e.g. game crashed or was closed)
+                if config.state_manager.state != BotState.IDLE and not config.state_manager.is_in_login_flow():
+                    print("[ServerMonitor] MapleStory window is closed. Transitioning bot state to BotState.IDLE.")
+                    config.state_manager.set_state(BotState.IDLE)
+
+                # Idle state = MapleStorySEA not launched. Check server status and launch it if online
+                if config.state_manager.state == BotState.IDLE:
+                    online = self.check_sea_online()
+                    
+                    if online:
+                        if self._last_state_online is False or self._last_state_online is None:
+                            print("[ServerMonitor] MapleStorySEA is ONLINE and client is closed. Launching client...")
+                            self.launch_game()
+                        self._last_state_online = True
+                    else:
+                        if self._last_state_online is True or self._last_state_online is None:
+                            print("[ServerMonitor] MapleStorySEA is currently OFFLINE / MAINTENANCE. Waiting for online status to launch...")
+                        self._last_state_online = False
             else:
-                # Game is already open, do nothing but keep track of status
+                # Game is already open, keep monitor in stand-by
                 self._last_state_online = None
 
             time.sleep(self.check_interval)
