@@ -199,6 +199,21 @@ class Listener(Configurable):
     @staticmethod
     def _run_login_flow():
         """Execute login flow in background thread."""
+        # Wait until the server is online
+        from src.modules.server_monitor import server_monitor
+        try:
+            is_online = server_monitor.check_sea_online()
+        except Exception:
+            is_online = True  # Fallback on API errors
+
+        if not is_online:
+            print('\n[AutoLogin] MapleStorySEA is currently OFFLINE / under maintenance.')
+            print('[~] Sitting patiently and waiting for servers to go online...')
+            while not server_monitor.check_sea_online():
+                time.sleep(15)
+            print('\n[AutoLogin] Servers are now ONLINE! Proceeding with login flow...')
+            time.sleep(5)  # Brief settle for servers to stabilize
+
         success = login_flow.full_login()
         if success:
             print('\n[~] Login flow completed successfully')

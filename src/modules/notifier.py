@@ -398,7 +398,11 @@ class Notifier(Configurable):
                 print(f"[BlackScreen] Login screen detected{suffix} — server disconnected!")
                 event_bus.emit('disconnect', severity='error')
                 config.state_manager.set_state(BotState.LOGIN)
-                self._alert('siren', message='Server disconnected — at login screen')
+                
+                # Trigger automatic unattended relogin & resume
+                print("[Notifier] Server disconnected. Launching auto-relogin and farming resume...")
+                from src.modules.listener import Listener
+                threading.Thread(target=Listener.start_login, daemon=True).start()
                 return
 
         # Neither in-game nor at login — unknown state
