@@ -73,10 +73,13 @@ LATER_BUTTON = load_template('login/later_button.png', quiet=True)
 # ---------------------------------------------------------------------------
 # Derived from login screen layout — the login button is used as the anchor
 # because it has distinctive visual features, unlike the near-blank input fields.
-#   Username field center: ~94px above login button center
-#   Password field center: ~54px above login button center
-_USERNAME_OFFSET_Y = -94
-_PASSWORD_OFFSET_Y = -54
+#   Username field center: ~147px above login button center
+#   Password field center: ~77px above login button center
+# (Measured at the current 1946x1151 capture resolution; the login UI layout
+#  does not scale uniformly from the old template resolution, so these are
+#  measured directly rather than scaled from the templates.)
+_USERNAME_OFFSET_Y = -147
+_PASSWORD_OFFSET_Y = -77
 
 # ---------------------------------------------------------------------------
 # Thresholds & Timing

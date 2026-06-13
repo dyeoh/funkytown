@@ -126,6 +126,16 @@ except Exception:
         import mss
         _CAPTURE_BACKEND = 'mss'
         print('[Capture] Using mss (GDI BitBlt fallback)')
+
+# GPU-PV override: on Hyper-V partitioned GPUs, WGC monitor capture returns an
+# all-black frame for DirectX game surfaces (a GDI window like the launcher
+# captures fine; the game does not). mss (GDI BitBlt of the composited desktop)
+# reads it correctly. Set FUNKYTOWN_CAPTURE_BACKEND=mss on such VMs to force it.
+import os as _os_cap
+_forced_backend = _os_cap.environ.get('FUNKYTOWN_CAPTURE_BACKEND', '').strip().lower()
+if _forced_backend in ('mss', 'wgc', 'bettercam'):
+    _CAPTURE_BACKEND = _forced_backend
+    print(f'[Capture] Backend OVERRIDDEN to {_forced_backend} via FUNKYTOWN_CAPTURE_BACKEND')
 from ctypes import wintypes
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()

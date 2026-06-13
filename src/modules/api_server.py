@@ -224,6 +224,7 @@ class BotAPIServer:
         app.router.add_post('/input/click', self._handle_click)
         app.router.add_post('/input/move', self._handle_move)
         app.router.add_post('/focus', self._handle_focus)
+        app.router.add_post('/login', self._handle_login)
         app.router.add_post('/template/create', self._handle_create_template)
         app.router.add_post('/template/match', self._handle_match_template)
         app.router.add_post('/bot/toggle', self._handle_toggle)
@@ -561,6 +562,25 @@ class BotAPIServer:
 
         user32.SetForegroundWindow(hwnd)
         return web.json_response({'ok': True, 'hwnd': hwnd})
+
+    async def _handle_login(self, request: web.Request) -> web.Response:
+        """Trigger the deterministic login_flow.
+
+        Brings the game window to the foreground (so Interception clicks land
+        on the game, not the funkytown GUI), then starts the login flow in a
+        background thread via the Listener. Credentials/OTP/PIN are read from
+        config (set via POST /config). Returns immediately; poll /status + /logs
+        for progress.
+        """
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, 'MapleStory')
+        if not hwnd:
+            return web.json_response({'error': 'MapleStory window not found'}, status=404)
+        user32.SetForegroundWindow(hwnd)
+
+        from src.modules.listener import Listener
+        Listener.start_login()
+        return web.json_response({'ok': True, 'started': True, 'hwnd': hwnd})
 
     async def _handle_create_template(self, request: web.Request) -> web.Response:
         """Crop region from current frame and save as template."""
