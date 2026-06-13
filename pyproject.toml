@@ -1,12 +1,12 @@
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "1.35.0"
+version = "1.36.0"
 version_provider = "pep621"
 tag_format = "v$version"
 legacy_tag_formats = ["$version"]
 update_changelog_on_bump = true
 post_bump_hooks = [
-    "python -c \"import urllib.request, json; [urllib.request.urlopen(urllib.request.Request(f'http://localhost:8180/vms/{vm}/deploy', data=b'', method='POST')) for vm in ('Maple', 'Maple2')]\""
+    "python scripts/post_bump_deploy.py"
 ]
 [build-system]
 requires = ["setuptools>=61.0"]
