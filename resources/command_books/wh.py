@@ -184,8 +184,6 @@ class ErdaShower(Command):
             key_up('down')
             t.sleep_normal()
             self.cd60_buff_time = now
-        press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
-        press(Key.GRENADE, 1, down_time=t.key_hold(0.5))
 
 
 class DrillContainer(Command):

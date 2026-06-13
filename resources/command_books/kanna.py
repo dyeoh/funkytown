@@ -42,7 +42,7 @@ class Key:
     # Skills
     SHIKIGAMI = 'c'
     TENGU = 'v'
-    LUCID_SOUL = '1'
+    LUCID_SOUL = '5'
     YAKSHA = 'e'
     VANQUISHER = 'shift'
     KISHIN = 'j'
@@ -56,7 +56,7 @@ class Key:
     OVERLOAD_MANA = '-'
     BALANCE = '1'
     ERDA_SHOWER = 'u'
-    SOL_JANUS = '8'
+    SOL_JANUS = '0'
 
     #Potions
     UNION_MESO = '7'
@@ -107,11 +107,11 @@ class Buff(Command):
         
         now = time.time()
 
-        # Yin Yang (30 min cooldown)
+        # Sengoku Warrior (30 min cooldown)
         if self.yin_yang_time == 0 or now - self.yin_yang_time > 30 * 60:
             t.sleep_normal()
-            press(Key.YIN_YANG, 1, down_time=t.buff_delay())
-            time.sleep(5.5)  # Yin Yang animation
+            press(Key.SENGOKU_WARRIOR, 1, down_time=t.buff_delay())
+            time.sleep(2.0)  # Sengoku Warrior animation
             self.yin_yang_time = time.time()
 
         # Yukimusume (77s cooldown)

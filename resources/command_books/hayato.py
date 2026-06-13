@@ -80,72 +80,41 @@ step = flash_jump_step_factory(Key.FLASH_JUMP)
 
 class Adjust(BaseAdjust):
     """Fine-tunes player position using Rope for vertical movement."""
-    pass
+    ROPE_KEY = Key.ROPE
 
 
 class Buff(Command):
-
     """Uses each of Hayato's buffs once."""
     ACTION_TYPE = ActionType.RAW
 
     def __init__(self):
         super().__init__(locals())
-        self.falcon = 0
         self.cd120_buff_time = 0
         self.cdaura_weapon = 0
         self.cd90_buff_time = 0
         self.cd10min_buff_time = 0
-        self.tachyon = 0
-        self.pre_buff_enabled = True
 
     def main(self):
-        if self.pre_buff_enabled:
-            press(Key.TACHYON_SLASH, 1, down_time=t.buff_delay())
-            time.sleep(utils.rand_float(4.3, 4.7))
-            self.tachyon = time.time()
-            self.pre_buff_enabled = False
-
         now = time.time()
-        
-        if self.falcon == 0 or now - self.falcon \
-            > 8:
-            press(Key.FALCONS_HONOR, 2, down_time=t.skill_delay())
-            time.sleep(utils.rand_float(0.9, 1.1))
-            self.falcon = now
 
-        if self.tachyon == 0 or now - self.tachyon \
-            > 10:
-            if(auto_tachyon_enabled == True):
-                press(Key.TACHYON_SLASH, 2, down_time=t.skill_delay())
-                time.sleep(utils.rand_float(0.6, 0.8))
-            self.tachyon = now
-
-        if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
-            > 120:
+        if self.cd120_buff_time == 0 or now - self.cd120_buff_time > 120:
             press(Key.SENGOKU_ALLY, 2, down_time=t.buff_delay())
-            press(Key.SUMMERS_RAIN, 1, down_time=t.buff_delay())
             time.sleep(utils.rand_float(0.9, 1.1))
             self.cd120_buff_time = now
         
-        if self.cdaura_weapon == 0 or now - self.cdaura_weapon \
-            > 140:
+        if self.cdaura_weapon == 0 or now - self.cdaura_weapon > 140:
             press(Key.AURA_WEAPON, 1, down_time=t.buff_delay())
             time.sleep(utils.rand_float(0.6, 0.8))
             self.cdaura_weapon = now
         
-        if self.cd90_buff_time == 0 or now - self.cd90_buff_time \
-            > 90:
+        if self.cd90_buff_time == 0 or now - self.cd90_buff_time > 90:
             press(Key.GOD_OF_BLADES, 1, down_time=t.buff_delay())
             time.sleep(utils.rand_float(0.6, 0.8))
             self.cd90_buff_time = now
 
-        if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time \
-            > 10 * 60:
+        if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time > 10 * 60:
             press('d', 1, down_time=t.buff_delay())
             self.cd10min_buff_time = now
-        
-      
-            
 
 
 class FlashJump(BaseFlashJump):
@@ -179,23 +148,55 @@ class HyoruGetsuken(DirectionalAttack):
     """Uses 'HyoruGetsuken' once."""
     ATTACK_KEY = Key.HYORU_GETSUKEN
 
-class TachyonSlash(Command):
 
-    """Uses 'SplashF' once."""
+class TachyonSlash(Command):
+    """Uses 'Tachyon Slash' once facing a direction (10s cooldown)."""
     ACTION_TYPE = ActionType.SKILL
 
     def __init__(self, direction):
         super().__init__(locals())
         self.direction = settings.validate_arrows(direction)
+        self.cd = 0
 
     def main(self):
-        if(auto_tachyon_enabled == False):
-                key_down(self.direction)
-                t.sleep_normal()
-                press(Key.TACHYON_SLASH, 1, down_time=t.skill_delay())
-                key_up(self.direction)
-        
-        
+        now = time.time()
+        if self.cd == 0 or now - self.cd > 10:
+            key_down(self.direction)
+            t.sleep_normal()
+            press(Key.TACHYON_SLASH, 1, down_time=t.skill_delay())
+            key_up(self.direction)
+            self.cd = now
+
+
+class FalconsHonor(Command):
+    """Uses 'Falcon's Honor' (8s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd > 8:
+            press(Key.FALCONS_HONOR, 2, down_time=t.skill_delay())
+            self.cd = now
+
+
+class SummersRain(Command):
+    """Uses 'Summer's Rain' (120s cooldown)."""
+    ACTION_TYPE = ActionType.SKILL
+
+    def __init__(self):
+        super().__init__(locals())
+        self.cd = 0
+
+    def main(self):
+        now = time.time()
+        if self.cd == 0 or now - self.cd > 120:
+            press(Key.SUMMERS_RAIN, 1, down_time=t.buff_delay())
+            self.cd = now
+
 
 class Susanoo(CooldownSkill):
     """Susanoo buff (120s cooldown)."""
