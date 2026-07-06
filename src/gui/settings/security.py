@@ -74,6 +74,22 @@ class Security(LabelFrame):
         Theme.apply_to_label(self.username_saved_check)
         self.username_saved_check.pack(side=tk.LEFT)
 
+        # ----- Enable Auto Login -----
+        autologin_row = Frame(self)
+        autologin_row.pack(side=tk.TOP, fill='x', expand=True,
+                           pady=(0, Theme.PADDING['small']), padx=Theme.PADDING['small'])
+
+        self.enable_auto_login_var = tk.BooleanVar(
+            value=bool(self._settings.get('enable_auto_login')))
+        self.enable_auto_login_check = tk.Checkbutton(
+            autologin_row,
+            text='Enable Auto Login',
+            variable=self.enable_auto_login_var,
+            command=self._on_enable_auto_login_toggle
+        )
+        Theme.apply_to_label(self.enable_auto_login_check)
+        self.enable_auto_login_check.pack(side=tk.LEFT)
+
         # ----- Login Password -----
         pass_row = Frame(self)
         pass_row.pack(side=tk.TOP, fill='x', expand=True,
@@ -195,6 +211,7 @@ class Security(LabelFrame):
         config.login_username = self.username_var.get()
         config.login_password = self.password_var.get()
         config.login_username_saved = self.username_saved_var.get()
+        config.enable_auto_login = self.enable_auto_login_var.get()
         config.pin = self.pin_var.get()
         config.otp_secret = self.otp_var.get()
 
@@ -204,6 +221,13 @@ class Security(LabelFrame):
         self._settings.set('login_username_saved', val)
         self._settings.save_config()
         config.login_username_saved = val
+
+    def _on_enable_auto_login_toggle(self):
+        """Persist the 'enable auto login' toggle and update config."""
+        val = self.enable_auto_login_var.get()
+        self._settings.set('enable_auto_login', val)
+        self._settings.save_config()
+        config.enable_auto_login = val
 
     def _toggle_password_visibility(self):
         """Toggle login password visibility between masked and plain text."""
@@ -241,6 +265,7 @@ class Security(LabelFrame):
         self._settings.set('login_username', username)
         self._settings.set('login_password', password)
         self._settings.set('login_username_saved', self.username_saved_var.get())
+        self._settings.set('enable_auto_login', self.enable_auto_login_var.get())
         self._settings.set('pin', pin)
         self._settings.set('otp_secret', otp_secret)
         self._settings.save_config()
@@ -248,6 +273,7 @@ class Security(LabelFrame):
         config.login_username = username
         config.login_password = password
         config.login_username_saved = self.username_saved_var.get()
+        config.enable_auto_login = self.enable_auto_login_var.get()
         config.pin = pin
         config.otp_secret = otp_secret
         print("[Security] Settings saved.")
@@ -265,6 +291,7 @@ class SecuritySettings(Configurable):
         'login_username': '',
         'login_password': '',
         'login_username_saved': False,
+        'enable_auto_login': False,
         'pin': '',
         'otp_secret': '',
     }

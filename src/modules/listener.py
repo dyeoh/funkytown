@@ -44,6 +44,20 @@ class Listener(Configurable):
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
+        # Register bot state change listener for auto login
+        config.state_manager.add_listener(self._on_bot_state_change)
+
+    def _on_bot_state_change(self, new_state: BotState):
+        """State change listener callback to trigger auto login."""
+        if new_state == BotState.LOGIN:
+            if getattr(config, 'enable_auto_login', False):
+                # Only start auto login if not already running
+                if (Listener._login_thread is None
+                        or not Listener._login_thread.is_alive()):
+                    print("\n[AutoLogin] Bot state changed to LOGIN. Automatically starting login flow...")
+                    # Spawn in a separate thread to prevent blocking the state notifier thread
+                    threading.Thread(target=Listener.start_login, daemon=True).start()
+
     def start(self):
         """
         Starts listening to user inputs.

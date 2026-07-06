@@ -101,6 +101,7 @@ api_server: Optional[Any] = None
 login_username: str = ''
 login_password: str = ''
 login_username_saved: bool = False  # If True, game remembers username; bot skips typing it
+enable_auto_login: bool = False     # If True, auto login when in LOGIN state
 
 # 2nd password / PIN (set by Security settings, read by GamePin)
 pin: str = ''

@@ -411,6 +411,7 @@ class BotAPIServer:
             'current_preset': config.current_preset,
             'login_username': config.login_username,
             'login_username_saved': config.login_username_saved,
+            'enable_auto_login': getattr(config, 'enable_auto_login', False),
             'has_password': bool(config.login_password),
             'has_pin': bool(config.pin),
             'has_otp_secret': bool(config.otp_secret),
@@ -671,6 +672,7 @@ class BotAPIServer:
             'login_username': 'login_username',
             'login_password': 'login_password',
             'login_username_saved': 'login_username_saved',
+            'enable_auto_login': 'enable_auto_login',
             'pin': 'pin',
             'otp_secret': 'otp_secret',
         }
@@ -710,6 +712,7 @@ class BotAPIServer:
             data['login_username'] = config.login_username
             data['login_password'] = config.login_password
             data['login_username_saved'] = config.login_username_saved
+            data['enable_auto_login'] = getattr(config, 'enable_auto_login', False)
             data['pin'] = config.pin
             data['otp_secret'] = config.otp_secret
 
