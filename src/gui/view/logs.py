@@ -58,7 +58,7 @@ def _open_log_file():
 
 
 def _write_to_log_file(text):
-    """Write text to the log file if open. Also pushes to API server for WS streaming."""
+    """Write text to the log file if open."""
     if _log_file and text and text.strip():
         try:
             from datetime import datetime
@@ -66,9 +66,6 @@ def _write_to_log_file(text):
             for line in text.rstrip('\n').split('\n'):
                 formatted = f"[{timestamp}] {line}"
                 _log_file.write(formatted + '\n')
-                # Push to API server WebSocket clients
-                if config.api_server:
-                    config.api_server.broadcast_log(formatted)
         except Exception:
             pass
 

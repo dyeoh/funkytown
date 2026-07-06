@@ -181,12 +181,9 @@ from src.common import config
 config.ardent = ardent
 print("[✓] Ardent manager initialized")
 
-# Start API server for dev bridge (MCP, WebSocket events)
-from src.modules.api_server import BotAPIServer
-api_server = BotAPIServer()
-config.api_server = api_server
-api_server.start()
-print("[✓] API server started on http://127.0.0.1:8377")
+# Start read-only status server for remote observation
+from src.modules.status_server import StatusServer
+StatusServer().start()
 
 # Start Server Status Monitor & Launcher
 from src.modules.server_monitor import server_monitor

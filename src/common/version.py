@@ -1,10 +1,12 @@
 """Shared version reader for pyproject.toml."""
 
-import json
 import os
+import subprocess
 
 _PROJECT_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..'))
-DEPLOY_INFO_PATH = os.path.join(_PROJECT_ROOT, '.deploy_info.json')
+_GIT_TIMEOUT = 10
+
+_git_revision_cache = None
 
 
 def get_version():
@@ -21,10 +23,18 @@ def get_version():
         return '0.0.0'
 
 
-def get_deploy_info():
-    """Read last deploy info from .deploy_info.json, or None if not deployed."""
+def get_git_revision():
+    """Return the short git SHA of the running checkout, or None. Cached."""
+    global _git_revision_cache
+    if _git_revision_cache is not None:
+        return _git_revision_cache or None
     try:
-        with open(DEPLOY_INFO_PATH, 'r', encoding='utf-8') as f:
-            return json.load(f)
+        result = subprocess.run(
+            ['git', 'rev-parse', '--short', 'HEAD'],
+            cwd=_PROJECT_ROOT, capture_output=True, text=True,
+            timeout=_GIT_TIMEOUT,
+        )
+        _git_revision_cache = result.stdout.strip() if result.returncode == 0 else ''
     except Exception:
-        return None
+        _git_revision_cache = ''
+    return _git_revision_cache or None

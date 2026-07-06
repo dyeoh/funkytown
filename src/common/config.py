@@ -94,9 +94,6 @@ listener: Optional['Listener'] = None
 # Shares the gui to all modules
 gui: Optional['GUI'] = None
 
-# Shares the API server for event broadcasting
-api_server: Optional[Any] = None
-
 # Login credentials (set by Security settings, read by LoginScreen)
 login_username: str = ''
 login_password: str = ''

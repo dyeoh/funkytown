@@ -1,12 +1,12 @@
 """
 Version Info Dialog.
 
-Displays the current application version and deploy status.
-Updates are deployed externally via the orchestration API.
+Displays the current application version and git revision.
+Updates arrive via git pull (see src/modules/updater.py).
 """
 
 import tkinter as tk
-from src.common.version import get_version, get_deploy_info
+from src.common.version import get_version, get_git_revision
 from src.gui.theme import Theme
 
 
@@ -39,17 +39,12 @@ class Update:
             pass
 
         version = get_version()
-        deploy = get_deploy_info()
+        revision = get_git_revision()
 
         lines = [f'funkytown v{version}']
-        if deploy:
-            import time
-            ts = deploy.get('timestamp', 0)
-            when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts))
-            count = deploy.get('file_count', 0)
-            lines.append(f'\nLast deploy: {when}')
-            lines.append(f'Files updated: {count}')
-        lines.append('\nUpdates deployed via orchestration API.')
+        if revision:
+            lines.append(f'\nGit revision: {revision}')
+        lines.append('\nUpdates arrive via git pull.')
 
         tk.Label(
             dialog, text='\n'.join(lines), justify='left',
