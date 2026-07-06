@@ -2,6 +2,7 @@
 
 import threading
 import time
+import winsound
 import cv2
 from src.common.templates import REVIVE_TEMPLATE
 import ctypes
@@ -11,6 +12,7 @@ from random import uniform, gauss
 from src.modules.notifier import wait_black_screen
 from src.modules.rune_solver import solve_rune
 from src.common import config, utils
+from src.common.bot_state import BotState
 from src.common.timing import timing, adaptive_sleep
 from src.routine.routine import Routine
 from src.command_book.command_book import CommandBook
@@ -42,6 +44,9 @@ class Bot(Configurable):
         'Change Channel': '`'
     }
 
+    # Routine element failures tolerated before the bot stops itself
+    MAX_CONSECUTIVE_FAILURES = 3
+
     def __init__(self):
         """Loads a user-defined routine on start up and initializes this Bot's main thread."""
 
@@ -52,6 +57,8 @@ class Bot(Configurable):
         self.rune_pos = (0, 0)
         self.rune_closest_pos = (0, 0)      # Location of the Point closest to rune
         self.command_book = None            # CommandBook instance
+        self.command_book_path = None       # Path of the loaded command book
+        self.reload_requested = False       # Consumed by _main at loop boundary
         self.consumables = ConsumableManager()
         config.consumables = self.consumables
 
@@ -79,7 +86,14 @@ class Bot(Configurable):
         self.ready = True
         config.listener.enabled = True
         last_fed = time.time()
+        consecutive_failures = 0
         while True:
+            # Consume reload requests here so routine/command book swaps
+            # never race a mid-iteration element.execute() on this thread.
+            if self.reload_requested:
+                self.reload_requested = False
+                self._reload_content()
+
             if config.state_manager.can_run_routine() and len(config.routine) > 0:
                 # Check if ardent should run before continuing routine
                 auto_settings = config.gui.settings.auto
@@ -108,13 +122,28 @@ class Bot(Configurable):
                 config.gui.view.details.display_info(config.routine.index)
 
                 # Execute next Point in the routine
+                if config.routine.index >= len(config.routine):
+                    config.routine.index = 0
                 element = config.routine[config.routine.index]
                 if self.rune_active and isinstance(element, Point) \
                         and element.location == self.rune_closest_pos:
                     release_all_mobbing_keys()
                     self._solve_rune()
                     restore_all_mobbing_keys()
-                element.execute()
+                try:
+                    element.execute()
+                    consecutive_failures = 0
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
+                    release_all_keys()
+                    consecutive_failures += 1
+                    if consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES:
+                        print(f'[Bot] {consecutive_failures} consecutive routine '
+                              f'failures — stopping bot')
+                        config.state_manager.set_state(BotState.IDLE)
+                        consecutive_failures = 0
+                        winsound.Beep(392, 500)     # G4 — audible failure stop
                 config.routine.step()
             else:
                 # Use adaptive sleep when idle to reduce CPU usage appropriately
@@ -279,10 +308,46 @@ class Bot(Configurable):
         config.debug_adjust = original_debug
         self.rune_active = False
 
+    def request_reload(self):
+        """Ask the bot thread to reload routine + command book at the next
+        safe point (loop boundary). Safe to call from any thread."""
+        if config.routine is None or not config.routine.path:
+            print('[Bot] Reload requested but no routine is loaded — ignoring')
+            return
+        self.reload_requested = True
+        print('[Bot] Content reload requested')
+
+    # Max seconds to wait for minimap recalibration during a content reload.
+    # Bounded so a reload while the game window is closed cannot block the
+    # bot thread forever.
+    RELOAD_RECALIBRATE_TIMEOUT = 30
+
+    def _reload_content(self):
+        """Reload command book and routine on the bot thread."""
+        print('[Bot] Reloading content...')
+        config.capture.force_recalibrate = True
+        config.capture.calibrated = False
+        deadline = time.perf_counter() + self.RELOAD_RECALIBRATE_TIMEOUT
+        while not config.capture.calibrated and time.perf_counter() < deadline:
+            time.sleep(timing.get('position_update'))
+        if config.capture.calibrated:
+            config.gui.edit.minimap.redraw()
+        else:
+            print('[Bot] Minimap recalibration timed out — reloading content anyway')
+
+        if self.command_book_path:
+            self.load_commands(self.command_book_path)
+        config.routine.load(config.routine.path)
+
+        winsound.Beep(523, 200)     # C5
+        winsound.Beep(659, 200)     # E5
+        winsound.Beep(784, 200)     # G5
+
     def load_commands(self, file):
         from os.path import basename
         try:
             self.command_book = CommandBook(file)
+            self.command_book_path = file
             self.consumables.configure(self.command_book.module)
             config.gui.settings.update_class_bindings()
         except ValueError:

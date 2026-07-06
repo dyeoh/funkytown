@@ -133,14 +133,9 @@ class Listener(Configurable):
 
     @staticmethod
     def reload_routine():
-        config.capture.force_recalibrate = True
-        Listener.recalibrate_minimap()
-
-        config.routine.load(config.routine.path)
-
-        winsound.Beep(523, 200)     # C5
-        winsound.Beep(659, 200)     # E5
-        winsound.Beep(784, 200)     # G5
+        # Reload is consumed by the bot thread at its loop boundary, so it
+        # never races a mid-iteration element.execute().
+        config.bot.request_reload()
 
     @staticmethod
     def recalibrate_minimap():
