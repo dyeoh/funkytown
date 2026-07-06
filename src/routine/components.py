@@ -14,7 +14,6 @@ from src.common.timing import timing, adaptive_sleep
 from src.common.action_types import ActionType, ACTION_TIMING
 from src.common.movement import do_flash_jump, wait_for_y_stable, rope_with_monitoring
 from src.common.command_timing import t
-from src.common.events import event_bus
 from src.common.movement_state import movement_state
 
 
@@ -725,11 +724,6 @@ class Move(Command):
 
         # Movement telemetry
         movement_state.start('move', self.target, max_steps=self.max_steps, path=path)
-        event_bus.emit('movement.move.start', {
-            'target': list(self.target),
-            'position': list(config.player_pos),
-            'path_nodes': len(path),
-        })
         for i, point in enumerate(path):
             toggle = True
             self.prev_direction = ''
@@ -805,13 +799,6 @@ class Move(Command):
         final_error = utils.distance(config.player_pos, self.target)
         success = final_error <= settings.move_tolerance
         movement_state.end(success, final_error)
-        event_bus.emit('movement.move.end', {
-            'success': success,
-            'final_error': round(final_error, 5),
-            'target': list(self.target),
-            'position': list(config.player_pos),
-            'steps_used': self.max_steps - counter,
-        })
 
 
 class Adjust(Command):
@@ -1728,20 +1715,6 @@ class Adjust(Command):
 
         # Movement telemetry — end
         movement_state.end(success, final_error)
-        event_bus.emit('movement.adjust.end', {
-            'success': success,
-            'final_error': round(final_error, 5),
-            'target': list(self.target),
-            'position': list(config.player_pos),
-            'steps_used': steps_used,
-            'max_steps': self.max_steps,
-            'flags': {
-                'edge_hits': self._edge_hits,
-                'reversals': self._direction_reversals,
-                'rope_failures': self._total_rope_failures,
-                'y_sign_flips': self._y_sign_flips,
-            },
-        })
 
     # =====================================================================
     # Main orchestrator
@@ -1756,11 +1729,6 @@ class Adjust(Command):
 
         # Movement telemetry — start
         movement_state.start('adjust', self.target, max_steps=self.max_steps)
-        event_bus.emit('movement.adjust.start', {
-            'target': list(self.target),
-            'position': list(config.player_pos),
-            'error': round(self._error, 5),
-        })
 
         # Wait for character to land/stabilize before reading position.
         # Skip the long settle_time when Y is already on the target platform

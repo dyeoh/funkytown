@@ -16,7 +16,6 @@ import threading
 import time
 from src.common import config
 from src.common.bot_state import BotState
-from src.common.events import event_bus
 
 user32 = ctypes.windll.user32
 
@@ -95,16 +94,10 @@ class ServerMonitor:
         ms_path = self._auto_detect_ms_path()
         if not ms_path:
             print("[ServerMonitor] ERROR: MapleStory.exe could not be auto-detected!")
-            event_bus.emit(
-                "launch_error",
-                {"error": "MapleStory.exe not found"},
-                severity="error"
-            )
             return False
 
         print(f"[ServerMonitor] Launching MapleStory client: {ms_path}")
-        event_bus.emit("launch_start", {"path": ms_path})
-        
+
         try:
             subprocess.Popen(ms_path, cwd=os.path.dirname(ms_path))
             
@@ -114,7 +107,6 @@ class ServerMonitor:
             return True
         except Exception as e:
             print(f"[ServerMonitor] ERROR: Failed to launch process: {e}")
-            event_bus.emit("launch_error", {"error": str(e)}, severity="error")
             return False
 
     def _run(self):

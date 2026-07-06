@@ -187,12 +187,6 @@ class BotAPIServer:
             self._running = True
             # Register as state listener for WS broadcasts
             config.state_manager.add_listener(self._on_state_change)
-            # Subscribe to structured events for WS broadcast
-            try:
-                from src.common.events import event_bus
-                event_bus.subscribe(lambda e: self.broadcast_event(e['type'], e['data']))
-            except Exception:
-                pass
             # Keep running forever
             while self._running:
                 await asyncio.sleep(1)

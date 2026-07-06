@@ -32,15 +32,6 @@ from collections import deque
 _HISTORY_SIZE = 200
 
 
-def _emit(event_type, data):
-    """Emit a movement event via the global event bus (best-effort)."""
-    try:
-        from src.common.events import event_bus
-        event_bus.emit(event_type, data)
-    except Exception:
-        pass
-
-
 class MovementState:
     """Singleton tracking the active Move/Adjust operation and session stats."""
 
@@ -105,11 +96,6 @@ class MovementState:
         self._min_error_seen = float('inf')
         self._overshoot_count = 0
         self.record_position(self.position[0], self.position[1])
-        _emit('movement_start', {
-            'type': movement_type,
-            'target': list(self.target),
-            'position': list(self.position),
-        })
 
     def update_step(self, step, phase, error, d_x=0.0, d_y=0.0,
                     velocity_x=0.0, flags=None):
@@ -160,14 +146,6 @@ class MovementState:
         )
 
         self._last_result = self.snapshot()
-        _emit('movement_end', {
-            'type': self.type,
-            'success': success,
-            'error': round(final_error, 5),
-            'duration_ms': round(duration * 1000),
-            'steps': self.step,
-            'overshoots': self._overshoot_count,
-        })
 
     def snapshot(self):
         """Return a JSON-serializable snapshot of current state."""
