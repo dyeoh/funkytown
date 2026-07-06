@@ -189,6 +189,10 @@ StatusServer().start()
 from src.modules.server_monitor import server_monitor
 server_monitor.start()
 
+# Start git-pull content updater (VM deployments; off by default)
+from src.modules.updater import updater
+updater.start()
+
 print('\n[~] Successfully initialized Auto Maple')
 print("=" * 50 + "\n")
 

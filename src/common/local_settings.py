@@ -40,8 +40,14 @@ DEFAULT_CONFIG = {
         'base_url': 'http://127.0.0.1:8001',
     },
     'api_server': {
+        'enabled': True,
         'host': '0.0.0.0',
         'port': 8377,
+    },
+    'updater': {
+        'enabled': False,
+        'interval_sec': 300,
+        'auto_restart': False,
     },
 }
 
