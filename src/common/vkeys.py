@@ -1,26 +1,60 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
 import time
+import ctypes
 import interception
 from src.common import utils
 from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
 from random import random
 from src.common import key_state
 
+# Win32 mouse event constants for Hyper-V VM fallback
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+
+_is_hyperv_vm = False
+try:
+    import subprocess
+    # Run a quick, silent check for Virtual Machine model
+    output = subprocess.check_output("wmic computersystem get model", shell=True, text=True, stderr=subprocess.DEVNULL)
+    if "Virtual" in output or "Hyper-V" in output or "VMware" in output or "VirtualBox" in output:
+        _is_hyperv_vm = True
+except Exception:
+    pass
+
 
 def mouse_move_to(x, y):
-    """Move cursor to (x, y) via Interception."""
-    interception.move_to(x, y)
+    """Move cursor to (x, y) with Hyper-V VM fallback."""
+    if _is_hyperv_vm:
+        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    else:
+        interception.move_to(x, y)
 
 
 def mouse_left_click(count=1):
-    """Left click via Interception."""
-    interception.left_click(count)
+    """Left click with Hyper-V VM fallback."""
+    if _is_hyperv_vm:
+        for _ in range(count):
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            time.sleep(0.03)
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            time.sleep(0.05)
+    else:
+        interception.left_click(count)
 
 
 def mouse_right_click(count=1):
-    """Right click via Interception."""
-    interception.right_click(count)
+    """Right click with Hyper-V VM fallback."""
+    if _is_hyperv_vm:
+        for _ in range(count):
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+            time.sleep(0.03)
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+            time.sleep(0.05)
+    else:
+        interception.right_click(count)
 
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
