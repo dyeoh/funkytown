@@ -11,8 +11,7 @@ src/
 ├── common/           # Config, timing, input, movement, CV helpers
 │   ├── config.py         # Global shared state
 │   ├── local_settings.py # JSON settings (.settings/config.json)
-│   ├── movement_state.py # Movement telemetry + session stats
-│   ├── events.py         # Structured event bus (JSONL + WebSocket)
+│   ├── movement_state.py # In-memory movement telemetry + session stats
 │   └── interfaces.py     # Configurable base (pickle persistence)
 ├── detection/        # TF rune model, template matching pipeline
 ├── game/             # GameInterface controllers (10 files)
@@ -26,7 +25,8 @@ src/
 │       ├── security.py    # Login credentials
 │       └── automation.py  # Automation toggles
 ├── login/            # Login flow (5 controllers)
-├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver, GUI, API
+├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver, GUI,
+│                     # StatusServer (read-only), Updater (git pull)
 └── routine/          # Components, Layout (A* pathfinding), Routine loader
 
 resources/
@@ -48,34 +48,38 @@ Settings stored in `.settings/config.json` (auto-migrated from .env on first run
   },
   "notifications": {"sms_enabled": false, "char_name": ""},
   "rune_solver": {"base_url": "http://127.0.0.1:8001"},
-  "api_server": {"host": "0.0.0.0", "port": 8377}
+  "api_server": {"enabled": true, "host": "0.0.0.0", "port": 8377},
+  "updater": {"enabled": false, "interval_sec": 300, "auto_restart": false}
 }
 ```
 
-Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`.
+Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`,
+`FUNKYTOWN_UPDATER=1`.
 
-## API Endpoints
+## Status Server (read-only)
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/status` | Bot state, player position, routine info |
-| GET | `/screenshot` | Current frame (JPEG or base64 JSON) |
-| GET | `/minimap` | Current minimap (PNG or base64 JSON) |
-| GET | `/logs` | Session log lines |
-| GET | `/routine` | Current routine components |
-| GET | `/config` | Config values |
-| GET | `/presets` | All presets + available command books |
-| GET | `/bot/movement` | Real-time movement state |
-| GET | `/bot/movement/stats` | Session movement statistics |
-| GET | `/bot/movement/history` | Last N completed movements |
-| GET | `/bot/movement/analysis` | Per-type accuracy analysis |
-| POST | `/bot/toggle` | Toggle bot enabled/disabled |
-| POST | `/bot/run-action` | Execute game controller action |
-| POST | `/bot/reload` | Reload current routine |
-| POST | `/presets/{n}` | Update preset N (1-4) |
-| POST | `/input/key` | Send key press |
-| POST | `/input/click` | Send mouse click |
-| WS | `/ws` | Real-time event streaming |
+Stdlib HTTP server (`src/modules/status_server.py`), GET only — it cannot
+mutate bot state. Disable with `api_server.enabled: false`.
+
+| Path | Description |
+|------|-------------|
+| `/status` | Bot state, player position, routine info |
+| `/screenshot` | Current frame as JPEG (`?region=x,y,w,h&quality=N&format=json`) |
+| `/minimap` | Current minimap as PNG |
+| `/logs` | Session log lines (`?lines=N`) |
+| `/movement` | Real-time movement state |
+| `/movement/stats` | Session movement statistics |
+| `/movement/history` | Last N completed movements |
+| `/movement/analysis` | Per-type accuracy analysis |
+| `/version` | App version + git revision |
+
+## Updates (deterministic, no LLM)
+
+Content flows to VMs via **git pull** (`src/modules/updater.py`, enabled on
+VMs only). `resources/`-only changes hot-reload mid-farm through
+`Bot.request_reload()` — consumed at the bot loop boundary, same path as F6.
+Code changes write `.update_pending` and wait for a manual restart
+(`updater.auto_restart` opts into self-restart at IDLE/LOGIN).
 
 ## Standards
 
@@ -99,7 +103,7 @@ Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`.
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
 - **Click Verification** — ROI pixel-diff (`click_verify.py`)
 - **Local Settings** — `local_settings.get('presets.1.command_book')` for all config
-- **Event Bus** — `event_bus.emit('type', data)` for structured events + WS broadcast
+- **Bot-thread reloads** — never call `routine.load()` from another thread; use `config.bot.request_reload()`
 
 ## Performance
 
