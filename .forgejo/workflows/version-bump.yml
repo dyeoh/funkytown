@@ -19,8 +19,10 @@ jobs:
     container:
       image: python:3.11-slim
     steps:
-      - name: Install git
-        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+      - name: Install git and Node.js
+        # nodejs is required by the checkout action itself (runs under Node),
+        # not by any workflow step — python:3.11-slim has neither by default.
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs
 
       - name: Checkout repository
         uses: https://code.forgejo.org/actions/checkout@v4
