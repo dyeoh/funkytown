@@ -1,3 +1,33 @@
+## v1.37.0 (2026-07-11)
+
+### Feat
+
+- **updater**: pull content updates from git and hot-reload
+- **bot**: consume routine reloads on the bot thread
+- **login**: persist and expose auto-login enable flag
+- **orchestrator**: use dedicated post-bump script for defensive deployment
+- **version**: add legacy tag support for raw number tags
+- **orchestrator**: add post-bump hooks for automatic VM deployment
+- **server**: synchronize IDLE state with closed game window and enforce auto-launch
+- **login**: implement unattended auto-relogin and maintenance waiting
+- **server**: implement auto-launcher and daisy-mem event integration
+- **command_books**: optimize Kanna, WH, and Hayato farming loops
+
+### Fix
+
+- **ci**: install nodejs so the checkout action can run
+- **ci**: use ubuntu-latest runner label instead of docker
+- **input**: fall back to win32 mouse on Hyper-V
+
+### Refactor
+
+- **api**: replace control API with read-only status server
+- **api**: remove MCP proxy, memory client, and push-deploy hooks
+
+### Perf
+
+- **movement**: remove event bus and per-step synchronous emits
+
 ## v1.36.0 (2026-06-13)
 
 ### Feat
