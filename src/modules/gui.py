@@ -5,17 +5,17 @@ Thin orchestrator that composes WindowManager, TitleBar, SystemTray,
 and the tabbed content panels (View, Logs, Edit, Settings).
 """
 
-import time
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk
 
-from src.common import config, settings
-from src.gui import Menu, View, Logs, Edit, Settings
-from src.gui.theme import Theme
-from src.gui.window_manager import WindowManager
-from src.gui.title_bar import TitleBar
+from src.common import config
+from src.gui import Edit, Logs, Menu, Settings, View
 from src.gui.system_tray import SystemTray
+from src.gui.theme import Theme
+from src.gui.title_bar import TitleBar
+from src.gui.window_manager import WindowManager
 
 
 class GUI:
@@ -164,8 +164,7 @@ def _cleanup_system_hooks():
     """
     try:
         import interception
-        if hasattr(interception, 'inputs') and hasattr(interception.inputs, 'interception'):
-            interception.inputs.interception._destroy_context()
+        interception.inputs._g_context.destroy()
     except Exception:
         pass
 

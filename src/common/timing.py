@@ -6,7 +6,7 @@ All systems use the same timing for consistent, reproducible behavior.
 """
 
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
 
 # =============================================================================
 # Base timing constants (seconds)
@@ -88,7 +88,7 @@ def adaptive_sleep(base_time: float, **_kwargs) -> None:
 def wait_with_timeout(
     condition_fn: Callable[[], bool],
     timeout: float,
-    poll_interval: Optional[float] = None,
+    poll_interval: float | None = None,
 ) -> bool:
     """Poll *condition_fn* until it returns ``True`` or *timeout* elapses."""
     if poll_interval is None:
@@ -104,7 +104,7 @@ def wait_with_timeout(
 def verify_with_retry(
     verify_fn: Callable[[], bool],
     max_attempts: int = 5,
-    delay: Optional[float] = None,
+    delay: float | None = None,
 ) -> bool:
     """Call *verify_fn* up to *max_attempts* times with a fixed delay between."""
     if delay is None:

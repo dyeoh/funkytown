@@ -10,12 +10,10 @@ Opens the ESC menu → Adventure → Guide, then clicks a destination
 
 import time
 
-from src.common import config, utils
-from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult
-
+from src.common.templates import load_template, thresholds
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_press
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -23,7 +21,7 @@ from src.common.ui_interfaces import WindowInterface, DetectionResult
 GUIDE_HENESYS = load_template('ui/navigation/guide_henesys.png')
 
 # Threshold
-_TH_DESTINATION = 0.90
+_TH_DESTINATION = thresholds.GAME_GUIDE_DESTINATION
 
 
 class GameGuide(WindowInterface):

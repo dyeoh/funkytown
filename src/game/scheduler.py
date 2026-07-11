@@ -13,11 +13,10 @@ dialogs.
 import time
 
 from src.common import config, utils
-from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
-
+from src.common.templates import load_template
+from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
+from src.common.vkeys import operational_click, operational_press
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time

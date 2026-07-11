@@ -7,9 +7,9 @@ for each preset slot (1-4). Reads/writes to local_settings.
 import tkinter as tk
 from tkinter import ttk
 
+from src.common.local_settings import local_settings
 from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
-from src.common.local_settings import local_settings
 
 
 class Presets(LabelFrame):

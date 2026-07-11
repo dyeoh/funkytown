@@ -1,8 +1,9 @@
-import src.gui.menu.main as menu
-import src.gui.view.main as view
 import src.gui.edit.main as edit
+import src.gui.menu.main as menu
 import src.gui.settings.main as settings
-from src.gui.view.logs import Logs, setup_early_capture
+import src.gui.view.main as view
+from src.gui.view.logs import Logs as Logs
+from src.gui.view.logs import setup_early_capture as setup_early_capture
 
 Menu = menu.Menu
 View = view.View

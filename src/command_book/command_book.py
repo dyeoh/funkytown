@@ -1,15 +1,13 @@
-import os
-import inspect
 import importlib
+import inspect
+import os
 import traceback
 from os.path import basename, splitext
+
 from src.common import config, utils
-from src.routine import components
 from src.common.interfaces import Configurable
-
-
 from src.common.vkeys import clear_mobbing_keys
-
+from src.routine import components
 
 CB_KEYBINDING_DIR = os.path.join('resources', 'keybindings')
 
@@ -25,7 +23,7 @@ class CommandBook(Configurable):
             raise ValueError(f"Invalid command book at '{file}'")
         self.dict, self.module = result
         super().__init__(self.name, directory=CB_KEYBINDING_DIR)
-        
+
     def load_commands(self, file):
         """Prompts the user to select a command module to import. Updates config's command book."""
 
@@ -97,8 +95,8 @@ class CommandBook(Configurable):
                 new_cb[name] = command
 
         if not step_found and not movement_found:
-            print(f" !  Error: Must either implement both 'Move' and 'Adjust' commands, "
-                  f"or the function 'step'")
+            print(" !  Error: Must either implement both 'Move' and 'Adjust' commands, "
+                  "or the function 'step'")
         if required_found and (step_found or movement_found):
             self.buff = new_cb['buff']()
             components.step = new_step

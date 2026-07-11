@@ -8,31 +8,31 @@ Container for the routine editing interface, including:
 """
 
 import tkinter as tk
+
 from src.gui.edit.commands import Commands
 from src.gui.edit.components import Components
 from src.gui.edit.controls import Controls
-from src.gui.interfaces import LabelFrame, Frame
-from src.gui.theme import Theme
+from src.gui.interfaces import Frame, LabelFrame
 
 
 class Routine(LabelFrame):
     """
     Container panel for routine component and command lists.
-    
+
     Provides a two-column layout with Components on the left,
     Commands on the right, and control buttons at the bottom.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         components (Components): List of routine components
         commands (Commands): List of commands for selected Point
         commands_var (tk.StringVar): Variable for commands listbox
         controls (Controls): Movement and editing buttons
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Routine', **kwargs)
 

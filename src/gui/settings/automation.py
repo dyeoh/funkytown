@@ -14,24 +14,25 @@ Settings are persisted to a configuration file.
 
 import time
 import tkinter as tk
-from src.gui.interfaces import LabelFrame, Frame
-from src.common.interfaces import Configurable
+
 from src.common import config
+from src.common.interfaces import Configurable
+from src.gui.interfaces import Frame, LabelFrame
 from src.gui.theme import Theme
 
 
 class Automation(LabelFrame):
     """
     Panel with toggles for automation features.
-    
+
     Each toggle corresponds to a different automation behavior that
     can be enabled or disabled. Settings are automatically saved
     when changed.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         auto_ardent (tk.BooleanVar): Auto-Ardent toggle state
         auto_cc (tk.BooleanVar): Auto-CC toggle state
@@ -39,27 +40,31 @@ class Automation(LabelFrame):
         swap_char (tk.BooleanVar): Swap Character toggle state
         ignore_automation (tk.BooleanVar): Ignore Automation toggle state
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Automation', **kwargs)
 
         # Load saved settings
         self.auto_change_settings = AutoChangeSettings('auto')
-        
+
         # Initialize state variables from saved settings
         self.auto_ardent = tk.BooleanVar(value=self.auto_change_settings.get('Auto-Ardent'))
         self.auto_cc = tk.BooleanVar(value=self.auto_change_settings.get('Auto-CC'))
         self.stop_on_max = tk.BooleanVar(value=self.auto_change_settings.get('Stop on Max Meso'))
-        self.swap_char = tk.BooleanVar(value=self.auto_change_settings.get('Swap Character on Max Meso'))
+        self.swap_char = tk.BooleanVar(
+            value=self.auto_change_settings.get('Swap Character on Max Meso')
+        )
         self.ignore_automation = tk.BooleanVar(value=self.auto_change_settings.get('Ignore Automation'))
-        self.swap_to_first = tk.BooleanVar(value=self.auto_change_settings.get('Swap to First Character at Midnight'))
+        self.swap_to_first = tk.BooleanVar(
+            value=self.auto_change_settings.get('Swap to First Character at Midnight')
+        )
         self.rune_solver_mode = tk.StringVar(value=self.auto_change_settings.get('Rune Solver Mode'))
 
         # Create container for checkboxes
         auto_row = Frame(self)
-        auto_row.pack(side=tk.TOP, fill='x', expand=True, 
+        auto_row.pack(side=tk.TOP, fill='x', expand=True,
                      pady=Theme.PADDING['small'], padx=Theme.PADDING['small'])
-        
+
         # ----- Auto-Ardent Toggle -----
         self.ardent_checkbox = tk.Checkbutton(
             auto_row,
@@ -69,7 +74,7 @@ class Automation(LabelFrame):
         )
         Theme.apply_to_checkbutton(self.ardent_checkbox)
         self.ardent_checkbox.pack()
-        
+
         # ----- Auto-CC Toggle -----
         self.cc_checkbox = tk.Checkbutton(
             auto_row,
@@ -79,7 +84,7 @@ class Automation(LabelFrame):
         )
         Theme.apply_to_checkbutton(self.cc_checkbox)
         self.cc_checkbox.pack()
-        
+
         # ----- Stop on Max Meso Toggle -----
         self.stop_on_max_checkbox = tk.Checkbutton(
             auto_row,
@@ -89,7 +94,7 @@ class Automation(LabelFrame):
         )
         Theme.apply_to_checkbutton(self.stop_on_max_checkbox)
         self.stop_on_max_checkbox.pack()
-        
+
         # ----- Swap Character Toggle -----
         self.swap_char_checkbox = tk.Checkbutton(
             auto_row,
@@ -119,7 +124,7 @@ class Automation(LabelFrame):
         )
         Theme.apply_to_checkbutton(self.swap_to_first_checkbox)
         self.swap_to_first_checkbox.pack()
-        
+
         # ----- Rune Solver Mode -----
         rune_row = Frame(self)
         rune_row.pack(side=tk.TOP, fill='x', expand=True,
@@ -184,43 +189,42 @@ class Automation(LabelFrame):
         ignore_automation = self.ignore_automation.get()
         self.auto_change_settings.set('Ignore Automation', ignore_automation)
         self.auto_change_settings.save_config()
-    
+
     def _on_swap_to_first(self):
         """Handle Swap to First Character toggle change."""
         swap_to_first = self.swap_to_first.get()
         self.auto_change_settings.set('Swap to First Character at Midnight', swap_to_first)
         self.auto_change_settings.save_config()
-    
+
     def _on_rune_solver_mode(self):
         """Handle Rune Solver Mode change."""
         mode = self.rune_solver_mode.get()
         self.auto_change_settings.set('Rune Solver Mode', mode)
         self.auto_change_settings.save_config()
         print(f"[Settings] Rune solver mode: {mode}")
-    
+
     def check_ignore_automation(self):
         """
         Check if automation should be ignored based on time and preset.
-        
+
         Returns:
             True if automation should be ignored (past 8pm SGT on preset 1)
         """
         current_sg_hour = time.gmtime(time.time() + 8 * 3600).tm_hour
-        if self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20:
-            return True
-        return False
-    
+        return self.ignore_automation.get() and config.current_preset == 1 and current_sg_hour >= 20
+
     def check_swap_to_first(self):
         """
         Check if should swap to first character at midnight.
-        
+
         Returns:
             True if should swap to first character (midnight SGT, not already on preset 1)
         """
         current_sg_time = time.gmtime(time.time() + 8 * 3600)
         current_sg_hour = current_sg_time.tm_hour
         current_sg_minute = current_sg_time.tm_min
-        if self.swap_to_first.get() and config.current_preset != 1 and current_sg_hour == 0 and current_sg_minute > 1:
+        if (self.swap_to_first.get() and config.current_preset != 1
+                and current_sg_hour == 0 and current_sg_minute > 1):
             print(f"Swapping from {config.current_preset} to first")
             return True
         return False
@@ -229,13 +233,13 @@ class Automation(LabelFrame):
 class AutoChangeSettings(Configurable):
     """
     Persistent configuration for automation settings.
-    
+
     Stores toggle states to a file and loads them on startup.
-    
+
     Attributes:
         DEFAULT_CONFIG: Default values for all settings
     """
-    
+
     DEFAULT_CONFIG = {
         'Auto-Ardent': False,
         'Auto-CC': False,
@@ -254,18 +258,18 @@ class AutoChangeSettings(Configurable):
     def set(self, key, value):
         """
         Set a setting value with validation.
-        
+
         Handles mutual exclusivity between certain settings.
-        
+
         Args:
             key: The setting name
             value: The new value
         """
         assert key in self.config
         self.config[key] = value
-        
+
         # Handle mutual exclusivity
-        if value == True:
+        if value:
             if key == "Auto-Ardent":
                 self.config["Auto-CC"] = False
             if key == "Auto-CC":
@@ -273,7 +277,6 @@ class AutoChangeSettings(Configurable):
             # Swap character requires stop on max meso
             if key == "Swap Character on Max Meso":
                 self.config["Stop on Max Meso"] = True
-        if value == False:
-            # Disabling stop on max meso also disables swap character
-            if key == "Stop on Max Meso":
-                self.config["Swap Character on Max Meso"] = False
+        # Disabling stop on max meso also disables swap character
+        if not value and key == "Stop on Max Meso":
+            self.config["Swap Character on Max Meso"] = False

@@ -14,8 +14,17 @@ class BotState(Enum):
 
     State transitions::
 
-        LOGIN ──► LOGIN_CHANNEL_SELECT ──► LOGIN_CHARACTER_SELECT ──► IDLE
-                                                                       │
+        CLIENT_CLOSED ──► CLIENT_PATCHING ──► LAUNCHING ──► CLIENT_LAUNCHED
+              ▲                                                    │
+              │                              ┌─────────────────────┼─────────────────────┐
+              │                              ▼                     ▼                     ▼
+              │                           LOGIN ──► LOGIN_CHANNEL_SELECT ──► LOGIN_CHARACTER_SELECT
+              │                              │                                            │
+              │                              └──────────────────┬─────────────────────────┘
+              │                                                  ▼
+              │                                                 IDLE
+              └──────────────────────────────────────────────────┘ (window closes from any state)
+
         IDLE ──► ENABLED                                               │
           ▲          │                                                 │
           │   ┌──────┼──────────────┐                                  │
@@ -26,7 +35,18 @@ class BotState(Enum):
           └─────────┴───────────┘                                      │
                 REVIVING ──► ENABLED                                   │
              CHANGING_CHANNELS ──► ENABLED
+
+    CLIENT_CLOSED can skip straight to LAUNCHING when no patch is pending, or
+    directly to CLIENT_LAUNCHED if the client was already running before the
+    bot started. From CLIENT_LAUNCHED, the exact login-flow screen (or
+    already-in-game IDLE) is determined by template matching.
     """
+    # --- Pre-login (no client window yet) ---
+    CLIENT_CLOSED = "Client Closed"      # No MapleStory.exe process detected
+    CLIENT_PATCHING = "Patching"         # Wizet patcher running, client not up yet
+    LAUNCHING = "Launching"              # Client process spawned, waiting for the window
+    CLIENT_LAUNCHED = "Client Launched"  # Window is open, exact screen not yet identified
+
     # --- Startup / Login Flow ---
     LOGIN = "Login"                                    # At login screen
     LOGIN_CHANNEL_SELECT = "ChannelSelect"             # Selecting world/channel
@@ -52,6 +72,14 @@ LOGIN_STATES = frozenset({
     BotState.LOGIN_CHARACTER_SELECT,
 })
 
+# Client is not up yet (no window), so no game menu or login screen can be valid
+PRE_LOGIN_STATES = frozenset({
+    BotState.CLIENT_CLOSED,
+    BotState.CLIENT_PATCHING,
+    BotState.LAUNCHING,
+    BotState.CLIENT_LAUNCHED,
+})
+
 
 class BotStateManager:
     """Centralizes bot state management and provides semantic checks.
@@ -71,8 +99,8 @@ class BotStateManager:
     BLACK_SCREEN_GRACE_PERIOD = 3  # Seconds to wait after certain states before checking black screen
 
     def __init__(self):
-        self._state = BotState.IDLE
-        self._previous_state = BotState.IDLE
+        self._state = BotState.CLIENT_CLOSED
+        self._previous_state = BotState.CLIENT_CLOSED
         self._state_change_time = 0
         self._listeners = []
 
@@ -107,15 +135,15 @@ class BotStateManager:
                 listener(new_state)
 
             print(f"Bot state changed: {old_state.value} -> {new_state.value}")
-    
+
     def can_run_routine(self) -> bool:
         """Check if bot should execute routine commands."""
         return self._state == BotState.ENABLED
-    
+
     def can_visit_ardent(self) -> bool:
         """Check if ardent visit can proceed or continue."""
         return self._state in (BotState.ENABLED, BotState.ARDENT)
-    
+
     def should_check_black_screen(self) -> bool:
         """Check if black screen detection should run."""
         # Never check during login flow or transitional states
@@ -124,13 +152,18 @@ class BotStateManager:
             return False
         if self._state in LOGIN_STATES:
             return False
+        if self._state in PRE_LOGIN_STATES:
+            return False
         # Grace period after leaving certain states to avoid false triggers
         # (e.g., lingering dark frames after ardent teleport, cash shop exit, or revival)
-        if self._previous_state in (BotState.REVIVING, BotState.ARDENT, BotState.IN_CASH_SHOP, BotState.CHANGING_CHANNELS):
-            if time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD:
-                return False
-        return True
-    
+        in_grace_states = self._previous_state in (
+            BotState.REVIVING, BotState.ARDENT, BotState.IN_CASH_SHOP, BotState.CHANGING_CHANNELS
+        )
+        return not (
+            in_grace_states
+            and time.time() - self._state_change_time < self.BLACK_SCREEN_GRACE_PERIOD
+        )
+
     def is_active(self) -> bool:
         """Check if bot is in any active state (not idle or login)."""
         return self._state in (BotState.ENABLED, BotState.ARDENT, BotState.IN_CASH_SHOP)
@@ -138,3 +171,7 @@ class BotStateManager:
     def is_in_login_flow(self) -> bool:
         """Check if bot is in any login flow state."""
         return self._state in LOGIN_STATES
+
+    def is_pre_login(self) -> bool:
+        """Check if the client window doesn't exist yet (closed/patching/launching)."""
+        return self._state in PRE_LOGIN_STATES

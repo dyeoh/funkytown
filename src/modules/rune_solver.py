@@ -269,10 +269,7 @@ def _trace_hue_gradients(h, s, v, rows, cols):
     c_end = max(margin, cols - margin)
 
     def near_gradient(r, c):
-        for i, j in valid_gradient:
-            if abs(i - r) < 15 and abs(c - j) < 15:
-                return True
-        return False
+        return any(abs(i - r) < 15 and abs(c - j) < 15 for i, j in valid_gradient)
 
     def signed_hue_diff(h1, h2):
         """Signed circular hue difference (h2 - h1), range -90 to +90."""
@@ -370,10 +367,7 @@ def _trace_brightness_gradients(s, v, rows, cols):
     c_end = max(margin, cols - margin)
 
     def near_found(r, c):
-        for pr, pc in found_positions:
-            if abs(pr - r) < 20 and abs(pc - c) < 20:
-                return True
-        return False
+        return any(abs(pr - r) < 20 and abs(pc - c) < 20 for pr, pc in found_positions)
 
     def trace_brightness(r1, c1, dr, dc):
         """Trace V-channel gradient. Returns (steps, net_brightness_change)."""
@@ -488,10 +482,7 @@ def _detect_arrows_by_contour(hsv, rows, cols):
         if max(abs(dx), abs(dy)) < 1.5:
             continue
 
-        if abs(dx) > abs(dy):
-            direction = "right" if dx < 0 else "left"
-        else:
-            direction = "down" if dy < 0 else "up"
+        direction = ("right" if dx < 0 else "left") if abs(dx) > abs(dy) else ("down" if dy < 0 else "up")
 
         arrows.append((direction, (int(cx), int(cy))))
 
@@ -592,10 +583,7 @@ def _detect_arrows_by_edges(img, s, v, rows, cols):
         if abs(dx) < min_dist and abs(dy) < min_dist:
             continue
 
-        if abs(dx) > abs(dy):
-            direction = "right" if dx > 0 else "left"
-        else:
-            direction = "down" if dy > 0 else "up"
+        direction = ("right" if dx > 0 else "left") if abs(dx) > abs(dy) else ("down" if dy > 0 else "up")
 
         used_positions.append((cx, cy))
         arrows.append((direction, (int(cx), int(cy))))

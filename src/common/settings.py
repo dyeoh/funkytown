@@ -28,7 +28,7 @@ def validate_boolean(value):
 
     value = value.lower()
     if value in {'true', 'false'}:
-        return True if value == 'true' else False
+        return value == 'true'
     elif int(value) in {0, 1}:
         return bool(int(value))
     raise ValueError(f"'{value}' is not a valid boolean.")

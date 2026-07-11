@@ -24,7 +24,7 @@ class Configurable:
                     loaded = pickle.load(file)
                     # Use DEFAULT_CONFIG value as fallback for missing keys
                     self.config = {
-                        key: loaded.get(key, self.DEFAULT_CONFIG[key]) 
+                        key: loaded.get(key, self.DEFAULT_CONFIG[key])
                         for key in self.DEFAULT_CONFIG
                     }
                     # Save config if new keys were added (keeps config file in sync)

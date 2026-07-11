@@ -6,48 +6,50 @@ Unlike the View minimap, this shows a static sample with editing overlays.
 """
 
 import tkinter as tk
+
 import cv2
 import numpy as np
-from PIL import ImageTk, Image
+from PIL import Image, ImageTk
+
 from src.common import config, utils
-from src.routine.components import Point
 from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
+from src.routine.components import Point
 
 
 class Minimap(LabelFrame):
     """
     Minimap display for the Edit tab.
-    
+
     Shows a static minimap sample with Point location markers.
     Used for visualizing where Points are located when editing.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
     """
-    
+
     # Base dimensions (scaled for DPI)
     BASE_WIDTH = 400
     BASE_HEIGHT = 300
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Minimap', **kwargs)
 
         # Calculate scaled dimensions
         self.WIDTH = int(self.BASE_WIDTH * Theme.SCALE)
         self.HEIGHT = int(self.BASE_HEIGHT * Theme.SCALE)
-        
+
         # Create canvas with dark theme
         self.canvas = tk.Canvas(
             self,
-            width=self.WIDTH, 
+            width=self.WIDTH,
             height=self.HEIGHT,
-            borderwidth=0, 
+            borderwidth=0,
             highlightthickness=0
         )
         Theme.apply_to_canvas(self.canvas)
-        self.canvas.pack(expand=True, fill='both', 
+        self.canvas.pack(expand=True, fill='both',
                         padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
         self.container = None
 

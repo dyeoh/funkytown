@@ -6,7 +6,8 @@ Updates arrive via git pull (see src/modules/updater.py).
 """
 
 import tkinter as tk
-from src.common.version import get_version, get_git_revision
+
+from src.common.version import get_git_revision, get_version
 from src.gui.theme import Theme
 
 

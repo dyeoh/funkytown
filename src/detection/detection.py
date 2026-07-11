@@ -1,11 +1,11 @@
 """A module for classifying directional arrows using TensorFlow."""
 
 import cv2
-import tensorflow as tf
 import numpy as np
+import tensorflow as tf
+
 from src.common import utils
 from src.common.bot_state import BotState
-
 
 #############################
 #       Constants           #
@@ -82,7 +82,7 @@ def run_inference_for_single_image(model, image):
     output_dict = model_fn(input_tensor)
 
     num_detections = int(output_dict.pop('num_detections'))
-    output_dict = {key: value[0,:num_detections].numpy() 
+    output_dict = {key: value[0,:num_detections].numpy()
                    for key, value in output_dict.items()}
     output_dict['num_detections'] = num_detections
     output_dict['detection_classes'] = output_dict['detection_classes'].astype(np.int64)
@@ -104,7 +104,8 @@ def sort_by_confidence(model, image):
     output_dict = run_inference_for_single_image(model, image)
     zipped = list(zip(output_dict['detection_scores'],
                       output_dict['detection_boxes'],
-                      output_dict['detection_classes']))
+                      output_dict['detection_classes'],
+                      strict=True))
     pruned = [t for t in zipped if t[0] > MIN_CONFIDENCE]
     pruned.sort(key=lambda x: x[0], reverse=True)
     return pruned[:MAX_DETECTIONS]
@@ -135,7 +136,7 @@ def merge_detection(model, image):
     label_map = {1: 'up', 2: 'down', 3: 'left', 4: 'right'}
     converter = {'up': 'right', 'down': 'left'}         # For the 'rotated inferences'
     classes = []
-    
+
     # Preprocessing: crop to rune region, filter colors, detect edges
     height, width, channels = image.shape
     cropped = image[
@@ -180,7 +181,7 @@ def merge_detection(model, image):
         rotated_classes = [converter[label_map[item[2]]]
                            for item in lst
                            if item[2] in [1, 2]]
-            
+
         # Merge the two detection results
         for i in range(len(classes)):
             if rotated_classes and classes[i] in ['left', 'right']:
@@ -204,10 +205,7 @@ if __name__ == '__main__':
     region_bc = (0, 0, 1366, 768)
     region_mss = {'left': 0, 'top': 0, 'width': 1366, 'height': 768}
     while True:
-        if _use_bc:
-            frame = camera.grab(region=region_bc)
-        else:
-            frame = np.array(camera.grab(region_mss))
+        frame = camera.grab(region=region_bc) if _use_bc else np.array(camera.grab(region_mss))
         if frame is not None:
             cv2.imshow('frame', canny(filter_color(frame)))
             arrows = merge_detection(model, frame)

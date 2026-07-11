@@ -23,7 +23,46 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
+dependencies = [
+    "bettercam",
+    "miniaudio",
+    "mss",
+    "numpy",
+    "windows-capture",
+    "opencv-python-headless",
+    "Pillow",
+    "pystray",
+    "pywin32",
+    "twilio",
+    "requests",
+    "pyotp",
+    "tomli>=2.0.0; python_version<\"3.11\"",
+    "interception-python",
+]
 
 [project.urls]
 "Homepage" = "https://github.com/dyeoh/funkytown"
 "Bug Tracker" = "https://github.com/dyeoh/funkytown/issues"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.411",
+    "ruff>=0.15.21",
+]
+
+[tool.uv.sources]
+interception-python = { git = "https://github.com/kennyhml/pyinterception.git", branch = "master" }
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["SIM105"]  # try/except/pass kept explicit over contextlib.suppress, per house style
+
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.10"
+typeCheckingMode = "basic"

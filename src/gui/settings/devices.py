@@ -7,13 +7,18 @@ Provides:
 - show_startup_calibration(): Triggers calibration popup on startup if not frozen
 """
 
-import os
 import json
-import tkinter as tk
+import os
 import threading
+import tkinter as tk
+
 from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
 
+try:
+    import interception
+except ImportError:
+    interception = None
 
 # Config file path
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -28,7 +33,7 @@ def load_saved_devices():
     """Load previously saved device config."""
     try:
         if os.path.exists(DEVICE_CONFIG_FILE):
-            with open(DEVICE_CONFIG_FILE, 'r') as f:
+            with open(DEVICE_CONFIG_FILE) as f:
                 return json.load(f)
     except Exception:
         pass
@@ -56,19 +61,78 @@ def is_frozen() -> bool:
     return load_saved_devices().get('frozen', False)
 
 
+# ---------------------------------------------------------------------------
+# Interception API helpers
+# ---------------------------------------------------------------------------
+# The installed interception-python package (pyproject.toml git dependency)
+# has no INTERCEPTION_INSTALLED flag, no free get_HWID(id) function, and no
+# plain keyboard/mouse module attributes - the real API is get_keyboard()/
+# get_mouse()/set_devices(), and HWID lookup is an instance method on
+# _g_context.devices[id]. _g_context is private-but-accessible; there's no
+# public equivalent, so this reaches into it deliberately (documented here
+# rather than treated as a public contract).
+
+def _driver_installed() -> bool:
+    """Check if the Interception driver context initialized successfully."""
+    try:
+        return bool(interception.inputs._g_context.valid)
+    except Exception:
+        return False
+
+
+def _get_hwid(device_id: int) -> str | None:
+    """Get the raw hardware ID for a device index, or None if unavailable."""
+    try:
+        return interception.inputs._g_context.devices[device_id].get_HWID()
+    except Exception:
+        return None
+
+
+def _normalize_hwid(raw_hwid) -> str:
+    """Normalize a raw HWID string for stable comparison/storage."""
+    if not raw_hwid:
+        return ''
+    return raw_hwid.strip('\x00').strip()
+
+
+def _verify_or_rescan(expected_id: int, expected_hwid: str, start: int, end: int, label: str) -> int:
+    """Verify expected_id still has the expected hardware; rescan [start, end) if not."""
+    if not expected_hwid:
+        return expected_id
+    if _normalize_hwid(_get_hwid(expected_id)) == expected_hwid:
+        return expected_id
+    for candidate in range(start, end):
+        if _normalize_hwid(_get_hwid(candidate)) == expected_hwid:
+            _safe_print(f'[~] {label.capitalize()} device shifted: {expected_id} -> {candidate}')
+            return candidate
+    _safe_print(f'[!] Could not find {label} device with matching hardware ID -- keeping {expected_id}')
+    return expected_id
+
+
+def _auto_detect_devices_quick() -> tuple[int, int]:
+    """Non-interactive HWID-presence scan: first responsive device in each range."""
+    kb_id, ms_id = 1, 11
+    for candidate in range(0, 10):
+        if _get_hwid(candidate):
+            kb_id = candidate
+            break
+    for candidate in range(10, 20):
+        if _get_hwid(candidate):
+            ms_id = candidate
+            break
+    return kb_id, ms_id
+
+
 def set_frozen(frozen: bool):
     """Set frozen state, saving current device IDs and HWIDs."""
     keyboard_hwid = None
     mouse_hwid = None
     try:
-        import interception
-        keyboard_id = interception.inputs.keyboard
-        mouse_id = interception.inputs.mouse
-        if frozen and interception.INTERCEPTION_INSTALLED:
-            keyboard_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(keyboard_id))
-            mouse_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(mouse_id))
+        keyboard_id = interception.inputs.get_keyboard()
+        mouse_id = interception.inputs.get_mouse()
+        if frozen and _driver_installed():
+            keyboard_hwid = _normalize_hwid(_get_hwid(keyboard_id))
+            mouse_hwid = _normalize_hwid(_get_hwid(mouse_id))
     except Exception:
         existing = load_saved_devices()
         keyboard_id = existing.get('keyboard_id', 1)
@@ -98,41 +162,38 @@ def _apply_frozen_devices():
         return
 
     try:
-        import interception
-        old_kb = interception.inputs.keyboard
-        old_mouse = interception.inputs.mouse
+        old_kb = interception.inputs.get_keyboard()
+        old_mouse = interception.inputs.get_mouse()
 
         keyboard_id = int(keyboard_id)
         mouse_id = int(mouse_id)
 
         # HWID verification — rescan if saved IDs no longer match
         remapped = False
-        if interception.INTERCEPTION_INSTALLED:
+        if _driver_installed():
             kb_hwid = saved.get('keyboard_hwid', '')
             ms_hwid = saved.get('mouse_hwid', '')
             if kb_hwid or ms_hwid:
-                new_kb = interception.inputs._verify_or_rescan(
+                new_kb = _verify_or_rescan(
                     keyboard_id, kb_hwid, start=0, end=10, label='keyboard')
-                new_ms = interception.inputs._verify_or_rescan(
+                new_ms = _verify_or_rescan(
                     mouse_id, ms_hwid, start=10, end=20, label='mouse')
                 remapped = (new_kb != keyboard_id or new_ms != mouse_id)
                 keyboard_id = new_kb
                 mouse_id = new_ms
 
-        interception.inputs.keyboard = keyboard_id
-        interception.inputs.mouse = mouse_id
+        interception.inputs.set_devices(keyboard=keyboard_id, mouse=mouse_id)
 
         # Persist remapped IDs so next restart is clean
         if remapped:
-            new_kb_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(keyboard_id))
-            new_ms_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(mouse_id))
+            new_kb_hwid = _normalize_hwid(_get_hwid(keyboard_id))
+            new_ms_hwid = _normalize_hwid(_get_hwid(mouse_id))
             save_devices(keyboard_id, mouse_id, frozen=True,
                          keyboard_hwid=new_kb_hwid, mouse_hwid=new_ms_hwid)
-            _safe_print(f'[+] Persisted remapped device IDs')
+            _safe_print('[+] Persisted remapped device IDs')
 
-        _safe_print(f'[+] Applied frozen devices: keyboard={keyboard_id} (was {old_kb}), mouse={mouse_id} (was {old_mouse})')
+        _safe_print(f'[+] Applied frozen devices: keyboard={keyboard_id} (was {old_kb}), '
+                    f'mouse={mouse_id} (was {old_mouse})')
     except Exception as e:
         print(f'[!] Failed to apply frozen devices: {e}')
 
@@ -162,8 +223,10 @@ class DeviceCalibrationPopup:
     ANIM_FRAMES = ['\u25cf  \u25cb  \u25cb', '\u25cb  \u25cf  \u25cb', '\u25cb  \u25cb  \u25cf']
 
     _STEP_CONFIG = {
-        'keyboard': ('\u2328', 'Keyboard Detection', 'Press any key on your keyboard\nto detect the correct device.'),
-        'mouse':    ('\U0001f5b1', 'Mouse Detection', 'Move your mouse\nto detect the correct device.'),
+        'keyboard': ('\u2328', 'Keyboard Detection',
+                     'Press any key on your keyboard\nto detect the correct device.'),
+        'mouse':    ('\U0001f5b1', 'Mouse Detection',
+                     'Move your mouse\nto detect the correct device.'),
     }
 
     def __init__(self, root, device_type='both', on_complete=None):
@@ -207,7 +270,7 @@ class DeviceCalibrationPopup:
             title_bar, text='\u2715', width=4,
             bg=Theme.COLORS['bg_secondary'],
             fg=Theme.COLORS['text'],
-            font=('Segoe UI', 10)
+            font=Theme.FONTS['default']
         )
         close_btn.pack(side='right')
         close_btn.bind('<Enter>', lambda e: close_btn.config(bg=Theme.COLORS['error']))
@@ -298,7 +361,7 @@ class DeviceCalibrationPopup:
             self._content, text=icon,
             bg=Theme.COLORS['bg'],
             fg=Theme.COLORS['accent'],
-            font=('Segoe UI', 36)
+            font=Theme.FONTS['icon']
         ).pack(pady=(10, 5))
 
         tk.Label(
@@ -326,7 +389,7 @@ class DeviceCalibrationPopup:
             anim_row, textvariable=self._anim_var,
             bg=Theme.COLORS['bg'],
             fg=Theme.COLORS['accent'],
-            font=('Segoe UI', 14)
+            font=Theme.FONTS['subheading']
         ).pack(side='left', padx=(0, 8))
 
         tk.Label(
@@ -352,7 +415,7 @@ class DeviceCalibrationPopup:
             self._content, text='\u2713',
             bg=Theme.COLORS['bg'],
             fg=Theme.COLORS['success'],
-            font=('Segoe UI', 36)
+            font=Theme.FONTS['icon']
         ).pack(pady=(10, 5))
 
         tk.Label(
@@ -364,9 +427,8 @@ class DeviceCalibrationPopup:
 
         # Device ID summary
         try:
-            import interception
-            kb_id = interception.inputs.keyboard
-            mouse_id = interception.inputs.mouse
+            kb_id = interception.inputs.get_keyboard()
+            mouse_id = interception.inputs.get_mouse()
         except Exception:
             kb_id = '?'
             mouse_id = '?'
@@ -447,37 +509,37 @@ class DeviceCalibrationPopup:
     def _detection_thread(self, device_type):
         """Background thread: poll for device input with cancellation."""
         try:
+            from interception.constants import FilterKeyFlag, FilterMouseButtonFlag
             from interception.interception import Interception
-            from interception._consts import FilterKeyState, FilterMouseState
 
             context = Interception()
             try:
                 if device_type == 'keyboard':
-                    context.set_filter(context.is_keyboard, FilterKeyState.FILTER_KEY_ALL)
+                    context.set_filter(context.is_keyboard, FilterKeyFlag.FILTER_KEY_ALL)
                     while not self._cancel.is_set():
-                        device = context.wait(self.POLL_MS)
-                        if device == 0:
+                        device = context.await_input(self.POLL_MS)
+                        if device is None:
                             continue
-                        stroke = context.receive(device)
-                        if stroke and stroke.code:
+                        stroke = context.devices[device].receive()
+                        if stroke and getattr(stroke, 'code', None):
                             self._popup.after(0, self._on_detected, 'keyboard', device)
                             return
                         if stroke:
                             context.send(device, stroke)
                 else:
-                    context.set_filter(context.is_mouse, FilterMouseState.FILTER_MOUSE_ALL)
+                    context.set_filter(context.is_mouse, FilterMouseButtonFlag.FILTER_MOUSE_ALL)
                     while not self._cancel.is_set():
-                        device = context.wait(self.POLL_MS)
-                        if device == 0:
+                        device = context.await_input(self.POLL_MS)
+                        if device is None:
                             continue
-                        stroke = context.receive(device)
+                        stroke = context.devices[device].receive()
                         if not context.is_keyboard(device):
                             self._popup.after(0, self._on_detected, 'mouse', device)
                             return
                         if stroke:
                             context.send(device, stroke)
             finally:
-                context._destroy_context()
+                context.destroy()
         except Exception as e:
             if not self._cancel.is_set():
                 try:
@@ -490,15 +552,14 @@ class DeviceCalibrationPopup:
         if self._closed:
             return
         try:
-            import interception
             if device_type == 'keyboard':
-                interception.inputs.keyboard = device_id
+                interception.inputs.set_devices(keyboard=device_id)
                 print(f'[✓] Keyboard calibrated: device {device_id}')
             else:
-                interception.inputs.mouse = device_id
+                interception.inputs.set_devices(mouse=device_id)
                 print(f'[✓] Mouse calibrated: device {device_id}')
 
-            save_devices(interception.inputs.keyboard, interception.inputs.mouse)
+            save_devices(interception.inputs.get_keyboard(), interception.inputs.get_mouse())
 
             # Advance to mouse if doing both, otherwise show success
             if device_type == 'keyboard' and self._device_type == 'both':
@@ -550,10 +611,9 @@ class DeviceSettings(LabelFrame):
         super().__init__(parent, 'Device Settings', **kwargs)
 
         try:
-            import interception
-            self._keyboard_id = str(interception.inputs.keyboard)
-            self._mouse_id = str(interception.inputs.mouse)
-            self._driver_installed = interception.INTERCEPTION_INSTALLED
+            self._keyboard_id = str(interception.inputs.get_keyboard())
+            self._mouse_id = str(interception.inputs.get_mouse())
+            self._driver_installed = _driver_installed()
         except Exception:
             self._keyboard_id = '1'
             self._mouse_id = '11'
@@ -666,9 +726,8 @@ class DeviceSettings(LabelFrame):
     def refresh(self):
         """Refresh displayed device IDs from interception globals."""
         try:
-            import interception
-            self.keyboard_var.set(str(interception.inputs.keyboard))
-            self.mouse_var.set(str(interception.inputs.mouse))
+            self.keyboard_var.set(str(interception.inputs.get_keyboard()))
+            self.mouse_var.set(str(interception.inputs.get_mouse()))
             self.status_var.set('')
         except Exception:
             pass
@@ -682,15 +741,13 @@ class DeviceSettings(LabelFrame):
 
     def _check_driver(self) -> bool:
         """Check if Interception driver is available."""
-        try:
-            import interception
-            if not interception.INTERCEPTION_INSTALLED:
-                self.status_var.set('Error: Interception driver not installed.')
-                return False
-            return True
-        except ImportError:
+        if interception is None:
             self.status_var.set('Error: Interception module not found.')
             return False
+        if not _driver_installed():
+            self.status_var.set('Error: Interception driver not installed.')
+            return False
+        return True
 
     def _toggle_freeze(self):
         """Toggle frozen state for device settings."""
@@ -746,15 +803,13 @@ def show_startup_calibration(root, on_complete=None):
             on_complete()
         return
 
-    try:
-        import interception
-        if not interception.INTERCEPTION_INSTALLED:
-            print('[~] Interception driver not installed -- skipping startup calibration')
-            if on_complete:
-                on_complete()
-            return
-    except ImportError:
+    if interception is None:
         print('[~] Interception module not found -- skipping startup calibration')
+        if on_complete:
+            on_complete()
+        return
+    if not _driver_installed():
+        print('[~] Interception driver not installed -- skipping startup calibration')
         if on_complete:
             on_complete()
         return
@@ -768,32 +823,26 @@ def show_startup_calibration(root, on_complete=None):
         # Apply saved config and backfill HWIDs if missing
         kb_id = int(saved_kb)
         ms_id = int(saved_ms)
-        interception.inputs.keyboard = kb_id
-        interception.inputs.mouse = ms_id
+        interception.inputs.set_devices(keyboard=kb_id, mouse=ms_id)
 
         # Backfill HWIDs for future verification
         if not saved.get('keyboard_hwid') or not saved.get('mouse_hwid'):
-            kb_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(kb_id))
-            ms_hwid = interception.inputs._normalize_hwid(
-                interception.inputs.interception.get_HWID(ms_id))
+            kb_hwid = _normalize_hwid(_get_hwid(kb_id))
+            ms_hwid = _normalize_hwid(_get_hwid(ms_id))
             save_devices(kb_id, ms_id, keyboard_hwid=kb_hwid, mouse_hwid=ms_hwid)
             _safe_print(f'[+] Applied saved devices: keyboard={kb_id}, mouse={ms_id} (backfilled HWIDs)')
         else:
             # Verify HWIDs still match, rescan if shifted
-            new_kb = interception.inputs._verify_or_rescan(
+            new_kb = _verify_or_rescan(
                 kb_id, saved.get('keyboard_hwid', ''),
                 start=0, end=10, label='keyboard')
-            new_ms = interception.inputs._verify_or_rescan(
+            new_ms = _verify_or_rescan(
                 ms_id, saved.get('mouse_hwid', ''),
                 start=10, end=20, label='mouse')
-            interception.inputs.keyboard = new_kb
-            interception.inputs.mouse = new_ms
+            interception.inputs.set_devices(keyboard=new_kb, mouse=new_ms)
             if new_kb != kb_id or new_ms != ms_id:
-                kb_hwid = interception.inputs._normalize_hwid(
-                    interception.inputs.interception.get_HWID(new_kb))
-                ms_hwid = interception.inputs._normalize_hwid(
-                    interception.inputs.interception.get_HWID(new_ms))
+                kb_hwid = _normalize_hwid(_get_hwid(new_kb))
+                ms_hwid = _normalize_hwid(_get_hwid(new_ms))
                 save_devices(new_kb, new_ms, keyboard_hwid=kb_hwid, mouse_hwid=ms_hwid)
                 _safe_print(f'[+] Remapped devices: keyboard={new_kb}, mouse={new_ms}')
             else:
@@ -805,12 +854,10 @@ def show_startup_calibration(root, on_complete=None):
 
     # No saved config — HWID auto-detect (non-blocking, no user interaction)
     print('[~] No saved device config -- running HWID auto-detect...')
-    kb_id, ms_id = interception.inputs.auto_detect_devices_quick()
+    kb_id, ms_id = _auto_detect_devices_quick()
 
-    kb_hwid = interception.inputs._normalize_hwid(
-        interception.inputs.interception.get_HWID(kb_id))
-    ms_hwid = interception.inputs._normalize_hwid(
-        interception.inputs.interception.get_HWID(ms_id))
+    kb_hwid = _normalize_hwid(_get_hwid(kb_id))
+    ms_hwid = _normalize_hwid(_get_hwid(ms_id))
 
     if kb_id == 1 and ms_id == 11 and not kb_hwid and not ms_hwid:
         # HWID scan returned defaults with no actual hardware IDs —
@@ -820,8 +867,7 @@ def show_startup_calibration(root, on_complete=None):
         return
 
     # Apply auto-detected devices
-    interception.inputs.keyboard = kb_id
-    interception.inputs.mouse = ms_id
+    interception.inputs.set_devices(keyboard=kb_id, mouse=ms_id)
     save_devices(kb_id, ms_id, keyboard_hwid=kb_hwid, mouse_hwid=ms_hwid)
     _safe_print(f'[+] Auto-detected devices: keyboard={kb_id}, mouse={ms_id}')
 

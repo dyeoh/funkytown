@@ -12,36 +12,41 @@ Monitors the game for dangerous events and takes corrective action:
   - UI cleanup (end chat, unable CC dialogs)
 """
 
-from src.game.storage import storage
-from src.game.scheduler import dailies
-from src.game.character_swap import character_swap
-from src.modules.twilio import notify_number
-from src.modules.listener import Listener
-from src.game.world_map import world_map
-from src.game.game_guide import game_guide
-from src.common import config, utils
-from src.common.bot_state import BotState
-from src.common.timing import timing
-import time
 import os
-import array
-import cv2
-from src.common.templates import (
-    REVIVE_TEMPLATE, ARDENT_TEMPLATE, EXPOSED_TEMPLATE,
-    WORLD_MAP_ICON, MAX_MESO, END_CHAT_TEMPLATE, UNABLE_CC_TEMPLATE,
-    MENU_ICON,
-    thresholds,
-    END_CHAT_HASH, UNABLE_CC_HASH
-)
-import miniaudio
 import threading
+import time
+
+import cv2
 import numpy as np
-from src.common import key_state
-from src.routine.components import Point
-from src.common.vkeys import key_down, key_up, operational_press, press, click, release_all_keys
+
+from src.common import config, key_state, utils
+from src.common.audio_alert import AudioPlayer
+from src.common.bot_state import BotState
+from src.common.interfaces import Configurable
+from src.common.templates import (
+    END_CHAT_HASH,
+    END_CHAT_TEMPLATE,
+    EXPOSED_TEMPLATE,
+    MAX_MESO,
+    MENU_ICON,
+    REVIVE_TEMPLATE,
+    UNABLE_CC_HASH,
+    UNABLE_CC_TEMPLATE,
+    WORLD_MAP_ICON,
+    thresholds,
+)
+from src.common.timing import timing
+from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
-from src.common.interfaces import Configurable
+from src.game.character_swap import character_swap
+from src.game.game_guide import game_guide
+from src.game.scheduler import dailies
+from src.game.storage import storage
+from src.game.world_map import world_map
+from src.modules.listener import Listener
+from src.modules.twilio import notify_number
+from src.routine.components import Point
 
 # A rune's symbol on the minimap
 RUNE_RANGES = (
@@ -63,92 +68,6 @@ def get_alert_path(name):
     return os.path.join(Notifier.ALERTS_DIR, f'{name}.mp3')
 
 
-class _AudioPlayer:
-    """Lightweight audio player using miniaudio (replaces pygame.mixer).
-    
-    Supports load/play/stop/volume for MP3/WAV/OGG alert sounds.
-    Uses miniaudio's background playback thread — no SDL dependency.
-    """
-
-    def __init__(self):
-        self._device = None
-        self._volume = 0.5
-        self._current_file = None
-        self._lock = threading.Lock()
-
-    def load(self, path):
-        """Load an audio file for playback."""
-        self.stop()
-        self._current_file = path
-
-    def set_volume(self, volume):
-        """Set playback volume (0.0 to 1.0)."""
-        self._volume = max(0.0, min(1.0, volume))
-
-    def play(self, loops=0):
-        """Play the loaded audio file.
-        
-        Args:
-            loops: -1 for infinite loop, 0 for single play.
-        """
-        if not self._current_file:
-            return
-        self.stop()
-
-        path = self._current_file
-        volume = self._volume
-        loop = loops == -1
-
-        def _playback():
-            with self._lock:
-                try:
-                    decoded = miniaudio.decode_file(path)
-                    samples = decoded.samples
-                    # Apply volume scaling
-                    if volume < 1.0:
-                        samples = array.array(samples.typecode,
-                                              (int(s * volume) for s in samples))
-
-                    while True:
-                        stream = miniaudio.stream_raw_pcm_memory(
-                            samples, decoded.nchannels,
-                            miniaudio.width_from_format(decoded.sample_format)
-                        )
-                        device = miniaudio.PlaybackDevice(
-                            output_format=decoded.sample_format,
-                            nchannels=decoded.nchannels,
-                            sample_rate=decoded.sample_rate
-                        )
-                        self._device = device
-                        device.start(stream)
-
-                        # Wait for playback to finish or stop() to be called
-                        while device.running:
-                            time.sleep(0.05)
-
-                        device.close()
-                        self._device = None
-
-                        if not loop:
-                            break
-                except Exception:
-                    pass
-
-        thread = threading.Thread(target=_playback, daemon=True)
-        thread.start()
-
-    def stop(self):
-        """Stop current playback."""
-        device = self._device
-        if device is not None:
-            try:
-                device.stop()
-                device.close()
-            except Exception:
-                pass
-            self._device = None
-
-
 class Notifier(Configurable):
     DEFAULT_CONFIG = {
         'test': ''
@@ -159,7 +78,7 @@ class Notifier(Configurable):
         """Initializes this Notifier object's main thread."""
         super().__init__('notifier')
         config.notifier = self
-        self.mixer = _AudioPlayer()
+        self.mixer = AudioPlayer()
 
         self.ready = False
         self.thread = threading.Thread(target=self._main)
@@ -300,7 +219,10 @@ class Notifier(Configurable):
     # ==================================================================
 
     def _handle_black_screen(self, frame):
-        """Handle unexpected black screens (room change, disconnect, etc). Returns True to skip remaining checks."""
+        """Handle unexpected black screens (room change, disconnect, etc).
+
+        Returns True to skip remaining checks.
+        """
         if not config.state_manager.should_check_black_screen():
             return False
         if not is_black_screen(frame, threshold=self.room_change_threshold):
@@ -394,7 +316,7 @@ class Notifier(Configurable):
                 suffix = " on retry" if attempt > 0 else ""
                 print(f"[BlackScreen] Login screen detected{suffix} — server disconnected!")
                 config.state_manager.set_state(BotState.LOGIN)
-                
+
                 # Trigger automatic unattended relogin & resume
                 print("[Notifier] Server disconnected. Launching auto-relogin and farming resume...")
                 from src.modules.listener import Listener
@@ -503,7 +425,7 @@ class Notifier(Configurable):
 
         # After swap: check if we've looped back to the starting preset
         if config.current_preset == self._meso_cap_start_preset:
-            print(f"[MaxMeso] Full rotation complete — all presets capped")
+            print("[MaxMeso] Full rotation complete — all presets capped")
             # Return to main character (preset 1) if not already there
             if config.current_preset != 1:
                 if not self._safe_step(cash_shop_win.store_pets, 'Store pets', 'MaxMeso'):
@@ -809,7 +731,7 @@ def is_black_screen(frame=None, threshold=0.9):
     """
     Check if the current frame is a black screen.
     Centralized function for consistent black screen detection across the codebase.
-    
+
     :param frame:       Frame to check. If None, uses current capture frame.
     :param threshold:   Ratio of dark pixels (< 15 brightness) to consider as black screen.
                         Default 0.9 (90% dark pixels). Use lower values for stricter detection.
@@ -819,7 +741,7 @@ def is_black_screen(frame=None, threshold=0.9):
         frame = config.capture.frame
     if frame is None:
         return False
-    
+
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     dark_ratio = np.count_nonzero(gray < 15) / height / width
@@ -831,7 +753,7 @@ def wait_black_screen(timeout=None, confirm_frames=3):
     Waits for the black screen to clear.
     Uses adaptive timing based on system performance.
     Requires multiple consecutive non-black frames for confirmation to avoid false positives.
-    
+
     :param timeout:         Maximum seconds to wait before giving up. Uses adaptive default if None.
     :param confirm_frames:  Number of consecutive non-black frames required to confirm clear.
     :return:                True if map loaded, False if timed out.
@@ -840,23 +762,23 @@ def wait_black_screen(timeout=None, confirm_frames=3):
         # Adaptive timeout based on system performance
         timeout = timing.get('teleport_wait') * 4
         timeout = max(15, min(60, timeout))
-    
+
     print(f"Waiting for black screen to clear (timeout={timeout}s, confirm_frames={confirm_frames})")
     start_time = time.time()
     poll_interval = timing.get('frame_stabilize')
     clear_count = 0  # Count consecutive non-black frames
-    
+
     while True:
         # Check for timeout
         if time.time() - start_time > timeout:
             print(f"[!] Black screen timeout after {timeout}s")
             return False
-            
+
         frame = config.capture.frame
         if frame is None:
             time.sleep(poll_interval)
             continue
-        
+
         # Use centralized is_black_screen with stricter threshold for "is clear" check
         if not is_black_screen(frame, threshold=0.05):
             clear_count += 1
@@ -866,5 +788,5 @@ def wait_black_screen(timeout=None, confirm_frames=3):
                 return True
         else:
             clear_count = 0  # Reset if we see a black frame again
-        
+
         time.sleep(poll_interval)  # Adaptive polling

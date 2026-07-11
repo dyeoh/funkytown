@@ -15,9 +15,9 @@ Classes:
 """
 
 import tkinter as tk
-from src.common import key_state
 from tkinter import ttk
-from src.common import utils
+
+from src.common import key_state, utils
 from src.common.interfaces import Configurable
 from src.gui.theme import Theme
 
@@ -25,18 +25,18 @@ from src.gui.theme import Theme
 class Frame(tk.Frame):
     """
     A themed tk.Frame with dark styling.
-    
+
     Provides a consistent base container for grouping widgets.
     Automatically applies the dark theme background color.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to tk.Frame
-    
+
     Attributes:
         parent: Reference to the parent widget
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
         self.parent = parent
@@ -47,19 +47,19 @@ class Frame(tk.Frame):
 class LabelFrame(ttk.LabelFrame):
     """
     A themed ttk.LabelFrame with accent-colored label.
-    
+
     Used for grouping related widgets with a visible header.
     The label text is styled with the theme's accent color.
-    
+
     Args:
         parent: Parent widget
         name: The label text to display
         **kwargs: Additional arguments passed to ttk.LabelFrame
-    
+
     Attributes:
         parent: Reference to the parent widget
     """
-    
+
     def __init__(self, parent, name, **kwargs):
         kwargs['text'] = name
         kwargs['labelanchor'] = tk.N  # Label at top-center
@@ -70,15 +70,15 @@ class LabelFrame(ttk.LabelFrame):
 class Tab(Frame):
     """
     A Frame designed to be used as a tab in a ttk.Notebook.
-    
+
     Automatically registers itself with the parent Notebook widget.
-    
+
     Args:
         parent: Parent ttk.Notebook widget
         name: The tab label text
         **kwargs: Additional arguments passed to Frame
     """
-    
+
     def __init__(self, parent, name, **kwargs):
         super().__init__(parent, **kwargs)
         parent.add(self, text=name)
@@ -87,57 +87,57 @@ class Tab(Frame):
 class ScrollableFrame(Frame):
     """
     A Frame with built-in vertical scrolling support.
-    
+
     Creates a canvas with a scrollbar and an interior frame where
     content can be placed. Supports mouse wheel scrolling.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to Frame
-    
+
     Attributes:
         interior: The frame inside the scrollable area where widgets
                   should be added
-    
+
     Example:
         scrollable = ScrollableFrame(parent)
         scrollable.pack(fill='both', expand=True)
-        
+
         # Add widgets to the interior frame
         tk.Label(scrollable.interior, text="Content").pack()
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
-        
+
         # Create canvas for scrolling
         self.canvas = tk.Canvas(self, highlightthickness=0)
         Theme.apply_to_canvas(self.canvas)
-        
+
         # Create vertical scrollbar
-        self.scrollbar = tk.Scrollbar(self, orient='vertical', 
+        self.scrollbar = tk.Scrollbar(self, orient='vertical',
                                        command=self.canvas.yview)
         Theme.apply_to_scrollbar(self.scrollbar)
-        
+
         # Create interior frame for content
         self.interior = Frame(self.canvas)
-        
+
         # Create window inside canvas
         self.interior_id = self.canvas.create_window(
             (0, 0), window=self.interior, anchor='nw'
         )
-        
+
         # Configure scrolling
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        
+
         # Layout
         self.scrollbar.pack(side='right', fill='y')
         self.canvas.pack(side='left', fill='both', expand=True)
-        
+
         # Bind events
         self.interior.bind('<Configure>', self._on_interior_configure)
         self.canvas.bind('<Configure>', self._on_canvas_configure)
-        
+
         # Bind mouse wheel scrolling
         self.canvas.bind('<Enter>', self._bind_mousewheel)
         self.canvas.bind('<Leave>', self._unbind_mousewheel)
@@ -145,7 +145,7 @@ class ScrollableFrame(Frame):
     def _on_interior_configure(self, event):
         """Update scroll region when interior frame size changes."""
         self.canvas.configure(scrollregion=self.canvas.bbox('all'))
-    
+
     def _on_canvas_configure(self, event):
         """Resize interior frame width to match canvas."""
         self.canvas.itemconfig(self.interior_id, width=event.width)
@@ -153,11 +153,11 @@ class ScrollableFrame(Frame):
     def _bind_mousewheel(self, event):
         """Bind mouse wheel when cursor enters the scrollable area."""
         self.canvas.bind_all('<MouseWheel>', self._on_mousewheel)
-    
+
     def _unbind_mousewheel(self, event):
         """Unbind mouse wheel when cursor leaves the scrollable area."""
         self.canvas.unbind_all('<MouseWheel>')
-    
+
     def _on_mousewheel(self, event):
         """Handle mouse wheel scrolling with DPI-aware speed."""
         # Only scroll if content is taller than visible area
@@ -169,16 +169,16 @@ class ScrollableFrame(Frame):
 class MenuBarItem(tk.Menu):
     """
     A themed menu item for the main menu bar.
-    
+
     Automatically registers itself as a cascade menu with the parent.
     Styled with the dark theme colors.
-    
+
     Args:
         parent: Parent tk.Menu (the main menu bar)
         label: The menu label text
         **kwargs: Additional arguments passed to tk.Menu
     """
-    
+
     def __init__(self, parent, label, **kwargs):
         super().__init__(parent, **kwargs)
         parent.add_cascade(label=label, menu=self)
@@ -189,31 +189,31 @@ class MenuBarItem(tk.Menu):
 class KeyBindings(LabelFrame):
     """
     A panel for viewing and editing keybindings.
-    
+
     Displays a list of action-to-key mappings that can be interactively
     edited. Supports scrolling for long lists and provides save/reset
     functionality.
-    
+
     Args:
         parent: Parent widget
         label: The panel header text
         target: A Configurable object containing the keybindings,
                 or None to display a disabled state
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         target: The Configurable object being edited
         displays: Dict mapping action names to StringVar display values
         forward: Dict mapping action names to key strings
         backward: Dict mapping key strings to action names
     """
-    
+
     # Threshold for enabling scrollable view
     SCROLL_THRESHOLD = 27
-    
+
     def __init__(self, parent, label, target, **kwargs):
         super().__init__(parent, label, **kwargs)
-        
+
         # Validate target is Configurable if provided
         if target is not None:
             assert isinstance(target, Configurable)
@@ -234,14 +234,14 @@ class KeyBindings(LabelFrame):
         self.scrollbar = None
         self.reset = None
         self.save = None
-        
+
         # Build the UI
         self.create_edit_ui()
 
     def create_edit_ui(self):
         """
         Create or recreate the keybinding editor UI.
-        
+
         Builds the list of keybinding entries based on the target's config.
         For long lists (>27 items), creates a scrollable container.
         """
@@ -256,7 +256,7 @@ class KeyBindings(LabelFrame):
         if self.target is None:
             self.contents = Frame(self)
             self.create_disabled_entry()
-            self.contents.pack(side=tk.TOP, fill=tk.BOTH, expand=True, 
+            self.contents.pack(side=tk.TOP, fill=tk.BOTH, expand=True,
                              padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
             return
 
@@ -267,7 +267,7 @@ class KeyBindings(LabelFrame):
         else:
             self.long = False
             self.contents = Frame(self)
-            self.contents.pack(side=tk.TOP, fill=tk.BOTH, expand=True, 
+            self.contents.pack(side=tk.TOP, fill=tk.BOTH, expand=True,
                              padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
 
         # Create entry rows for each keybinding
@@ -279,29 +279,29 @@ class KeyBindings(LabelFrame):
 
         # Create control buttons
         self._create_control_buttons()
-    
+
     def _create_scrollable_container(self):
         """Create a scrollable container for long keybinding lists."""
         # Calculate scaled dimensions
         container_width = int(354 * Theme.SCALE)
         container_height = int(650 * Theme.SCALE)
-        
+
         self.container = Frame(self, width=container_width, height=container_height)
-        self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, 
+        self.container.pack(side=tk.TOP, fill=tk.BOTH, expand=True,
                            padx=(Theme.PADDING['small'], 0))
         self.container.pack_propagate(False)
-        
+
         # Create canvas for scrolling
         self.canvas = tk.Canvas(self.container, highlightthickness=0)
         Theme.apply_to_canvas(self.canvas)
-        
+
         # Create scrollbar
         self.scrollbar = tk.Scrollbar(self.container, command=self.canvas.yview)
         Theme.apply_to_scrollbar(self.scrollbar)
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
+
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        
+
         # Create contents frame inside canvas
         self.contents = Frame(self.canvas)
         self.contents.bind(
@@ -310,19 +310,19 @@ class KeyBindings(LabelFrame):
         )
         self.canvas.create_window((0, 0), window=self.contents, anchor=tk.NW)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-    
+
     def _create_control_buttons(self):
         """Create Reset and Save buttons."""
-        self.reset = tk.Button(self, text='Reset', 
+        self.reset = tk.Button(self, text='Reset',
                               command=self.refresh_edit_ui, takefocus=False)
         Theme.apply_to_button(self.reset, secondary=True)
-        self.reset.pack(side=tk.LEFT, padx=Theme.PADDING['small'], 
+        self.reset.pack(side=tk.LEFT, padx=Theme.PADDING['small'],
                        pady=Theme.PADDING['small'])
-        
-        self.save = tk.Button(self, text='Save', 
+
+        self.save = tk.Button(self, text='Save',
                              command=self.save_keybindings, takefocus=False)
         Theme.apply_to_button(self.save)
-        self.save.pack(side=tk.RIGHT, padx=Theme.PADDING['small'], 
+        self.save.pack(side=tk.RIGHT, padx=Theme.PADDING['small'],
                       pady=Theme.PADDING['small'])
 
     def refresh_edit_ui(self):
@@ -346,7 +346,7 @@ class KeyBindings(LabelFrame):
     def save_keybindings(self):
         """
         Save the current keybinding configuration to file.
-        
+
         Validates that all actions have keys assigned before saving.
         Prints status messages for the user.
         """
@@ -371,10 +371,10 @@ class KeyBindings(LabelFrame):
     def create_entry(self, action, key):
         """
         Create an input row for a single keybinding.
-        
+
         The row consists of a disabled entry showing the action name,
         and an editable entry for capturing the key press.
-        
+
         Args:
             action: The action name (e.g., "jump", "attack")
             key: The currently assigned key string
@@ -419,10 +419,10 @@ class KeyBindings(LabelFrame):
         def validate(d):
             """
             Validation function that blocks user typing but allows StringVar set().
-            
+
             Args:
                 d: Validation type (-1 for forced/programmatic change)
-            
+
             Returns:
                 True only for programmatic changes
             """
@@ -440,7 +440,7 @@ class KeyBindings(LabelFrame):
     def create_disabled_entry(self):
         """
         Create a disabled placeholder row.
-        
+
         Used when no target is configured or to show empty state.
         """
         row = Frame(self.contents, highlightthickness=0)

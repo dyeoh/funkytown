@@ -26,18 +26,17 @@ Usage:
 """
 
 import time
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from src.common import config, utils
-from src.common.timing import adaptive_sleep
 from src.common.templates import load_template
-from src.common.vkeys import operational_click
+from src.common.timing import adaptive_sleep
 from src.common.ui_interfaces import CursorSafety
+from src.common.vkeys import operational_click
 
 
-def _load_pin_template(filename: str, quiet: bool = False) -> Optional[np.ndarray]:
+def _load_pin_template(filename: str, quiet: bool = False) -> np.ndarray | None:
     """Load a template image from ``assets/pin/``."""
     return load_template(f'pin/{filename}', quiet=quiet)
 
@@ -50,7 +49,7 @@ def _load_pin_template(filename: str, quiet: bool = False) -> Optional[np.ndarra
 PIN_HEADER = _load_pin_template('header.png')
 
 # CASE toggle variants (login vs in-game look different)
-CASE_TEMPLATES: List[np.ndarray] = []
+CASE_TEMPLATES: list[np.ndarray] = []
 for _case_file in ('key_case_game.png', 'key_case_login.png'):
     _tmpl = _load_pin_template(_case_file, quiet=True)
     if _tmpl is not None:
@@ -60,14 +59,14 @@ if not CASE_TEMPLATES:
     print("[PinKeyboard] Warning: No CASE toggle templates loaded")
 
 # Digit key templates (0-9)
-DIGIT_KEYS: Dict[str, np.ndarray] = {}
+DIGIT_KEYS: dict[str, np.ndarray] = {}
 for _d in range(10):
     _tmpl = _load_pin_template(f'key_{_d}.png', quiet=True)
     if _tmpl is not None:
         DIGIT_KEYS[str(_d)] = _tmpl
 
 # Letter key templates (lowercase a-z)
-LOWER_KEYS: Dict[str, np.ndarray] = {}
+LOWER_KEYS: dict[str, np.ndarray] = {}
 for _c in range(ord('a'), ord('z') + 1):
     _ch = chr(_c)
     _tmpl = _load_pin_template(f'key_{_ch}.png', quiet=True)
@@ -75,7 +74,7 @@ for _c in range(ord('a'), ord('z') + 1):
         LOWER_KEYS[_ch] = _tmpl
 
 # Letter key templates (uppercase A-Z)
-UPPER_KEYS: Dict[str, np.ndarray] = {}
+UPPER_KEYS: dict[str, np.ndarray] = {}
 for _c in range(ord('a'), ord('z') + 1):
     _ch = chr(_c)
     _tmpl = _load_pin_template(f'key_{_ch}_upper.png', quiet=True)
@@ -127,16 +126,16 @@ class PinKeyboard:
 
     def __init__(self):
         self._is_uppercase = False
-        self._last_char: Optional[str] = None
-        self._last_click_pos: Optional[Tuple[int, int]] = None
-        self._header_pos: Optional[Tuple[int, int]] = None
+        self._last_char: str | None = None
+        self._last_click_pos: tuple[int, int] | None = None
+        self._header_pos: tuple[int, int] | None = None
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
     def enter_pin(self, pin: str,
-                   header_pos: Optional[Tuple[int, int]] = None) -> bool:
+                   header_pos: tuple[int, int] | None = None) -> bool:
         """
         Enter a PIN string by clicking on-screen keyboard keys.
 
@@ -198,10 +197,9 @@ class PinKeyboard:
         """Click a letter key (a-z or A-Z), toggling CASE if needed."""
         need_upper = letter.isupper()
 
-        if need_upper != self._is_uppercase:
-            if not self._toggle_case():
-                print(f"[PinKeyboard] Failed to toggle CASE for '{letter}'")
-                return False
+        if need_upper != self._is_uppercase and not self._toggle_case():
+            print(f"[PinKeyboard] Failed to toggle CASE for '{letter}'")
+            return False
 
         # Case-insensitive: same physical key regardless of case
         if (self._last_char is not None
@@ -326,7 +324,7 @@ class PinKeyboard:
 
         return False
 
-    def _find_key(self, template: np.ndarray) -> Optional[Tuple[int, int]]:
+    def _find_key(self, template: np.ndarray) -> tuple[int, int] | None:
         """Find a key template in the current frame, return screen coords."""
         start = time.perf_counter()
         while time.perf_counter() - start < _KEY_FIND_TIMEOUT:
@@ -347,7 +345,7 @@ class PinKeyboard:
 
         return None
 
-    def _click_at(self, pos: Tuple[int, int]):
+    def _click_at(self, pos: tuple[int, int]):
         """Click at a screen position."""
         operational_click(pos, button='left')
 
@@ -355,7 +353,7 @@ class PinKeyboard:
     # Verification
     # ------------------------------------------------------------------
 
-    def _get_input_roi(self) -> Optional[np.ndarray]:
+    def _get_input_roi(self) -> np.ndarray | None:
         """Capture the input field ROI for pixel-diff verification."""
         if self._header_pos is None:
             return None
@@ -383,7 +381,7 @@ class PinKeyboard:
 
         return frame[y1:y2, x1:x2].copy()
 
-    def _verify_input_changed(self, before_roi: Optional[np.ndarray]) -> bool:
+    def _verify_input_changed(self, before_roi: np.ndarray | None) -> bool:
         """Check if the input field changed after a key click."""
         if before_roi is None:
             return True

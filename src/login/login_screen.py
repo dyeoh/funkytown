@@ -6,7 +6,7 @@ Controller for the game login screen where username and password are entered.
 
 Handles:
     - Credential entry (username + password fields)
-    - Password change reminder dismissal (popup for old passwords)
+    - Wrong password / weak security dialog dismissal
     - OTP authentication delegation (via LoginOtp controller)
     - Transition detection to channel select screen
 
@@ -14,39 +14,29 @@ The login screen is the first screen visible when the game client starts.
 After successful authentication, the game transitions to the channel
 selection screen (LOGIN_CHANNEL_SELECT state).
 
-Flow: Login → Password Reminder (dismiss) → OTP (if enabled) → Channel Select
+Flow: Login → Wrong Password (check) → OTP (if enabled) → Weak Security (check) → Channel Select
 """
 
 import os
 import time
-from typing import Optional
 
-import cv2
 import numpy as np
 
-from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
-from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press, key_down, key_up
+from src.common import config
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
+from src.common.templates import load_template
+from src.common.timing import adaptive_sleep, timing
+from src.common.ui_interfaces import DetectionResult, ScreenInterface
+from src.common.vkeys import key_down, key_up, operational_click, operational_press
 from src.login.login_otp import login_otp
 
-
-# ---------------------------------------------------------------------------
-# Login-specific asset loader (src/login/assets/)
-# ---------------------------------------------------------------------------
+# Login-specific assets live in src/login/assets/, not the shared assets tree
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
 
 
-def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | None:
     """Load a template from src/login/assets/."""
-    path = os.path.join(_LOGIN_ASSETS_DIR, filename)
-    flag = 0 if grayscale else cv2.IMREAD_COLOR
-    template = cv2.imread(path, flag)
-    if template is None:
-        print(f"[!] Warning: Failed to load login template: {filename}")
-    return template
+    return load_template(filename, grayscale=grayscale, base_dir=_LOGIN_ASSETS_DIR)
 
 
 # ---------------------------------------------------------------------------
@@ -64,22 +54,20 @@ WRONG_PASSWORD_DIALOG = _load_login_template('wrong_password_dialog.png')
 # Weak security first password dialog (appears when password hasn't been changed)
 WEAK_SECURITY_FIRST_PASSWORD = _load_login_template('weak_security_first_password.png')
 
-# Password change reminder popup (templates may not exist yet)
-PASSWORD_CHANGE_REMINDER = load_template('login/password_change_reminder.png', quiet=True)
-LATER_BUTTON = load_template('login/later_button.png', quiet=True)
-
 # ---------------------------------------------------------------------------
 # Field offsets relative to LOGIN_BUTTON center (pixels)
 # ---------------------------------------------------------------------------
 # Derived from login screen layout — the login button is used as the anchor
 # because it has distinctive visual features, unlike the near-blank input fields.
-#   Username field center: ~147px above login button center
-#   Password field center: ~77px above login button center
-# (Measured at the current 1946x1151 capture resolution; the login UI layout
-#  does not scale uniformly from the old template resolution, so these are
-#  measured directly rather than scaled from the templates.)
-_USERNAME_OFFSET_Y = -147
-_PASSWORD_OFFSET_Y = -77
+# Measured directly from a live screenshot at capture.REFERENCE_WIDTH x
+# capture.REFERENCE_HEIGHT (1392x839) — button center (693, 470), username
+# field center (~692, 369), password field center (~692, 419). Scaled by
+# config.capture.window['scale_y'] at use (see _enter_credentials) to
+# match whatever size the window actually is at runtime.
+#   Username field center: ~101px above login button center
+#   Password field center: ~51px above login button center
+_USERNAME_OFFSET_Y = -101
+_PASSWORD_OFFSET_Y = -51
 
 # ---------------------------------------------------------------------------
 # Thresholds & Timing
@@ -91,7 +79,6 @@ _TH_POPUP = 0.80
 _FIELD_CLICK_DELAY = 0.3       # Wait after clicking a field before typing
 _TYPE_CHAR_DELAY = 0.05        # Delay between typed characters
 _POST_LOGIN_DELAY = 2.0        # Wait after clicking login before checking popups
-_POPUP_CHECK_DELAY = 1.5       # Wait between popup detection attempts
 _TRANSITION_TIMEOUT = 15.0     # Max wait for screen transition after login
 _WEAK_SECURITY_DISMISS_DELAY = 1.0  # Wait after dismissing weak security dialog
 
@@ -146,9 +133,10 @@ class LoginScreen(ScreenInterface):
 
         Flow:
             1. Enter credentials → click login
-            2. Dismiss password change reminder (if it appears)
+            2. Check for wrong password dialog (dismiss + abort if found)
             3. Handle OTP prompt (if it appears, via LoginOtp)
-            4. Wait for transition to channel select screen
+            4. Check for weak security first password dialog (dismiss if found)
+            5. Wait for transition to channel select screen
 
         Args:
             username: Account username. From config/env if None.
@@ -196,18 +184,18 @@ class LoginScreen(ScreenInterface):
             from src.login.login_flow import LoginFatalError
             raise LoginFatalError("Wrong password")
 
-        # Step 2b: Check for weak security first password dialog
-        if self.detect_weak_security_first_password():
-            self.dismiss_weak_security_first_password()
-            adaptive_sleep(_WEAK_SECURITY_DISMISS_DELAY)
-
-        # Step 3: Handle password change reminder (non-blocking)
-        self._handle_password_change_reminder()
-
-        # Step 4: Handle OTP (non-blocking if not prompted)
+        # Step 3: Handle OTP (non-blocking if not prompted)
         if not login_otp.handle_otp(otp_secret):
             print(f"[{self.name}] OTP failed")
             return False
+
+        # Step 4: Check for weak security first password dialog — the game
+        # only shows this after full authentication (password + OTP, when
+        # configured) succeeds, so it must be checked after handle_otp(),
+        # not right after submitting the password.
+        if self.detect_weak_security_first_password():
+            self.dismiss_weak_security_first_password()
+            adaptive_sleep(_WEAK_SECURITY_DISMISS_DELAY)
 
         # Step 5: Wait for transition to channel select
         print(f"[{self.name}] Waiting for channel select screen...")
@@ -301,7 +289,7 @@ class LoginScreen(ScreenInterface):
 
     def detect_weak_security_first_password(self) -> bool:
         """Detect if the weak security first password dialog is visible.
-        
+
         This dialog appears when the account's password hasn't been
         changed from the initial password set during account creation.
         """
@@ -313,47 +301,13 @@ class LoginScreen(ScreenInterface):
     def dismiss_weak_security_first_password(self) -> bool:
         """
         Dismiss the weak security first password dialog by pressing ESC.
-        
+
         Returns:
             True if dismissed.
         """
         print(f"[{self.name}] ⚠ Weak security first password dialog detected, dismissing...")
         operational_press('esc', 1, down_time=0.3)
         adaptive_sleep(1.0)
-        return True
-
-    # ------------------------------------------------------------------
-    # Password Change Reminder
-    # ------------------------------------------------------------------
-
-    def detect_password_change_reminder(self) -> bool:
-        """Detect if the password change reminder popup is visible."""
-        if PASSWORD_CHANGE_REMINDER is None:
-            return False
-        result = self.detect_template(PASSWORD_CHANGE_REMINDER, threshold=_TH_POPUP)
-        return result.found
-
-    def dismiss_password_change_reminder(self) -> bool:
-        """
-        Dismiss the password change reminder by clicking 'Later'.
-
-        Returns:
-            True if dismissed or not present.
-        """
-        if LATER_BUTTON is None:
-            # No template — try pressing ESC as fallback
-            operational_press('esc', 1, down_time=0.3)
-            adaptive_sleep(0.5)
-            return True
-
-        if self.click_template(LATER_BUTTON, threshold=_TH_BUTTON):
-            print(f"[{self.name}] Dismissed password change reminder")
-            adaptive_sleep(1.0)
-            return True
-
-        # Fallback: try ESC
-        operational_press('esc', 1, down_time=0.3)
-        adaptive_sleep(0.5)
         return True
 
     # ------------------------------------------------------------------
@@ -382,15 +336,17 @@ class LoginScreen(ScreenInterface):
             return False
 
         window = config.capture.window
+        scale_y = window.get('scale_y', 1.0)
 
         # Click and type username (unless the game has it saved)
         if not skip_username and username:
             username_target = (
                 round(btn_pos[0] + window['left']),
-                round(btn_pos[1] + window['top'] + _USERNAME_OFFSET_Y)
+                round(btn_pos[1] + window['top'] + _USERNAME_OFFSET_Y * scale_y)
             )
             operational_click(username_target, button='left')
             adaptive_sleep(_FIELD_CLICK_DELAY)
+            self._clear_field()
 
             for char in username:
                 self._type_character(char)
@@ -400,20 +356,38 @@ class LoginScreen(ScreenInterface):
         # Click password field (offset from login button center)
         password_target = (
             round(btn_pos[0] + window['left']),
-            round(btn_pos[1] + window['top'] + _PASSWORD_OFFSET_Y)
+            round(btn_pos[1] + window['top'] + _PASSWORD_OFFSET_Y * scale_y)
         )
         operational_click(password_target, button='left')
         adaptive_sleep(_FIELD_CLICK_DELAY)
+        self._clear_field()
 
         for char in password:
             self._type_character(char)
 
         return True
 
+    def _clear_field(self) -> None:
+        """Clear an already-focused, already-clicked text field.
+
+        Credential entry can run more than once against the same login
+        screen (a retry after a transition-detection failure elsewhere in
+        the flow, or a stray duplicate trigger) — clicking a field only
+        places the cursor, it doesn't select existing text, so typing
+        without clearing first would append onto whatever's already
+        there instead of replacing it.
+        """
+        key_down('ctrl')
+        operational_press('a', 1, down_time=0.03)
+        key_up('ctrl')
+        adaptive_sleep(0.05)
+        operational_press('backspace', 1, down_time=0.03)
+        adaptive_sleep(0.05)
+
     def _type_character(self, char: str) -> None:
         """
         Type a single character, handling uppercase with Shift.
-        
+
         Args:
             char: Single character to type.
         """
@@ -443,9 +417,8 @@ class LoginScreen(ScreenInterface):
 
     def _click_login(self) -> bool:
         """Click the login button to submit credentials."""
-        if LOGIN_BUTTON is not None:
-            if self.click_template(LOGIN_BUTTON, threshold=_TH_BUTTON):
-                return True
+        if LOGIN_BUTTON is not None and self.click_template(LOGIN_BUTTON, threshold=_TH_BUTTON):
+            return True
 
         # Fallback: press Enter
         operational_press('enter', 1, down_time=0.3)
@@ -454,12 +427,6 @@ class LoginScreen(ScreenInterface):
     # ------------------------------------------------------------------
     # Internal — Popup & MFA Handling
     # ------------------------------------------------------------------
-
-    def _handle_password_change_reminder(self):
-        """Check for and dismiss password change reminder if present."""
-        adaptive_sleep(_POPUP_CHECK_DELAY)
-        if self.detect_password_change_reminder():
-            self.dismiss_password_change_reminder()
 
     def _wait_for_login_transition(self, timeout: float = _TRANSITION_TIMEOUT) -> bool:
         """

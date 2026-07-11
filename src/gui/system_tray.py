@@ -1,6 +1,7 @@
 """System tray icon and menu using pystray."""
 
 import threading
+
 import pystray
 from PIL import Image
 

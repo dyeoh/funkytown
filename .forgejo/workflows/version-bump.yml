@@ -1,0 +1,105 @@
+# Forgejo Actions workflow for Python-native semantic versioning.
+# Uses Commitizen (already configured in pyproject.toml) to bump the
+# version from conventional-commit history, tag, regenerate the
+# changelog, and create a Forgejo release — mirrors the equivalent
+# GitHub Actions workflow (.github/workflows/ci-python-semver.yml, dead
+# weight now that this repo is Forgejo-only) but uses Forgejo's own
+# action mirror and REST API instead of GitHub-specific tooling.
+
+name: CI & Python Semantic Versioning
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: python:3.11-slim
+    steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+
+      - name: Checkout repository
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Install Commitizen
+        run: |
+          python -m pip install --upgrade pip
+          pip install commitizen
+
+      - name: Configure Git identity
+        run: |
+          git config --global user.email "forgejo-actions@noreply.local"
+          git config --global user.name "forgejo-actions"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Fetch all tags
+        run: |
+          git fetch --tags --force
+          echo "Latest tag: $(git describe --tags --abbrev=0 2>/dev/null || echo 'none')"
+
+      - name: Sync version with latest tag
+        run: |
+          # Guards against a merge overwriting a prior bump commit's version.
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$LATEST_TAG" ]; then
+            CURRENT_VERSION=$(grep -m1 '^version' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
+            echo "Latest tag: $LATEST_TAG, pyproject.toml version: $CURRENT_VERSION"
+            if [ "$LATEST_TAG" != "$CURRENT_VERSION" ]; then
+              echo "Version mismatch detected! Updating pyproject.toml from $CURRENT_VERSION to $LATEST_TAG"
+              sed -i "s/^version = \"$CURRENT_VERSION\"/version = \"$LATEST_TAG\"/" pyproject.toml
+              git add pyproject.toml
+              git commit -m "fix(version): sync pyproject.toml to $LATEST_TAG" --no-verify || true
+            fi
+          fi
+
+      - name: Bump version with Commitizen
+        id: bump
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$LAST_TAG" ]; then
+            echo "Checking commits since $LAST_TAG"
+            git log --oneline "$LAST_TAG"..HEAD
+          else
+            echo "No tags found - this may cause issues"
+            git log --oneline -10
+          fi
+
+          if cz bump --yes; then
+            echo "bump_success=true" >> "$GITHUB_OUTPUT"
+            echo "version=$(cz version -p)" >> "$GITHUB_OUTPUT"
+          else
+            echo "bump_success=false" >> "$GITHUB_OUTPUT"
+            echo "Commitizen bump failed or found nothing to bump"
+          fi
+
+      - name: Generate full changelog
+        if: steps.bump.outputs.bump_success == 'true'
+        run: |
+          VERSION="${{ steps.bump.outputs.version }}"
+          echo "Regenerating full changelog for $VERSION"
+          cz changelog --file-name CHANGELOG.md
+          git add CHANGELOG.md
+          git commit -m "docs(changelog): update for $VERSION" --no-verify
+          # Move the tag to include the changelog commit
+          git tag -f "$VERSION"
+
+      - name: Push changes and tags
+        if: steps.bump.outputs.bump_success == 'true'
+        run: |
+          git pull --rebase origin main || true
+          git push origin main
+          git push origin --tags --force
+
+      - name: Create Forgejo release
+        if: steps.bump.outputs.bump_success == 'true'
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .forgejo/scripts/create_release.py

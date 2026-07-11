@@ -25,12 +25,13 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 import cv2
 
 from src.common import config
 from src.common.local_settings import local_settings
+from src.modules.server_monitor import server_monitor
 
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
 MAX_LOG_LINES = 5000
@@ -126,6 +127,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
             'capture_ready': config.capture.ready if config.capture else False,
             'current_preset': config.current_preset,
             'window': window,
+            'server_online': server_monitor.server_online,
         })
 
     def _get_screenshot(self, query):
@@ -169,10 +171,10 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
     def _get_logs(self, query):
         lines = max(1, min(MAX_LOG_LINES, int(query.get('lines', '100'))))
         try:
-            with open(LOG_FILE_PATH, 'r', encoding='utf-8') as f:
+            with open(LOG_FILE_PATH, encoding='utf-8') as f:
                 all_lines = f.readlines()
             result = all_lines[-lines:]
-            self._send_json({'lines': [l.rstrip('\n') for l in result],
+            self._send_json({'lines': [line.rstrip('\n') for line in result],
                              'total': len(all_lines)})
         except FileNotFoundError:
             self._send_json({'lines': [], 'total': 0})
@@ -198,7 +200,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
         self._send_json(movement_state.movement_analysis())
 
     def _get_version(self, query):
-        from src.common.version import get_version, get_git_revision
+        from src.common.version import get_git_revision, get_version
         self._send_json({
             'version': get_version(),
             'revision': get_git_revision(),

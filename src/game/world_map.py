@@ -14,11 +14,10 @@ import time
 import interception
 
 from src.common import config, utils
-from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
-
+from src.common.templates import load_template, thresholds
+from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
+from src.common.vkeys import operational_click, operational_press
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -35,8 +34,8 @@ _WORLD_MAP_Y_OFFSET = 150
 _BOOKMARK_SLOT_Y_OFFSET = 32
 
 # Thresholds
-_TH_HEADER = 0.90
-_TH_ICON = 0.80
+_TH_HEADER = thresholds.WORLD_MAP_HEADER
+_TH_ICON = thresholds.DEFAULT
 
 # Timeouts
 _MAP_LOAD_TIMEOUT = 7.0
@@ -241,7 +240,8 @@ class WorldMap(WindowInterface):
         for attempt in range(5):
             if not self._is_bookmark_icon_visible():
                 return
-            print(f"[{self.name}] World Map still open (bookmark icon visible), pressing ESC... (attempt {attempt + 1})")
+            print(f"[{self.name}] World Map still open (bookmark icon visible), "
+                  f"pressing ESC... (attempt {attempt + 1})")
             operational_press('escape', 1, down_time=0.5)
             time.sleep(0.5)
         print(f"[{self.name}] Warning: World Map may still be open after 5 ESC attempts")

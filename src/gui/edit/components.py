@@ -6,27 +6,28 @@ with selection handling for the editor panel.
 """
 
 import tkinter as tk
+
 from src.common import config
-from src.routine.components import Point
 from src.gui.interfaces import Frame
 from src.gui.theme import Theme
+from src.routine.components import Point
 
 
 class Components(Frame):
     """
     List of routine components in the Edit tab.
-    
+
     Shows all Components in the current routine. Selecting a Component
     updates the Editor panel and, if it's a Point, shows its Commands.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to Frame
-    
+
     Attributes:
         listbox (tk.Listbox): The component list display
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
 
@@ -43,7 +44,7 @@ class Components(Frame):
         # Listbox with scaled width
         listbox_width = Theme.DIMENSIONS.get('listbox_width', 25)
         self.listbox = tk.Listbox(
-            self, 
+            self,
             width=listbox_width,
             listvariable=config.gui.routine_var,
             exportselection=False,
@@ -51,19 +52,19 @@ class Components(Frame):
             yscrollcommand=self.scroll.set
         )
         Theme.apply_to_listbox(self.listbox)
-        
+
         # Disable arrow key navigation
         self.listbox.bind('<Up>', lambda e: 'break')
         self.listbox.bind('<Down>', lambda e: 'break')
         self.listbox.bind('<Left>', lambda e: 'break')
         self.listbox.bind('<Right>', lambda e: 'break')
         self.bind_select()
-        
+
         self.listbox.pack(
-            side=tk.LEFT, 
-            expand=True, 
-            fill='both', 
-            padx=(Theme.PADDING['small'], 0), 
+            side=tk.LEFT,
+            expand=True,
+            fill='both',
+            padx=(Theme.PADDING['small'], 0),
             pady=(0, Theme.PADDING['small'])
         )
 

@@ -8,6 +8,7 @@ Provides control buttons for manipulating routine components:
 """
 
 import tkinter as tk
+
 from src.common import config
 from src.gui.interfaces import Frame
 from src.gui.theme import Theme
@@ -16,21 +17,21 @@ from src.gui.theme import Theme
 class Controls(Frame):
     """
     Control buttons for routine editing.
-    
+
     Provides buttons to move, delete, and create routine components
     and commands. Actions apply to the currently selected item.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to Frame
-    
+
     Attributes:
         up_arrow (tk.Button): Move selected item up
-        down_arrow (tk.Button): Move selected item down  
+        down_arrow (tk.Button): Move selected item down
         delete (tk.Button): Delete selected item
         new (tk.Button): Create new component
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
 
@@ -57,10 +58,10 @@ class Controls(Frame):
     def move(self, direction):
         """
         Returns a Button callback that moves the selected item.
-        
+
         Args:
             direction: 'up' or 'down'
-            
+
         Returns:
             Callback function for the button
         """

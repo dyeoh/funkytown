@@ -1,7 +1,7 @@
 """SMS notification via Twilio. Settings read from local_settings."""
 
-from twilio.rest import Client
 from twilio.base.exceptions import TwilioRestException
+from twilio.rest import Client
 
 from src.common.local_settings import local_settings
 
@@ -23,7 +23,7 @@ def notify_number(message):
         try:
             sms_message = client.messages.create(
                 from_=fromNumber,
-                body="{}: {}".format(charName, message),
+                body=f"{charName}: {message}",
                 to=toNumber
             )
             print(f"SMS sent successfully. SID: {sms_message.sid}")

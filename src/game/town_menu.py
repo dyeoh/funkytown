@@ -15,12 +15,11 @@ The town menu is only available while idle in a town map.
 import time
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
-from src.common.templates import load_template
-from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
-
+from src.common.templates import load_template, thresholds
+from src.common.timing import adaptive_sleep
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_click
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -32,8 +31,8 @@ EXPAND_ARROW = load_template('ui/town/expand_arrow.png')
 STORAGE_ICON = load_template('ui/storage/icon.png')
 
 # Thresholds
-_TH_EXPAND = 0.80
-_TH_ITEM = 0.80
+_TH_EXPAND = thresholds.DEFAULT
+_TH_ITEM = thresholds.DEFAULT
 
 # Timing
 _EXPAND_WAIT = 1.0

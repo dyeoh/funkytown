@@ -1,17 +1,19 @@
 """A collection of variables shared across multiple modules."""
 
-from typing import Optional, Tuple, List, Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from src.routine.routine import Routine
-    from src.routine.layout import Layout
-    from src.modules.bot import Bot
     from src.game.ardent import Ardent
+    from src.modules.bot import Bot
     from src.modules.capture import Capture
-    from src.modules.listener import Listener
+    from src.modules.consumables import ConsumableManager
     from src.modules.gui import GUI
+    from src.modules.listener import Listener
+    from src.modules.notifier import Notifier
+    from src.routine.layout import Layout
+    from src.routine.routine import Routine
 
-from src.common.bot_state import BotState, BotStateManager
+from src.common.bot_state import BotStateManager
 
 #########################
 #       Constants       #
@@ -23,7 +25,7 @@ RESOURCES_DIR: str = 'resources'
 #       Global Variables        #
 #################################
 # The player's position relative to the minimap
-player_pos: Tuple[float, float] = (0, 0)
+player_pos: tuple[float, float] = (0, 0)
 
 # Describes whether the main bot loop is currently running or not
 enabled: bool = False
@@ -38,15 +40,16 @@ debug_adjust: bool = False
 
 
 # Represents the current shortest path that the bot is taking
-path: List[Tuple[float, float]] = []
+path: list[tuple[float, float]] = []
 
 # Current Preset (persisted to .settings/preset)
-current_preset: Optional[int] = None
+current_preset: int | None = None
 
 
-def save_preset(preset_num: Optional[int]) -> None:
+def save_preset(preset_num: int | None) -> None:
     """Save current preset to disk so it survives restarts."""
-    import os, pickle
+    import os
+    import pickle
     global current_preset
     current_preset = preset_num
     settings_dir = '.settings'
@@ -56,9 +59,10 @@ def save_preset(preset_num: Optional[int]) -> None:
         pickle.dump({'current_preset': preset_num}, f)
 
 
-def load_saved_preset() -> Optional[int]:
+def load_saved_preset() -> int | None:
     """Load last active preset from disk. Returns None if not saved."""
-    import os, pickle
+    import os
+    import pickle
     path = os.path.join('.settings', 'preset')
     if not os.path.isfile(path):
         return None
@@ -93,6 +97,13 @@ listener: Optional['Listener'] = None
 
 # Shares the gui to all modules
 gui: Optional['GUI'] = None
+
+# Shares the notifier (set in src/modules/notifier.py Notifier.__init__)
+notifier: Optional['Notifier'] = None
+
+# Shares the consumable manager (set in src/modules/bot.py and
+# src/modules/consumables.py)
+consumables: Optional['ConsumableManager'] = None
 
 # Login credentials (set by Security settings, read by LoginScreen)
 login_username: str = ''

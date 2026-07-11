@@ -19,12 +19,11 @@ Valid states: IDLE, ENABLED, ARDENT (any in-game state)
 import time
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
-from src.common.templates import load_template, thresholds
-from src.common.vkeys import operational_click, operational_press, release_all_keys, press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
-
+from src.common.templates import load_template, thresholds
+from src.common.timing import adaptive_sleep, timing
+from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
+from src.common.vkeys import operational_click, operational_press, press, release_all_keys
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -58,8 +57,8 @@ MENU_CHANGE_CHARACTER = load_template('ui/menu/change_character.png')
 # ---------------------------------------------------------------------------
 # Thresholds & Delays
 # ---------------------------------------------------------------------------
-_TH_HEADER = 0.80       # Column headers
-_TH_BUTTON = 0.85       # Menu item buttons
+_TH_HEADER = thresholds.DEFAULT           # Column headers
+_TH_BUTTON = thresholds.GAME_MENU_BUTTON  # Menu item buttons
 _TH_ICON = thresholds.MENU_ICON
 
 _MENU_SETTLE = 0.8      # Time for menu to render after ESC
@@ -151,7 +150,7 @@ class GameMenu(WindowInterface):
         if self.is_open(use_cache=False):
             return True
 
-        for attempt in range(max_attempts):
+        for _attempt in range(max_attempts):
             operational_press('esc', 1, down_time=0.5)
             time.sleep(_MENU_SETTLE)
             if self.is_open(use_cache=False):
@@ -186,7 +185,7 @@ class GameMenu(WindowInterface):
             print(f"[{self.name}] Cannot open menu in current state")
             return False
 
-        for attempt in range(max_attempts):
+        for _attempt in range(max_attempts):
             # Check if target is already visible (menu may already be open)
             CursorSafety.move_cursor_safe()
             frame = config.capture.frame
@@ -230,7 +229,7 @@ class GameMenu(WindowInterface):
         if not self._check_state():
             return None
 
-        for attempt in range(max_attempts):
+        for _attempt in range(max_attempts):
             CursorSafety.move_cursor_safe()
             frame = config.capture.frame
             if frame is not None:

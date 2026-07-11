@@ -22,50 +22,43 @@ Strategy:
     - Wait for PIN dialog to appear (handled by GamePin)
 """
 
+# Login-specific assets live in src/login/assets/, not the shared assets tree
+import os
 import time
-from typing import Optional
 
 import numpy as np
 
 from src.common import config
-from src.common.timing import timing, adaptive_sleep
-from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
-
-
-# ---------------------------------------------------------------------------
-# Asset loader (src/login/assets/)
-# ---------------------------------------------------------------------------
-import os
+from src.common.templates import load_template
+from src.common.timing import adaptive_sleep, timing
+from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
+from src.common.vkeys import operational_click, operational_press
 
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
 
 
-def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | None:
     """Load a template from src/login/assets/."""
-    import cv2
-    path = os.path.join(_LOGIN_ASSETS_DIR, filename)
-    flag = 0 if grayscale else cv2.IMREAD_COLOR
-    template = cv2.imread(path, flag)
-    if template is None:
-        print(f"[!] Warning: Failed to load login template: {filename}")
-    return template
+    return load_template(filename, grayscale=grayscale, base_dir=_LOGIN_ASSETS_DIR)
 
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 START_GAME_BUTTON = _load_login_template('channel_select_start_game.png')
+
+# "Your current secondary password has weak security..." dialog — shown
+# after selecting a character (PIN entry or direct load) when the account's
+# 2nd password/PIN hasn't been changed from its default. Has Yes/No
+# buttons, but ESC dismisses it the same as clicking No.
 WEAK_SECURITY_DIALOG = _load_login_template('weak_security_dialog.png')
-WEAK_SECURITY_FIRST_PASSWORD = _load_login_template('weak_security_first_password.png')
 
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
 _TH_START_GAME = 0.80
 _TH_WEAK_SECURITY = 0.80
-_TH_WEAK_SECURITY_FIRST_PASSWORD = 0.80
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -222,6 +215,33 @@ class CharacterSelect(ScreenInterface):
         print(f"[{self.name}] No PIN dialog or game load detected "
               f"within {timeout:.0f}s")
         return 'timeout'
+
+    # ------------------------------------------------------------------
+    # Weak Security (Secondary Password) Dialog
+    # ------------------------------------------------------------------
+
+    def detect_weak_security_dialog(self) -> bool:
+        """Detect the "secondary password has weak security" dialog.
+
+        Shown after selecting a character (post-PIN or direct load) when
+        the account's 2nd password hasn't been changed from its default.
+        """
+        if WEAK_SECURITY_DIALOG is None:
+            return False
+        result = self.detect_template(WEAK_SECURITY_DIALOG, threshold=_TH_WEAK_SECURITY)
+        return result.found
+
+    def dismiss_weak_security_dialog(self) -> bool:
+        """Dismiss the weak-security dialog via ESC (equivalent to clicking No).
+
+        Returns:
+            True if dismissed.
+        """
+        print(f"[{self.name}] ⚠ Secondary password weak security dialog "
+              "detected, dismissing...")
+        operational_press('esc', 1, down_time=0.3)
+        adaptive_sleep(1.0)
+        return True
 
 
 # Singleton instance

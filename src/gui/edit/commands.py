@@ -6,27 +6,28 @@ Commands are actions that execute when the bot reaches a Point.
 """
 
 import tkinter as tk
+
 from src.common import config
-from src.routine.components import Point
 from src.gui.interfaces import Frame
 from src.gui.theme import Theme
+from src.routine.components import Point
 
 
 class Commands(Frame):
     """
     List of Commands for the selected Point.
-    
+
     Shows all Commands attached to the currently selected Point.
     Selecting a Command updates the Editor panel.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to Frame
-    
+
     Attributes:
         listbox (tk.Listbox): The command list display
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, **kwargs)
 
@@ -43,7 +44,7 @@ class Commands(Frame):
         # Listbox with scaled width
         listbox_width = Theme.DIMENSIONS.get('listbox_width', 25)
         self.listbox = tk.Listbox(
-            self, 
+            self,
             width=listbox_width,
             listvariable=parent.parent.commands_var,
             exportselection=False,
@@ -51,19 +52,19 @@ class Commands(Frame):
             yscrollcommand=self.scroll.set
         )
         Theme.apply_to_listbox(self.listbox)
-        
+
         # Disable arrow key navigation
         self.listbox.bind('<Up>', lambda e: 'break')
         self.listbox.bind('<Down>', lambda e: 'break')
         self.listbox.bind('<Left>', lambda e: 'break')
         self.listbox.bind('<Right>', lambda e: 'break')
         self.bind_select()
-        
+
         self.listbox.pack(
-            side=tk.LEFT, 
-            expand=True, 
-            fill='both', 
-            padx=(Theme.PADDING['small'], 0), 
+            side=tk.LEFT,
+            expand=True,
+            fill='both',
+            padx=(Theme.PADDING['small'], 0),
             pady=(0, Theme.PADDING['small'])
         )
 

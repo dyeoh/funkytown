@@ -10,9 +10,10 @@ Settings are persisted to a configuration file.
 """
 
 import tkinter as tk
-from src.gui.interfaces import LabelFrame, Frame
-from src.common.interfaces import Configurable
+
 from src.common import config
+from src.common.interfaces import Configurable
+from src.gui.interfaces import Frame, LabelFrame
 from src.gui.theme import Theme
 
 
@@ -277,6 +278,25 @@ class Security(LabelFrame):
         config.pin = pin
         config.otp_secret = otp_secret
         print("[Security] Settings saved.")
+
+
+def preload_security_config():
+    """Load persisted security settings into config synchronously.
+
+    server_monitor starts polling (and can drive the state machine to
+    BotState.LOGIN) before GUI()/Security.__init__ ever runs, since GUI
+    construction happens after server_monitor.start() in main.py. Without
+    this, config.enable_auto_login (and friends) would still be at their
+    hardcoded module defaults the first time a LOGIN state fires, so
+    auto-login could silently miss the client's very first login screen.
+    """
+    settings = SecuritySettings('security')
+    config.login_username = settings.get('login_username')
+    config.login_password = settings.get('login_password')
+    config.login_username_saved = bool(settings.get('login_username_saved'))
+    config.enable_auto_login = bool(settings.get('enable_auto_login'))
+    config.pin = settings.get('pin')
+    config.otp_secret = settings.get('otp_secret')
 
 
 class SecuritySettings(Configurable):

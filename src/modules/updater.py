@@ -142,8 +142,8 @@ class Updater:
                   'restart manually to apply the update')
             return
         state = config.state_manager.state
-        if state not in (BotState.IDLE, BotState.LOGIN):
-            print(f'[Updater] Restart pending — waiting for IDLE/LOGIN '
+        if state not in (BotState.IDLE, BotState.CLIENT_CLOSED):
+            print(f'[Updater] Restart pending — waiting for IDLE/CLIENT_CLOSED '
                   f'(currently {state.value})')
             return
 

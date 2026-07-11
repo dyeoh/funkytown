@@ -10,31 +10,32 @@ This tab allows users to create and modify routines by:
 The layout is designed for efficient routine editing workflow.
 """
 
-from src.common import config
 import inspect
 import tkinter as tk
-from src.routine.components import Point, Command
+
+from src.common import config
 from src.gui.edit.minimap import Minimap
 from src.gui.edit.record import Record
 from src.gui.edit.routine import Routine
 from src.gui.edit.status import Status
-from src.gui.interfaces import Tab, Frame, LabelFrame
+from src.gui.interfaces import Frame, LabelFrame, Tab
 from src.gui.theme import Theme
+from src.routine.components import Command, Point
 
 
 class Edit(Tab):
     """
     The routine editing tab.
-    
+
     Layout:
         - Left: Routine components and commands lists with controls
         - Center: Component/Command editor panel
         - Right: Minimap, Status, and Recorded positions
-    
+
     Args:
         parent: Parent ttk.Notebook widget
         **kwargs: Additional arguments passed to Tab
-    
+
     Attributes:
         minimap (Minimap): Minimap display for Point visualization
         status (Status): Current command book status
@@ -42,7 +43,7 @@ class Edit(Tab):
         routine (Routine): Component and command lists
         editor (Editor): Property editor for selected items
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Edit', **kwargs)
 
@@ -55,49 +56,49 @@ class Edit(Tab):
 
         # Recorded positions panel - shows recent player positions
         self.record = Record(self)
-        self.record.grid(row=2, column=3, sticky=tk.NSEW, 
+        self.record.grid(row=2, column=3, sticky=tk.NSEW,
                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
         # Minimap panel - shows Point locations visually
         self.minimap = Minimap(self)
-        self.minimap.grid(row=0, column=3, sticky=tk.NSEW, 
+        self.minimap.grid(row=0, column=3, sticky=tk.NSEW,
                          padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
         # Status panel - shows current command book
         self.status = Status(self)
-        self.status.grid(row=1, column=3, sticky=tk.NSEW, 
+        self.status.grid(row=1, column=3, sticky=tk.NSEW,
                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
         # Routine panel - component and command lists
         self.routine = Routine(self)
-        self.routine.grid(row=0, column=1, rowspan=3, sticky=tk.NSEW, 
+        self.routine.grid(row=0, column=1, rowspan=3, sticky=tk.NSEW,
                          padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
         # Editor panel - edit properties of selected items
         self.editor = Editor(self)
-        self.editor.grid(row=0, column=2, rowspan=3, sticky=tk.NSEW, 
+        self.editor.grid(row=0, column=2, rowspan=3, sticky=tk.NSEW,
                         padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
 
 class Editor(LabelFrame):
     """
     Property editor panel for routine components.
-    
+
     Displays and allows editing of the currently selected Component's
     or Command's properties. Also provides UI for creating new items.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         vars (dict): StringVar instances for each editable property
         contents (Frame): Container for the editor UI elements
     """
-    
+
     # Minimum width for the editor panel (scaled)
     BASE_MIN_WIDTH = 350
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Editor', **kwargs)
 
@@ -148,7 +149,7 @@ class Editor(LabelFrame):
     def create_entry(self, key, value):
         """
         Create an input row for a single Component attribute.
-        
+
         Args:
             key: The attribute name
             value: The current attribute value
@@ -207,7 +208,7 @@ class Editor(LabelFrame):
 
         title = tk.Entry(self.contents, justify=tk.CENTER)
         title.pack(expand=True, fill='x', pady=(5, 2))
-        title.insert(0, f"Creating new ...")
+        title.insert(0, "Creating new ...")
         title.config(state=tk.DISABLED)
 
         options = config.routine.get_all_components()
@@ -303,10 +304,7 @@ class Editor(LabelFrame):
         title.config(state=tk.DISABLED)
 
         sig = inspect.getfullargspec(component.__init__)
-        if sig.defaults is None:
-            diff = len(sig.args)
-        else:
-            diff = len(sig.args) - len(sig.defaults)
+        diff = len(sig.args) if sig.defaults is None else len(sig.args) - len(sig.defaults)
 
         # Populate args
         if kwargs is None:
@@ -362,9 +360,10 @@ class Editor(LabelFrame):
                             self.parent.routine.commands.update_display()
                             self.cancel()
                         else:
-                            print(f"\n[!] Error while adding Command: currently selected Component is not a Point.")
+                            print("\n[!] Error while adding Command: currently selected "
+                                  "Component is not a Point.")
                     else:
-                        print(f"\n[!] Error while adding Command: no Point is currently selected.")
+                        print("\n[!] Error while adding Command: no Point is currently selected.")
                 else:
                     config.routine.append_component(obj)
                     self.cancel()

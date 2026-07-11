@@ -1,128 +1,132 @@
 """A module for tracking useful in-game information."""
 
-import time
-import cv2
-import threading
-import ctypes
-import json
-import os
 import atexit
-import numpy as np
-from os.path import basename, splitext
-from src.common import config, utils
+import ctypes
+import os
+import threading
+import time
+from ctypes import wintypes
 
-# Capture backend priority: bettercam (DXGI DD) → windows-capture (WGC) → mss (GDI)
-# bettercam is fastest on bare metal but fails on Hyper-V GPU-PV VMs.
-# windows-capture uses the WGC API (DWM compositor), which works on VMs.
+import cv2
+import numpy as np
+
+from src.common import config, utils
+from src.modules.map_cache import MapCache
+
+# Capture backend priority: windows-capture (WGC) → bettercam (DXGI DD) → mss (GDI)
+# WGC uses the DWM compositor API, which has proven the most reliable across
+# both bare metal and Hyper-V GPU-PV VMs (bettercam's DXGI Desktop Duplication
+# has repeatedly failed on GPU-PV — see the retry/recovery patches below,
+# which stay in place for when bettercam is explicitly selected as a fallback
+# or forced via FUNKYTOWN_CAPTURE_BACKEND).
 # mss is the universal GDI BitBlt fallback (~75 FPS max).
 _CAPTURE_BACKEND = None
 try:
-    import bettercam
-    import comtypes
-    _CAPTURE_BACKEND = 'bettercam'
-    print('[Capture] Using bettercam (DXGI Desktop Duplication)')
-
-    # Patch BetterCam.__del__ to suppress AttributeError.
-    # If BetterCam.__init__ throws before 'is_capturing' is assigned
-    # (e.g. StageSurface/Duplicator creation fails on VMs), or if
-    # interpreter shutdown clears instance attrs before __del__ fires,
-    # the unpatched __del__ raises AttributeError on 'is_capturing'.
-    _BetterCam = bettercam.bettercam.BetterCam
-    _original_del = _BetterCam.__del__
-    def _safe_del(self):
-        try:
-            _original_del(self)
-        except (AttributeError, Exception):
-            pass
-    _BetterCam.__del__ = _safe_del
-    del _BetterCam, _original_del
-
-    # E_INVALIDARG constant — returned by DuplicateOutput and AcquireNextFrame
-    # on Hyper-V GPU-PV VMs when the DXGI duplicator state is stale.
-    _E_INVALIDARG = -2147024809  # 0x80070057
-    _MAX_DXGI_RETRIES = 5
-
-    # Patch Duplicator.__post_init__ to retry DuplicateOutput on VMs.
-    # DuplicateOutput can throw E_INVALIDARG during construction when the
-    # DXGI output duplicator state is stale (GPU-PV driver transition,
-    # display mode change after VM resume). Retrying with a delay lets
-    # the DXGI subsystem settle.
-    _Duplicator = bettercam.core.duplicator.Duplicator
-    def _patched_post_init(self, output, device,
-                           _retries=_MAX_DXGI_RETRIES,
-                           _e_inv=_E_INVALIDARG):
-        import time as _time
-        self.duplicator = __import__('ctypes').POINTER(
-            bettercam._libs.dxgi.IDXGIOutputDuplication
-        )()
-        for attempt in range(_retries):
-            try:
-                output.output.DuplicateOutput(
-                    device.device, __import__('ctypes').byref(self.duplicator)
-                )
-                return
-            except comtypes.COMError as ce:
-                if ce.args[0] != _e_inv or attempt == _retries - 1:
-                    raise
-                _time.sleep(0.3)
-                output.update_desc()
-    _Duplicator.__post_init__ = _patched_post_init
-    del _Duplicator
-
-    # Patch Duplicator.update_frame to handle E_INVALIDARG during grabs.
-    # AcquireNextFrame can also return E_INVALIDARG when the duplicator
-    # goes stale mid-session. Treating it like ACCESS_LOST triggers
-    # bettercam's _on_output_change recovery (rebuild duplicator + stage surface).
-    _Duplicator2 = bettercam.core.duplicator.Duplicator
-    _orig_update = _Duplicator2.update_frame
-    def _patched_update_frame(self, _orig=_orig_update, _e_inv=_E_INVALIDARG):
-        try:
-            return _orig(self)
-        except comtypes.COMError as ce:
-            if ce.args[0] == _e_inv:
-                return False  # Trigger _on_output_change recovery
-            raise
-    _Duplicator2.update_frame = _patched_update_frame
-    del _Duplicator2, _orig_update
-
-    # Patch _on_output_change to add a max retry limit.
-    # The upstream code loops forever if DuplicateOutput keeps failing.
-    # Cap retries so we fail fast and fall through to WGC/mss.
-    def _patched_on_output_change(self, _retries=_MAX_DXGI_RETRIES):
-        import time as _time
-        _time.sleep(0.1)
-        self._duplicator.release()
-        self._stagesurf.release()
-        self._output.update_desc()
-        self.width, self.height = self._output.resolution
-        if self.region is None or not self._region_set_by_user:
-            self.region = (0, 0, self.width, self.height)
-        self._validate_region(self.region)
-        if self.is_capturing:
-            self._rebuild_frame_buffer(self.region)
-        self.rotation_angle = self._output.rotation_angle
-        from bettercam.core.duplicator import Duplicator as _Dup
-        last_err = None
-        for _ in range(_retries):
-            try:
-                self._stagesurf.rebuild(output=self._output, device=self._device)
-                self._duplicator = _Dup(output=self._output, device=self._device)
-                return
-            except comtypes.COMError as ce:
-                last_err = ce
-                _time.sleep(0.3)
-        raise last_err
-    bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
-    del _E_INVALIDARG, _MAX_DXGI_RETRIES
-except Exception:
-    # COMError, ValueError, OSError, ImportError — any bettercam init failure
-    # falls through to the next capture backend.
+    from windows_capture import Frame, InternalCaptureControl, WindowsCapture
+    _CAPTURE_BACKEND = 'wgc'
+    print('[Capture] Using windows-capture (WGC Desktop Compositor)')
+except (ImportError, OSError):
     try:
-        from windows_capture import WindowsCapture, Frame, InternalCaptureControl
-        _CAPTURE_BACKEND = 'wgc'
-        print('[Capture] Using windows-capture (WGC Desktop Compositor)')
-    except (ImportError, OSError):
-        import mss
+        import bettercam
+        import comtypes
+        _CAPTURE_BACKEND = 'bettercam'
+        print('[Capture] Using bettercam (DXGI Desktop Duplication)')
+
+        # Patch BetterCam.__del__ to suppress AttributeError.
+        # If BetterCam.__init__ throws before 'is_capturing' is assigned
+        # (e.g. StageSurface/Duplicator creation fails on VMs), or if
+        # interpreter shutdown clears instance attrs before __del__ fires,
+        # the unpatched __del__ raises AttributeError on 'is_capturing'.
+        _BetterCam = bettercam.bettercam.BetterCam
+        _original_del = _BetterCam.__del__
+        def _safe_del(self):
+            try:
+                _original_del(self)
+            except AttributeError:
+                pass
+        _BetterCam.__del__ = _safe_del
+        del _BetterCam
+
+        # E_INVALIDARG constant — returned by DuplicateOutput and AcquireNextFrame
+        # on Hyper-V GPU-PV VMs when the DXGI duplicator state is stale.
+        _E_INVALIDARG = -2147024809  # 0x80070057
+        _MAX_DXGI_RETRIES = 5
+
+        # Patch Duplicator.__post_init__ to retry DuplicateOutput on VMs.
+        # DuplicateOutput can throw E_INVALIDARG during construction when the
+        # DXGI output duplicator state is stale (GPU-PV driver transition,
+        # display mode change after VM resume). Retrying with a delay lets
+        # the DXGI subsystem settle.
+        _Duplicator = bettercam.core.duplicator.Duplicator
+        def _patched_post_init(self, output, device,
+                               _retries=_MAX_DXGI_RETRIES,
+                               _e_inv=_E_INVALIDARG):
+            import time as _time
+            self.duplicator = __import__('ctypes').POINTER(
+                bettercam._libs.dxgi.IDXGIOutputDuplication
+            )()
+            for attempt in range(_retries):
+                try:
+                    output.output.DuplicateOutput(
+                        device.device, __import__('ctypes').byref(self.duplicator)
+                    )
+                    return
+                except comtypes.COMError as ce:
+                    if ce.args[0] != _e_inv or attempt == _retries - 1:
+                        raise
+                    _time.sleep(0.3)
+                    output.update_desc()
+        _Duplicator.__post_init__ = _patched_post_init
+        del _Duplicator
+
+        # Patch Duplicator.update_frame to handle E_INVALIDARG during grabs.
+        # AcquireNextFrame can also return E_INVALIDARG when the duplicator
+        # goes stale mid-session. Treating it like ACCESS_LOST triggers
+        # bettercam's _on_output_change recovery (rebuild duplicator + stage surface).
+        _Duplicator2 = bettercam.core.duplicator.Duplicator
+        _orig_update = _Duplicator2.update_frame
+        def _patched_update_frame(self, _orig=_orig_update, _e_inv=_E_INVALIDARG):
+            try:
+                return _orig(self)
+            except comtypes.COMError as ce:
+                if ce.args[0] == _e_inv:
+                    return False  # Trigger _on_output_change recovery
+                raise
+        _Duplicator2.update_frame = _patched_update_frame
+        del _Duplicator2, _orig_update
+
+        # Patch _on_output_change to add a max retry limit.
+        # The upstream code loops forever if DuplicateOutput keeps failing.
+        # Cap retries so we fail fast and fall through to mss.
+        def _patched_on_output_change(self, _retries=_MAX_DXGI_RETRIES):
+            import time as _time
+            _time.sleep(0.1)
+            self._duplicator.release()
+            self._stagesurf.release()
+            self._output.update_desc()
+            self.width, self.height = self._output.resolution
+            if self.region is None or not self._region_set_by_user:
+                self.region = (0, 0, self.width, self.height)
+            self._validate_region(self.region)
+            if self.is_capturing:
+                self._rebuild_frame_buffer(self.region)
+            self.rotation_angle = self._output.rotation_angle
+            from bettercam.core.duplicator import Duplicator as _Dup
+            last_err = None
+            for _ in range(_retries):
+                try:
+                    self._stagesurf.rebuild(output=self._output, device=self._device)
+                    self._duplicator = _Dup(output=self._output, device=self._device)
+                    return
+                except comtypes.COMError as ce:
+                    last_err = ce
+                    _time.sleep(0.3)
+            raise last_err
+        bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
+        del _E_INVALIDARG, _MAX_DXGI_RETRIES
+    except Exception:
+        # COMError, ValueError, OSError, ImportError — any bettercam init
+        # failure falls through to mss.
         _CAPTURE_BACKEND = 'mss'
         print('[Capture] Using mss (GDI BitBlt fallback)')
 
@@ -130,12 +134,11 @@ except Exception:
 # all-black frame for DirectX game surfaces (a GDI window like the launcher
 # captures fine; the game does not). mss (GDI BitBlt of the composited desktop)
 # reads it correctly. Set FUNKYTOWN_CAPTURE_BACKEND=mss on such VMs to force it.
-import os as _os_cap
-_forced_backend = _os_cap.environ.get('FUNKYTOWN_CAPTURE_BACKEND', '').strip().lower()
+_forced_backend = os.environ.get('FUNKYTOWN_CAPTURE_BACKEND', '').strip().lower()
 if _forced_backend in ('mss', 'wgc', 'bettercam'):
     _CAPTURE_BACKEND = _forced_backend
     print(f'[Capture] Backend OVERRIDDEN to {_forced_backend} via FUNKYTOWN_CAPTURE_BACKEND')
-from ctypes import wintypes
+
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
 
@@ -228,6 +231,18 @@ MMT_WIDTH = max(MM_TL_TEMPLATE.shape[1], MM_BR_TEMPLATE.shape[1])
 PLAYER_TEMPLATE = cv2.imread('assets/detection/minimap/player.png', 0)
 PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
 
+# Resolution the login/UI template set (login_button.png, fixed-pixel field
+# offsets in login_screen.py, etc.) is captured/measured against — and, per
+# live GetClientRect measurement, the game's actual constant render size.
+# scale_x/scale_y (computed against this reference in
+# _refresh_window_geometry) should be ~1.0 on any machine now that geometry
+# is measured from the client area rather than the outer window rect; they
+# stay in place as a safety net for genuine differences (e.g. an actual
+# different render resolution on another machine) rather than the window
+# chrome measurement bug that caused the apparent "drift" this session.
+REFERENCE_WIDTH = 1366
+REFERENCE_HEIGHT = 768
+
 
 class Capture:
     """
@@ -235,7 +250,7 @@ class Capture:
     the config module with information regarding these events. It also annotates and
     displays the minimap in a pop-up window.
     """
-    
+
     # Target FPS for capture (reduces CPU when bot is idle)
     TARGET_FPS_ACTIVE = 60   # When bot is running
     TARGET_FPS_IDLE = 15     # When bot is paused
@@ -256,10 +271,12 @@ class Capture:
         self.window = {
             'left': 0,
             'top': 0,
-            'width': 1366,
-            'height': 768
+            'width': REFERENCE_WIDTH,
+            'height': REFERENCE_HEIGHT,
+            'scale_x': 1.0,
+            'scale_y': 1.0,
         }
-        
+
         # Performance tracking
         self._last_frame_time = 0
         self._frame_count = 0
@@ -270,6 +287,7 @@ class Capture:
         self.mm_tl = None
         self.mm_br = None
         self.force_recalibrate = False
+        self._map_cache = MapCache()
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -304,88 +322,20 @@ class Capture:
 
     @staticmethod
     def get_map_name(routine_path=None):
-        """Get map name from routine path by stripping 'loot' and 'vac' suffixes.
-        
-        Examples:
-            'royallib2loot.csv' -> 'royallib2'
-            'royallib2vac.csv'  -> 'royallib2'
-            'wavesofthevoid1.csv' -> 'wavesofthevoid1'
-        """
-        if routine_path is None:
-            if config.routine and config.routine.path:
-                routine_path = config.routine.path
-            else:
-                return None
-        name = splitext(basename(routine_path))[0]
-        while name.endswith('loot') or name.endswith('vac'):
-            if name.endswith('loot'):
-                name = name[:-4]
-            elif name.endswith('vac'):
-                name = name[:-3]
-        return name if name else None
+        """Get map name from routine path (see MapCache.get_map_name)."""
+        return MapCache.get_map_name(routine_path)
 
     def load_map_cache(self):
         """Load cached minimap borders for the current map.
-        
+
         Returns:
             Tuple of (mm_tl, mm_br) if cache exists and is valid, None otherwise.
         """
-        map_name = self.get_map_name()
-        if not map_name:
-            return None
-        
-        cache_path = os.path.join('resources', 'maps', f'{map_name}.json')
-        if not os.path.exists(cache_path):
-            return None
-        
-        try:
-            with open(cache_path, 'r') as f:
-                data = json.load(f)
-            
-            mm_tl = tuple(data['mm_tl'])
-            mm_br = tuple(data['mm_br'])
-            
-            # Invalidate if window dimensions changed
-            cached_w = data.get('window_width')
-            cached_h = data.get('window_height')
-            if cached_w and cached_h:
-                if cached_w != self.window['width'] or cached_h != self.window['height']:
-                    print(f"[Capture] Map cache window size mismatch, recalibrating")
-                    return None
-            
-            if mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]:
-                return None
-            
-            print(f"[Capture] Loaded cached minimap borders for '{map_name}'")
-            return mm_tl, mm_br
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-            return None
+        return self._map_cache.load(self.window)
 
     def save_map_cache(self, mm_tl, mm_br, minimap_img=None):
         """Save minimap borders and screenshot to cache for the current map."""
-        map_name = self.get_map_name()
-        if not map_name:
-            return
-        
-        maps_dir = os.path.join('resources', 'maps')
-        os.makedirs(maps_dir, exist_ok=True)
-        
-        cache_path = os.path.join(maps_dir, f'{map_name}.json')
-        data = {
-            'mm_tl': list(mm_tl),
-            'mm_br': list(mm_br),
-            'window_width': self.window['width'],
-            'window_height': self.window['height']
-        }
-        
-        with open(cache_path, 'w') as f:
-            json.dump(data, f, indent=2)
-        
-        if minimap_img is not None:
-            screenshot_path = os.path.join(maps_dir, f'{map_name}_minimap.png')
-            cv2.imwrite(screenshot_path, minimap_img)
-        
-        print(f"[Capture] Saved minimap borders for '{map_name}'")
+        self._map_cache.save(mm_tl, mm_br, self.window, minimap_img)
 
     def _fallback_to_mss(self):
         """Fall back to mss (GDI BitBlt) capture backend."""
@@ -532,6 +482,55 @@ class Capture:
         else:
             self._fallback_to_mss()
 
+    def _refresh_window_geometry(self, handle) -> bool | None:
+        """Re-measure the live window's client area and update self.window.
+
+        Uses GetClientRect (the actual render area) + ClientToScreen for
+        the origin, NOT GetWindowRect — GetWindowRect includes the title
+        bar and borders, which vary in thickness independently of the
+        game's actual render resolution. Confirmed live: GetWindowRect
+        reported 1392x839 on this host while GetClientRect reported
+        exactly 1366x768 (the game's real, constant render size) — the
+        "resolution drift" chased earlier this session was largely this
+        measurement bug, not the game actually rendering at different
+        sizes. The window's screen *position* can still change mid-session
+        (user drags it), so left/top are re-measured every call regardless.
+
+        Returns:
+            True if width/height changed since the last measurement
+            (callers should treat cached minimap corners as stale and
+            re-calibrate), False if unchanged, None if the window is gone
+            (degenerate rect — caller should not trust self.window and
+            should fall back to waiting for the window again).
+        """
+        client_rect = wintypes.RECT()
+        if not user32.GetClientRect(handle, ctypes.pointer(client_rect)):
+            return None
+        width = client_rect.right - client_rect.left
+        height = client_rect.bottom - client_rect.top
+        if width <= 0 or height <= 0:
+            return None
+
+        origin = wintypes.POINT(0, 0)
+        if not user32.ClientToScreen(handle, ctypes.pointer(origin)):
+            return None
+        left = max(0, origin.x)
+        top = max(0, origin.y)
+
+        width = max(width, MMT_WIDTH)
+        height = max(height, MMT_HEIGHT)
+        size_changed = (width != self.window['width']
+                         or height != self.window['height'])
+
+        self.window['left'] = left
+        self.window['top'] = top
+        self.window['width'] = width
+        self.window['height'] = height
+        self.window['scale_x'] = width / REFERENCE_WIDTH
+        self.window['scale_y'] = height / REFERENCE_HEIGHT
+
+        return size_changed
+
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
 
@@ -546,15 +545,9 @@ class Capture:
                 continue
 
             # Calibrate screen capture
-            rect = wintypes.RECT()
-            user32.GetWindowRect(handle, ctypes.pointer(rect))
-            rect = (rect.left, rect.top, rect.right, rect.bottom)
-            rect = tuple(max(0, x) for x in rect)
-
-            self.window['left'] = rect[0]
-            self.window['top'] = rect[1]
-            self.window['width'] = max(rect[2] - rect[0], MMT_WIDTH)
-            self.window['height'] = max(rect[3] - rect[1], MMT_HEIGHT)
+            if self._refresh_window_geometry(handle) is None:
+                time.sleep(1)
+                continue
 
             # Calibrate by finding the minimap corners
             self.frame = self.screenshot()
@@ -615,7 +608,7 @@ class Capture:
             while True:
                 if not self.calibrated:
                     break
-                
+
                 # Adaptive frame rate based on bot state (CPU optimization)
                 # Use perf_counter (100ns resolution) instead of time.time
                 # (15.6ms resolution) for precise frame pacing.
@@ -624,11 +617,25 @@ class Capture:
                     target_interval = 1.0 / self.TARGET_FPS_ACTIVE
                 else:
                     target_interval = 1.0 / self.TARGET_FPS_IDLE
-                
+
                 elapsed = now - self._last_frame_time
                 if elapsed < target_interval:
                     time.sleep(target_interval - elapsed)
                 self._last_frame_time = time.perf_counter()
+
+                # Re-measure window geometry every tick (not just at
+                # calibration) so a dragged/closed window is never stale.
+                size_changed = self._refresh_window_geometry(handle)
+                if size_changed is None:
+                    # Window is gone — fall back to the outer loop, which
+                    # waits for it to reappear.
+                    self.calibrated = False
+                    break
+                if size_changed:
+                    # Cached minimap corners are pixel coordinates from the
+                    # old size and no longer apply — re-run calibration.
+                    self.calibrated = False
+                    break
 
                 # Take screenshot
                 self.frame = self.screenshot()
@@ -669,7 +676,23 @@ class Capture:
                 )
                 frame = self.camera.grab(region=region)
                 if frame is None:
-                    # No new frame rendered since last grab
+                    # No new frame since the last grab — usually harmless
+                    # (nothing changed on screen). But on some Hyper-V
+                    # GPU-PV VMs, DXGI/WGC duplication silently never
+                    # produces a real frame at all: grab() keeps returning
+                    # None forever without ever raising, so it was never
+                    # caught by the exception-based failure counting below
+                    # and the bettercam -> WGC -> mss fallback chain never
+                    # triggered. Track empty grabs the same way as
+                    # exceptions so a genuinely broken backend still falls
+                    # back instead of hanging indefinitely.
+                    self._screenshot_failures += 1
+                    if self._screenshot_failures >= self.MAX_SCREENSHOT_FAILURES:
+                        print(f'\n[!] {self._screenshot_failures} consecutive empty '
+                              f'grabs on {_CAPTURE_BACKEND}, switching backend...')
+                        if self._next_backend():
+                            self._screenshot_failures = 0
+                        return None
                     return self.frame
             else:
                 frame = np.asarray(self.camera.grab(self.window))

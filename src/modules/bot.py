@@ -1,26 +1,29 @@
 """An interpreter that reads and executes user-created routines."""
 
+import ctypes
 import threading
 import time
 import winsound
-import cv2
-from src.common.templates import REVIVE_TEMPLATE
-import ctypes
-import interception
-from random import uniform, gauss
+from random import gauss, uniform
 
-from src.modules.notifier import wait_black_screen
-from src.modules.rune_solver import solve_rune
+import cv2
+import interception
+
+from src.command_book.command_book import CommandBook
 from src.common import config, utils
 from src.common.bot_state import BotState
-from src.common.timing import timing, adaptive_sleep
-from src.routine.routine import Routine
-from src.command_book.command_book import CommandBook
-from src.routine.components import Point
-from src.common.vkeys import operational_click, operational_press, press, click, release_all_keys, release_all_mobbing_keys, restore_all_mobbing_keys
 from src.common.interfaces import Configurable
+from src.common.timing import adaptive_sleep, timing
+from src.common.vkeys import (
+    press,
+    release_all_keys,
+    release_all_mobbing_keys,
+    restore_all_mobbing_keys,
+)
 from src.modules.consumables import ConsumableManager
-
+from src.modules.rune_solver import solve_rune
+from src.routine.components import Point
+from src.routine.routine import Routine
 
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
@@ -103,7 +106,7 @@ class Bot(Configurable):
                     config.ardent.visit_ardent()
                     print("[Bot] Resuming routine after ardent visit")
                     continue  # Re-check state before running routine
-                
+
                 # Consumables and buffs (mobbing keys released for duration)
                 release_all_mobbing_keys()
                 self.consumables.check_and_apply()
@@ -153,7 +156,7 @@ class Bot(Configurable):
     def _solve_rune(self):
         """
         Moves to the position of the rune and solves the arrow-key puzzle.
-        
+
         Positioning is fully handled by Adjust (edge detection, oscillation,
         Y tolerance, velocity-based stopping). This method just orchestrates:
         move → adjust → interact → solve.
@@ -162,29 +165,29 @@ class Bot(Configurable):
         # Enable detailed adjust logging during rune solving
         original_debug = getattr(config, 'debug_adjust', False)
         config.debug_adjust = True
-        
+
         move = self.command_book['move']
         move(*self.rune_pos).execute()
-        
+
         # Adaptive wait after move
         adaptive_sleep(0.3, min_time=0.2, max_time=0.6)
-        
+
         adjust = self.command_book['adjust']
-        
+
         print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
-        
+
         # Single adjust attempt - Adjust handles all positioning logic internally
         # (edge detection, oscillation, Y tolerance, velocity-based stopping)
         adjust(*self.rune_pos).execute()
         time.sleep(0.05)  # Brief settle for position to update
-        
+
         post_pos = config.player_pos
         x_error = abs(post_pos[0] - self.rune_pos[0])
         y_error = abs(post_pos[1] - self.rune_pos[1])
         error = utils.distance(post_pos, self.rune_pos)
         print(f"[Rune] Post-adjust: ({post_pos[0]:.3f}, {post_pos[1]:.3f}) | "
               f"X_err: {x_error:.4f}, Y_err: {y_error:.4f}, Total: {error:.4f}")
-        
+
         # Only re-attempt if position is completely wrong (fell off map, landed far away)
         # Small errors are fine - Adjust already did its best within 8 steps
         MAJOR_ERROR = 0.05  # >5% screen distance = something went very wrong
@@ -196,16 +199,16 @@ class Bot(Configurable):
             time.sleep(0.05)
             post_pos = config.player_pos
             print(f"[Rune] Retry result: ({post_pos[0]:.3f}, {post_pos[1]:.3f})")
-        
+
         # Release all keys and interact
         release_all_keys()
-        print(f"Keys currently held: []")
+        print("Keys currently held: []")
         time.sleep(uniform(0.05, 0.10))  # Brief settle
-        
+
         # Final position before interact
         final_pos = config.player_pos
         print(f"[Rune] Interacting at: ({final_pos[0]:.3f}, {final_pos[1]:.3f})")
-        
+
         # Use proper interact timing - too short fails to register on edges
         # Human-like variance prevents detection
         interact_down = uniform(0.08, 0.12)
@@ -218,12 +221,13 @@ class Bot(Configurable):
             y_drift = abs(post_interact_pos[1] - final_pos[1])
             x_drift = abs(post_interact_pos[0] - final_pos[0])
             if y_drift > 0.03 or x_drift > 0.03:  # Significant movement after interact
-                print(f"[Rune] ⚠ Position changed after interact: ({post_interact_pos[0]:.3f}, {post_interact_pos[1]:.3f}) | "
+                print(f"[Rune] ⚠ Position changed after interact: "
+                      f"({post_interact_pos[0]:.3f}, {post_interact_pos[1]:.3f}) | "
                       f"Drift X: {x_drift:.4f}, Y: {y_drift:.4f}")
                 if y_drift > 0.05:  # Fell during interact
-                    print(f"[Rune] ⚠ Likely fell during interact, still attempting solve...")
+                    print("[Rune] ⚠ Likely fell during interact, still attempting solve...")
             else:
-                print(f"[Rune] ✓ Position stable after interact")
+                print("[Rune] ✓ Position stable after interact")
 
         print('\nSolving rune:')
         empty_count = 0  # Track consecutive empty results
@@ -233,14 +237,14 @@ class Bot(Configurable):
                 adaptive_sleep(0.5, min_time=0.3, max_time=0.8)
             else:
                 adaptive_sleep(0.2, min_time=0.15, max_time=0.3)
-            
+
             # Note: We don't check Y drift during solving anymore.
             # If we got here, interact was successful and rune UI should be showing.
             # Checking Y drift caused false aborts on edge platforms after teleport.
-            
+
             directions = solve_rune()
             print(f'[Rune] Attempt {attempt + 1}: {directions}')
-            
+
             # Track empty results - if we get 2 empties, rune UI probably never appeared
             if len(directions) == 0:
                 empty_count += 1
@@ -248,25 +252,25 @@ class Bot(Configurable):
                     print('[Rune] ⚠ No rune UI detected after 2 attempts, aborting')
                     self.rune_active = False
                     return
-                print(f'[Rune] ⚠ Empty result (no arrows detected) - retrying...')
+                print('[Rune] ⚠ Empty result (no arrows detected) - retrying...')
                 continue
-            
+
             # Must have exactly 4 directions - anything else is a false positive
             if len(directions) != 4:
                 print(f'[Rune] ⚠ Got {len(directions)} directions, need exactly 4 - retrying...')
                 continue
-            
+
             # Validate directions are actual arrow keys (prevent garbage input)
             valid_arrows = {'up', 'down', 'left', 'right'}
             if not all(d in valid_arrows for d in directions):
-                print(f'[Rune] ⚠ Invalid direction detected - retrying...')
+                print('[Rune] ⚠ Invalid direction detected - retrying...')
                 continue
-                
+
             print('[Rune] Solution found, entering result')
-            
+
             # Store position before arrow presses to detect accidental movement
             pre_solve_pos = config.player_pos
-            
+
             for arrow in directions:
                 # Human-like timing: use gaussian distribution for natural variance
                 # Base down_time of 0.08-0.15s with variance to avoid detection
@@ -276,7 +280,7 @@ class Bot(Configurable):
                 # Humans have natural pauses between keypresses
                 inter_key_delay = max(0.10, gauss(0.18, 0.04))
                 time.sleep(inter_key_delay)
-            
+
             # Check if we accidentally moved (arrow keys moved character instead of solving)
             post_solve_pos = config.player_pos
             if post_solve_pos:
@@ -285,10 +289,10 @@ class Bot(Configurable):
                 if y_drift > 0.03 or x_drift > 0.05:
                     print(f'[Rune] ⚠ Detected movement during solve (X: {x_drift:.3f}, Y: {y_drift:.3f})')
                     print('[Rune] Arrow keys may have moved character instead of solving rune')
-            
+
             # Wait for rune animation with adaptive timing
             adaptive_sleep(0.7, min_time=0.5, max_time=1.5)
-            
+
             for _ in range(3):
                 adaptive_sleep(0.2, min_time=0.15, max_time=0.5)
                 frame = config.capture.frame
@@ -303,7 +307,7 @@ class Bot(Configurable):
                     )
                     interception.move_to(target)
             break
-        
+
         # Restore original debug setting
         config.debug_adjust = original_debug
         self.rune_active = False

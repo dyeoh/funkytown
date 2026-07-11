@@ -29,11 +29,11 @@ Usage:
     login_flow.full_login(username='user', password='pass')
 """
 
-from src.login.login_screen import login_screen
-from src.login.login_otp import login_otp
 from src.login.channel_selector import channel_selector
 from src.login.character_select import character_select
 from src.login.login_flow import login_flow
+from src.login.login_otp import login_otp
+from src.login.login_screen import login_screen
 
 __all__ = [
     'login_screen',

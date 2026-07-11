@@ -21,9 +21,8 @@ resets on character swap (configure()) or midnight (reset_cap()).
 import time
 
 from src.common import config, utils
-from src.common.vkeys import press
 from src.common.command_timing import t
-
+from src.common.vkeys import press
 
 # ---------------------------------------------------------------------------
 # Cooldowns (seconds)

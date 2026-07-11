@@ -1,12 +1,13 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
-import time
 import ctypes
-import interception
-from src.common import utils
-from src.common.timing import timing, adaptive_sleep, wait_with_timeout, verify_with_retry
+import time
 from random import random
-from src.common import key_state
+
+import interception
+
+from src.common import key_state, utils
+from src.common.timing import timing
 
 # Win32 mouse event constants for Hyper-V VM fallback
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -18,7 +19,9 @@ _is_hyperv_vm = False
 try:
     import subprocess
     # Run a quick, silent check for Virtual Machine model
-    output = subprocess.check_output("wmic computersystem get model", shell=True, text=True, stderr=subprocess.DEVNULL)
+    output = subprocess.check_output(
+        "wmic computersystem get model", shell=True, text=True, stderr=subprocess.DEVNULL
+    )
     if "Virtual" in output or "Hyper-V" in output or "VMware" in output or "VirtualBox" in output:
         _is_hyperv_vm = True
 except Exception:
@@ -184,7 +187,7 @@ def key_down(key):
     """
 
     key = _normalize_key(key)
-    if key not in KEY_MAP.keys():
+    if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
@@ -203,7 +206,7 @@ def key_up(key):
     """
 
     key = _normalize_key(key)
-    if key not in KEY_MAP.keys():
+    if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
         if key in directions:
@@ -360,10 +363,7 @@ def smooth_click(position, button='left', speed='fast', duration=None):
         print(f"'{button}' is not a valid mouse button.")
         return
 
-    from src.common.smooth_cursor import (
-        smooth_move_to,
-        FAST_CONFIG, DEFAULT_CONFIG, PRECISE_CONFIG
-    )
+    from src.common.smooth_cursor import DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG, smooth_move_to
 
     config_map = {
         'fast': FAST_CONFIG,

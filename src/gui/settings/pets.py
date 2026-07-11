@@ -10,29 +10,30 @@ Settings are persisted to a configuration file.
 """
 
 import tkinter as tk
-from src.gui.interfaces import LabelFrame, Frame
+
 from src.common.interfaces import Configurable
+from src.gui.interfaces import Frame, LabelFrame
 from src.gui.theme import Theme
 
 
 class Pets(LabelFrame):
     """
     Panel with pet management settings.
-    
+
     Allows configuration of automatic pet feeding behavior including
     whether to auto-feed, how many pets to manage, and twin coupon
     storage.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         auto_feed (tk.BooleanVar): Auto-feed toggle state
         num_pets (tk.IntVar): Number of pets to feed (1-3)
         twin_coupons (tk.IntVar): Twin coupons to store (0-4)
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Pets', **kwargs)
 
@@ -44,9 +45,9 @@ class Pets(LabelFrame):
 
         # ----- Auto-feed Toggle -----
         feed_row = Frame(self)
-        feed_row.pack(side=tk.TOP, fill='x', expand=True, 
+        feed_row.pack(side=tk.TOP, fill='x', expand=True,
                      pady=Theme.PADDING['small'], padx=Theme.PADDING['small'])
-        
+
         check = tk.Checkbutton(
             feed_row,
             variable=self.auto_feed,
@@ -58,16 +59,16 @@ class Pets(LabelFrame):
 
         # ----- Number of Pets -----
         num_row = Frame(self)
-        num_row.pack(side=tk.TOP, fill='x', expand=True, 
+        num_row.pack(side=tk.TOP, fill='x', expand=True,
                     pady=(0, Theme.PADDING['small']), padx=Theme.PADDING['small'])
-        
+
         label = tk.Label(num_row, text='Number of pets to feed:')
         Theme.apply_to_label(label)
         label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['large']))
-        
+
         radio_group = Frame(num_row)
         radio_group.pack(side=tk.LEFT)
-        
+
         for i in range(1, 4):
             radio = tk.Radiobutton(
                 radio_group,
@@ -81,16 +82,16 @@ class Pets(LabelFrame):
 
         # ----- Twin Coupons -----
         coupon_row = Frame(self)
-        coupon_row.pack(side=tk.TOP, fill='x', expand=True, 
+        coupon_row.pack(side=tk.TOP, fill='x', expand=True,
                        pady=(0, Theme.PADDING['small']), padx=Theme.PADDING['small'])
-        
+
         coupon_label = tk.Label(coupon_row, text='Twin coupons to store:')
         Theme.apply_to_label(coupon_label)
         coupon_label.pack(side=tk.LEFT, padx=(0, Theme.PADDING['large']))
-        
+
         coupon_radio_group = Frame(coupon_row)
         coupon_radio_group.pack(side=tk.LEFT)
-        
+
         for i in range(0, 5):
             radio = tk.Radiobutton(
                 coupon_radio_group,
@@ -113,13 +114,13 @@ class Pets(LabelFrame):
 class PetSettings(Configurable):
     """
     Persistent configuration for pet settings.
-    
+
     Stores pet management preferences to a file and loads them on startup.
-    
+
     Attributes:
         DEFAULT_CONFIG: Default values for all settings
     """
-    
+
     DEFAULT_CONFIG = {
         'Auto-feed': False,
         'Num pets': 1,

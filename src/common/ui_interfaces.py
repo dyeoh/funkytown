@@ -56,12 +56,13 @@ Usage:
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional, Tuple, FrozenSet
+
+import cv2
 import numpy as np
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
 from src.common.bot_state import BotState
+from src.common.timing import adaptive_sleep, timing
 
 
 # ---------------------------------------------------------------------------
@@ -71,9 +72,10 @@ from src.common.bot_state import BotState
 class DetectionResult:
     """Result of a UI detection attempt."""
     found: bool
-    position: Optional[Tuple[int, int]] = None  # Position in frame coords
+    position: tuple[int, int] | None = None  # Position in frame coords
     confidence: float = 0.0
     template_name: str = ""
+    scale: float = 1.0  # Scale factor the template matched at (see detect_template)
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +100,7 @@ class CursorSafety:
     _last_move_time = 0.0
 
     @staticmethod
-    def get_safe_position(corner: str = 'top_left') -> Tuple[int, int]:
+    def get_safe_position(corner: str = 'top_left') -> tuple[int, int]:
         """Get absolute screen position for a safe cursor location."""
         window = config.capture.window
         if window is None:
@@ -110,15 +112,10 @@ class CursorSafety:
             x = int(window['left'] + window['width'] * offset[0])
             y = int(window['top'] + window['height'] * offset[1])
         else:
-            if offset[0] < 0:
-                x = window['left'] + window['width'] + offset[0]
-            else:
-                x = window['left'] + offset[0]
-
-            if offset[1] < 0:
-                y = window['top'] + window['height'] + offset[1]
-            else:
-                y = window['top'] + offset[1]
+            x = (window['left'] + window['width'] + offset[0] if offset[0] < 0
+                 else window['left'] + offset[0])
+            y = (window['top'] + window['height'] + offset[1] if offset[1] < 0
+                 else window['top'] + offset[1])
 
         return (x, y)
 
@@ -158,7 +155,7 @@ class UIInterface(ABC):
 
     # Subclasses MUST override with a frozenset of allowed BotState values.
     # If empty, the UI can be activated in any state (no restriction).
-    VALID_STATES: FrozenSet[BotState] = frozenset()
+    VALID_STATES: frozenset[BotState] = frozenset()
 
     def __init__(self, name: str):
         """
@@ -216,7 +213,12 @@ class UIInterface(ABC):
             move_cursor_safe: Whether to move cursor out of the way first
 
         Returns:
-            DetectionResult with match information
+            DetectionResult with match information. `scale` reflects
+            scale_y (the vertical resize factor applied to the template
+            to match the window's current size — see Capture.window,
+            capture.py; the template is resized by both scale_x/scale_y,
+            but only scale_y is carried in the result, since callers
+            that need it use it for vertical pixel-offset math).
         """
         if move_cursor_safe:
             CursorSafety.move_cursor_safe()
@@ -226,6 +228,15 @@ class UIInterface(ABC):
         if frame is None:
             return DetectionResult(found=False)
 
+        window = config.capture.window
+        scale_x = window.get('scale_x', 1.0)
+        scale_y = window.get('scale_y', 1.0)
+        if abs(scale_x - 1.0) > 0.01 or abs(scale_y - 1.0) > 0.01:
+            template = cv2.resize(template, None, fx=scale_x, fy=scale_y)
+
+        if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
+            return DetectionResult(found=False)
+
         matches = utils.multi_match(frame, template, threshold=threshold)
 
         if matches:
@@ -233,13 +244,14 @@ class UIInterface(ABC):
             return DetectionResult(
                 found=True,
                 position=best_match,
-                confidence=threshold
+                confidence=threshold,
+                scale=scale_y
             )
 
         return DetectionResult(found=False)
 
     def click_template(self, template: np.ndarray, threshold: float = 0.75,
-                       offset: Tuple[int, int] = (0, 0)) -> bool:
+                       offset: tuple[int, int] = (0, 0)) -> bool:
         """
         Find and click on a template in the current frame.
 
@@ -464,7 +476,7 @@ class WindowInterface(UIInterface):
         """
         from src.common.vkeys import operational_press
 
-        for i in range(max_presses):
+        for _i in range(max_presses):
             if not self.is_open(use_cache=False):
                 return True
             operational_press('esc', 1, down_time=0.5)

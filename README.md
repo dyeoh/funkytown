@@ -70,41 +70,35 @@ pywin32
 
 ## Installation
 
-### 1. Install Interception Driver
-
-Download and install the [Interception Driver](https://github.com/oblitum/Interception):
-
-```batch
-# Run install.bat as Administrator from pyinterception folder
-cd pyinterception
-install.bat
-```
-
-**Reboot required after installation.**
-
-### 2. Clone Repository
+### 1. Clone Repository
 
 ```bash
 git clone https://github.com/dyeoh/funkytown.git
 cd funkytown
 ```
 
-### 3. Install Python Dependencies
+### 2. Install Python Dependencies
 
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
+
+### 3. Install Interception Driver & Create Shortcut
+
+```bash
+uv run python create_shortcut.py
+```
+
+This installs the [Interception Driver](https://github.com/oblitum/Interception) if it isn't
+already present (elevating for admin rights as needed) and creates a desktop shortcut. **If the
+driver was just installed, it needs a reboot to load before running Funky Town** — the script
+will prompt you to either reboot now, or disable/re-enable the keyboard and mouse devices instead
+(forces Windows to reload the driver stack without a full reboot; briefly interrupts input).
 
 ### 4. Configure Device IDs
 
-Run the device detection to identify your keyboard and mouse:
-
-```bash
-cd pyinterception
-python -c "import interception; print('Keyboard:', interception.listen_to_keyboard()); print('Mouse:', interception.listen_to_mouse())"
-```
-
-Press keys and click to get your device IDs, then update your configuration.
+Open the app, go to Settings → Devices, and use the keyboard/mouse calibration popup to detect
+and assign your device IDs interactively.
 
 ---
 

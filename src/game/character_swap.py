@@ -12,13 +12,12 @@ the target preset slot and confirms the swap.
 import time
 
 from src.common import config, utils
-from src.common.templates import load_template
-from src.common.click_verify import verified_interception_click
-from src.common.vkeys import operational_press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult
+from src.common.click_verify import verified_interception_click
 from src.common.local_settings import local_settings
-
+from src.common.templates import load_template
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_press
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time

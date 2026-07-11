@@ -1,22 +1,21 @@
 """A keyboard listener to track user inputs."""
 
-import time
 import threading
+import time
 import winsound
-import cv2
-import interception
-from src.common import key_state
+from datetime import datetime
+
+from src.common import config, key_state, utils
+from src.common.bot_state import BotState, LOGIN_STATES
+from src.common.interfaces import Configurable
+from src.common.timing import timing
+from src.common.vkeys import operational_press
+from src.game import cash_shop
+from src.game.character_swap import character_swap
 from src.game.scheduler import dailies
 from src.game.world_map import world_map
-from src.common.interfaces import Configurable
-from src.common import config, utils
-from src.common.bot_state import BotState
-from src.common.timing import timing, adaptive_sleep
-from datetime import datetime
-from src.common.vkeys import operational_press, operational_click
-from src.game.character_swap import character_swap
-from src.game import cash_shop
 from src.login.login_flow import login_flow
+
 
 class Listener(Configurable):
     DEFAULT_CONFIG = {
@@ -30,7 +29,6 @@ class Listener(Configurable):
         'Login': 'f3'
     }
     BLOCK_DELAY = 1         # Delay after blocking restricted button press
-    _login_thread = None    # Track login thread to prevent concurrent runs
 
     def __init__(self):
         """Initializes this Listener object's main thread."""
@@ -48,15 +46,22 @@ class Listener(Configurable):
         config.state_manager.add_listener(self._on_bot_state_change)
 
     def _on_bot_state_change(self, new_state: BotState):
-        """State change listener callback to trigger auto login."""
-        if new_state == BotState.LOGIN:
-            if getattr(config, 'enable_auto_login', False):
-                # Only start auto login if not already running
-                if (Listener._login_thread is None
-                        or not Listener._login_thread.is_alive()):
-                    print("\n[AutoLogin] Bot state changed to LOGIN. Automatically starting login flow...")
-                    # Spawn in a separate thread to prevent blocking the state notifier thread
-                    threading.Thread(target=Listener.start_login, daemon=True).start()
+        """State change listener callback to trigger auto login.
+
+        Fires on any LOGIN_STATES member, not just LOGIN — the client can
+        land directly on channel or character select (e.g. saved
+        credentials skip the login screen), and login_flow's own resumable
+        phase detection already knows how to pick up from any of these.
+        """
+        if new_state in LOGIN_STATES and getattr(config, 'enable_auto_login', False):  # noqa: SIM102
+            # Cheap early-exit only — the authoritative duplicate guard is
+            # login_flow.start()'s lock, since other triggers (F3, notifier's
+            # disconnect handler) can race this one to request a login too.
+            if not login_flow.is_running():
+                print(f"\n[AutoLogin] Bot state changed to {new_state.value}. "
+                      "Automatically starting login flow...")
+                # Spawn in a separate thread to prevent blocking the state notifier thread
+                threading.Thread(target=Listener.start_login, daemon=True).start()
 
     def start(self):
         """
@@ -146,7 +151,7 @@ class Listener(Configurable):
 
     @staticmethod
     def record_position():
-        pos = tuple('{:.3f}'.format(round(i, 3)) for i in config.player_pos)
+        pos = tuple(f'{round(i, 3):.3f}' for i in config.player_pos)
         now = datetime.now().strftime('%I:%M:%S %p')
         config.gui.edit.record.add_entry(now, pos)
         print(f'\n[~] Recorded position ({pos[0]}, {pos[1]}) at {now}')
@@ -179,15 +184,20 @@ class Listener(Configurable):
 
     @staticmethod
     def start_login():
-        """Detect current login phase and run/resume the login flow."""
+        """Detect current login phase and run/resume the login flow.
+
+        Multiple independent triggers can call this for the same login
+        event (auto-login on state change, the F3 hotkey, notifier's
+        disconnect-recovery handler) — the real duplicate-run guard is
+        login_flow.start()'s lock, not anything checked here, since only
+        that lock's check-and-spawn is atomic across threads.
+        """
         if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Login" while Auto Maple is enabled')
             return
 
-        # Guard against concurrent login threads
-        if (Listener._login_thread is not None
-                and Listener._login_thread.is_alive()):
-            print('\n[!] Login flow already running, ignoring F3 press')
+        if login_flow.is_running():
+            print('\n[!] Login flow already running, ignoring duplicate request')
             return
 
         print('\n[~] Starting login flow...')
@@ -201,14 +211,11 @@ class Listener(Configurable):
         winsound.Beep(587, 200)     # D5
         winsound.Beep(784, 200)     # G5
 
-        thread = threading.Thread(target=Listener._run_login_flow, daemon=True)
-        Listener._login_thread = thread
-        thread.start()
+        threading.Thread(target=Listener._run_login_flow, daemon=True).start()
 
     @staticmethod
     def _run_login_flow():
-        """Execute login flow in background thread."""
-        # Wait until the server is online
+        """Wait for the server to be online, then run the guarded login flow."""
         from src.modules.server_monitor import server_monitor
         try:
             is_online = server_monitor.check_sea_online()
@@ -223,7 +230,12 @@ class Listener(Configurable):
             print('\n[AutoLogin] Servers are now ONLINE! Proceeding with login flow...')
             time.sleep(5)  # Brief settle for servers to stabilize
 
-        success = login_flow.full_login()
+        if not login_flow.start(on_complete=Listener._on_login_complete):
+            print('\n[!] Login flow already running, ignoring duplicate request')
+
+    @staticmethod
+    def _on_login_complete(success: bool):
+        """login_flow.start() callback: notify and auto-resume farming."""
         if success:
             print('\n[~] Login flow completed successfully')
             winsound.Beep(784, 200)     # G5

@@ -18,41 +18,30 @@ The controller:
     - Sends a Twilio SMS alert when incorrect OTP is detected
     - Handles retry logic if code entry fails
 
-The OTP secret is configured via the GUI Security panel or the
-OTP_SECRET environment variable.
+The OTP secret is configured via the GUI Security panel.
 
 Flow: Login credentials accepted → OTP popup appears → Enter code → OK
        → If incorrect: dismiss error, alert via SMS, retry
 """
 
 import os
-import time
-from typing import Optional, Tuple
 
-import cv2
 import numpy as np
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
-from src.common.vkeys import operational_click, operational_press, select_all
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult, CursorSafety
+from src.common.templates import load_template
+from src.common.timing import adaptive_sleep
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_click, operational_press, select_all
 
-
-# ---------------------------------------------------------------------------
-# Asset loader (src/login/assets/)
-# ---------------------------------------------------------------------------
+# Login-specific assets live in src/login/assets/, not the shared assets tree
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
 
 
-def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | None:
     """Load a template from src/login/assets/."""
-    path = os.path.join(_LOGIN_ASSETS_DIR, filename)
-    flag = 0 if grayscale else cv2.IMREAD_COLOR
-    template = cv2.imread(path, flag)
-    if template is None:
-        print(f"[!] Warning: Failed to load login template: {filename}")
-    return template
+    return load_template(filename, grayscale=grayscale, base_dir=_LOGIN_ASSETS_DIR)
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +106,7 @@ class LoginOtp(WindowInterface):
 
     def __init__(self):
         super().__init__(name="LoginOtp")
-        self._header_pos: Optional[Tuple[int, int]] = None
+        self._header_pos: tuple[int, int] | None = None
 
     # ------------------------------------------------------------------
     # WindowInterface implementation
@@ -155,8 +144,7 @@ class LoginOtp(WindowInterface):
 
         Args:
             otp_secret: Base32-encoded TOTP secret. If None, reads from
-                        GUI settings (config.otp_secret) or OTP_SECRET
-                        environment variable.
+                        GUI settings (config.otp_secret).
 
         Returns:
             True if OTP succeeded or wasn't required.
@@ -173,10 +161,11 @@ class LoginOtp(WindowInterface):
 
         # Resolve OTP secret
         otp_secret = otp_secret or self._get_otp_secret()
-        print(f"[{self.name}] OTP secret resolved: {'yes (' + str(len(otp_secret)) + ' chars)' if otp_secret else 'NONE'}")
+        secret_status = f"yes ({len(otp_secret)} chars)" if otp_secret else 'NONE'
+        print(f"[{self.name}] OTP secret resolved: {secret_status}")
         if not otp_secret:
             print(f"[{self.name}] OTP required but no secret configured. "
-                  "Configure in Settings → Security or set OTP_SECRET env var.")
+                  "Configure in Settings → Security.")
             return False
 
         # Locate header for positioning
@@ -240,7 +229,7 @@ class LoginOtp(WindowInterface):
         print(f"[{self.name}] OTP failed after {_MAX_ATTEMPTS} attempts")
         return False
 
-    def generate_otp_code(self, secret: str) -> Optional[str]:
+    def generate_otp_code(self, secret: str) -> str | None:
         """
         Generate a 6-digit TOTP code from the secret.
 
@@ -279,7 +268,8 @@ class LoginOtp(WindowInterface):
             print(f"[{self.name}] incorrect_otp_header.png not loaded, skipping error check")
             return False
         result = self.detect_template(INCORRECT_OTP_HEADER, threshold=_TH_ERROR)
-        print(f"[{self.name}] Error dialog detection: found={result.found}, confidence={result.confidence:.3f}")
+        print(f"[{self.name}] Error dialog detection: found={result.found}, "
+              f"confidence={result.confidence:.3f}")
         return result.found
 
     def _dismiss_incorrect_otp(self):
@@ -333,8 +323,6 @@ class LoginOtp(WindowInterface):
         """Click the input field and type the OTP code."""
         if self._header_pos is None:
             return False
-
-        window = config.capture.window
 
         # Click the input field (centered below header)
         input_target = (
@@ -407,7 +395,7 @@ class LoginOtp(WindowInterface):
     # Internal — Detection & Positioning
     # ------------------------------------------------------------------
 
-    def _find_header_position(self) -> Optional[Tuple[int, int]]:
+    def _find_header_position(self) -> tuple[int, int] | None:
         """
         Find the OTP header position in screen coordinates.
 

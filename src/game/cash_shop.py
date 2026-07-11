@@ -21,13 +21,12 @@ Screenshots reference:
 import time
 
 from src.common import config, utils
-from src.common.click_verify import verified_interception_click
-from src.common.timing import timing, adaptive_sleep, wait_with_timeout
-from src.common.templates import load_template, thresholds
-from src.common.vkeys import operational_click, operational_press, release_all_keys
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
-
+from src.common.click_verify import verified_interception_click
+from src.common.templates import load_template, thresholds
+from src.common.timing import adaptive_sleep, timing, wait_with_timeout
+from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
+from src.common.vkeys import operational_click, operational_press, release_all_keys
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -54,9 +53,9 @@ PET_UNSELECTED_TEMPLATE = load_template('ui/cash_shop/pet_unselected.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 # Thresholds
-_TH_MENU = 0.80        # ESC-menu buttons
-_TH_TAB = 0.85         # Cash shop tab buttons
-_TH_HEADER = 0.80      # Panel headers
+_TH_MENU = thresholds.DEFAULT       # ESC-menu buttons
+_TH_TAB = thresholds.CASH_SHOP_TAB  # Cash shop tab buttons
+_TH_HEADER = thresholds.DEFAULT     # Panel headers
 _TH_ICON = thresholds.MENU_ICON
 
 # How long to wait between server-sided interactions (mouse move, click)

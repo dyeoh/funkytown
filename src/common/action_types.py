@@ -13,13 +13,13 @@ Usage in command books:
 
     class JumpSplashF(Command):
         ACTION_TYPE = ActionType.JUMP_ATTACK
-        
+
         def main(self):
             # ... just the action logic, no trailing sleep needed
-    
+
     class BotsNTots(Command):
         ACTION_TYPE = ActionType.SUMMON
-        
+
         def main(self):
             press(Key.BOTS_N_TOTS, 2, down_time=t.skill_delay())
             # framework handles post-delay automatically
@@ -41,8 +41,8 @@ Categories:
     RAW          - Full manual control, framework does nothing
 """
 
-from enum import Enum, auto
 from dataclasses import dataclass
+from enum import Enum, auto
 
 
 class ActionType(Enum):
@@ -62,7 +62,7 @@ class ActionType(Enum):
 @dataclass(frozen=True)
 class ActionTiming:
     """Timing configuration for an action category.
-    
+
     All durations are base values in seconds, scaled by the performance
     profile multiplier at runtime (1.0× high-end to 3.5× VM).
     """

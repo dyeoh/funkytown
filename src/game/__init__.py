@@ -35,16 +35,18 @@ Available Controllers:
 
 from enum import Enum, auto
 
-from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
 from src.common.bot_state import BotState
+from src.common.ui_interfaces import (
+    CursorSafety as UICursorSafety,
+)
+from src.common.ui_interfaces import (
+    DetectionResult as UIDetectionResult,
+)
 
 # Import new base interfaces from ui_interfaces
 from src.common.ui_interfaces import (
-    WindowInterface,
     ScreenInterface,
-    DetectionResult as UIDetectionResult,
-    CursorSafety as UICursorSafety,
+    WindowInterface,
 )
 
 
@@ -65,30 +67,31 @@ CursorSafety = UICursorSafety
 
 
 # Import controller implementations for easy access
-from src.game.ardent import Ardent, ardent
-from src.game.game_menu import GameMenu, game_menu
-from src.game.cash_shop import CashShop, cash_shop
-from src.game.game_pin import GamePin, game_pin
-from src.game.town_menu import TownMenu, town_menu
-from src.game.character_swap import CharacterSwap, character_swap
-from src.game.storage import Storage, storage
-from src.game.scheduler import Dailies, dailies
-from src.game.world_map import WorldMap, world_map
-from src.game.game_guide import GameGuide, game_guide
+# (must follow WindowState definition above — submodules import it back from this package)
+from src.game.ardent import Ardent, ardent  # noqa: E402
+from src.game.cash_shop import CashShop, cash_shop  # noqa: E402
+from src.game.character_swap import CharacterSwap, character_swap  # noqa: E402
+from src.game.game_guide import GameGuide, game_guide  # noqa: E402
+from src.game.game_menu import GameMenu, game_menu  # noqa: E402
+from src.game.game_pin import GamePin, game_pin  # noqa: E402
+from src.game.scheduler import Dailies, dailies  # noqa: E402
+from src.game.storage import Storage, storage  # noqa: E402
+from src.game.town_menu import TownMenu, town_menu  # noqa: E402
+from src.game.world_map import WorldMap, world_map  # noqa: E402
 
 __all__ = [
     # Window states
     'WindowState',
-    
+
     # Base interfaces
     'WindowInterface',
     'ScreenInterface',
     'DetectionResult',
     'CursorSafety',
-    
+
     # Bot state
     'BotState',
-    
+
     # Controllers (instances)
     'Ardent',
     'ardent',

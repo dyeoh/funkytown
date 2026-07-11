@@ -1,9 +1,9 @@
 """
 Local Settings — JSON-based configuration for funkytown.
 
-Replaces .env file with a structured JSON config at .settings/config.json.
-Supports dotted-key access (e.g., 'presets.1.command_book'), auto-migration
-from .env on first run, and env var overrides for VM deployment.
+Structured JSON config at .settings/config.json. Supports dotted-key
+access (e.g., 'presets.1.command_book') and env var overrides for VM
+deployment (FUNKYTOWN_API_HOST/PORT, FUNKYTOWN_UPDATER).
 
 Usage:
     from src.common.local_settings import local_settings
@@ -15,8 +15,7 @@ Usage:
 
 import json
 import os
-from typing import Any, Dict, Optional
-
+from typing import Any
 
 SETTINGS_DIR = '.settings'
 CONFIG_FILE = os.path.join(SETTINGS_DIR, 'config.json')
@@ -67,21 +66,20 @@ class LocalSettings:
     """
 
     def __init__(self):
-        self._config: Dict[str, Any] = {}
+        self._config: dict[str, Any] = {}
         self._loaded = False
 
     def load(self) -> None:
-        """Load config from disk. Auto-migrates from .env if config.json missing."""
+        """Load config from disk, falling back to defaults if missing/corrupt."""
         if os.path.isfile(CONFIG_FILE):
             try:
-                with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+                with open(CONFIG_FILE, encoding='utf-8') as f:
                     self._config = json.load(f)
             except (json.JSONDecodeError, OSError) as e:
                 print(f"[Settings] Failed to load {CONFIG_FILE}: {e}, using defaults")
                 self._config = {}
         else:
             self._config = {}
-            self._migrate_from_env()
 
         self._merge_defaults()
         self._loaded = True
@@ -119,7 +117,7 @@ class LocalSettings:
             node = node[key]
         node[keys[-1]] = value
 
-    def get_preset(self, n: int) -> Optional[Dict[str, Any]]:
+    def get_preset(self, n: int) -> dict[str, Any] | None:
         """Get preset N (1-4). Returns None if not configured."""
         return self.get(f'presets.{n}')
 
@@ -143,7 +141,7 @@ class LocalSettings:
             return int(env_port)
         return int(self.get('api_server.port', 8377))
 
-    def get_notification_config(self) -> Dict[str, Any]:
+    def get_notification_config(self) -> dict[str, Any]:
         """Get all notification settings as a dict."""
         return self.get('notifications', {})
 
@@ -174,71 +172,6 @@ class LocalSettings:
     def _merge_defaults(self) -> None:
         """Ensure all default keys exist without overwriting user values."""
         _deep_merge(DEFAULT_CONFIG, self._config)
-
-    def _migrate_from_env(self) -> None:
-        """One-time migration from .env file to config.json."""
-        env_path = '.env'
-        if not os.path.isfile(env_path):
-            return
-
-        print("[Settings] Migrating from .env to .settings/config.json...")
-
-        # Parse .env manually (don't require python-dotenv)
-        env_vars = {}
-        try:
-            with open(env_path, 'r', encoding='utf-8') as f:
-                for line in f:
-                    line = line.strip()
-                    if not line or line.startswith('#'):
-                        continue
-                    if '=' in line:
-                        key, _, value = line.partition('=')
-                        env_vars[key.strip()] = value.strip()
-        except OSError:
-            return
-
-        # Migrate presets
-        for n in range(1, 5):
-            cmd_book = env_vars.get(f'CMD_BOOK_{n}', '')
-            routine = env_vars.get(f'ROUTINE_{n}', '')
-            auto_ardent = env_vars.get(f'AUTO_ARDENT_ENABLED_{n}', '').lower() in ('true', '1', 'yes', 'on')
-            if cmd_book and routine:
-                self._config.setdefault('presets', {})[str(n)] = {
-                    'command_book': cmd_book,
-                    'routine': routine,
-                    'auto_ardent': auto_ardent,
-                }
-
-        # Migrate notifications
-        notif = {}
-        if env_vars.get('SMS_ENABLED', '').lower() == 'true':
-            notif['sms_enabled'] = True
-        if env_vars.get('TWILIO_ACCOUNT_SID'):
-            notif['twilio_account_sid'] = env_vars['TWILIO_ACCOUNT_SID']
-        if env_vars.get('TWILIO_AUTH_TOKEN'):
-            notif['twilio_auth_token'] = env_vars['TWILIO_AUTH_TOKEN']
-        if env_vars.get('TWILIO_FROM_NUMBER'):
-            notif['twilio_from_number'] = env_vars['TWILIO_FROM_NUMBER']
-        if env_vars.get('TWILIO_TO_NUMBER'):
-            notif['twilio_to_number'] = env_vars['TWILIO_TO_NUMBER']
-        if env_vars.get('CHAR_NAME'):
-            notif['char_name'] = env_vars['CHAR_NAME']
-        if notif:
-            self._config['notifications'] = notif
-
-        # Migrate rune solver
-        if env_vars.get('RUNE_SOLVER_BASE_URL'):
-            self._config.setdefault('rune_solver', {})['base_url'] = env_vars['RUNE_SOLVER_BASE_URL']
-
-        # Migrate API server
-        if env_vars.get('FUNKYTOWN_API_HOST'):
-            self._config.setdefault('api_server', {})['host'] = env_vars['FUNKYTOWN_API_HOST']
-        if env_vars.get('FUNKYTOWN_API_PORT'):
-            self._config.setdefault('api_server', {})['port'] = int(env_vars['FUNKYTOWN_API_PORT'])
-
-        self.save()
-        print("[Settings] Migration complete. Config saved to .settings/config.json")
-
 
 def _deep_merge(defaults: dict, target: dict) -> None:
     """Merge defaults into target without overwriting existing values."""

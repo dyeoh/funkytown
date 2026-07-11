@@ -15,21 +15,20 @@ any context where the PIN dialog appears.
 """
 
 
-from typing import Optional, Tuple
 
 from src.common import config, utils
-from src.common.timing import adaptive_sleep
-from src.common.vkeys import operational_press
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult
-from src.common.pin_keyboard import PIN_HEADER, CASE_TEMPLATES, pin_keyboard
-
+from src.common.pin_keyboard import CASE_TEMPLATES, PIN_HEADER, pin_keyboard
+from src.common.templates import thresholds
+from src.common.timing import adaptive_sleep
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_press
 
 # ---------------------------------------------------------------------------
 # Thresholds
 # ---------------------------------------------------------------------------
-_TH_HEADER = 0.80
-_TH_CASE = 0.85
+_TH_HEADER = thresholds.DEFAULT
+_TH_CASE = thresholds.GAME_PIN_CASE
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -161,7 +160,7 @@ class GamePin(WindowInterface):
     # Internal
     # ------------------------------------------------------------------
 
-    def _find_header_position(self) -> Optional[Tuple[int, int]]:
+    def _find_header_position(self) -> tuple[int, int] | None:
         """Find the password header position in screen coordinates."""
         if PIN_HEADER is None:
             return None

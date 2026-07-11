@@ -1,6 +1,7 @@
 """Custom title bar with window controls and drag support."""
 
 import tkinter as tk
+
 from src.common.version import get_version
 from src.gui.theme import Theme
 
@@ -49,7 +50,9 @@ class TitleBar:
 
         self.min_btn = self._make_control(btn_frame, '─', self._on_minimize)
         self.max_btn = self._make_control(btn_frame, '☐', self._on_maximize)
-        self.close_btn = self._make_control(btn_frame, '✕', lambda e: self._on_close(), hover_bg=Theme.COLORS['error'])
+        self.close_btn = self._make_control(
+            btn_frame, '✕', lambda e: self._on_close(), hover_bg=Theme.COLORS['error']
+        )
 
         # Drag bindings
         for widget in (self.frame, self.title_label):

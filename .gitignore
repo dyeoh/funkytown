@@ -23,6 +23,7 @@ logs/
 
 # Orchestration scripts (managed by mushroom-world)
 scripts/
+!.forgejo/scripts/
 
 # Old batch scripts (superseded by API server)
 autorun*.bat

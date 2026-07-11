@@ -27,7 +27,6 @@ import numpy as np
 
 from src.common import config
 
-
 # ---------------------------------------------------------------------------
 # Tunable Parameters
 # ---------------------------------------------------------------------------
@@ -274,7 +273,7 @@ def verified_interception_click(screen_pos, button='left', clicks=1,
     :param label:          Optional label for log messages
     :return: True if click verified, False if all attempts failed
     """
-    from src.common.vkeys import mouse_move_to, mouse_left_click, mouse_right_click
+    from src.common.vkeys import mouse_left_click, mouse_move_to, mouse_right_click
 
     frame_pos = _to_frame_pos(screen_pos)
     prefix = f"[ClickVerify] {label} " if label else "[ClickVerify] "

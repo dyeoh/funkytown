@@ -3,46 +3,46 @@ Status Display Component.
 
 Shows the current bot status including:
 - Loaded command book name
-- Active routine name  
+- Active routine name
 - Current bot state (enabled/disabled/etc)
 - Preset buttons for quick configuration switching
 
 The component is styled with the dark theme and scales for high DPI displays.
 """
 
-import tkinter as tk
 import os
-from src.gui.interfaces import LabelFrame, Frame
-from src.common import config, utils
-from src.common.bot_state import BotState
-from src.common.local_settings import local_settings
+import tkinter as tk
 from tkinter.messagebox import askyesno
+
+from src.common import config, utils
+from src.common.local_settings import local_settings
+from src.gui.interfaces import Frame, LabelFrame
 from src.gui.theme import Theme
 
 
 class Status(LabelFrame):
     """
     Panel displaying current bot status and preset quick-load buttons.
-    
+
     Shows three status fields:
     - Command Book: The currently loaded command book
     - Routine: The currently loaded routine file
     - Bot State: Current operational state
-    
+
     Also provides numbered preset buttons (1-4) for quickly loading
     predefined command book and routine combinations from environment
     variables.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         curr_cb (tk.StringVar): Current command book name
         curr_routine (tk.StringVar): Current routine name
         curr_bot_state (tk.StringVar): Current bot state
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Status', **kwargs)
 
@@ -58,46 +58,46 @@ class Status(LabelFrame):
         # ----- Command Book Row -----
         self.cb_label = tk.Label(self, text='Command Book:')
         Theme.apply_to_label(self.cb_label)
-        self.cb_label.grid(row=0, column=1, 
-                          padx=Theme.PADDING['small'], 
-                          pady=(Theme.PADDING['small'], 0), 
+        self.cb_label.grid(row=0, column=1,
+                          padx=Theme.PADDING['small'],
+                          pady=(Theme.PADDING['small'], 0),
                           sticky=tk.E)
-        
+
         self.cb_entry = tk.Entry(self, textvariable=self.curr_cb, state=tk.DISABLED)
         Theme.apply_to_entry(self.cb_entry, disabled=True)
-        self.cb_entry.grid(row=0, column=2, 
-                          padx=(0, Theme.PADDING['small']), 
-                          pady=(Theme.PADDING['small'], 0), 
+        self.cb_entry.grid(row=0, column=2,
+                          padx=(0, Theme.PADDING['small']),
+                          pady=(Theme.PADDING['small'], 0),
                           sticky=tk.EW)
 
         # ----- Routine Row -----
         self.r_label = tk.Label(self, text='Routine:')
         Theme.apply_to_label(self.r_label)
-        self.r_label.grid(row=1, column=1, 
-                         padx=Theme.PADDING['small'], 
-                         pady=(0, Theme.PADDING['small']), 
+        self.r_label.grid(row=1, column=1,
+                         padx=Theme.PADDING['small'],
+                         pady=(0, Theme.PADDING['small']),
                          sticky=tk.E)
-        
+
         self.r_entry = tk.Entry(self, textvariable=self.curr_routine, state=tk.DISABLED)
         Theme.apply_to_entry(self.r_entry, disabled=True)
-        self.r_entry.grid(row=1, column=2, 
-                         padx=(0, Theme.PADDING['small']), 
-                         pady=(0, Theme.PADDING['small']), 
+        self.r_entry.grid(row=1, column=2,
+                         padx=(0, Theme.PADDING['small']),
+                         pady=(0, Theme.PADDING['small']),
                          sticky=tk.EW)
 
         # ----- Bot State Row -----
         self.state_label = tk.Label(self, text='Bot State:')
         Theme.apply_to_label(self.state_label)
-        self.state_label.grid(row=2, column=1, 
-                             padx=Theme.PADDING['small'], 
-                             pady=(0, Theme.PADDING['small']), 
+        self.state_label.grid(row=2, column=1,
+                             padx=Theme.PADDING['small'],
+                             pady=(0, Theme.PADDING['small']),
                              sticky=tk.E)
-        
+
         self.state_entry = tk.Entry(self, textvariable=self.curr_bot_state, state=tk.DISABLED)
         Theme.apply_to_entry(self.state_entry, disabled=True)
-        self.state_entry.grid(row=2, column=2, 
-                             padx=(0, Theme.PADDING['small']), 
-                             pady=(0, Theme.PADDING['small']), 
+        self.state_entry.grid(row=2, column=2,
+                             padx=(0, Theme.PADDING['small']),
+                             pady=(0, Theme.PADDING['small']),
                              sticky=tk.EW)
 
         # ----- Preset Buttons -----
@@ -133,7 +133,7 @@ class Status(LabelFrame):
     def set_cb(self, string):
         """
         Update the displayed command book name.
-        
+
         Args:
             string: The command book name to display
         """
@@ -142,7 +142,7 @@ class Status(LabelFrame):
     def set_routine(self, string):
         """
         Update the displayed routine name.
-        
+
         Args:
             string: The routine name to display
         """
@@ -151,7 +151,7 @@ class Status(LabelFrame):
     def set_bot_state(self, state):
         """
         Update the displayed bot state.
-        
+
         Args:
             state: BotState enum value or string to display
         """
@@ -178,14 +178,13 @@ class Status(LabelFrame):
         config.save_preset(preset_num)
 
         # Check if current routine has unsaved changes
-        if config.routine.dirty:
-            if not askyesno(
-                title=f'Load Preset {preset_num}',
-                message='The current routine has unsaved changes. '
-                        'Would you like to proceed anyways?',
-                icon='warning'
-            ):
-                return
+        if config.routine.dirty and not askyesno(
+            title=f'Load Preset {preset_num}',
+            message='The current routine has unsaved changes. '
+                    'Would you like to proceed anyways?',
+            icon='warning'
+        ):
+            return
 
         # Load command book
         cmd_book_path = os.path.join(config.RESOURCES_DIR, 'command_books', f'{cmd_book}.py')

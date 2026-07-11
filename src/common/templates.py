@@ -1,8 +1,8 @@
 """Centralized template loading and detection thresholds for all modules."""
 
-from typing import Dict, Optional
-import cv2
 import os
+
+import cv2
 import numpy as np
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
@@ -24,17 +24,24 @@ class Thresholds:
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
     MAX_MESO: float = 0.80
-    
+
     # Minimap Elements
     RUNE: float = 0.90
     OTHER_PLAYER: float = 0.50
-    
+
     # Rune Solver
     RUNE_BUFF: float = 0.90
 
     # Consumable Buff Icons
     WEALTH_BUFF: float = 0.80
     UNION_MESO_BUFF: float = 0.80
+
+    # Per-window UI elements (migrated from scattered per-file _TH_* constants)
+    CASH_SHOP_TAB: float = 0.85
+    GAME_MENU_BUTTON: float = 0.85
+    GAME_PIN_CASE: float = 0.85
+    WORLD_MAP_HEADER: float = 0.90
+    GAME_GUIDE_DESTINATION: float = 0.90
 
     # General defaults
     DEFAULT: float = 0.80
@@ -55,16 +62,19 @@ def asset_path(filename: str) -> str:
 
 
 def load_template(filename: str, grayscale: bool = True,
-                  quiet: bool = False) -> Optional[np.ndarray]:
+                  quiet: bool = False, base_dir: str | None = None) -> np.ndarray | None:
     """
     Safely load a template image with error handling.
-    
+
     :param filename: Name of the asset file
     :param grayscale: Whether to load as grayscale (default True)
     :param quiet: If True, suppress the warning when file is missing
+    :param base_dir: Directory to resolve filename against (default ASSETS_DIR).
+                     Pass a module-local assets dir (e.g. src/login/assets) for
+                     templates that don't live under the shared assets tree.
     :return: Loaded template or None if failed
     """
-    path = asset_path(filename)
+    path = os.path.join(base_dir, filename) if base_dir else asset_path(filename)
     flag = 0 if grayscale else cv2.IMREAD_COLOR
     template = cv2.imread(path, flag)
     if template is None and not quiet:
@@ -91,11 +101,11 @@ WEALTH_BUFF = load_template('detection/buffs/wealth_buff.png', quiet=True)
 UNION_MESO_BUFF = load_template('detection/buffs/union_meso_buff.png', quiet=True)
 
 
-def get_loaded_templates() -> Dict[str, bool]:
+def get_loaded_templates() -> dict[str, bool]:
     """
     Check which templates loaded successfully.
     Useful for health checks at startup.
-    
+
     :return: Dictionary of template names and their load status
     """
     return {
@@ -133,7 +143,7 @@ END_CHAT_HASH = _compute_dhash(END_CHAT_TEMPLATE)
 UNABLE_CC_HASH = _compute_dhash(UNABLE_CC_TEMPLATE)
 
 
-def reload_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def reload_template(filename: str, grayscale: bool = True) -> np.ndarray | None:
     """Reload a template from disk without restarting the bot.
 
     Useful for iterating on templates during development.
@@ -151,7 +161,7 @@ def reload_template(filename: str, grayscale: bool = True) -> Optional[np.ndarra
 def verify_templates() -> bool:
     """
     Verify all critical templates are loaded.
-    
+
     :return: True if all critical templates loaded, False otherwise
     """
     critical = [REVIVE_TEMPLATE, ARDENT_TEMPLATE]

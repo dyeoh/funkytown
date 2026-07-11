@@ -7,29 +7,30 @@ when the record hotkey is pressed.
 """
 
 import tkinter as tk
-from src.routine.components import Point
+
 from src.gui.interfaces import LabelFrame
 from src.gui.theme import Theme
+from src.routine.components import Point
 
 
 class Record(LabelFrame):
     """
     Panel showing recorded player positions.
-    
+
     Maintains a list of recently recorded positions that can be
     selected to create new Points. Oldest entries are removed
     when the maximum size is reached.
-    
+
     Args:
         parent: Parent widget
         **kwargs: Additional arguments passed to LabelFrame
-    
+
     Attributes:
         MAX_SIZE (int): Maximum number of entries to keep
         entries (list): List of (timestamp, location) tuples
         listbox (tk.Listbox): Display listbox
     """
-    
+
     MAX_SIZE = 20
 
     def __init__(self, parent, **kwargs):
@@ -46,7 +47,7 @@ class Record(LabelFrame):
         # Listbox showing recorded positions
         listbox_width = Theme.DIMENSIONS.get('listbox_width', 25)
         self.listbox = tk.Listbox(
-            self, 
+            self,
             width=listbox_width,
             listvariable=self.display_var,
             exportselection=False,
@@ -54,19 +55,19 @@ class Record(LabelFrame):
             yscrollcommand=self.scroll.set
         )
         Theme.apply_to_listbox(self.listbox)
-        
+
         # Disable arrow key navigation
         self.listbox.bind('<Up>', lambda e: 'break')
         self.listbox.bind('<Down>', lambda e: 'break')
         self.listbox.bind('<Left>', lambda e: 'break')
         self.listbox.bind('<Right>', lambda e: 'break')
         self.listbox.bind('<<ListboxSelect>>', self.on_select)
-        
+
         self.listbox.pack(
-            side=tk.LEFT, 
-            expand=True, 
-            fill='both', 
-            padx=(Theme.PADDING['small'], 0), 
+            side=tk.LEFT,
+            expand=True,
+            fill='both',
+            padx=(Theme.PADDING['small'], 0),
             pady=Theme.PADDING['small']
         )
 

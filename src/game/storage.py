@@ -9,12 +9,11 @@ then stores mesos.
 
 import time
 
-from src.common import config, utils
-from src.common.templates import load_template
-from src.common.vkeys import operational_click, operational_press
+from src.common import config
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import WindowInterface, DetectionResult
-
+from src.common.templates import load_template
+from src.common.ui_interfaces import DetectionResult, WindowInterface
+from src.common.vkeys import operational_click, operational_press
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -52,8 +51,8 @@ class Storage(WindowInterface):
 
     def _do_open(self) -> bool:
         """Open storage via town menu sidebar + PIN entry."""
-        from src.game.town_menu import town_menu
         from src.game.game_pin import game_pin
+        from src.game.town_menu import town_menu
 
         if not town_menu.click_storage():
             print(f"[{self.name}] Could not open Storage via town menu.")

@@ -10,34 +10,33 @@ This tab displays the current state of the bot including:
 The layout adjusts to window size with proper content arrangement.
 """
 
-import tkinter as tk
+from src.gui.interfaces import Frame, Tab
+from src.gui.theme import Theme
 from src.gui.view.details import Details
 from src.gui.view.minimap import Minimap
 from src.gui.view.routine import Routine
 from src.gui.view.status import Status
-from src.gui.interfaces import Tab, Frame
-from src.gui.theme import Theme
 
 
 class View(Tab):
     """
     The main monitoring tab showing bot status and minimap.
-    
+
     Layout:
         - Left column: Routine list
         - Right column: Minimap, Status, and Details panels (stacked)
-    
+
     Args:
         parent: Parent ttk.Notebook widget
         **kwargs: Additional arguments passed to Tab
-    
+
     Attributes:
         minimap (Minimap): Real-time minimap display
         status (Status): Current bot status and preset buttons
         details (Details): Selected component information
         routine (Routine): List of routine components
     """
-    
+
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'View', **kwargs)
 
@@ -49,7 +48,7 @@ class View(Tab):
 
         # ----- Right Column Container -----
         right_column = Frame(self)
-        right_column.grid(row=0, column=2, sticky='n', 
+        right_column.grid(row=0, column=2, sticky='n',
                          padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])
 
         # Minimap panel - shows real-time game minimap with overlays
@@ -68,5 +67,5 @@ class View(Tab):
         # ----- Left Column: Routine List -----
         # Created last because it binds to self.details
         self.routine = Routine(self)
-        self.routine.grid(row=0, column=1, sticky='nsew', 
+        self.routine.grid(row=0, column=1, sticky='nsew',
                          padx=Theme.PADDING['medium'], pady=Theme.PADDING['medium'])

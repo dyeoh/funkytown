@@ -2,13 +2,14 @@
 
 import math
 import queue
-import cv2
 import threading
-import numpy as np
-from src.common import config, settings
-from src.common.bot_state import BotState
 from random import random
 
+import cv2
+import numpy as np
+
+from src.common import config, settings
+from src.common.bot_state import BotState
 
 # Cache for grayscale frame conversion to avoid redundant conversions
 _gray_cache = {
@@ -22,7 +23,7 @@ def get_gray_frame(frame):
     Returns a cached grayscale version of the frame.
     Avoids redundant cv2.cvtColor calls when multiple template matches
     are performed on the same frame.
-    
+
     :param frame:   The BGR frame to convert.
     :return:        Grayscale version of the frame.
     """
@@ -55,7 +56,7 @@ def run_if_disabled(message=''):
 
     def decorator(function):
         def helper(*args, **kwargs):
-            if not config.state_manager.state == BotState.ENABLED:
+            if config.state_manager.state != BotState.ENABLED:
                 return function(*args, **kwargs)
             elif message:
                 print(message)
@@ -119,10 +120,10 @@ def _subpixel_refine(result, py, px):
     Parabolic sub-pixel refinement around a correlation peak.
     Fits a parabola to the 3-point neighborhood in X and Y independently,
     returning the sub-pixel offset of the true peak.
-    
+
     This is a standard CV technique (used in optical flow, stereo, feature detection)
     that costs ~6 float ops and yields ~0.1-0.3 pixel accuracy.
-    
+
     :param result:  The correlation matrix from cv2.matchTemplate.
     :param py:      The integer Y coordinate of the peak.
     :param px:      The integer X coordinate of the peak.
@@ -130,7 +131,7 @@ def _subpixel_refine(result, py, px):
     """
     h, w = result.shape
     sub_x, sub_y = float(px), float(py)
-    
+
     # Refine X: fit parabola to (px-1, px, px+1)
     if 0 < px < w - 1:
         left = float(result[py, px - 1])
@@ -139,7 +140,7 @@ def _subpixel_refine(result, py, px):
         denom = 2.0 * (left - 2.0 * center + right)
         if abs(denom) > 1e-7:
             sub_x = px - (left - right) / denom
-    
+
     # Refine Y: fit parabola to (py-1, py, py+1)
     if 0 < py < h - 1:
         top = float(result[py - 1, px])
@@ -148,7 +149,7 @@ def _subpixel_refine(result, py, px):
         denom = 2.0 * (top - 2.0 * center + bottom)
         if abs(denom) > 1e-7:
             sub_y = py - (top - bottom) / denom
-    
+
     return sub_x, sub_y
 
 
@@ -157,7 +158,7 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
     Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
     Applies parabolic sub-pixel refinement to the best match for higher precision.
-    
+
     :param frame:           The image in which to search.
     :param template:        The template to match with.
     :param threshold:       The minimum percentage of TEMPLATE that each result must match.
@@ -179,21 +180,21 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
 
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     locations = np.where(result >= threshold)
-    
+
     if len(locations[0]) == 0:
         return []
-    
+
     # Convert to center coordinates
     half_w = template.shape[1] // 2
     half_h = template.shape[0] // 2
-    
+
     # Use numpy operations instead of loops for speed
     xs = locations[1] + half_w
     ys = locations[0] + half_h
-    
+
     if len(xs) == 0:
         return []
-    
+
     # Apply Non-Maximum Suppression to reduce redundant matches
     if len(xs) > 1 and nms_threshold > 0:
         # Get confidence scores for each match
@@ -201,7 +202,7 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
         points = np.column_stack((xs, ys, scores))
         # Sort by score descending
         points = points[points[:, 2].argsort()[::-1]]
-        
+
         kept = []
         for i, p in enumerate(points):
             px, py = p[0], p[1]
@@ -221,7 +222,7 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
                 else:
                     kept.append((int(px), int(py)))
         return kept
-    
+
     # Single match: apply sub-pixel refinement
     raw_x = int(xs[0]) - half_w
     raw_y = int(ys[0]) - half_h
@@ -368,7 +369,7 @@ def minimap_changed(minimap):
     Fast check whether the minimap has changed since the last call.
     Uses numpy absdiff + sum (~0.01ms) to avoid expensive template
     matching on static frames.
-    
+
     :param minimap:  The current minimap crop (BGR or grayscale).
     :return:         True if the minimap changed or on first call, False if identical.
     """
@@ -393,7 +394,7 @@ def dhash(image, hash_size=8):
     Compute a difference hash (dHash) for an image.
     Resizes to (hash_size+1, hash_size) grayscale, then compares adjacent
     horizontal pixel intensities to produce a compact binary fingerprint.
-    
+
     :param image:       Grayscale numpy array.
     :param hash_size:   Side length of the hash grid (default 8 → 64-bit hash).
     :return:            Integer hash value.
@@ -409,10 +410,10 @@ def hash_match(roi_gray, template_hash, hash_size=8, max_distance=10):
     """
     Check if a grayscale ROI matches a pre-computed template hash.
     Uses Hamming distance between dHash values for fast presence detection.
-    
+
     ~0.05ms vs ~0.3-0.5ms for full template matching — 10-20x faster
     for binary "is this UI element present?" checks.
-    
+
     :param roi_gray:        Grayscale ROI to check.
     :param template_hash:   Pre-computed dHash of the template.
     :param hash_size:       Must match the hash_size used for template_hash.
@@ -430,19 +431,19 @@ def get_roi(frame, region, gray=None):
     """
     Extract a Region of Interest from frame efficiently.
     Caches ROI for repeated access within same frame.
-    
+
     :param frame:   The full frame
     :param region:  Tuple (y1, y2, x1, x2) defining the region, or string shortcut
-                    ('top_left', 'top_right', 'bottom_left', 'bottom_right', 
+                    ('top_left', 'top_right', 'bottom_left', 'bottom_right',
                      'top_half', 'bottom_half', 'left_half', 'right_half')
     :param gray:    Optional grayscale frame for ROI extraction
     :return:        Tuple (roi_frame, roi_gray, offset) where offset is (x_offset, y_offset)
     """
     if frame is None:
         return None, None, (0, 0)
-    
+
     h, w = frame.shape[:2]
-    
+
     # Handle string shortcuts
     if isinstance(region, str):
         region_map = {
@@ -458,14 +459,14 @@ def get_roi(frame, region, gray=None):
             'minimap_area': (0, h//4, 0, w//4),  # Common minimap location
         }
         region = region_map.get(region, (0, h, 0, w))
-    
+
     y1, y2, x1, x2 = region
     roi_frame = frame[y1:y2, x1:x2]
-    
+
     roi_gray = None
     if gray is not None:
         roi_gray = gray[y1:y2, x1:x2]
-    
+
     return roi_frame, roi_gray, (x1, y1)
 
 
@@ -473,7 +474,7 @@ def multi_match_roi(frame, template, region, threshold=0.95, gray=None):
     """
     Optimized template matching in a specific region of interest.
     Reduces computation by only processing relevant area.
-    
+
     :param frame:       Full frame
     :param template:    Template to find
     :param region:      ROI definition (tuple or string shortcut)
@@ -482,13 +483,13 @@ def multi_match_roi(frame, template, region, threshold=0.95, gray=None):
     :return:            List of match positions in FULL FRAME coordinates
     """
     roi_frame, roi_gray, (x_off, y_off) = get_roi(frame, region, gray)
-    
+
     if roi_frame is None or roi_frame.size == 0:
         return []
-    
+
     # Get matches in ROI coordinates
     matches = multi_match(roi_frame, template, threshold=threshold, gray=roi_gray)
-    
+
     # Convert to full frame coordinates
     return [(x + x_off, y + y_off) for x, y in matches]
 

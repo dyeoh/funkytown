@@ -28,32 +28,23 @@ Channel grid layout (5 columns × 6 rows):
 import os
 import random
 import time
-from typing import Optional
 
-import cv2
 import numpy as np
 
 from src.common import config, utils
-from src.common.timing import timing, adaptive_sleep
-from src.common.vkeys import operational_click
 from src.common.bot_state import BotState
-from src.common.ui_interfaces import ScreenInterface, DetectionResult, CursorSafety
+from src.common.templates import load_template
+from src.common.timing import adaptive_sleep, timing
+from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
+from src.common.vkeys import operational_click
 
-
-# ---------------------------------------------------------------------------
-# Asset loader (src/login/assets/)
-# ---------------------------------------------------------------------------
+# Login-specific assets live in src/login/assets/, not the shared assets tree
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
 
 
-def _load_login_template(filename: str, grayscale: bool = True) -> Optional[np.ndarray]:
+def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | None:
     """Load a template from src/login/assets/."""
-    path = os.path.join(_LOGIN_ASSETS_DIR, filename)
-    flag = 0 if grayscale else cv2.IMREAD_COLOR
-    template = cv2.imread(path, flag)
-    if template is None:
-        print(f"[!] Warning: Failed to load channel template: {filename}")
-    return template
+    return load_template(filename, grayscale=grayscale, base_dir=_LOGIN_ASSETS_DIR)
 
 
 # ---------------------------------------------------------------------------
@@ -68,15 +59,21 @@ BOOTES_CHANNEL_HEADER = _load_login_template('bootes_channel_header.png')
 _GRID_COLS = 5
 _TOTAL_REGULAR_CHANNELS = 27
 
-# Offsets from bootes_channel_header center to CH.1 center (pixels).
-# These define the anchor point for the entire channel grid.
-# Tune these if the grid clicks are off-target.
-_CH1_OFFSET_X = -25
-_CH1_OFFSET_Y = 40
-
-# Spacing between channel cell centers
-_COL_STEP = 78
-_ROW_STEP = 32
+# Channel cell positions as fractions of frame width/height — same pattern
+# as character_select.py's grid (_FIRST_CHAR_REL_X etc). Grid position is
+# deterministic (not draggable/anchor-relative), so computing cells from
+# a detected header position was an unnecessary point of failure: it
+# coupled channel-grid clicking to the header template's visual stability
+# for no benefit, and broke independently of resolution when the header
+# graphic changed. Measured directly from a live 1366x768 client-area
+# screenshot (capture.REFERENCE_WIDTH/HEIGHT) — CH.1 center (492, 317),
+# column spacing 83.5px, row spacing 34px — and verified by rendering all
+# 27 predicted points back onto the screenshot; every one landed inside
+# its button.
+_FIRST_CH_REL_X = 492 / 1366
+_FIRST_CH_REL_Y = 317 / 768
+_COL_STEP_REL = 83.5 / 1366
+_ROW_STEP_REL = 34 / 768
 
 # ---------------------------------------------------------------------------
 # Thresholds
@@ -274,16 +271,20 @@ class ChannelSelector(ScreenInterface):
         """
         Click a random regular channel (CH.1–CH.27).
 
-        Uses the Bootes channel header as an anchor point and computes
-        the pixel position of the target channel cell from grid offsets.
+        Grid position is deterministic (not draggable, doesn't shift
+        relative to the game window), so cell centers are computed as
+        fractions of the frame's own dimensions — same pattern as
+        character_select.py's character grid — rather than as pixel
+        offsets from a detected header anchor.
 
         Returns:
             True if a channel was clicked.
         """
-        header_pos = self._detect_channel_header()
-        if header_pos is None:
-            print(f"[{self.name}] Cannot find channel header for positioning")
+        frame = config.capture.frame
+        if frame is None:
+            print(f"[{self.name}] No frame available")
             return False
+        frame_h, frame_w = frame.shape[:2]
 
         # Pick a random regular channel (exclude VIP)
         channel_num = random.randint(1, _TOTAL_REGULAR_CHANNELS)
@@ -293,22 +294,18 @@ class ChannelSelector(ScreenInterface):
         col = idx % _GRID_COLS
         row = idx // _GRID_COLS
 
-        # Cell center relative to header center
-        cell_x = _CH1_OFFSET_X + col * _COL_STEP
-        cell_y = _CH1_OFFSET_Y + row * _ROW_STEP
+        cell_x = round(frame_w * (_FIRST_CH_REL_X + col * _COL_STEP_REL))
+        cell_y = round(frame_h * (_FIRST_CH_REL_Y + row * _ROW_STEP_REL))
 
         # Convert to screen coordinates
         window = config.capture.window
         target = (
-            round(header_pos[0] + window['left'] + cell_x),
-            round(header_pos[1] + window['top'] + cell_y)
+            cell_x + window['left'],
+            cell_y + window['top']
         )
 
         print(f"[{self.name}] Selecting CH.{channel_num} "
-              f"(row={row}, col={col})")
-        print(f"[{self.name}] Header at frame=({round(header_pos[0])},"
-              f"{round(header_pos[1])}), "
-              f"cell_offset=({cell_x},{cell_y}), "
+              f"(row={row}, col={col}), frame=({cell_x},{cell_y}), "
               f"click target={target}")
         operational_click(target, button='left', clicks=2)
         adaptive_sleep(_CHANNEL_CLICK_SETTLE)
@@ -320,7 +317,7 @@ class ChannelSelector(ScreenInterface):
     # Internal — Detection Helpers
     # ------------------------------------------------------------------
 
-    def _detect_channel_header(self) -> Optional[tuple]:
+    def _detect_channel_header(self) -> tuple | None:
         """
         Detect the Bootes channel header and return its center position.
 

@@ -27,7 +27,6 @@ Usage:
 import time
 from collections import deque
 
-
 # Maximum position history entries per movement (ring buffer)
 _HISTORY_SIZE = 200
 

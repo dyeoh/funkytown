@@ -1,6 +1,7 @@
 """Window geometry, resize, drag, and maximize/minimize management."""
 
 import tkinter as tk
+
 from src.gui.theme import Theme
 
 
@@ -11,8 +12,8 @@ class WindowManager:
     """
 
     BASE_RESOLUTIONS = {
-        'DEFAULT': (800, 800),
-        'Edit': (1400, 800),
+        'DEFAULT': (900, 900),
+        'Edit': (1500, 850),
     }
 
     def __init__(self, root: tk.Tk):

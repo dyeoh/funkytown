@@ -26,11 +26,12 @@ Usage:
     login_flow.full_login(username='user', password='pass')
 """
 
+import threading
 import time
-from typing import Optional
+from functools import wraps
 
 from src.common import config
-from src.common.bot_state import BotState, LOGIN_STATES
+from src.common.bot_state import LOGIN_STATES, BotState
 from src.common.timing import adaptive_sleep
 
 
@@ -40,6 +41,26 @@ from src.common.timing import adaptive_sleep
 class LoginFatalError(Exception):
     """Raised for non-retryable login failures (e.g. wrong password)."""
     pass
+
+
+def require_client_focus(step_fn):
+    """Decorator: focus the client window before running a login step.
+
+    Every click/keypress in the login flow implicitly assumes the game
+    window has focus — if it doesn't, the input is either silently
+    dropped or lands on whatever window IS focused. focus_client_window()
+    previously had exactly one call site (login_screen's credential
+    entry); every other step could click/type into the void with no
+    guarantee the window was even in front. One focus call per step
+    (not per click) is enough — it's cheap and the window doesn't
+    typically lose focus mid-step.
+    """
+    @wraps(step_fn)
+    def wrapper(self, *args, **kwargs):
+        from src.login.launcher_screen import launcher_screen
+        launcher_screen.focus_client_window()
+        return step_fn(self, *args, **kwargs)
+    return wrapper
 
 
 # ---------------------------------------------------------------------------
@@ -73,10 +94,52 @@ class LoginFlow:
 
     def __init__(self):
         self.name = "LoginFlow"
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    def is_running(self) -> bool:
+        """Whether a login flow started via start() is currently in progress."""
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, on_complete=None) -> bool:
+        """Run full_login() in a background thread, guarding against overlap.
+
+        This is the single entrypoint every trigger (auto-login on state
+        change, the F3 hotkey, disconnect-triggered relogin) should use to
+        start a login flow. Multiple callers can race to request a login
+        at the same moment (e.g. a disconnect handler explicitly requesting
+        a relogin right as the state-change listener it just triggered
+        fires its own auto-login) — without a shared, atomically-checked
+        guard, both would call full_login() concurrently and end up
+        clicking/typing into the same credential fields at once.
+
+        Args:
+            on_complete: Optional callback invoked with the login's bool
+                result once it finishes (success or failure).
+
+        Returns:
+            True if a new login flow was started, False if one was
+            already running (treated as a no-op, not an error).
+        """
+        with self._lock:
+            if self.is_running():
+                return False
+
+            def _run():
+                success = False
+                try:
+                    success = self.full_login()
+                finally:
+                    if on_complete:
+                        on_complete(success)
+
+            self._thread = threading.Thread(target=_run, daemon=True)
+            self._thread.start()
+            return True
 
     def should_login(self) -> bool:
         """
@@ -130,45 +193,24 @@ class LoginFlow:
 
         print(f"[{self.name}] Starting login flow from {state.value} state")
 
+        # Clear any known interruption dialog before observing the phase —
+        # a wrong-password/incorrect-OTP popup sitting on top of a screen
+        # would otherwise mask what's actually underneath it.
+        self._check_for_interruptions()
+
         # Detect what's actually on screen to support resuming from
         # any popup or state (OTP dialog, password reminder, etc.)
+        # wrong-password/incorrect-OTP are not phases here — they're
+        # handled generically by _check_for_interruptions() above, before
+        # detection ever runs.
         phase = self._detect_current_phase()
         print(f"[{self.name}] Detected screen phase: {phase}")
-
-        if phase == 'wrong_password':
-            # Wrong password — dismiss, alert, and abort (no retry)
-            from src.login.login_screen import login_screen
-            print(f"[{self.name}] Wrong password detected!")
-            login_screen.dismiss_wrong_password()
-            login_screen._send_wrong_password_alert()
-            raise LoginFatalError("Wrong password")
-
-        if phase == 'incorrect_otp':
-            # Dismiss the error dialog, then handle OTP entry
-            from src.login.login_otp import login_otp
-            print(f"[{self.name}] Dismissing incorrect OTP error...")
-            login_otp._dismiss_incorrect_otp()
-            phase = 'otp'  # Fall through to OTP handling
 
         if phase == 'otp':
             # OTP popup is visible — enter code without re-doing credentials
             from src.login.login_otp import login_otp
             from src.login.login_screen import login_screen
             print(f"[{self.name}] Resuming from OTP popup...")
-            if not login_otp.handle_otp(otp_secret):
-                return False
-            print(f"[{self.name}] Waiting for transition past login screen...")
-            if not login_screen._wait_for_login_transition():
-                return False
-            config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
-            state = config.state_manager.state
-
-        elif phase == 'password_reminder':
-            # Password change reminder is showing — dismiss and continue
-            from src.login.login_screen import login_screen
-            from src.login.login_otp import login_otp
-            print(f"[{self.name}] Resuming from password change reminder...")
-            login_screen.dismiss_password_change_reminder()
             if not login_otp.handle_otp(otp_secret):
                 return False
             print(f"[{self.name}] Waiting for transition past login screen...")
@@ -210,9 +252,8 @@ class LoginFlow:
             state = config.state_manager.state
 
         # Step 3: Character select + PIN
-        if state == BotState.LOGIN_CHARACTER_SELECT:
-            if not self._step_character_select():
-                return False
+        if state == BotState.LOGIN_CHARACTER_SELECT and not self._step_character_select():
+            return False
 
         print(f"[{self.name}] Login flow completed, state: "
               f"{config.state_manager.state.value}")
@@ -274,63 +315,44 @@ class LoginFlow:
         """
         Scan the screen to determine the current login phase.
 
-        Checks for popups and screens from most specific (innermost
-        popup) to most general to determine where in the login flow
-        the game currently is. This enables pressing F3 at any point
-        to resume without restarting.
+        Checks from most specific (innermost popup) to most general to
+        determine where in the login flow the game currently is. This
+        enables pressing F3 at any point to resume without restarting.
+        Interruption dialogs (wrong password, incorrect OTP, weak
+        security, etc.) are not phases here — _check_for_interruptions()
+        clears those generically before this runs, so whatever's
+        detected below is always the real underlying screen.
 
         Returns:
-            'incorrect_otp'     — Incorrect OTP error dialog visible
-            'otp'               — OTP entry popup visible
-            'wrong_password'    — Wrong password error dialog visible
-            'password_reminder' — Password change reminder visible
-            'login_screen'      — Login screen visible (need credentials)
-            'post_login'        — Past login screen (channel/char select)
-            'unknown'           — No known screen detected (race/transition)
+            'otp'          — OTP entry popup visible
+            'login_screen' — Login screen visible (need credentials)
+            'post_login'   — Past login screen (channel/char select)
+            'unknown'      — No known screen detected (race/transition)
         """
         from src.login.login_otp import login_otp
         from src.login.login_screen import login_screen
 
-        # Check from innermost popup outward (most specific first)
-
-        # 1. "Incorrect OTP Number" error dialog?
-        if login_otp._detect_incorrect_otp():
-            return 'incorrect_otp'
-
-        # 2. OTP entry dialog?
         if login_otp.is_open(use_cache=False):
             return 'otp'
 
-        # 3. Wrong password error dialog?
-        if login_screen.detect_wrong_password():
-            return 'wrong_password'
-
-        # 4. Password change reminder popup?
-        if login_screen.detect_password_change_reminder():
-            return 'password_reminder'
-
-        # 5. Login screen (login button visible)?
         if login_screen.is_active(use_cache=False):
             return 'login_screen'
 
-        # 6. Check if we're actually at channel select (world/channel visible)
         from src.login.channel_selector import channel_selector
         if channel_selector.is_active(use_cache=False):
             return 'post_login'
 
-        # 7. Character select screen?
         from src.login.character_select import character_select
         if character_select.is_active(use_cache=False):
             return 'character_select'
 
-        # 8. Nothing matched — detection race or transitioning screen
-        #    Return 'unknown' to avoid incorrectly advancing state
         return 'unknown'
 
     # ------------------------------------------------------------------
     # Individual Steps
     # ------------------------------------------------------------------
 
+    @require_client_focus
     def _step_login_screen(self, username: str = None,
                            password: str = None,
                            otp_secret: str = None) -> bool:
@@ -348,12 +370,11 @@ class LoginFlow:
         if not login_screen.is_active(use_cache=False):
             print(f"[{self.name}] Login screen not visible, skipping step 1")
             # If we're in LOGIN state but screen isn't visible, we can't proceed
-            if config.state_manager.state == BotState.LOGIN:
-                return False
-            return True
+            return config.state_manager.state != BotState.LOGIN
 
         return login_screen.login(username, password, otp_secret)
 
+    @require_client_focus
     def _step_channel_select(self) -> bool:
         """
         Step 2: Handle world/channel selection.
@@ -364,6 +385,8 @@ class LoginFlow:
         from src.login.channel_selector import channel_selector
 
         print(f"[{self.name}] Step 2: Channel select")
+
+        self._check_for_interruptions()
 
         if not channel_selector.is_active(use_cache=False):
             print(f"[{self.name}] Channel select screen not visible, "
@@ -380,6 +403,7 @@ class LoginFlow:
         config.state_manager.set_state(BotState.LOGIN_CHARACTER_SELECT)
         return True
 
+    @require_client_focus
     def _step_character_select(self) -> bool:
         """
         Step 3: Handle character selection and optional PIN.
@@ -388,10 +412,12 @@ class LoginFlow:
         waits for the PIN dialog. If PIN appears, enters it via
         GamePin. If the game loads directly (no PIN), proceeds.
         """
-        from src.login.character_select import character_select
         from src.game.game_pin import game_pin
+        from src.login.character_select import character_select
 
         print(f"[{self.name}] Step 3: Character select")
+
+        self._check_for_interruptions()
 
         if not character_select.is_active(use_cache=False):
             print(f"[{self.name}] Character select screen not visible, "
@@ -412,15 +438,13 @@ class LoginFlow:
             if not game_pin.enter_pin():
                 print(f"[{self.name}] PIN entry failed")
                 return False
-            # Dismiss weak security dialog if it appears after PIN
-            self._dismiss_weak_security()
             print(f"[{self.name}] PIN entered, waiting for game to load...")
+            self._await_interruptions_clear()
             adaptive_sleep(_POST_LOGIN_SETTLE)
 
         elif result == 'game':
             print(f"[{self.name}] Game loading directly (no PIN required)")
-            # Dismiss weak security dialog if it appears (e.g. no OTP set)
-            self._dismiss_weak_security()
+            self._await_interruptions_clear()
             adaptive_sleep(_POST_LOGIN_SETTLE)
 
         elif result == 'timeout':
@@ -430,53 +454,69 @@ class LoginFlow:
         return True
 
     # ------------------------------------------------------------------
-    # Internal Helpers
+    # Interruptions — dialogs that can appear unexpectedly at any point
     # ------------------------------------------------------------------
 
-    def _dismiss_weak_security(self, timeout: float = 3.0):
-        """Dismiss weak-security dialogs that may appear after PIN entry.
+    def _interruption_handlers(self):
+        """(recognizer, handler) pairs, checked in priority order.
 
-        Checks for both the standard 'weak security' dialog and the
-        'weak security first password' variant (shown when no OTP is
-        configured).  Polls for up to ``timeout`` seconds and presses
-        ESC to dismiss whichever is found.
+        This is the single place a new unexpected dialog gets registered.
+        Previously each new popup (e.g. the secondary-password weak
+        security dialog) needed a bespoke check wedged into whichever
+        step function happened to run when it could appear — this list
+        is checked both at the top of every step (via _check_for_interruptions)
+        and after actions known to sometimes trigger a popup, so a new
+        entry here is a one-line change instead of a new code path.
         """
-        from src.login.character_select import (
-            WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY,
-            WEAK_SECURITY_FIRST_PASSWORD, _TH_WEAK_SECURITY_FIRST_PASSWORD,
-        )
-        from src.common.vkeys import operational_press
+        from src.login.character_select import character_select
+        from src.login.login_otp import login_otp
+        from src.login.login_screen import login_screen
 
-        # Build list of (template, threshold, label) to check
-        dialogs = []
-        if WEAK_SECURITY_DIALOG is not None:
-            dialogs.append((WEAK_SECURITY_DIALOG, _TH_WEAK_SECURITY,
-                            'Weak security'))
-        if WEAK_SECURITY_FIRST_PASSWORD is not None:
-            dialogs.append((WEAK_SECURITY_FIRST_PASSWORD,
-                            _TH_WEAK_SECURITY_FIRST_PASSWORD,
-                            'Weak security (first password)'))
-        if not dialogs:
-            return
+        return [
+            (login_otp._detect_incorrect_otp, login_otp._dismiss_incorrect_otp),
+            (login_screen.detect_wrong_password, self._handle_wrong_password),
+            (character_select.detect_weak_security_dialog,
+             character_select.dismiss_weak_security_dialog),
+            (login_screen.detect_weak_security_first_password,
+             login_screen.dismiss_weak_security_first_password),
+        ]
 
+    def _check_for_interruptions(self) -> bool:
+        """Check known interruption dialogs once; handle the first match.
+
+        Returns:
+            True if an interruption was found and handled.
+        """
+        for recognizer, handler in self._interruption_handlers():
+            if recognizer():
+                print(f"[{self.name}] Interruption: {recognizer.__qualname__} "
+                      f"-> {handler.__qualname__}")
+                handler()
+                return True
+        return False
+
+    def _await_interruptions_clear(self, timeout: float = 3.0):
+        """Poll for and dismiss interruption dialogs for a short window.
+
+        Used after actions (PIN entry, direct game load) where a popup
+        can appear with a brief render delay rather than instantly.
+        """
         start = time.time()
-        poll = 0.5
-
         while time.time() - start < timeout:
-            frame = config.capture.frame
-            if frame is not None:
-                from src.common import utils
-                for template, threshold, label in dialogs:
-                    matches = utils.multi_match(
-                        frame, template, threshold=threshold
-                    )
-                    if matches:
-                        print(f"[{self.name}] {label} dialog detected, "
-                              "dismissing...")
-                        operational_press('esc', 1, down_time=0.1)
-                        adaptive_sleep(0.5)
-                        return
-            time.sleep(poll)
+            if not self._check_for_interruptions():
+                time.sleep(0.3)
+
+    def _handle_wrong_password(self):
+        """Interruption handler for the wrong-password dialog — fatal, no retry."""
+        from src.login.login_screen import login_screen
+
+        login_screen.dismiss_wrong_password()
+        login_screen._send_wrong_password_alert()
+        raise LoginFatalError("Wrong password")
+
+    # ------------------------------------------------------------------
+    # Internal Helpers
+    # ------------------------------------------------------------------
 
     def _wait_for_state_advance(self, current_state: BotState,
                                 timeout: float = _STEP_TIMEOUT) -> bool:

@@ -76,12 +76,12 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     # Check 2: Verify interception driver
     try:
         import interception
-        
-        # Test that we can get keyboard/mouse devices
-        if interception.inputs.keyboard is None:
-            errors.append("Interception keyboard device not found")
-        if interception.inputs.mouse is None:
-            errors.append("Interception mouse device not found")
+
+        # Test that the driver context initialized and devices are set
+        if not interception.inputs._g_context.valid:
+            errors.append("Interception driver context not valid")
+        interception.inputs.get_keyboard()
+        interception.inputs.get_mouse()
     except ImportError:
         errors.append("Interception module not installed")
     except Exception as e:
@@ -144,6 +144,13 @@ if _saved_preset is not None:
 
 # Skip health checks at startup - they will run in background after GUI loads
 # This ensures the GUI appears immediately for better UX
+
+# Load security settings (auto login, credentials) into config now — the
+# state machine (server_monitor) can reach BotState.LOGIN before GUI()
+# constructs the Security panel, so this must happen before any module
+# that reacts to state changes starts.
+from src.gui.settings.security import preload_security_config
+preload_security_config()
 
 # Initialize modules
 bot = Bot()

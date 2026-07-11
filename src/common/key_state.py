@@ -44,13 +44,13 @@ _VK_TO_NAME = {vk: name for name, vk in _VK_MAP.items()}
 
 def is_pressed(key):
     """Check if a key is currently held down.
-    
+
     Uses GetAsyncKeyState which queries physical key state without hooks.
     The high bit (0x8000) indicates the key is currently down.
-    
+
     Args:
         key: Key name string (e.g., 'f10', 'enter', 'a').
-    
+
     Returns:
         True if the key is currently pressed, False otherwise.
     """
@@ -63,10 +63,10 @@ def is_pressed(key):
 
 def read_key():
     """Block until a key is pressed and return its name.
-    
+
     Polls all mapped keys at ~5ms intervals. Returns the name of the
     first key detected as pressed. Used by GUI keybinding capture.
-    
+
     Returns:
         The name string of the pressed key (e.g., 'f10', 'a').
     """
