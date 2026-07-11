@@ -28,16 +28,10 @@
 
 - **movement**: remove event bus and per-step synchronous emits
 
-## v1.36.0 (2026-06-13)
+## 1.36.0 (2026-06-04)
 
 ### Feat
 
-- **version**: add legacy tag support for raw number tags
-- **orchestrator**: add post-bump hooks for automatic VM deployment
-- **server**: synchronize IDLE state with closed game window and enforce auto-launch
-- **login**: implement unattended auto-relogin and maintenance waiting
-- **server**: implement auto-launcher and daisy-mem event integration
-- **command_books**: optimize Kanna, WH, and Hayato farming loops
 - **api**: replace git self-update with deploy API
 - **devices**: HWID persistence and auto-rescan on device ID shift
 - **scripts**: add VM monitor and deploy-autostart helpers
