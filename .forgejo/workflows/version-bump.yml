@@ -15,7 +15,7 @@ on:
 
 jobs:
   release:
-    runs-on: docker
+    runs-on: ubuntu-latest
     container:
       image: python:3.11-slim
     steps:
