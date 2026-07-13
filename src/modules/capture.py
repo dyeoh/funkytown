@@ -220,12 +220,20 @@ MINIMAP_BOTTOM_BORDER = 3
 WINDOWED_OFFSET_TOP = 36
 WINDOWED_OFFSET_LEFT = 10
 
-# The top-left and bottom-right corners of the minimap
-MM_TL_TEMPLATE = cv2.imread('assets/detection/minimap/tl_corner.png', 0)
-MM_BR_TEMPLATE = cv2.imread('assets/detection/minimap/br_corner.png', 0)
-
-MMT_HEIGHT = max(MM_TL_TEMPLATE.shape[0], MM_BR_TEMPLATE.shape[0])
-MMT_WIDTH = max(MM_TL_TEMPLATE.shape[1], MM_BR_TEMPLATE.shape[1])
+# --- Structural minimap panel detection ---
+# The minimap panel is a rounded-rectangle border (light gray/white stroke)
+# enclosing a dark interior. Detected via brightness threshold + contour
+# hierarchy (the border is a "hollow" contour with a child contour inside
+# it) rather than fixed-pixel corner templates — templates matched the
+# wrong UI element after a game client update (e.g. the world-map thumbnail
+# icon, which has a similar small hollow-square shape but is much smaller
+# in area, correctly filtered out below by picking the largest candidate).
+_MINIMAP_BORDER_BRIGHTNESS_MIN = 190
+_MINIMAP_BORDER_MIN_EXTENT = 0.9   # contour area / bounding-box area
+_MINIMAP_BORDER_MIN_SIZE = 30      # px, rejects icon-sized false positives
+_MINIMAP_BORDER_ASPECT_RANGE = (0.1, 10.0)  # reject only degenerate matches;
+                                             # wide enough for legitimately
+                                             # long/thin corridor-map minimaps
 
 # The player's symbol on the minimap
 PLAYER_TEMPLATE = cv2.imread('assets/detection/minimap/player.png', 0)
@@ -242,6 +250,65 @@ PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
 # chrome measurement bug that caused the apparent "drift" this session.
 REFERENCE_WIDTH = 1366
 REFERENCE_HEIGHT = 768
+
+
+def _detect_minimap_bounds(search_area):
+    """Locate the minimap panel's border within SEARCH_AREA.
+
+    The minimap is a rounded-rectangle border (light gray/white stroke)
+    enclosing a dark interior — detected structurally rather than by
+    matching fixed-pixel corner templates, since a small/generic template
+    can silently latch onto the wrong UI element (confirmed live: matched
+    the world-map thumbnail icon instead of the minimap after a game
+    client update).
+
+    :param search_area: BGR image region to search (typically the
+                         top-left quarter of the captured frame).
+    :return:             (top_left, bottom_right) pixel coordinates of the
+                          minimap's bordered panel (outer edge, not yet
+                          inset for border thickness), or None if no
+                          plausible candidate is found.
+    """
+    gray = cv2.cvtColor(search_area, cv2.COLOR_BGR2GRAY)
+    mask = cv2.inRange(gray, _MINIMAP_BORDER_BRIGHTNESS_MIN, 255)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)
+
+    contours, hierarchy = cv2.findContours(closed, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    hierarchy = hierarchy[0]
+
+    best = None
+    best_area = 0
+    for i, contour in enumerate(contours):
+        has_child = hierarchy[i][2] != -1
+        if not has_child:
+            continue
+
+        x, y, w, h = cv2.boundingRect(contour)
+        if w < _MINIMAP_BORDER_MIN_SIZE or h < _MINIMAP_BORDER_MIN_SIZE:
+            continue
+
+        aspect = w / h
+        min_aspect, max_aspect = _MINIMAP_BORDER_ASPECT_RANGE
+        if aspect < min_aspect or aspect > max_aspect:
+            continue
+
+        bbox_area = w * h
+        extent = cv2.contourArea(contour) / bbox_area if bbox_area > 0 else 0
+        if extent < _MINIMAP_BORDER_MIN_EXTENT:
+            continue
+
+        if bbox_area > best_area:
+            best_area = bbox_area
+            best = (x, y, w, h)
+
+    if best is None:
+        return None
+
+    x, y, w, h = best
+    return (x, y), (x + w, y + h)
 
 
 class Capture:
@@ -517,8 +584,8 @@ class Capture:
         left = max(0, origin.x)
         top = max(0, origin.y)
 
-        width = max(width, MMT_WIDTH)
-        height = max(height, MMT_HEIGHT)
+        width = max(width, _MINIMAP_BORDER_MIN_SIZE)
+        height = max(height, _MINIMAP_BORDER_MIN_SIZE)
         size_changed = (width != self.window['width']
                          or height != self.window['height'])
 
@@ -562,24 +629,23 @@ class Capture:
             if cached:
                 mm_tl, mm_br = cached
             else:
-                # Detect minimap corners via template matching
+                # Detect the minimap panel's bordered rectangle structurally
                 frame_height, frame_width = self.frame.shape[:2]
                 search_area = self.frame[:frame_height//4, :frame_width//4]
 
-                tl, _ = utils.single_match(search_area, MM_TL_TEMPLATE)
-                _, br = utils.single_match(search_area, MM_BR_TEMPLATE)
-
-                if tl is None or br is None:
+                bounds = _detect_minimap_bounds(search_area)
+                if bounds is None:
                     self.force_recalibrate = False
                     continue
+                border_tl, border_br = bounds
 
                 mm_tl = (
-                    tl[0] + MINIMAP_BOTTOM_BORDER,
-                    tl[1] + MINIMAP_TOP_BORDER
+                    border_tl[0] + MINIMAP_BOTTOM_BORDER,
+                    border_tl[1] + MINIMAP_TOP_BORDER
                 )
                 mm_br = (
-                    max(mm_tl[0] + PT_WIDTH, br[0] - MINIMAP_BOTTOM_BORDER),
-                    max(mm_tl[1] + PT_HEIGHT, br[1] - MINIMAP_BOTTOM_BORDER)
+                    max(mm_tl[0] + PT_WIDTH, border_br[0] - MINIMAP_BOTTOM_BORDER),
+                    max(mm_tl[1] + PT_HEIGHT, border_br[1] - MINIMAP_BOTTOM_BORDER)
                 )
 
             self.force_recalibrate = False
@@ -657,7 +723,6 @@ class Capture:
                     'minimap': minimap,
                     'rune_active': config.bot.rune_active,
                     'rune_pos': config.bot.rune_pos,
-                    'path': config.path,
                     'player_pos': config.player_pos
                 }
 
@@ -714,3 +779,36 @@ class Capture:
                   f'retrying in {delay} second' + ('s' if delay != 1 else ''))
             time.sleep(delay)
             return None
+
+    def get_fresh_player_pos(self):
+        """Detect the player's position against a brand-new frame.
+
+        config.player_pos is only updated by the capture loop when the
+        player template actually matches that tick — if a frame's match
+        fails (mid-animation, momentarily occluded), it silently keeps its
+        previous value with no staleness flag. Callers that need the
+        player's *current* position for a one-off action (e.g. recording a
+        routine point) should use this instead of reading config.player_pos
+        directly, since that field can lag behind by one or more frames.
+
+        Returns:
+            (x, y) in relative [0, 1] coordinates, or None if the player
+            isn't calibrated yet or couldn't be matched in a fresh frame
+            (caller should fall back to config.player_pos in that case).
+        """
+        if not self.calibrated or self.mm_tl is None or self.mm_br is None:
+            return None
+
+        frame = self.screenshot()
+        if frame is None:
+            return None
+
+        minimap = frame[self.mm_tl[1]:self.mm_br[1], self.mm_tl[0]:self.mm_br[0]]
+        if minimap.size == 0:
+            return None
+
+        player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
+        if not player:
+            return None
+
+        return utils.convert_to_relative(player[0], minimap)

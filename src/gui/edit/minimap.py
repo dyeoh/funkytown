@@ -36,9 +36,12 @@ class Minimap(LabelFrame):
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Minimap', **kwargs)
 
-        # Calculate scaled dimensions
-        self.WIDTH = int(self.BASE_WIDTH * Theme.SCALE)
-        self.HEIGHT = int(self.BASE_HEIGHT * Theme.SCALE)
+        # Calculate scaled dimensions (also the max footprint budget for
+        # aspect-fit canvas resizing — see resize_to_fit())
+        self.MAX_WIDTH = int(self.BASE_WIDTH * Theme.SCALE)
+        self.MAX_HEIGHT = int(self.BASE_HEIGHT * Theme.SCALE)
+        self.WIDTH = self.MAX_WIDTH
+        self.HEIGHT = self.MAX_HEIGHT
 
         # Create canvas with dark theme
         self.canvas = tk.Canvas(
@@ -49,8 +52,7 @@ class Minimap(LabelFrame):
             highlightthickness=0
         )
         Theme.apply_to_canvas(self.canvas)
-        self.canvas.pack(expand=True, fill='both',
-                        padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
+        self.canvas.pack(padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
         self.container = None
 
         self.draw_default()
@@ -97,14 +99,20 @@ class Minimap(LabelFrame):
             self.draw_default()
 
     def resize_to_fit(self, img):
-        """Returns a copy of IMG resized to fit the Canvas."""
+        """Resizes the Canvas to IMG's aspect ratio (within the max
+        footprint) so it fills the panel with no letterboxing, then
+        returns a copy of IMG resized to that exact Canvas size."""
 
         height, width, _ = img.shape
-        ratio = min(self.WIDTH / width, self.HEIGHT / height)
-        new_width = int(width * ratio)
-        new_height = int(height * ratio)
-        if new_height * new_width > 0:
-            img = cv2.resize(img, (new_width, new_height), interpolation=cv2.INTER_AREA)
+        capture_ratio = width / height
+        self.WIDTH, self.HEIGHT = utils.fit_aspect_ratio(
+            capture_ratio, self.MAX_WIDTH, self.MAX_HEIGHT)
+        self.canvas.config(width=self.WIDTH, height=self.HEIGHT)
+        if self.container is not None:
+            self.canvas.coords(self.container, self.WIDTH // 2, self.HEIGHT // 2)
+
+        if self.WIDTH > 0 and self.HEIGHT > 0:
+            img = cv2.resize(img, (self.WIDTH, self.HEIGHT), interpolation=cv2.INTER_AREA)
         return img
 
     def draw(self, img):

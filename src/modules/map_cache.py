@@ -8,6 +8,13 @@ import cv2
 
 from src.common import config
 
+# Bumped whenever the minimap-corner detection algorithm changes in a way
+# that makes previously-cached mm_tl/mm_br values untrustworthy (e.g. the
+# switch from fixed-pixel corner templates to structural border detection —
+# old cache entries recorded whatever the buggy old detector found, which
+# would otherwise be silently treated as "valid" and skip fresh detection).
+DETECTOR_VERSION = 2
+
 
 class MapCache:
     """Loads/saves cached minimap corner coordinates, one file per map."""
@@ -56,6 +63,10 @@ class MapCache:
             with open(cache_path) as f:
                 data = json.load(f)
 
+            if data.get('detector_version') != DETECTOR_VERSION:
+                print("[Capture] Map cache from an older detector version, recalibrating")
+                return None
+
             mm_tl = tuple(data['mm_tl'])
             mm_br = tuple(data['mm_br'])
 
@@ -87,6 +98,7 @@ class MapCache:
 
         cache_path = os.path.join(maps_dir, f'{map_name}.json')
         data = {
+            'detector_version': DETECTOR_VERSION,
             'mm_tl': list(mm_tl),
             'mm_br': list(mm_br),
             'window_width': window['width'],

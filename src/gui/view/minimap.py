@@ -33,7 +33,6 @@ class Minimap(LabelFrame):
     - Player position
     - Active rune location
     - Routine waypoints
-    - Current pathfinding route
     - Custom layout markings
 
     Args:
@@ -41,8 +40,12 @@ class Minimap(LabelFrame):
         **kwargs: Additional arguments passed to LabelFrame
 
     Attributes:
-        WIDTH (int): Canvas width in pixels (scaled for DPI)
-        HEIGHT (int): Canvas height in pixels (scaled for DPI)
+        MAX_WIDTH (int): Max canvas width in pixels (scaled for DPI)
+        MAX_HEIGHT (int): Max canvas height in pixels (scaled for DPI)
+        WIDTH (int): Current canvas width, aspect-fit to the captured
+            minimap within MAX_WIDTH/MAX_HEIGHT
+        HEIGHT (int): Current canvas height, aspect-fit to the captured
+            minimap within MAX_WIDTH/MAX_HEIGHT
         canvas (tk.Canvas): The drawing surface
         container: Canvas image container ID
     """
@@ -54,11 +57,15 @@ class Minimap(LabelFrame):
     def __init__(self, parent, **kwargs):
         super().__init__(parent, 'Minimap', **kwargs)
 
-        # Calculate scaled dimensions
-        self.WIDTH = Theme.DIMENSIONS.get('canvas_minimap_width',
-                                          int(self.BASE_WIDTH * Theme.SCALE))
-        self.HEIGHT = Theme.DIMENSIONS.get('canvas_minimap_height',
-                                           int(self.BASE_HEIGHT * Theme.SCALE))
+        # Calculate scaled dimensions (also the max footprint budget for
+        # aspect-fit canvas resizing — see display_minimap())
+        self.MAX_WIDTH = Theme.DIMENSIONS.get('canvas_minimap_width',
+                                              int(self.BASE_WIDTH * Theme.SCALE))
+        self.MAX_HEIGHT = Theme.DIMENSIONS.get('canvas_minimap_height',
+                                               int(self.BASE_HEIGHT * Theme.SCALE))
+        self.WIDTH = self.MAX_WIDTH
+        self.HEIGHT = self.MAX_HEIGHT
+        self._last_capture_ratio = None
 
         # Create canvas for minimap display
         self.canvas = tk.Canvas(
@@ -69,8 +76,7 @@ class Minimap(LabelFrame):
             highlightthickness=0
         )
         Theme.apply_to_canvas(self.canvas)
-        self.canvas.pack(expand=True, fill='both',
-                        padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
+        self.canvas.pack(padx=Theme.PADDING['small'], pady=Theme.PADDING['small'])
 
         # Image container (created on first display)
         self.container = None
@@ -82,12 +88,13 @@ class Minimap(LabelFrame):
         This method is called repeatedly by the display thread to render:
         1. The base minimap image from screen capture
         2. Rune position marker (if active)
-        3. Path lines for current route
-        4. Routine point markers
-        5. Layout overlays
-        6. Player position marker
+        3. Routine point markers
+        4. Layout overlays
+        5. Player position marker
 
-        The image is resized to fit the canvas while maintaining aspect ratio.
+        The canvas is resized to match the captured minimap's aspect ratio
+        (within a max footprint) so the image fills the panel without
+        letterboxing; the image is then resized to that exact canvas size.
         """
         minimap = config.capture.minimap
         if not minimap:
@@ -101,7 +108,6 @@ class Minimap(LabelFrame):
         # Extract minimap data
         rune_active = minimap['rune_active']
         rune_pos = minimap['rune_pos']
-        path = minimap['path']
         player_pos = minimap['player_pos']
 
         # Convert BGR to RGB for display
@@ -111,13 +117,23 @@ class Minimap(LabelFrame):
             return
         height, width, _ = img.shape
 
-        # Resize minimap to fit the Canvas while maintaining aspect ratio
-        ratio = min(self.WIDTH / width, self.HEIGHT / height)
-        new_width = int(width * ratio)
-        new_height = int(height * ratio)
+        # Resize the canvas itself to match the captured minimap's aspect
+        # ratio (within the DPI-scaled max footprint) so the image fills
+        # the panel with no letterboxing. Only reconfigure the canvas when
+        # the ratio actually changes (e.g. on map change) to avoid
+        # per-frame layout jank.
+        capture_ratio = width / height
+        if (self._last_capture_ratio is None
+                or abs(capture_ratio - self._last_capture_ratio) > 0.01):
+            self._last_capture_ratio = capture_ratio
+            self.WIDTH, self.HEIGHT = utils.fit_aspect_ratio(
+                capture_ratio, self.MAX_WIDTH, self.MAX_HEIGHT)
+            self.canvas.config(width=self.WIDTH, height=self.HEIGHT)
+            if self.container is not None:
+                self.canvas.coords(self.container, self.WIDTH // 2, self.HEIGHT // 2)
 
-        if new_height * new_width > 0:
-            img = cv2.resize(img, (new_width, new_height),
+        if self.WIDTH > 0 and self.HEIGHT > 0:
+            img = cv2.resize(img, (self.WIDTH, self.HEIGHT),
                            interpolation=cv2.INTER_AREA)
 
         # Draw rune position marker (purple circle)
@@ -129,13 +145,6 @@ class Minimap(LabelFrame):
                 (128, 0, 128),  # Purple
                 -1  # Filled
             )
-
-        # Draw current pathfinding route (cyan lines)
-        if config.state_manager.state == BotState.ENABLED and len(path) > 1:
-            for i in range(len(path) - 1):
-                start = utils.convert_to_absolute(path[i], img)
-                end = utils.convert_to_absolute(path[i + 1], img)
-                cv2.line(img, start, end, (0, 255, 255), 1)  # Cyan
 
         # Draw routine points (green when enabled, red when disabled)
         point_color = ((0, 255, 0) if config.state_manager.state == BotState.ENABLED
