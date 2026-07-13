@@ -19,6 +19,8 @@ Available base classes:
     DirectionalAttack - Stationary attack facing direction (set ATTACK_KEY)
     Teleport          - Mage teleport using step() (set JUMP_KEY)
     CooldownSkill     - Any skill with cooldown timer (set SKILL_KEY, COOLDOWN)
+    CooldownBuff      - Buff command with multiple independently-timed
+                        sub-buffs (set BUFFS to a list of BuffEntry)
     JumpDown          - Drop through platform (set JUMP_KEY)
     PressUp           - Press up key
     UpJump            - Up + jump (teleport classes)
@@ -47,7 +49,7 @@ QUICK START:
 1. Copy this file to resources/command_books/yourclass.py
 2. Update the Key class with your keybindings
 3. Choose step factory (teleport or flash jump)
-4. Customize Adjust, Buff
+4. Customize Adjust, and Buff.BUFFS (a list of BuffEntry, one per sub-buff)
 5. Define attack commands using base classes + class variables
 """
 
@@ -60,7 +62,7 @@ from src.common.movement import teleport_step_factory, flash_jump_step_factory, 
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
-    Teleport as BaseTeleport, CooldownSkill,
+    Teleport as BaseTeleport, CooldownSkill, CooldownBuff, BuffEntry,
     JumpDown as BaseJumpDown, PressUp as BasePressUp, UpJump as BaseUpJump,
     KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
 )
@@ -128,20 +130,12 @@ class Adjust(BaseAdjust):
         key_up('down')
 
 
-class Buff(Command):
-    """Buff management with cooldown tracking."""
-    ACTION_TYPE = ActionType.RAW
-
-    def __init__(self):
-        super().__init__(locals())
-        self.buff_time = 0
-
-    def main(self):
-        now = time.time()
-        if self.buff_time == 0 or now - self.buff_time > settings.buff_cooldown:
-            press(Key.BUFF_1, 2, down_time=t.buff_delay())
-            press(Key.BUFF_2, 2, down_time=t.buff_delay())
-            self.buff_time = now
+class Buff(CooldownBuff):
+    """Buff management with per-buff cooldown tracking."""
+    BUFFS = [
+        BuffEntry(name='buff_1', key=Key.BUFF_1, cooldown=180),
+        BuffEntry(name='buff_2', key=Key.BUFF_2, cooldown=180),
+    ]
 
 
 # =============================================================================

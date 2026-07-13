@@ -1,0 +1,15 @@
+*, x=0.213, y=0.410, frequency=1, skip=False, adjust=True
+    KeyDownWAB
+*, x=0.383, y=0.410, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.564, y=0.410, frequency=1, skip=False, adjust=False
+    KeyDownWAB
+*, x=0.782, y=0.410, frequency=1, skip=False, adjust=False
+*, x=0.707, y=0.282, frequency=1, skip=False, adjust=True
+    TrapSeeder
+*, x=0.665, y=0.282, frequency=1, skip=False, adjust=True
+*, x=0.46, y=0.261, frequency=1, skip=False, adjust=True
+*, x=0.324, y=0.255, frequency=1, skip=False, adjust=False
+*, x=0.261, y=0.255, frequency=1, skip=False, adjust=False
+*, x=0.261, y=0.309, frequency=1, skip=False, adjust=False
+*, x=0.261, y=0.362, frequency=1, skip=False, adjust=False

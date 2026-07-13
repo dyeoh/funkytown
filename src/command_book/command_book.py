@@ -1,15 +1,25 @@
 import importlib
-import inspect
 import os
 import traceback
 from os.path import basename, splitext
 
+from src.command_book.constants import REQUIRED_COMMAND
+from src.command_book.introspection import introspect_command_book
 from src.common import config, utils
 from src.common.interfaces import Configurable
 from src.common.vkeys import clear_mobbing_keys
 from src.routine import components
 
 CB_KEYBINDING_DIR = os.path.join('resources', 'keybindings')
+
+# Command books are trusted local Python files, imported and executed with
+# full process privileges on every load/reload (see load_commands() below).
+# There is no sandboxing, allowlisting, or static analysis of a book's
+# contents before import — this is equivalent to running arbitrary code if
+# a shared/downloaded command book is ever placed in resources/command_books/
+# and loaded. Accepted for a single-user local tool where the user controls
+# their own filesystem; would need real sandboxing before command books are
+# ever fetched from a remote/untrusted source.
 
 
 class CommandBook(Configurable):
@@ -25,93 +35,82 @@ class CommandBook(Configurable):
         super().__init__(self.name, directory=CB_KEYBINDING_DIR)
 
     def load_commands(self, file):
-        """Prompts the user to select a command module to import. Updates config's command book."""
+        """Import FILE as this command book's module and apply it.
 
+        Two-step: _import_and_introspect() answers "can this module load and
+        what does it provide" with no side effects; on success, the results
+        are applied here (this class's own state, the module-level
+        components.step global, mobbing keys, GUI notifications, clearing
+        the current routine).
+        """
         utils.print_separator()
         print(f"[~] Loading command book '{basename(file)}':")
 
         ext = splitext(file)[1]
         if ext != '.py':
             print(f" !  '{ext}' is not a supported file extension.")
-            return
+            return None
 
-        new_step = components.step
-        new_cb = {}
-        for c in (components.Wait, components.Walk, components.Fall):
-            new_cb[c.__name__.lower()] = c
+        introspection = self._import_and_introspect(file)
+        if introspection is None:
+            return None
 
-        # Import the desired command book file
+        if not introspection.has_key_class:
+            print(f" !  Error loading command book '{self.name}', keymap class 'Key' is missing")
+            return None
+        if not introspection.has_buff:
+            print(f" !  Error: Must implement required command '{REQUIRED_COMMAND}'.")
+        if not introspection.has_step and not introspection.has_movement:
+            print(" !  Error: Must either implement both 'Move' and 'Adjust' commands, "
+                  "or the function 'step'")
+        if not introspection.is_loadable:
+            print(f" !  Command book '{self.name}' was not loaded")
+            return None
+
+        return self._apply(file, introspection)
+
+    def _import_and_introspect(self, file):
+        """Import (or reload) the command book module and introspect it.
+        Returns None (printing the traceback) if the import itself fails."""
         target = '.'.join(['resources', 'command_books', self.name])
         try:
             module = importlib.import_module(target)
             module = importlib.reload(module)
-        except ImportError:     # Display errors in the target Command Book
+        except ImportError:
             print(' !  Errors during compilation:\n')
             for line in traceback.format_exc().split('\n'):
                 line = line.rstrip()
                 if line:
                     print(' ' * 4 + line)
             print(f"\n !  Command book '{self.name}' was not loaded")
-            return
+            return None
 
-        # Load key map
-        if hasattr(module, 'Key'):
-            default_config = {}
-            for key, value in module.Key.__dict__.items():
-                if not key.startswith('__') and not key.endswith('__'):
-                    default_config[key] = value
-            self.DEFAULT_CONFIG = default_config
-        else:
-            print(f" !  Error loading command book '{self.name}', keymap class 'Key' is missing")
-            return
+        introspection = introspect_command_book(module)
+        introspection.module = module
+        return introspection
 
-        # Check if the 'step' function has been implemented
-        step_found = False
-        for name, func in inspect.getmembers(module, inspect.isfunction):
-            if name.lower() == 'step':
-                step_found = True
-                new_step = func
+    def _apply(self, file, introspection):
+        """Apply a successfully-introspected module's effects: this
+        instance's state, the shared components.step global, mobbing keys,
+        GUI notifications, and clearing the current routine (a routine's
+        commands are command-book-specific, so switching/reloading the
+        command book invalidates whatever routine was loaded)."""
+        module = introspection.module
+        self.DEFAULT_CONFIG = introspection.key_defaults
+        self.buff = introspection.registered_commands[REQUIRED_COMMAND]()
+        if introspection.has_step:
+            components.step = introspection.step_function
 
-        # Populate the new command book
-        for name, command in inspect.getmembers(module, inspect.isclass):
-            if issubclass(command, components.Command):
-                new_cb[name.lower()] = command
+        clear_mobbing_keys()
+        self.mobbing_keys = getattr(module, 'MOBBING_KEYS', [])
+        if self.mobbing_keys:
+            print(f" ~  Mobbing keys registered: {self.mobbing_keys}")
 
-        # Check if required commands have been implemented and overridden
-        required_found = True
-        for command in (components.Buff,):
-            name = command.__name__.lower()
-            if name not in new_cb:
-                required_found = False
-                new_cb[name] = command
-                print(f" !  Error: Must implement required command '{name}'.")
-
-        # Look for overridden movement commands
-        movement_found = True
-        for command in (components.Move, components.Adjust):
-            name = command.__name__.lower()
-            if name not in new_cb:
-                movement_found = False
-                new_cb[name] = command
-
-        if not step_found and not movement_found:
-            print(" !  Error: Must either implement both 'Move' and 'Adjust' commands, "
-                  "or the function 'step'")
-        if required_found and (step_found or movement_found):
-            self.buff = new_cb['buff']()
-            components.step = new_step
-            # Load mobbing keys and reset any previously held keys
-            clear_mobbing_keys()
-            self.mobbing_keys = getattr(module, 'MOBBING_KEYS', [])
-            if self.mobbing_keys:
-                print(f" ~  Mobbing keys registered: {self.mobbing_keys}")
-            config.gui.menu.file.enable_routine_state()
-            config.gui.view.status.set_cb(basename(file))
-            config.routine.clear()
-            print(f" ~  Successfully loaded command book '{self.name}'")
-            return new_cb, module
-        else:
-            print(f" !  Command book '{self.name}' was not loaded")
+        config.gui.menu.file.enable_routine_state()
+        config.gui.view.status.set_cb(basename(file))
+        config.routine.clear()
+        print(f" ~  Successfully loaded command book '{self.name}'")
+        return introspection.registered_commands, module
 
     def __getitem__(self, item):
         return self.dict[item]

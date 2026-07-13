@@ -20,7 +20,7 @@ from src.common.movement import teleport_step_factory
 import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
-    Teleport as BaseTeleport, CooldownSkill,
+    Teleport as BaseTeleport, CooldownSkill, CooldownBuff, BuffEntry,
 )
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
@@ -81,61 +81,42 @@ class Adjust(BaseAdjust):
     VERTICAL_METHOD = 'teleport'
 
 
-class Buff(Command):
-    """Uses each of Kanna's buffs once. Uses 'Haku Reborn' whenever it is available."""
-    ACTION_TYPE = ActionType.RAW
+class Buff(CooldownBuff):
+    """Uses each of Kanna's buffs on its own cooldown. Uses 'Haku Reborn'
+    whenever it is available."""
+
+    BUFFS = [
+        BuffEntry(name='sengoku_warrior', key=Key.SENGOKU_WARRIOR,
+                  cooldown=30 * 60, presses=1, extra_sleep=2.0),
+        BuffEntry(name='yukimusume', key=Key.YUKIONA, cooldown=77, post_sleep=False),
+        BuffEntry(name='haku', key=Key.HAKU, cooldown=300, post_sleep=False),
+        BuffEntry(name='sengoku_ally', key=Key.SENGOKU_ALLY, cooldown=122, post_sleep=False),
+    ]
 
     def __init__(self):
-        super().__init__(locals())
-        self.haku_time = 0
-        self.buff_time = 0
-        self.yuki_time = 0
-        self.nine_time = 0
-        self.yin_yang_time = 0
-        self.sengoku_ally_time = 0
-        self.ardent = 0
-        self.pre_buff_enabled = True
+        super().__init__()
+        # "Regular buffs" (Balance/Nine Tails/Phantom Yaksha) use
+        # settings.buff_cooldown, a live-tunable value (some routines
+        # override it via a $buff_cooldown Setting component) — kept as a
+        # manual timer here rather than a BuffEntry, since BuffEntry.cooldown
+        # is a frozen dataclass field baked in at class-definition time and
+        # would silently stop tracking runtime changes (the same staleness
+        # bug fixed earlier for Layout.TOLERANCE).
+        self._regular_buff_time = 0
+
+    def pre_buff(self):
+        press('4', 1, down_time=t.buff_delay())
+        time.sleep(2)  # Long animation wait
 
     def main(self):
-        buffs = [Key.NINE_TAILS]
+        super().main()
 
-        # One-time pre-buff setup
-        if self.pre_buff_enabled:
-            press('4', 1, down_time=t.buff_delay())
-            time.sleep(2)  # Long animation wait
-            self.pre_buff_enabled = False
-        
         now = time.time()
-
-        # Sengoku Warrior (30 min cooldown)
-        if self.yin_yang_time == 0 or now - self.yin_yang_time > 30 * 60:
-            t.sleep_normal()
-            press(Key.SENGOKU_WARRIOR, 1, down_time=t.buff_delay())
-            time.sleep(2.0)  # Sengoku Warrior animation
-            self.yin_yang_time = time.time()
-
-        # Yukimusume (77s cooldown)
-        if self.yuki_time == 0 or now - self.yuki_time > 77:
-            press(Key.YUKIONA, 2, down_time=t.buff_delay())
-            self.yuki_time = now
-        
-        # Haku Reborn (300s cooldown)
-        if self.haku_time == 0 or now - self.haku_time > 300:
-            press(Key.HAKU, 2, down_time=t.buff_delay())
-            self.haku_time = now
-        
-        # Sengoku Ally (122s cooldown)
-        if self.sengoku_ally_time == 0 or now - self.sengoku_ally_time > 122:
-            press(Key.SENGOKU_ALLY, 2, down_time=t.buff_delay())
-            self.sengoku_ally_time = now
-        
-        # Regular buffs
-        if self.buff_time == 0 or now - self.buff_time > settings.buff_cooldown:
+        if self._regular_buff_time == 0 or now - self._regular_buff_time > settings.buff_cooldown:
             press(Key.BALANCE, 2, down_time=t.skill_delay())
-            for key in buffs:
-                press(key, 3, down_time=t.buff_delay())
+            press(Key.NINE_TAILS, 3, down_time=t.buff_delay())
             press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
-            self.buff_time = now
+            self._regular_buff_time = now
 
 
 class ErdaShower(CooldownSkill):

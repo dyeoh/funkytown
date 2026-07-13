@@ -1,0 +1,17 @@
+{
+  "JUMP": "space",
+  "FLASH_JUMP": "space",
+  "ROPE": "4",
+  "SEQUENCE": "3",
+  "WAB": "x",
+  "ERDA_SHOWER": "`",
+  "LINE_INFANTRY": "z",
+  "JAGUAR_RUSH": "alt",
+  "JAGUAR_RIDER": "j",
+  "TRAP_SEEDER": "r",
+  "SPIDER_IN_MIRROR": "0",
+  "CREST_OF_SOLAR": "-",
+  "GUIDED_ARROW": "9",
+  "UNION_MESO": "7",
+  "WEALTH": "y"
+}

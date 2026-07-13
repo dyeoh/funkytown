@@ -14,17 +14,14 @@ Timing helper usage:
     t.direction_delay()         # Get delay for direction key
 """
 
-from src.common import config, settings, utils
 from src.common.command_timing import t  # Adaptive timing helper
 from src.common.movement import flash_jump_step_factory
-import time
 from src.routine.components import (
-    Command, Adjust as BaseAdjust,
-    FlashJump as BaseFlashJump, CooldownSkill,
+    Adjust as BaseAdjust,
+    FlashJump as BaseFlashJump, CooldownSkill, CooldownBuff, BuffEntry,
     JumpDown as BaseJumpDown,
     KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
 )
-from src.common.vkeys import press, key_down, key_up, hold_mobbing_key, release_mobbing_key
 from src.common.action_types import ActionType
 
 
@@ -72,40 +69,14 @@ class Adjust(BaseAdjust):
     pass
 
 
-class Buff(Command):
+class Buff(CooldownBuff):
+    """Uses each of Leinhart's buffs on its own cooldown."""
 
-    """Uses each of Leinhart's buffs once."""
-
-    ACTION_TYPE = ActionType.RAW
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd_lost_soul = 0
-        self.cd120_buff_time = 0
-        self.cd250_buff_time = 0
-        self.pre_buff_enabled = True
-
-    def main(self):
-        if self.pre_buff_enabled:
-            self.pre_buff_enabled = False
-
-        now = time.time()
-        # Lost Soul (30 min cooldown)
-        if self.cd_lost_soul == 0 or now - self.cd_lost_soul > 30 * 60:
-            press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
-            press(Key.LOST_SOUL, 2, down_time=t.buff_delay())
-            self.cd_lost_soul = time.time()
-            time.sleep(utils.rand_float(4.8, 5.2))
-        if self.cd120_buff_time == 0 or now - self.cd120_buff_time \
-            > 120:
-            press(Key.SEQUENCE, 1, down_time=t.buff_delay())
-            t.sleep_normal()
-            self.cd120_buff_time = now
-        if self.cd250_buff_time == 0 or now - self.cd250_buff_time \
-            > 250:
-            press(Key.ARACHNID, 2, down_time=t.key_hold(0.5))
-            t.sleep_normal()
-            self.cd250_buff_time = now
+    BUFFS = [
+        BuffEntry(name='lost_soul', key=Key.LOST_SOUL, cooldown=30 * 60, repeat=2, extra_sleep=5.0),
+        BuffEntry(name='sequence', key=Key.SEQUENCE, cooldown=120, presses=1),
+        BuffEntry(name='arachnid', key=Key.ARACHNID, cooldown=250, down_time=t.key_hold(0.5)),
+    ]
 
 
 class FlashJump(BaseFlashJump):

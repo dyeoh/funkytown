@@ -22,7 +22,7 @@ import random
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack,
-    CooldownSkill,
+    CooldownSkill, CooldownBuff, BuffEntry,
     JumpDown as BaseJumpDown, PressUp as BasePressUp,
     UpJump as BaseUpJump,
 )
@@ -83,51 +83,27 @@ class Adjust(BaseAdjust):
     pass
 
 
-class Buff(Command):
-    """Uses each of Shadower's buffs once."""
-    ACTION_TYPE = ActionType.RAW
+class Buff(CooldownBuff):
+    """Uses each of Shadower's buffs on its own cooldown."""
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd250_buff_time = 0
-        self.cd90_buff_time = 0
-        self.cd30_buff_time = 0
-        self.ready_to_die = 0
-        self.pre_buff_enabled = True
+    BUFFS = [
+        BuffEntry(name='arachnid', key=Key.ARACHNID, cooldown=250),
+        BuffEntry(name='slash_shadow_formation', key=Key.SLASH_SHADOW_FORMATION,
+                  cooldown=90, extra_sleep=0.40),
+        BuffEntry(name='ready_to_die', key=Key.READY_TO_DIE, cooldown=75, presses=1),
+    ]
 
-    def main(self):
-        # One-time pre-buff setup
-        if self.pre_buff_enabled:
-            press(Key.SUDDEN_RAID, 2, down_time=t.key_hold(0.2))
-            t.sleep_after_buff()
-            press(Key.BLOODY_POCKET, 1, down_time=t.buff_delay())
-            t.sleep_after_buff()
-            press(Key.STEAL, 1, down_time=t.buff_delay())
-            t.sleep_after_buff()
-            press(Key.COIN_FLIP, 1, down_time=t.buff_delay())
-            time.sleep(4)  # Long animation wait
-            self.pre_buff_enabled = False
+    def pre_buff(self):
+        press(Key.SUDDEN_RAID, 2, down_time=t.key_hold(0.2))
+        t.sleep_after_buff()
+        press(Key.BLOODY_POCKET, 1, down_time=t.buff_delay())
+        t.sleep_after_buff()
+        press(Key.STEAL, 1, down_time=t.buff_delay())
+        t.sleep_after_buff()
+        press(Key.COIN_FLIP, 1, down_time=t.buff_delay())
+        time.sleep(4)  # Long animation wait
 
-        now = time.time()
 
-        # Arachnid (250s cooldown)
-        if self.cd250_buff_time == 0 or now - self.cd250_buff_time > 250:
-            press(Key.ARACHNID, 2, down_time=t.buff_delay())
-            t.sleep_normal()
-            self.cd250_buff_time = now
-
-        # Slash Shadow Formation (90s cooldown)
-        if self.cd90_buff_time == 0 or now - self.cd90_buff_time > 90:
-            press(Key.SLASH_SHADOW_FORMATION, 2, down_time=t.buff_delay())
-            t.sleep_after_buff()
-            self.cd90_buff_time = now
-
-        # Ready to Die (75s cooldown)
-        if self.ready_to_die == 0 or now - self.ready_to_die > 75:
-            press(Key.READY_TO_DIE, 1, down_time=t.buff_delay())
-            t.sleep_normal()
-            self.ready_to_die = now
-			
 class FlashJump(BaseFlashJump):
     """Performs a flash jump in the given direction."""
     FJ_KEY = Key.FLASH_JUMP
