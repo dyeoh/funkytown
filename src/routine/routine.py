@@ -33,7 +33,15 @@ def dirty(func):
 
 
 class Routine:
-    """Describes a routine file in Auto Maple's custom 'machine code'."""
+    """Describes a routine file in Auto Maple's custom 'machine code'.
+
+    Known debt: the `update`/`dirty` decorators (and `load()`/`clear()`
+    directly) call `config.gui.*` as a side effect of nearly every mutating
+    method, so this model can't be constructed or edited headless without a
+    live GUI. Ideally routine logic would emit change events and the GUI
+    would subscribe, rather than being called into directly. Not restructured
+    here since nothing today depends on headless use.
+    """
 
     def __init__(self):
         self.dirty = False
@@ -63,33 +71,32 @@ class Routine:
         target = self.sequence[i]
         target.commands.append(c)
 
+    @staticmethod
+    def _swap(index, direction, *sequences):
+        """
+        Swaps the elements at INDEX and INDEX + DIRECTION in each of SEQUENCES
+        (kept in lockstep, e.g. a component's data list and its display-string
+        list) if the target index is in bounds. Returns the new index.
+        """
+
+        target = index + direction
+        if 0 <= target < len(sequences[0]):
+            for seq in sequences:
+                seq[target], seq[index] = seq[index], seq[target]
+            return target
+        return index
+
     @dirty
     @update
     def move_component_up(self, i):
         """Moves the component at index I upward if possible."""
 
-        if i > 0:
-            temp_s = self.sequence[i-1]
-            temp_d = self.display[i-1]
-            self.sequence[i-1] = self.sequence[i]
-            self.display[i-1] = self.display[i]
-            self.sequence[i] = temp_s
-            self.display[i] = temp_d
-            return i - 1
-        return i
+        return self._swap(i, -1, self.sequence, self.display)
 
     @dirty
     @update
     def move_component_down(self, i):
-        if i < len(self.sequence) - 1:
-            temp_s = self.sequence[i+1]
-            temp_d = self.display[i+1]
-            self.sequence[i+1] = self.sequence[i]
-            self.display[i+1] = self.display[i]
-            self.sequence[i] = temp_s
-            self.display[i] = temp_d
-            return i + 1
-        return i
+        return self._swap(i, 1, self.sequence, self.display)
 
     @dirty
     @update
@@ -99,24 +106,12 @@ class Routine:
         if possible and updates the Edit UI.
         """
 
-        point = self.sequence[i]
-        if j > 0:
-            temp = point.commands[j-1]
-            point.commands[j-1] = point.commands[j]
-            point.commands[j] = temp
-            return j - 1
-        return j
+        return self._swap(j, -1, self.sequence[i].commands)
 
     @dirty
     @update
     def move_command_down(self, i, j):
-        point = self.sequence[i]
-        if j < len(point.commands) - 1:
-            temp = point.commands[j+1]
-            point.commands[j+1] = point.commands[j]
-            point.commands[j] = temp
-            return j + 1
-        return j
+        return self._swap(j, 1, self.sequence[i].commands)
 
     @dirty
     @update

@@ -1,9 +1,7 @@
-"""A module for saving map layouts and determining shortest paths."""
+"""A module for saving map layouts (visited-position quadtree)."""
 
-import math
 import os
 import pickle
-from heapq import heappop, heappush
 from os.path import basename, isfile, join, splitext
 
 import cv2
@@ -28,23 +26,6 @@ class Node:
         self.down_left = None
         self.down_right = None
 
-    def children(self):
-        """
-        Returns an array of this Node's children if they exist.
-        :return:    This Node's children.
-        """
-
-        result = []
-        if self.up_left:
-            result.append(self.up_left)
-        if self.up_right:
-            result.append(self.up_right)
-        if self.down_left:
-            result.append(self.down_left)
-        if self.down_right:
-            result.append(self.down_right)
-        return result
-
     def __str__(self):
         """
         Returns a string representation of this Node as a coordinate point.
@@ -66,12 +47,14 @@ class Node:
 class Layout:
     """Uses a quadtree to represent possible player positions in a map layout."""
 
-    TOLERANCE = settings.move_tolerance / 2
-
-    # Default horizontal search radius for A* neighbor expansion.
-    # Set at runtime by command books via step function's walk_threshold,
-    # or defaults to 0.15 (FLASH_JUMP_CONFIG.skill_distance).
-    step_distance = 0.15
+    @property
+    def TOLERANCE(self):
+        """Node-dedup radius, read live so a runtime move_tolerance change
+        (e.g. via a routine's $move_tolerance Setting) takes effect
+        immediately — matches search()'s live settings.move_tolerance
+        read used elsewhere, instead of baking in whatever value was in
+        effect at class-definition time."""
+        return settings.move_tolerance / 2
 
     def __init__(self, name):
         """
@@ -104,13 +87,15 @@ class Layout:
                 node.down_right = add_helper(node.down_right)
             return node
 
-        def check_collision(point):
-            return utils.distance(tuple(point), (x, y)) >= Layout.TOLERANCE
+        tolerance = self.TOLERANCE
 
-        checks = map(check_collision, self.search(x - Layout.TOLERANCE,
-                                                  x + Layout.TOLERANCE,
-                                                  y - Layout.TOLERANCE,
-                                                  y + Layout.TOLERANCE))
+        def check_collision(point):
+            return utils.distance(tuple(point), (x, y)) >= tolerance
+
+        checks = map(check_collision, self.search(x - tolerance,
+                                                  x + tolerance,
+                                                  y - tolerance,
+                                                  y + tolerance))
         if all(checks):
             self.root = add_helper(self.root)
 
@@ -144,117 +129,6 @@ class Layout:
 
         search_helper(self.root)
         return nodes
-
-    def shortest_path(self, source, target):
-        """
-        Returns the shortest path from A to B using horizontal and vertical teleports.
-        This method uses a variant of the A* search algorithm.
-        :param source:  The position to start at.
-        :param target:  The destination.
-        :return:        A list of all Nodes on the shortest path in order.
-        """
-
-        fringe = []
-        vertices = [source]
-        distances = [0]
-        edge_to = [0]
-
-        def push_neighbors(index):
-            """
-            Adds possible Nodes that can be reached from POINT (using only one or
-            two teleports) to the fringe. The Nodes that are returned are all closer
-            to TARGET than POINT is.
-            :param index:   The index of the current position.
-            :return:        None
-            """
-
-            point = vertices[index]
-
-            def push_best(nodes):
-                """
-                Pushes the Node closest to TARGET to the fringe.
-                :param nodes:   A list of points to compare.
-                :return:        None
-                """
-
-                if nodes:
-                    points = [tuple(n) for n in nodes]
-                    closest = utils.closest_point(points, target)
-
-                    # Push to the fringe
-                    distance = distances[index] + utils.distance(point, closest)
-                    heuristic = distance + utils.distance(closest, target)
-                    heappush(fringe, (heuristic, len(vertices)))
-
-                    # Update vertex and edge lists to include the new node
-                    vertices.append(closest)
-                    distances.append(distance)
-                    edge_to.append(index)
-
-            x_error = (target[0] - point[0])
-            y_error = (target[1] - point[1])
-            delta = settings.move_tolerance / math.sqrt(2)
-
-            # Horizontal search radius matches the movement skill distance
-            # so A* can find nodes reachable by a single flash jump / teleport.
-            h_reach = max(self.step_distance, settings.move_tolerance * 2)
-
-            # Push best possible node using horizontal movement
-            if abs(x_error) > settings.move_tolerance:
-                if x_error > 0:
-                    x_min = point[0] + settings.move_tolerance / 4
-                    x_max = point[0] + h_reach
-                else:
-                    x_min = point[0] - h_reach
-                    x_max = point[0] - settings.move_tolerance / 4
-                candidates = self.search(x_min,
-                                         x_max,
-                                         point[1] - delta,
-                                         point[1] + delta)
-                push_best(candidates)
-
-            # Push best possible node using vertical teleport
-            if abs(y_error) > settings.move_tolerance:
-                if y_error > 0:
-                    y_min = point[1] + settings.move_tolerance / 4
-                    y_max = 1
-                else:
-                    y_min = 0
-                    y_max = point[1] - settings.move_tolerance / 4
-                candidates = self.search(point[0] - delta,
-                                         point[0] + delta,
-                                         y_min,
-                                         y_max)
-                push_best(candidates)
-
-        # Perform the A* search algorithm with iteration limit
-        MAX_ITERATIONS = 200
-        visited = set()
-        i = 0
-        iterations = 0
-        while utils.distance(vertices[i], target) > settings.move_tolerance:
-            # Quantize position to avoid re-expanding nearby nodes
-            grid_key = (round(vertices[i][0], 3), round(vertices[i][1], 3))
-            if grid_key not in visited:
-                visited.add(grid_key)
-                push_neighbors(i)
-            if len(fringe) == 0:
-                break
-            i = heappop(fringe)[1]
-            iterations += 1
-            if iterations >= MAX_ITERATIONS:
-                break
-
-        # Extract and return shortest path
-        path = [target]
-        while i != 0:
-            path.append(vertices[i])
-            i = edge_to[i]
-
-        path.append(source)
-        path = list(reversed(path))
-        config.path = path.copy()
-        return path
 
     def draw(self, image):
         """

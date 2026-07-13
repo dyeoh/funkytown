@@ -39,9 +39,6 @@ enabled: bool = False
 debug_adjust: bool = False
 
 
-# Represents the current shortest path that the bot is taking
-path: list[tuple[float, float]] = []
-
 # Current Preset (persisted to .settings/preset)
 current_preset: int | None = None
 

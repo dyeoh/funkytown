@@ -2,13 +2,14 @@
 
 import math
 import time
+from dataclasses import dataclass
 from random import uniform
 
 from src.common import config, settings, utils
 from src.common.action_types import ACTION_TIMING, ActionType
 from src.common.bot_state import BotState
 from src.common.command_timing import t
-from src.common.movement import do_flash_jump, rope_with_monitoring, wait_for_y_stable
+from src.common.movement import MicroWalker, do_flash_jump, rope_with_monitoring, wait_for_y_stable
 from src.common.movement_state import movement_state
 from src.common.timing import adaptive_sleep, timing
 from src.common.vkeys import (
@@ -20,6 +21,7 @@ from src.common.vkeys import (
     release_mobbing_key,
     restore_all_mobbing_keys,
 )
+from src.command_book.constants import ADJUST_COMMAND, MOVE_COMMAND
 
 
 #################################
@@ -73,6 +75,17 @@ class Component:
                 arr.append(f'{key}={value}')
         return ', '.join(arr)
 
+    def _init_frequency_counter(self, frequency, skip):
+        """Shared by Point/Jump: run every Nth pass, optionally starting
+        already-skipped. Call from __init__; use with _increment_counter()."""
+        self.frequency = settings.validate_nonnegative_int(frequency)
+        self.counter = int(settings.validate_boolean(skip))
+
+    @utils.run_if_enabled
+    def _increment_counter(self):
+        """Increments this Component's counter, wrapping back to 0 at the upper bound."""
+        self.counter = (self.counter + 1) % self.frequency
+
 
 class Point(Component):
     """Represents a location in a user-defined routine."""
@@ -84,8 +97,7 @@ class Point(Component):
         self.x = float(x)
         self.y = float(y)
         self.location = (self.x, self.y)
-        self.frequency = settings.validate_nonnegative_int(frequency)
-        self.counter = int(settings.validate_boolean(skip))
+        self._init_frequency_counter(frequency, skip)
         self.adjust = settings.validate_boolean(adjust)
         if not hasattr(self, 'commands'):       # Updating Point should not clear commands
             self.commands = []
@@ -97,20 +109,14 @@ class Point(Component):
             if config.debug_adjust:
                 print(f"[Point] → ({self.x:.3f}, {self.y:.3f}) adj={self.adjust} "
                       f"cmds={[c.id for c in self.commands]}")
-            move = config.bot.command_book['move']
+            move = config.bot.command_book[MOVE_COMMAND]
             move(*self.location).execute()
             if self.adjust:
-                adjust = config.bot.command_book['adjust']      # TODO: adjust using step('up')?
+                adjust = config.bot.command_book[ADJUST_COMMAND]
                 adjust(*self.location).execute()
             for command in self.commands:
                 command.execute()
         self._increment_counter()
-
-    @utils.run_if_enabled
-    def _increment_counter(self):
-        """Increments this Point's counter, wrapping back to 0 at the upper bound."""
-
-        self.counter = (self.counter + 1) % self.frequency
 
     def info(self):
         curr = super().info()
@@ -160,8 +166,7 @@ class Jump(Component):
     def __init__(self, label, frequency=1, skip='False'):
         super().__init__(locals())
         self.label = str(label)
-        self.frequency = settings.validate_nonnegative_int(frequency)
-        self.counter = int(settings.validate_boolean(skip))
+        self._init_frequency_counter(frequency, skip)
         self.link = None
 
     def main(self):
@@ -171,10 +176,6 @@ class Jump(Component):
             if self.counter == 0:
                 config.routine.index = self.link.index
             self._increment_counter()
-
-    @utils.run_if_enabled
-    def _increment_counter(self):
-        self.counter = (self.counter + 1) % self.frequency
 
     def bind(self):
         """
@@ -560,6 +561,98 @@ class CooldownSkill(Command):
             self.cd = now
 
 
+@dataclass(frozen=True)
+class BuffEntry:
+    """Static configuration for one sub-buff managed by CooldownBuff.
+
+    Exactly one of `key` or `keys` must be set. `keys` fires each key in
+    order for buffs that press multiple different keys under one shared
+    cooldown (e.g. a summon rotation).
+
+    name:        Unique id used as the cooldown-timer key (e.g. 'lost_soul').
+    key:         Single keybind to press.
+    keys:        Sequence of keybinds to press in order, alternative to `key`.
+    cooldown:    Seconds between activations. For a `verify`-based entry,
+                 this is the poll interval instead (see `verify`).
+    presses:     Number of times to press each key per activation (default 2).
+    down_time:   Key hold duration; None = use t.buff_delay() (default None).
+    repeat:      How many times to repeat the full press sequence (default 1).
+    extra_sleep: Extra seconds to sleep after activation, for long
+                 animations (default 0.0, uses t.sleep_normal() instead).
+    post_sleep:  Whether to sleep at all after firing (default True). Set
+                 False for buffs that don't need a settle delay.
+    verify:      Optional no-arg callable returning True if the buff is
+                 still active on screen (e.g. a template match for its
+                 icon). When set, the entry is only pressed if `verify()`
+                 returns False; otherwise the timer just resets so the
+                 next poll happens after `cooldown` seconds. Use this for
+                 toggle buffs whose true duration isn't a fixed timer
+                 (e.g. Viper's Serpent Screw).
+    """
+    name: str
+    cooldown: float
+    key: str = None
+    keys: tuple = None
+    presses: int = 2
+    down_time: float = None
+    repeat: int = 1
+    extra_sleep: float = 0.0
+    post_sleep: bool = True
+    verify: object = None
+
+
+class CooldownBuff(Command):
+    """Buff command that manages multiple independently-timed sub-buffs.
+
+    Subclasses declare BUFFS as a list of BuffEntry describing each
+    sub-buff's key(s), cooldown, and press pattern. Optionally override
+    pre_buff() for one-time setup that must run before the first cycle.
+
+    Class variables (override per command book):
+        BUFFS: list[BuffEntry]  (required, defaults to empty list)
+    """
+    ACTION_TYPE = ActionType.RAW
+    BUFFS = []
+
+    def __init__(self):
+        super().__init__(locals())
+        self._last_fired = {entry.name: 0.0 for entry in self.BUFFS}
+        self._pre_buffed = False
+
+    def pre_buff(self):
+        """One-time setup run once before the first buff cycle. Override in subclasses."""
+        pass
+
+    def main(self):
+        if not self._pre_buffed:
+            self.pre_buff()
+            self._pre_buffed = True
+
+        now = time.time()
+        for entry in self.BUFFS:
+            last = self._last_fired[entry.name]
+            if last != 0.0 and now - last <= entry.cooldown:
+                continue
+            if entry.verify is not None and entry.verify():
+                self._last_fired[entry.name] = now
+                continue
+            self._fire(entry)
+            self._last_fired[entry.name] = now
+
+    def _fire(self, entry):
+        down = entry.down_time if entry.down_time is not None else t.buff_delay()
+        keys = entry.keys if entry.keys is not None else (entry.key,)
+        for _ in range(entry.repeat):
+            for key in keys:
+                press(key, entry.presses, down_time=down)
+        if not entry.post_sleep:
+            return
+        if entry.extra_sleep:
+            time.sleep(utils.rand_float(entry.extra_sleep - 0.2, entry.extra_sleep + 0.2))
+        else:
+            t.sleep_normal()
+
+
 class JumpDown(Command):
     """Drop down through a platform."""
     ACTION_TYPE = ActionType.DROP
@@ -632,114 +725,69 @@ class Move(Command):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
-        self.prev_direction = ''
+        # Created fresh in main() — shared with _continuous_walk_to so all
+        # of Move's direction-key handling (continuous walk, step()/flash
+        # jump dispatch) goes through one tracker, avoiding a desynced/stuck
+        # key between two independent trackers.
+        self._walker = None
 
     def _new_direction(self, new):
-        """
-        Update direction key state. Only presses new key if direction changed.
-        Prevents double-tap dash triggers for classes like Mechanic.
-        """
-        if self.prev_direction != new:
-            if self.prev_direction:
-                key_up(self.prev_direction)
-            key_down(new)
-            self.prev_direction = new
+        """Update direction key state (delegates to the shared MicroWalker)."""
+        self._walker.update_direction(new)
 
     def _release_direction(self):
-        """Release any held direction key and reset state."""
-        if self.prev_direction:
-            key_up(self.prev_direction)
-            self.prev_direction = ''
+        """Release any held direction key (delegates to the shared MicroWalker)."""
+        self._walker.release_direction()
 
     def _continuous_walk_to(self, direction, target_x):
         """Walk smoothly to target X by holding direction key continuously.
 
-        Holds direction key and polls position at ~10ms intervals for smooth
-        uninterrupted movement. Releases key when target is reached, character
-        gets stuck, or timeout expires.
-
-        This replaces step()'s _walk() which does key_down → 150ms hold →
-        key_up → 50ms settle per call, causing visible stutter when called
-        repeatedly in Move's loop.
+        Delegates to the shared MicroWalker primitive (src/common/movement.py)
+        — the same precision-walking implementation Adjust uses — instead of
+        Move's previous simpler independent polling loop.
         """
-        self._new_direction(direction)
-        start = time.perf_counter()
-        cx, cy = config.player_pos
-        last_x = cx
-        start_y = cy
-        stuck_time = start
-        retapped = False
-        max_time = 2.0
-        _EDGE_Y_THRESHOLD = 0.020
-
-        while time.perf_counter() - start < max_time:
-            time.sleep(0.010)
-
-            if config.state_manager.state != BotState.ENABLED:
-                break
-
-            cx, cy = config.player_pos
-
-            # Edge detection: abort if Y drops (fell off platform)
-            if cy - start_y > _EDGE_Y_THRESHOLD:
-                if config.debug_adjust:
-                    print(f"    [Move] walk edge detected at {cx:.3f} (Y {start_y:.4f}→{cy:.4f})")
-                break
-
-            # Reached or overshot target
-            if (direction == 'left' and cx <= target_x) or \
-               (direction == 'right' and cx >= target_x):
-                break
-
-            # Stuck detection every 250ms with one re-tap attempt
-            now = time.perf_counter()
-            if now - stuck_time > 0.25:
-                if abs(cx - last_x) < 0.002:
-                    if not retapped:
-                        # Re-tap key once before declaring stuck (input may not have registered)
-                        key_up(direction)
-                        time.sleep(0.010)
-                        key_down(direction)
-                        self.prev_direction = direction
-                        retapped = True
-                        last_x = cx
-                        stuck_time = now
-                        continue
-                    if config.debug_adjust:
-                        print(f"    [Move] walk stuck at {cx:.3f}")
-                    break
-                last_x = cx
-                stuck_time = now
-
-        # Release key to stop momentum
-        self._release_direction()
+        self._walker.walk(direction, target_x)
 
     def main(self):
         counter = self.max_steps
-        # Read walk threshold from step function if available (set by movement factories).
-        # This ensures Move uses continuous walk only when step() would walk internally,
-        # and calls step() when it would flash jump / teleport.
+        self._walker = MicroWalker()
+        # Read walk threshold from the step function if available. This is
+        # an implicit contract: step functions built via movement.py's
+        # *_step_factory()/create_step_function() get a walk_threshold
+        # attribute stamped on them (movement.py, create_step_function),
+        # which Move reads here to match step()'s own internal walk/skill
+        # cutoff — so Move uses continuous walk exactly when step() would
+        # walk internally, and calls step() when it would flash jump /
+        # teleport. A hand-written step function without that attribute
+        # silently falls back to WALK_THRESHOLD instead of erroring.
         walk_threshold = getattr(step, 'walk_threshold', self.WALK_THRESHOLD)
-        if config.layout is None:
-            return
-        # Tell A* how far one step() covers so it can find reachable nodes
-        step_skill_distance = getattr(step, 'walk_threshold', 0.15)
-        config.layout.step_distance = max(step_skill_distance, 0.12)
-        path = config.layout.shortest_path(config.player_pos, self.target)
+
+        # Move walks directly to the target rather than routing through
+        # Layout's quadtree A* search. Layout.shortest_path() has no
+        # concept of a direct route being available — it only ever routes
+        # through previously-visited points as "closest node in a
+        # directional search box," which produces real detours/backtracking
+        # once a routine's layout accumulates points from live play (a
+        # fresh/empty layout already degrades to a direct [source, target]
+        # path, so this matches that good-case behavior unconditionally
+        # instead of risking detours as the layout grows). MicroWalker
+        # (stuck detection, edge detection, rope/jump dispatch via step())
+        # already handles the real complexity of getting from A to B.
+        #
+        # layout.add() calls below are kept — Adjust._find_rope_search_x()
+        # still legitimately uses the accumulated quadtree as a narrow
+        # "previously-known-good X near this Y" fallback.
+        point = self.target
+        toggle = True
+        local_error = utils.distance(config.player_pos, point)
+        global_error = local_error
         if config.debug_adjust:
             print(f"[Move] target=({self.target[0]:.3f}, {self.target[1]:.3f}) "
-                  f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f}) path={len(path)} nodes")
+                  f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
 
         # Movement telemetry
-        movement_state.start('move', self.target, max_steps=self.max_steps, path=path)
-        for i, point in enumerate(path):
-            toggle = True
-            self.prev_direction = ''
-            local_error = utils.distance(config.player_pos, point)
-            global_error = utils.distance(config.player_pos, self.target)
-            if config.debug_adjust:
-                print(f"  [Move] node {i}: ({point[0]:.3f}, {point[1]:.3f}) "
-                      f"local_err={local_error:.4f} global_err={global_error:.4f}")
+        movement_state.start('move', self.target, max_steps=self.max_steps, path=[point])
+        try:
             while config.state_manager.state == BotState.ENABLED and counter > 0 and \
                     local_error > settings.move_tolerance and \
                     global_error > settings.move_tolerance:
@@ -762,9 +810,6 @@ class Move(Command):
                             if config.debug_adjust:
                                 print(f"    [Move] step({key}) {(time.time()-t0)*1000:.0f}ms "
                                       f"pos=({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})")
-                            if i < len(path) - 1:
-                                # Brief pause after flash jump for position to settle
-                                adaptive_sleep(0.1, min_time=0.05, max_time=0.3)
                         if config.layout is not None:
                             config.layout.add(*config.player_pos)
                         counter -= 1
@@ -785,9 +830,6 @@ class Move(Command):
                             if config.layout is not None:
                                 config.layout.add(*config.player_pos)
                             counter -= 1
-                            if i < len(path) - 1:
-                                # Shorter pause for vertical movement
-                                adaptive_sleep(0.03, min_time=0.02, max_time=0.1)
                         else:
                             # Vertical step was no-op (e.g., flash jump can't go up)
                             # Release direction key to prevent rope attachment
@@ -796,15 +838,16 @@ class Move(Command):
                                 print(f"    [Move] step({key}) no-op, skipping vertical node")
                             break
                 local_error = utils.distance(config.player_pos, point)
-                global_error = utils.distance(config.player_pos, self.target)
+                global_error = local_error
                 toggle = not toggle
-            if self.prev_direction:
-                key_up(self.prev_direction)
-
-        # Movement telemetry — end
-        final_error = utils.distance(config.player_pos, self.target)
-        success = final_error <= settings.move_tolerance
-        movement_state.end(success, final_error)
+        finally:
+            # Always release the held direction key and close telemetry, even if
+            # the loop raises — otherwise an arrow key stays physically down and
+            # the character walks into a wall indefinitely.
+            self._walker.release_direction()
+            final_error = utils.distance(config.player_pos, self.target)
+            success = final_error <= settings.move_tolerance
+            movement_state.end(success, final_error)
 
 
 class Adjust(Command):
@@ -838,10 +881,10 @@ class Adjust(Command):
     # Class-level constants (calculated once)
     # ===========================================
     _SQRT2 = math.sqrt(2)           # Cached for threshold calculation
-    _LONG_DISTANCE = 0.06           # Skip probes, walk fast
+    # _LONG_DISTANCE/_EDGE_Y_THRESHOLD*/EMA-tuning constants live on
+    # MicroWalker now (src/common/movement.py) — _SHORT_DISTANCE stays here
+    # since _should_defer_x_for_rope() (state-machine level) also uses it.
     _SHORT_DISTANCE = 0.03          # Fine-tune with small steps
-    _EDGE_Y_THRESHOLD = 0.020       # Y change threshold for edge detection
-    _EDGE_Y_THRESHOLD_STRICT = 0.010  # Stricter check for safety probe (half of normal)
     _PLATFORM_Y_TOLERANCE = 0.025   # Accept Y within this range after rope (platforms have fixed heights)
     # Minimum Y error before triggering vertical movement (avoids rope for rune marker offsets)
     _MIN_Y_MOVEMENT = 0.015
@@ -856,14 +899,9 @@ class Adjust(Command):
     _MARGIN_VELOCITY_SCALE = 0.012  # Stop margin per unit velocity (dynamic, replaces fixed margin)
     _POSITION_LATENCY = 0.015   # Initial capture→position pipeline lag estimate (seconds)
 
-    # EMA velocity estimation — replaces fixed-window linear regression.
-    # Alpha controls smoothing: higher = more responsive, lower = smoother.
-    # Time-adaptive alpha adjusts per-sample based on actual dt vs expected dt,
-    # so frame drops naturally reduce that sample's influence.
-    _EMA_ALPHA = 0.35           # Base EMA smoothing factor for velocity
-    _EMA_EXPECTED_DT = 0.005    # Expected poll interval for alpha normalization
-    _MIN_VELOCITY_SAMPLES = 3   # Minimum fresh samples before trusting velocity
-    _LATENCY_EMA_ALPHA = 0.2    # EMA alpha for runtime latency estimation
+    # EMA velocity estimation constants live on MicroWalker now
+    # (src/common/movement.py) — not overridden per command book, so no
+    # need to duplicate them here.
 
     # Minimap pixel quantization — position is discrete, not continuous.
     # Errors below the dead-band are sub-pixel noise and cannot be corrected.
@@ -873,21 +911,16 @@ class Adjust(Command):
     _PIXEL_QUANTUM = 0.0042     # One minimap pixel in normalized units (~1/238)
     _DEAD_BAND = _PIXEL_QUANTUM * 1.5  # Sub-pixel noise threshold (~0.0063)
 
-    # Shared calibration state — persists across Adjust calls so the first
-    # walk of each Adjust benefits from prior coast-distance observations.
-    _shared_calibrated_decel = None  # Initialized on first use from _DECEL_TIME
-
-    # Return values for _micro_walk
-    _WALK_OK = 0
-    _WALK_EDGE = 1
-    _WALK_STUCK = 2
+    # Return values for _micro_walk — aliased from MicroWalker so they can't
+    # drift out of sync with the shared primitive's own return codes.
+    _WALK_OK = MicroWalker.WALK_OK
+    _WALK_EDGE = MicroWalker.WALK_EDGE
+    _WALK_STUCK = MicroWalker.WALK_STUCK
 
     def __init__(self, x, y, max_steps=8):
         super().__init__(locals())
         self.target = (float(x), float(y))
         self.max_steps = settings.validate_nonnegative_int(max_steps)
-        self._held_direction = None  # Track currently held direction key
-        self._edge_hit_count = 0     # Track edge hits for smarter recovery
 
     @staticmethod
     def _log(message: str) -> None:
@@ -940,26 +973,9 @@ class Adjust(Command):
                 stable_count = 0
         return False
 
-    def _update_direction(self, new_direction):
-        """
-        Update held direction key. Only changes key state if direction changed.
-        Prevents double-tap dash triggers by keeping key held continuously.
-
-        Args:
-            new_direction: 'left', 'right', or None to release
-        """
-        if self._held_direction != new_direction:
-            if self._held_direction:
-                key_up(self._held_direction)
-            if new_direction:
-                key_down(new_direction)
-            self._held_direction = new_direction
-
     def _release_direction(self):
-        """Release any held direction key."""
-        if self._held_direction:
-            key_up(self._held_direction)
-            self._held_direction = None
+        """Release any held direction key (delegates to the shared MicroWalker)."""
+        self._walker.release_direction()
 
     # Post-vertical stabilisation: outlast rope-disconnect float phase
     _POST_VERTICAL_MAX_CHECKS = 15
@@ -1088,266 +1104,16 @@ class Adjust(Command):
         """
         Smooth walking with real-time edge detection and momentum compensation.
 
-        Uses distance-based behavior:
-        - Long distance (>0.06): Fast continuous walk, skip probes for speed
-        - Medium distance (0.03-0.06): Probe with opposite-direction braking, then walk
-        - Short distance (<0.03): Fine-tuning with small cautious steps
-
-        Probes use a continuous direction hold with opposite-direction braking
-        to prevent triggering double-tap dash on classes like Mechanic.
+        Delegates to the shared MicroWalker primitive (src/common/movement.py)
+        so Move and Adjust use the same precision-walking implementation
+        instead of two independently-tuned ones.
 
         Returns:
             _WALK_OK (0): Reached target normally
             _WALK_EDGE (1): Edge was hit (fell off)
             _WALK_STUCK (2): Character didn't move (stuck at wall/boundary)
         """
-        start_x = config.player_pos[0]
-        start_y = config.player_pos[1]
-        distance = abs(target_x - start_x)
-
-        # Skip probes for long distances (speed), short distances (micro-adjustments),
-        # and when no edges have been hit (probe overhead not justified)
-        skip_probes = (distance > self._LONG_DISTANCE or distance < self._SHORT_DISTANCE
-                       or self._edge_hit_count == 0)
-
-        if skip_probes:
-            walk_start_x = start_x
-            walk_start_y = start_y
-            # For short distances, fresh key press to avoid held-key stuck state
-            if distance < self._SHORT_DISTANCE and self._held_direction == direction:
-                key_up(direction)
-                time.sleep(0.008)
-                key_down(direction)
-            else:
-                self._update_direction(direction)
-        else:
-            # Probe: continuous hold + opposite-direction brake (prevents double-tap dash)
-            opposite = 'right' if direction == 'left' else 'left'
-
-            key_down(direction)
-            time.sleep(0.010)  # Safety checkpoint
-
-            # Early edge detection while still holding direction key
-            safety_y = config.player_pos[1]
-            if safety_y - start_y > self._EDGE_Y_THRESHOLD_STRICT:
-                key_up(direction)
-                self._edge_hit_count += 1
-                self._log(f"  ⚠ Platform edge detected! Safety check Y fell from "
-                          f"{start_y:.4f} to {safety_y:.4f}")
-                return self._WALK_EDGE
-
-            # Continue holding for probe (total hold: ~35ms)
-            time.sleep(0.025)
-            key_up(direction)
-
-            # Opposite-direction brake: decelerate before main walk
-            key_down(opposite)
-            time.sleep(0.008)
-            key_up(opposite)
-            time.sleep(0.015)  # Settle for position update
-
-            probe_x = config.player_pos[0]
-            probe_y = config.player_pos[1]
-
-            # Check if we fell during probe
-            if probe_y - start_y > self._EDGE_Y_THRESHOLD:
-                self._edge_hit_count += 1
-                self._log(f"  ⚠ Edge detected in probe! Y fell from {start_y:.4f} to "
-                          f"{probe_y:.4f} (hit #{self._edge_hit_count})")
-                return self._WALK_EDGE
-
-            # Check if probe already reached target
-            reached = (direction == 'left' and probe_x <= target_x) or \
-                      (direction == 'right' and probe_x >= target_x)
-            if reached:
-                self._log(f"  Walk {direction}: {start_x:.4f} → {probe_x:.4f} (probe reached target)")
-                return self._WALK_OK
-
-            walk_start_x = probe_x
-            walk_start_y = probe_y
-
-        # MAIN WALK: Continue toward target
-        remaining = abs(target_x - walk_start_x)
-
-        # Cautious mode if we've hit edges before
-        _CAUTIOUS_MIN_WALK = 0.025
-        if self._edge_hit_count > 0:
-            max_distance = min(self._LONG_DISTANCE, max(_CAUTIOUS_MIN_WALK, remaining * 0.5))
-            if remaining > max_distance:
-                target_x = walk_start_x + (-max_distance if direction == 'left' else max_distance)
-                self._log(f"  (Cautious mode: limiting walk to {max_distance:.3f})")
-
-        self._update_direction(direction)
-
-        # Poll while walking with EMA velocity-based predictive stopping.
-        # Time-adaptive EMA naturally handles frame drops: stale samples
-        # (no position change) are skipped, and variable dt between fresh
-        # samples adjusts the effective alpha so delayed frames don't
-        # distort the velocity estimate.
-        #
-        # Stuck detection uses wall-clock time (not poll counts) so it
-        # behaves consistently regardless of the adaptive poll interval
-        # (3ms near vs 5ms far).  250ms grace accommodates the full VM
-        # input pipeline: key press → game register → minimap update →
-        # screen capture → position read.
-        # Phase 3.3: Adaptive stuck grace — scales with VM performance profile.
-        # Base 150ms scales to 525ms on 3.5x VMs via timing multiplier.
-        _STUCK_GRACE_SEC = 0.15 * max(1.0, timing.get('input_registration') / 0.05)
-        _STUCK_RECHECK_SEC = 0.075      # Re-check every 75ms after grace
-        _STUCK_PATIENCE_SEC = 0.05      # Brief wait to confirm stuck before re-tapping
-        _STUCK_THRESHOLD = 0.002
-        _MAX_RETAPS = 2                 # Allow 2 retaps before giving up
-        _MAX_WALK_POLLS = 200
-        _POLL_INTERVAL_FAR = 0.005      # 5ms when far from target
-        _POLL_INTERVAL_NEAR = 0.003     # 3ms for fine control near target
-        _NEAR_TARGET_THRESHOLD = 0.02   # Switch to fine polling below this distance
-
-        ema_velocity = 0.0              # Exponentially-weighted velocity estimate
-        fresh_sample_count = 0          # Count of distinct position updates
-        last_fresh_x = config.player_pos[0]
-        last_fresh_time = time.perf_counter()
-        poll_start_x = config.player_pos[0]
-        retap_count = 0
-        walk_start_time = time.perf_counter()
-        next_stuck_time = walk_start_time + _STUCK_GRACE_SEC
-        release_x = None                # Position at predictive stop (for decel calibration)
-        release_velocity = None         # Velocity at predictive stop (for decel calibration)
-
-        for _i in range(_MAX_WALK_POLLS):
-            # Adaptive poll interval: faster near target for precision
-            remaining_dist = abs(config.player_pos[0] - target_x)
-            poll_interval = (
-                _POLL_INTERVAL_NEAR if remaining_dist < _NEAR_TARGET_THRESHOLD else _POLL_INTERVAL_FAR
-            )
-            time.sleep(poll_interval)
-
-            now = time.perf_counter()
-            current_x = config.player_pos[0]
-            current_y = config.player_pos[1]
-
-            # Edge detection
-            if current_y - walk_start_y > self._EDGE_Y_THRESHOLD:
-                self._release_direction()
-                self._edge_hit_count += 1
-                self._log(f"  ⚠ Edge detected! Y fell from {walk_start_y:.4f} to "
-                          f"{current_y:.4f} (hit #{self._edge_hit_count})")
-                time.sleep(0.15)
-                return self._WALK_EDGE
-
-            # Only update velocity from fresh position data (skip stale frames).
-            # Stale = position unchanged since last read → capture hasn't
-            # delivered a new frame yet. Including these would dilute velocity
-            # toward zero and cause overshoot.
-            position_changed = abs(current_x - last_fresh_x) > 1e-9
-            if position_changed:
-                dt = now - last_fresh_time
-                if dt > 0.001:  # Guard against near-zero dt
-                    instantaneous_v = (current_x - last_fresh_x) / dt
-
-                    # Time-adaptive alpha: scale EMA weight by how much real
-                    # time elapsed vs expected. Frame drops produce large dt
-                    # → alpha shrinks → that sample is smoothed more heavily.
-                    # Fast consecutive updates → alpha stays near base value.
-                    alpha = self._EMA_ALPHA * min(1.0, self._EMA_EXPECTED_DT / dt)
-                    ema_velocity = alpha * instantaneous_v + (1.0 - alpha) * ema_velocity
-
-                    # Runtime latency estimation: the gap between polls where
-                    # position finally changes is an upper-bound on pipeline lag.
-                    # EMA-smooth it to get a stable estimate.
-                    if fresh_sample_count > 2:
-                        self._measured_latency = (self._LATENCY_EMA_ALPHA * dt
-                                            + (1.0 - self._LATENCY_EMA_ALPHA) * self._measured_latency)
-
-                last_fresh_x = current_x
-                last_fresh_time = now
-                fresh_sample_count += 1
-
-            # Velocity-based predictive stop with adaptive latency compensation
-            should_stop = False
-            if fresh_sample_count >= self._MIN_VELOCITY_SAMPLES:
-                coast_time = self._calibrated_decel + self._measured_latency
-                predicted_stop = current_x + ema_velocity * coast_time
-                margin = max(self._PIXEL_QUANTUM, abs(ema_velocity) * self._MARGIN_VELOCITY_SCALE)
-                if direction == 'left':
-                    should_stop = predicted_stop <= target_x + margin
-                else:
-                    should_stop = predicted_stop >= target_x - margin
-            else:
-                # Not enough fresh data yet — use simple position check
-                should_stop = (direction == 'left' and current_x <= target_x) or \
-                              (direction == 'right' and current_x >= target_x)
-            if should_stop:
-                release_x = current_x
-                release_velocity = ema_velocity
-                self._release_direction()
-                break
-
-            # Zero-movement detection using wall-clock time.
-            # Grace period (250ms) covers VM input pipeline latency.
-            # Before re-tapping, a brief patience wait confirms the
-            # character is genuinely stuck — not just slow to start on a VM.
-            if now >= next_stuck_time:
-                moved_since_start = abs(current_x - poll_start_x)
-                if moved_since_start < _STUCK_THRESHOLD:
-                    # Patience: wait briefly and re-check before re-tapping.
-                    # On VMs, the key may have just registered after the grace
-                    # period; a wasteful re-tap would restart the game's input
-                    # processing pipeline.
-                    time.sleep(_STUCK_PATIENCE_SEC)
-                    patience_x = config.player_pos[0]
-                    if abs(patience_x - poll_start_x) >= _STUCK_THRESHOLD:
-                        # Movement appeared — key registered late, skip re-tap
-                        poll_start_x = patience_x
-                        next_stuck_time = time.perf_counter() + _STUCK_RECHECK_SEC
-                        continue
-
-                    if retap_count < _MAX_RETAPS:
-                        retap_count += 1
-                        self._log(f"  ⚠ No movement detected, re-tapping {direction} key "
-                                  f"({retap_count}/{_MAX_RETAPS})")
-                        key_up(direction)
-                        time.sleep(timing.get('input_registration'))
-                        key_down(direction)
-                        self._held_direction = direction
-                        poll_start_x = current_x  # Reset for next check
-                    else:
-                        self._log(f"  ✗ Still stuck after {_MAX_RETAPS} re-tap(s), aborting walk")
-                        break
-                next_stuck_time = time.perf_counter() + _STUCK_RECHECK_SEC
-
-        # Release direction key for all exit paths (stuck break, loop exhaustion).
-        # should_stop already released; _release_direction is a safe no-op then.
-        # Without this, stale _held_direction causes the next _micro_walk's probe
-        # to raw key_up without updating state, making _update_direction a no-op.
-        self._release_direction()
-        # Adaptive pause scaled to measured pipeline latency
-        time.sleep(max(0.010, self._measured_latency * 1.2))
-
-        end_x = config.player_pos[0]
-
-        # Self-calibrate deceleration from observed coast distance.
-        # Persist to class variable so future Adjust calls start with a
-        # calibrated estimate instead of the default _DECEL_TIME.
-        if release_x is not None and abs(release_velocity) > 0.05:
-            actual_coast = abs(end_x - release_x)
-            observed_decel = actual_coast / abs(release_velocity) - self._measured_latency
-            if observed_decel > 0.002:
-                self._calibrated_decel = (self._DECEL_CALIBRATION_ALPHA * observed_decel
-                                          + (1 - self._DECEL_CALIBRATION_ALPHA) * self._calibrated_decel)
-                Adjust._shared_calibrated_decel = self._calibrated_decel
-
-        actual_distance = abs(end_x - start_x)
-        final_error = abs(end_x - target_x)
-        self._log(f"  Walk {direction}: {start_x:.4f} → {end_x:.4f} "
-                  f"(moved {actual_distance:.4f}, error {final_error:.4f})")
-
-        self._edge_hit_count = max(0, self._edge_hit_count - 1)
-
-        if actual_distance < _STUCK_THRESHOLD:
-            self._log("  ⚠ Walk produced zero movement (stuck)")
-            return self._WALK_STUCK
-
-        return self._WALK_OK
+        return self._walker.walk(direction, target_x)
 
     def _move_up(self, target_y=None):
         """
@@ -1391,13 +1157,18 @@ class Adjust(Command):
         self._counter = self.max_steps
         self._error = utils.distance(config.player_pos, self.target)
         self._threshold = settings.adjust_tolerance / self._SQRT2
-        self._measured_latency = self._POSITION_LATENCY  # Persists across micro-walks
-        # Use shared calibration if available (persists across Adjust calls),
-        # otherwise start from the class default.
-        if Adjust._shared_calibrated_decel is not None:
-            self._calibrated_decel = Adjust._shared_calibrated_decel
-        else:
-            self._calibrated_decel = self._DECEL_TIME
+        # MicroWalker self-calibrates its own deceleration/latency estimate
+        # on construction (from shared cross-instance state) and manages its
+        # own held-direction/edge-hit-count internally. Pass through this
+        # subclass's own tuning constants so a command book overriding e.g.
+        # _DECEL_TIME for a faster/slower class still takes effect.
+        self._walker = MicroWalker(
+            log=self._log,
+            decel_time=self._DECEL_TIME,
+            decel_calibration_alpha=self._DECEL_CALIBRATION_ALPHA,
+            margin_velocity_scale=self._MARGIN_VELOCITY_SCALE,
+            position_latency=self._POSITION_LATENCY,
+        )
         self._edge_hits = 0
         self._y_settled = False
         self._y_recovery_attempts = 0
@@ -1415,10 +1186,6 @@ class Adjust(Command):
         self._did_post_rope_x = False
         self._rope_overshot = False
         self._y_drift_resets = 0
-
-        # Class-level and instance resets
-        self._edge_hit_count = 0
-        self._held_direction = None
 
     def _evaluate_x_needs_adjust(self, d_x):
         """Check if X needs adjustment, accounting for minimap quantization dead-band."""
@@ -1733,6 +1500,42 @@ class Adjust(Command):
         # Movement telemetry — end
         movement_state.end(success, final_error)
 
+    def _determine_phase_and_action(self, d_x, d_y, x_direction, y_needs_adjust, x_deferred_for_y,
+                                     y_recovery_needed):
+        """Compute the telemetry phase label and dispatch action together.
+
+        Previously main() derived the phase string and the handler dispatch
+        from two separately-written condition chains that looked almost but
+        not exactly the same — the dispatch's x-adjustment branch checks
+        additional deferral conditions (_rope_search_pending,
+        _should_defer_x_for_rope, _did_post_rope_x) that the old phase
+        string didn't, so telemetry could report phase='x_walk' on an
+        iteration where the dispatcher actually ran _handle_y_adjustment
+        instead. Computing both from the same condition set here fixes that
+        without changing which handler actually runs (the dispatch
+        conditions below are exactly what main()'s dispatch used before).
+
+        Returns:
+            (phase, action) where action is one of
+            'y_recovery'/'x_adjustment'/'y_adjustment'/None (None means the
+            loop should break — target reached or nothing left to do).
+        """
+        if y_recovery_needed and not self._y_settled:
+            return 'y_recovery', 'y_recovery'
+
+        x_ready = (self._evaluate_x_needs_adjust(d_x)
+                   and not self._rope_search_pending
+                   and not self._should_defer_x_for_rope(d_x, d_y)
+                   and not self._did_post_rope_x
+                   and not x_deferred_for_y)
+        if x_ready:
+            return 'x_walk', 'x_adjustment'
+
+        if abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
+            return ('y_rope' if d_y < 0 else 'y_drop'), 'y_adjustment'
+
+        return 'settling', None
+
     # =====================================================================
     # Main orchestrator
     # =====================================================================
@@ -1814,15 +1617,10 @@ class Adjust(Command):
                           f"y_settled={self._y_settled}, edge_hits={self._edge_hits}, "
                           f"y_recovery={y_recovery_needed}")
 
-                # Determine phase for telemetry
-                if y_recovery_needed and not self._y_settled:
-                    _phase = 'y_recovery'
-                elif x_needs_adjust and not x_deferred_for_y:
-                    _phase = 'x_walk'
-                elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
-                    _phase = 'y_rope' if d_y < 0 else 'y_drop'
-                else:
-                    _phase = 'settling'
+                # Determine phase (telemetry) and action (dispatch) together
+                # so they can never disagree about what's actually running.
+                _phase, _action = self._determine_phase_and_action(
+                    d_x, d_y, x_direction, y_needs_adjust, x_deferred_for_y, y_recovery_needed)
                 movement_state.update_step(
                     step=step_num, phase=_phase,
                     error=self._error, d_x=d_x, d_y=d_y,
@@ -1835,15 +1633,11 @@ class Adjust(Command):
                     },
                 )
 
-                # Dispatch to highest-priority handler
-                if y_recovery_needed and not self._y_settled:
+                if _action == 'y_recovery':
                     result = self._handle_y_recovery(d_x, d_y)
-                elif (x_needs_adjust and not self._rope_search_pending
-                      and not self._should_defer_x_for_rope(d_x, d_y)
-                      and not self._did_post_rope_x
-                      and not x_deferred_for_y):
+                elif _action == 'x_adjustment':
                     result = self._handle_x_adjustment(d_x, d_y, x_direction, y_needs_adjust)
-                elif abs(d_y) > max(self._threshold, self._MIN_Y_MOVEMENT) and not self._y_settled:
+                elif _action == 'y_adjustment':
                     result = self._handle_y_adjustment(d_y)
                 else:
                     break
