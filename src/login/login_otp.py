@@ -149,11 +149,8 @@ class LoginOtp(WindowInterface):
         Returns:
             True if OTP succeeded or wasn't required.
         """
-        print(f"[{self.name}] Waiting 1.5s before checking for OTP popup...")
-        adaptive_sleep(1.5)
-
-        print(f"[{self.name}] Checking if OTP popup is visible...")
-        if not self.is_open(use_cache=False):
+        print(f"[{self.name}] Waiting up to {_DIALOG_TIMEOUT}s for OTP popup...")
+        if not self.wait_until_open(timeout=_DIALOG_TIMEOUT):
             print(f"[{self.name}] OTP popup not detected — not required, continuing")
             return True
 
@@ -206,8 +203,8 @@ class LoginOtp(WindowInterface):
                 self._send_otp_alert(attempt + 1)
 
                 if attempt < _MAX_ATTEMPTS - 1:
-                    print(f"[{self.name}] Waiting 1.5s for OTP entry dialog to reappear...")
-                    adaptive_sleep(1.5)
+                    print(f"[{self.name}] Waiting up to {_DIALOG_TIMEOUT}s for OTP entry dialog to reappear...")
+                    self.wait_until_open(timeout=_DIALOG_TIMEOUT)
                     self._header_pos = self._find_header_position()
                     if self._header_pos is None:
                         print(f"[{self.name}] ✗ OTP dialog did not reappear after error dismissal")
@@ -289,7 +286,7 @@ class LoginOtp(WindowInterface):
 
         matches = utils.multi_match(frame, INCORRECT_OTP_HEADER, threshold=_TH_ERROR)
         if matches:
-            best = min(matches, key=lambda p: p[0])
+            best = matches[0]  # Best-scoring match (multi_match returns best-first)
             window = config.capture.window
             ok_target = (
                 round(best[0] + window['left']),
@@ -416,7 +413,7 @@ class LoginOtp(WindowInterface):
         if not matches:
             return None
 
-        best = min(matches, key=lambda p: p[0])
+        best = matches[0]  # Best-scoring match (multi_match returns best-first)
         window = config.capture.window
         screen_pos = (
             round(best[0] + window['left']),

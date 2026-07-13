@@ -10,6 +10,7 @@ import cv2
 import interception
 
 from src.command_book.command_book import CommandBook
+from src.command_book.constants import ADJUST_COMMAND, MOVE_COMMAND
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -166,13 +167,13 @@ class Bot(Configurable):
         original_debug = getattr(config, 'debug_adjust', False)
         config.debug_adjust = True
 
-        move = self.command_book['move']
+        move = self.command_book[MOVE_COMMAND]
         move(*self.rune_pos).execute()
 
         # Adaptive wait after move
         adaptive_sleep(0.3, min_time=0.2, max_time=0.6)
 
-        adjust = self.command_book['adjust']
+        adjust = self.command_book[ADJUST_COMMAND]
 
         print(f"[Rune] Target position: ({self.rune_pos[0]:.3f}, {self.rune_pos[1]:.3f})")
 
@@ -339,9 +340,16 @@ class Bot(Configurable):
         else:
             print('[Bot] Minimap recalibration timed out — reloading content anyway')
 
+        # Capture the routine path before reloading the command book — a
+        # (re)load calls config.routine.clear() unconditionally (a routine
+        # CSV is command-book-specific, so switching/reloading the command
+        # book invalidates whatever routine was loaded), which would wipe
+        # config.routine.path out from under us before we get to reload it.
+        routine_path = config.routine.path
+
         if self.command_book_path:
             self.load_commands(self.command_book_path)
-        config.routine.load(config.routine.path)
+        config.routine.load(routine_path)
 
         winsound.Beep(523, 200)     # C5
         winsound.Beep(659, 200)     # E5

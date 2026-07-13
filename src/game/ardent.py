@@ -204,7 +204,7 @@ class Ardent(WindowInterface, Configurable):
 
         def _check_black():
             frame = config.capture.frame
-            return frame is not None and is_black_screen(frame, threshold=0.5)
+            return frame is not None and is_black_screen(frame, threshold=0.5, require_flat=True)
 
         print(f"[{self.name}] Waiting for teleport...")
         saw_black = wait_with_timeout(_check_black, appear_timeout, poll_interval)

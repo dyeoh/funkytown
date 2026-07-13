@@ -8,6 +8,7 @@ import interception
 
 from src.common import key_state, utils
 from src.common.timing import timing
+from src.common.vm_detect import is_vm_environment
 
 # Win32 mouse event constants for Hyper-V VM fallback
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -15,17 +16,9 @@ MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
 
-_is_hyperv_vm = False
-try:
-    import subprocess
-    # Run a quick, silent check for Virtual Machine model
-    output = subprocess.check_output(
-        "wmic computersystem get model", shell=True, text=True, stderr=subprocess.DEVNULL
-    )
-    if "Virtual" in output or "Hyper-V" in output or "VMware" in output or "VirtualBox" in output:
-        _is_hyperv_vm = True
-except Exception:
-    pass
+# Shared with src.common.timing's performance-profile detection — a single
+# WMI query at startup instead of two separate ones.
+_is_hyperv_vm = is_vm_environment()
 
 
 def mouse_move_to(x, y):
@@ -190,10 +183,7 @@ def key_down(key):
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        if key in directions:
-            interception.key_down(key, None, 2)
-        else:
-            interception.key_down(key)
+        interception.key_down(key)
 
 
 
@@ -209,10 +199,7 @@ def key_up(key):
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        if key in directions:
-            interception.key_up(key, None, 3)
-        else:
-            interception.key_up(key)
+        interception.key_up(key)
 
 
 

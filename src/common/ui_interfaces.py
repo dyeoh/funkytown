@@ -237,14 +237,14 @@ class UIInterface(ABC):
         if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
             return DetectionResult(found=False)
 
-        matches = utils.multi_match(frame, template, threshold=threshold)
+        matches = utils._multi_match_scored(frame, template, threshold=threshold)
 
         if matches:
-            best_match = min(matches, key=lambda p: p[0])  # Leftmost match
+            best_x, best_y, best_score = matches[0]  # Best-scoring match (already sorted)
             return DetectionResult(
                 found=True,
-                position=best_match,
-                confidence=threshold,
+                position=(best_x, best_y),
+                confidence=best_score,
                 scale=scale_y
             )
 

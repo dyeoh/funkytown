@@ -658,7 +658,7 @@ class CashShop(ScreenInterface):
         print(f"[{self.name}] Waiting for loading screen...")
         appear_timeout = min(timeout * 0.4, 8)
         saw_black = wait_with_timeout(
-            lambda: is_black_screen(threshold=0.5),
+            lambda: is_black_screen(threshold=0.5, require_flat=True),
             appear_timeout,
             timing.get('frame_stabilize'),
         )
@@ -701,7 +701,7 @@ class CashShop(ScreenInterface):
         # Phase 1: Wait for black screen (transition starting)
         appear_timeout = min(timeout * 0.4, 8)
         saw_black = wait_with_timeout(
-            lambda: is_black_screen(threshold=0.5),
+            lambda: is_black_screen(threshold=0.5, require_flat=True),
             appear_timeout,
             timing.get('frame_stabilize'),
         )

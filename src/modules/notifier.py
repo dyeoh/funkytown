@@ -727,15 +727,25 @@ def distance_to_rune(point):
         return utils.distance(config.bot.rune_pos, point.location)
     return float('inf')
 
-def is_black_screen(frame=None, threshold=0.9):
+_DEBUG_FRAME_DIR = os.path.join('logs', 'debug_frames')
+_BLACK_SCREEN_STD_DEV_THRESHOLD = 8.0  # Below this, frame is "flat" (uniform color, no texture)
+_STATUS_LOG_INTERVAL = 2.0             # Seconds between periodic dark_ratio status logs
+_NONE_FRAME_LOG_EVERY = 10             # Log a warning every N consecutive None frames
+
+
+def is_black_screen(frame=None, threshold=0.9, require_flat=False):
     """
     Check if the current frame is a black screen.
     Centralized function for consistent black screen detection across the codebase.
 
-    :param frame:       Frame to check. If None, uses current capture frame.
-    :param threshold:   Ratio of dark pixels (< 15 brightness) to consider as black screen.
-                        Default 0.9 (90% dark pixels). Use lower values for stricter detection.
-    :return:            True if black screen detected, False otherwise.
+    :param frame:          Frame to check. If None, uses current capture frame.
+    :param threshold:      Ratio of dark pixels (< 15 brightness) to consider as black screen.
+                           Default 0.9 (90% dark pixels). Use lower values for stricter detection.
+    :param require_flat:   If True, also require low pixel variance (std dev below
+                           _BLACK_SCREEN_STD_DEV_THRESHOLD) before calling it a black screen.
+                           A true loading screen is dark AND uniform; a legitimately dark game
+                           frame (e.g. a dim map or a dark UI background) still has texture/edges.
+    :return:               True if black screen detected, False otherwise.
     """
     if frame is None:
         frame = config.capture.frame
@@ -745,7 +755,24 @@ def is_black_screen(frame=None, threshold=0.9):
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     dark_ratio = np.count_nonzero(gray < 15) / height / width
-    return dark_ratio > threshold
+    is_dark = dark_ratio > threshold
+
+    if not require_flat:
+        return is_dark
+    return is_dark and float(np.std(gray)) < _BLACK_SCREEN_STD_DEV_THRESHOLD
+
+
+def _save_debug_frame(frame, reason):
+    """Save FRAME to logs/debug_frames/ for post-mortem inspection of a detection failure."""
+    if frame is None:
+        print("[!] No frame available to save for debug capture")
+        return
+
+    os.makedirs(_DEBUG_FRAME_DIR, exist_ok=True)
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+    path = os.path.join(_DEBUG_FRAME_DIR, f'{timestamp}_{reason}.png')
+    cv2.imwrite(path, frame)
+    print(f"[Debug] Saved frame to '{path}'")
 
 
 def wait_black_screen(timeout=None, confirm_frames=3):
@@ -753,6 +780,7 @@ def wait_black_screen(timeout=None, confirm_frames=3):
     Waits for the black screen to clear.
     Uses adaptive timing based on system performance.
     Requires multiple consecutive non-black frames for confirmation to avoid false positives.
+    Logs periodic progress and saves a debug frame on timeout for post-mortem diagnosis.
 
     :param timeout:         Maximum seconds to wait before giving up. Uses adaptive default if None.
     :param confirm_frames:  Number of consecutive non-black frames required to confirm clear.
@@ -766,18 +794,29 @@ def wait_black_screen(timeout=None, confirm_frames=3):
     print(f"Waiting for black screen to clear (timeout={timeout}s, confirm_frames={confirm_frames})")
     start_time = time.time()
     poll_interval = timing.get('frame_stabilize')
-    clear_count = 0  # Count consecutive non-black frames
+    clear_count = 0    # Count consecutive non-black frames
+    none_count = 0      # Count consecutive None frames from capture
+    last_frame = None
+    last_log_time = start_time
 
     while True:
+        now = time.time()
+
         # Check for timeout
-        if time.time() - start_time > timeout:
+        if now - start_time > timeout:
             print(f"[!] Black screen timeout after {timeout}s")
+            _save_debug_frame(last_frame, 'black_screen_timeout')
             return False
 
         frame = config.capture.frame
         if frame is None:
+            none_count += 1
+            if none_count % _NONE_FRAME_LOG_EVERY == 0:
+                print(f"[!] Capture has returned None for {none_count} consecutive frames")
             time.sleep(poll_interval)
             continue
+        none_count = 0
+        last_frame = frame
 
         # Use centralized is_black_screen with stricter threshold for "is clear" check
         if not is_black_screen(frame, threshold=0.05):
@@ -788,5 +827,12 @@ def wait_black_screen(timeout=None, confirm_frames=3):
                 return True
         else:
             clear_count = 0  # Reset if we see a black frame again
+
+        if now - last_log_time > _STATUS_LOG_INTERVAL:
+            height, width = frame.shape[:2]
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            dark_ratio = np.count_nonzero(gray < 15) / height / width
+            print(f"[Debug] Waiting for clear... dark_ratio={dark_ratio:.3f} (target < 0.05)")
+            last_log_time = now
 
         time.sleep(poll_interval)  # Adaptive polling

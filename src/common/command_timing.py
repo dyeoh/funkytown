@@ -33,6 +33,8 @@ Human-readable timing categories:
 
 import time
 
+from src.common.timing import timing
+
 
 class CommandTiming:
     """
@@ -220,8 +222,8 @@ class CommandTiming:
     # ==========================================
 
     def _scale(self, base_time: float) -> float:
-        """Return the base timing value (no scaling applied)."""
-        return base_time
+        """Scale *base_time* by the active performance-profile multiplier."""
+        return base_time * timing.multiplier
 
 
 # Global instance for easy import

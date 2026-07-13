@@ -153,20 +153,16 @@ def _subpixel_refine(result, py, px):
     return sub_x, sub_y
 
 
-def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
+def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     """
-    Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
-    Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
-    Applies parabolic sub-pixel refinement to the best match for higher precision.
+    Core of multi_match() that also returns each match's correlation score.
 
-    :param frame:           The image in which to search.
-    :param template:        The template to match with.
-    :param threshold:       The minimum percentage of TEMPLATE that each result must match.
-    :param gray:            Optional pre-computed grayscale frame (for batch matching).
-    :param nms_threshold:   Distance threshold for NMS (pixels). Matches closer than this are merged.
-    :return:                An array of matches that exceed THRESHOLD.
-                            The first (best) match uses sub-pixel refinement and returns floats;
-                            subsequent matches use integer coordinates.
+    Same matching/NMS/sub-pixel-refinement behavior as multi_match(), but
+    returns (x, y, score) tuples instead of (x, y), so callers that need the
+    real confidence (not just the position) don't have to re-run
+    cv2.matchTemplate a second time. See multi_match() for parameter docs.
+
+    :return: A list of (x, y, score) tuples, best-first.
     """
     if template is None or frame is None:
         return []
@@ -195,17 +191,17 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     if len(xs) == 0:
         return []
 
+    scores = result[locations]
+
     # Apply Non-Maximum Suppression to reduce redundant matches
     if len(xs) > 1 and nms_threshold > 0:
-        # Get confidence scores for each match
-        scores = result[locations]
         points = np.column_stack((xs, ys, scores))
         # Sort by score descending
         points = points[points[:, 2].argsort()[::-1]]
 
         kept = []
         for i, p in enumerate(points):
-            px, py = p[0], p[1]
+            px, py, score = p[0], p[1], p[2]
             # Check if this point is too close to any kept point
             is_duplicate = False
             for kp in kept:
@@ -218,16 +214,54 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
                     raw_x = int(p[0]) - half_w
                     raw_y = int(p[1]) - half_h
                     sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
-                    kept.append((sub_x + half_w, sub_y + half_h))
+                    kept.append((sub_x + half_w, sub_y + half_h, float(score)))
                 else:
-                    kept.append((int(px), int(py)))
+                    kept.append((int(px), int(py), float(score)))
         return kept
 
     # Single match: apply sub-pixel refinement
     raw_x = int(xs[0]) - half_w
     raw_y = int(ys[0]) - half_h
     sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
-    return [(sub_x + half_w, sub_y + half_h)]
+    return [(sub_x + half_w, sub_y + half_h, float(scores[0]))]
+
+
+def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
+    """
+    Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
+    Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
+    Applies parabolic sub-pixel refinement to the best match for higher precision.
+
+    :param frame:           The image in which to search.
+    :param template:        The template to match with.
+    :param threshold:       The minimum percentage of TEMPLATE that each result must match.
+    :param gray:            Optional pre-computed grayscale frame (for batch matching).
+    :param nms_threshold:   Distance threshold for NMS (pixels). Matches closer than this are merged.
+    :return:                An array of matches that exceed THRESHOLD, best-first.
+                            The first (best) match uses sub-pixel refinement and returns floats;
+                            subsequent matches use integer coordinates.
+    """
+    return [(x, y) for x, y, _score in
+            _multi_match_scored(frame, template, threshold, gray, nms_threshold)]
+
+
+def fit_aspect_ratio(ratio, max_width, max_height):
+    """
+    Returns the largest (width, height) with width/height == ratio that
+    fits within max_width x max_height.
+
+    :param ratio:       Target width/height ratio to preserve.
+    :param max_width:   Maximum allowed width.
+    :param max_height:  Maximum allowed height.
+    :return:            (width, height) tuple, each at least 1px.
+    """
+    if max_width / max_height > ratio:
+        height = max_height
+        width = int(height * ratio)
+    else:
+        width = max_width
+        height = int(width / ratio)
+    return max(width, 1), max(height, 1)
 
 
 def convert_to_relative(point, frame):
@@ -313,19 +347,6 @@ def print_state():
     print('#' * 18)
     print(f"#    {'ENABLED ' if config.state_manager.state == BotState.ENABLED else 'DISABLED'}    #")
     print('#' * 18)
-
-
-def closest_point(points, target):
-    """
-    Returns the point in POINTS that is closest to TARGET.
-    :param points:      A list of points to check.
-    :param target:      The point to check against.
-    :return:            The point closest to TARGET, otherwise None if POINTS is empty.
-    """
-
-    if points:
-        points.sort(key=lambda p: distance(p, target))
-        return points[0]
 
 
 def bernoulli(p):

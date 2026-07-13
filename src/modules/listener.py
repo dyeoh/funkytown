@@ -151,7 +151,14 @@ class Listener(Configurable):
 
     @staticmethod
     def record_position():
-        pos = tuple(f'{round(i, 3):.3f}' for i in config.player_pos)
+        # config.player_pos can lag behind by a frame or more (it's only
+        # updated when that tick's player-template match succeeds) — record
+        # against a fresh detection instead, falling back to the cached
+        # value only if the fresh match fails (e.g. mid-animation).
+        fresh_pos = config.capture.get_fresh_player_pos()
+        raw_pos = fresh_pos if fresh_pos is not None else config.player_pos
+
+        pos = tuple(f'{round(i, 3):.3f}' for i in raw_pos)
         now = datetime.now().strftime('%I:%M:%S %p')
         config.gui.edit.record.add_entry(now, pos)
         print(f'\n[~] Recorded position ({pos[0]}, {pos[1]}) at {now}')

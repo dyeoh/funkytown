@@ -1,15 +1,25 @@
 """
 Timing constants and utilities for input/UI delays.
 
-Fixed timing values — no adaptive scaling or performance profiles.
-All systems use the same timing for consistent, reproducible behavior.
+Adaptive timing — delays scale with a performance-profile multiplier so the
+same base constants work across bare metal and higher-latency environments
+(e.g. Hyper-V VM containers). Profile is auto-detected once at import via
+`src.common.vm_detect.is_vm_environment()`, with a manual override available
+through FUNKYTOWN_PERFORMANCE_PROFILE / FUNKYTOWN_TIMING_MULTIPLIER env vars
+for cases auto-detection gets wrong (matches this project's existing
+FUNKYTOWN_* env var convention for VM-deployment overrides, e.g.
+FUNKYTOWN_API_HOST/PORT in local_settings.py).
 """
 
+import os
 import time
 from collections.abc import Callable
+from enum import Enum
+
+from src.common.vm_detect import is_vm_environment
 
 # =============================================================================
-# Base timing constants (seconds)
+# Base timing constants (seconds) — tuned for a HIGH_END (1.0x) profile
 # =============================================================================
 TIMINGS = {
     'key_down': 0.04,
@@ -30,25 +40,76 @@ TIMINGS = {
 }
 
 
-class Timing:
-    """
-    Simple timing accessor.
+class PerformanceProfile(Enum):
+    """Performance profiles — how much to multiply base TIMINGS by."""
+    HIGH_END = 'high_end'
+    MEDIUM = 'medium'
+    LOW_END = 'low_end'
+    VM = 'vm'
 
-    Provides the same API surface as the old AdaptiveTiming so that existing
-    call-sites (``timing.get('key')``, ``timing.multiplier``, etc.) continue
-    to work without changes — but under the hood everything is a fixed 1.0×
-    multiplier with no auto-detection, no VM scaling, and no low-power mode.
+
+# Same values as the profile system this project used before it was
+# temporarily simplified to fixed timing (see git history on this file) —
+# already-tuned numbers, not re-derived here.
+PROFILE_MULTIPLIERS = {
+    PerformanceProfile.HIGH_END: 1.0,
+    PerformanceProfile.MEDIUM: 1.5,
+    PerformanceProfile.LOW_END: 2.5,
+    PerformanceProfile.VM: 3.5,
+}
+
+_PROFILE_NAME_MAP = {
+    'high_end': PerformanceProfile.HIGH_END,
+    'high': PerformanceProfile.HIGH_END,
+    'medium': PerformanceProfile.MEDIUM,
+    'low_end': PerformanceProfile.LOW_END,
+    'low': PerformanceProfile.LOW_END,
+    'vm': PerformanceProfile.VM,
+}
+
+
+def _resolve_profile_and_multiplier() -> tuple[PerformanceProfile, float]:
+    """Resolve the active profile/multiplier once at import time.
+
+    Priority: FUNKYTOWN_TIMING_MULTIPLIER (exact value) >
+    FUNKYTOWN_PERFORMANCE_PROFILE (named profile) > auto-detected VM > HIGH_END.
     """
+    custom_multiplier = os.environ.get('FUNKYTOWN_TIMING_MULTIPLIER')
+    if custom_multiplier:
+        try:
+            return PerformanceProfile.VM, float(custom_multiplier)
+        except ValueError:
+            print(f"[Timing] Invalid FUNKYTOWN_TIMING_MULTIPLIER={custom_multiplier!r}, ignoring")
+
+    env_profile = os.environ.get('FUNKYTOWN_PERFORMANCE_PROFILE', '').lower()
+    if env_profile:
+        profile = _PROFILE_NAME_MAP.get(env_profile)
+        if profile is not None:
+            return profile, PROFILE_MULTIPLIERS[profile]
+        print(f"[Timing] Unknown FUNKYTOWN_PERFORMANCE_PROFILE={env_profile!r}, ignoring")
+
+    if is_vm_environment():
+        return PerformanceProfile.VM, PROFILE_MULTIPLIERS[PerformanceProfile.VM]
+
+    return PerformanceProfile.HIGH_END, PROFILE_MULTIPLIERS[PerformanceProfile.HIGH_END]
+
+
+class Timing:
+    """Timing accessor — applies the resolved performance-profile multiplier."""
+
+    def __init__(self):
+        self._profile, self._multiplier = _resolve_profile_and_multiplier()
+        print(f"[Timing] Profile: {self._profile.value}, multiplier: {self._multiplier}")
 
     def get(self, timing_key: str, extra_multiplier: float = 1.0) -> float:
-        """Return the fixed timing value for *timing_key*."""
+        """Return the profile-scaled timing value for *timing_key*."""
         base = TIMINGS.get(timing_key, 0.1)
-        return base * extra_multiplier
+        return base * self._multiplier * extra_multiplier
 
     def get_key_timing(self, is_direction: bool = False) -> tuple:
         """Return ``(down_time, up_time)`` for key presses."""
-        base_down = TIMINGS['key_down']
-        base_up = TIMINGS['key_up']
+        base_down = self.get('key_down')
+        base_up = self.get('key_up')
         if is_direction:
             return (base_down * 1.2, base_up * 1.2)
         return (base_down, base_up)
@@ -56,33 +117,28 @@ class Timing:
     def get_click_timing(self, is_menu: bool = False) -> tuple:
         """Return ``(pre_delay, post_delay)`` for mouse clicks."""
         if is_menu:
-            return (TIMINGS['ui_transition'], TIMINGS['button_click_wait'])
-        return (TIMINGS['click_pre_delay'], TIMINGS['click_post_delay'])
+            return (self.get('ui_transition'), self.get('button_click_wait'))
+        return (self.get('click_pre_delay'), self.get('click_post_delay'))
 
-    # Kept for backward compatibility — always 1.0
     @property
     def multiplier(self) -> float:
-        return 1.0
+        return self._multiplier
 
     @property
-    def profile(self):
-        """Compatibility stub — returns a simple object with a ``.value`` attr."""
-        class _Profile:
-            value = "fixed"
-        return _Profile()
+    def profile(self) -> PerformanceProfile:
+        return self._profile
 
 
 # Global singleton — import with ``from src.common.timing import timing``
 timing = Timing()
 
 
-def adaptive_sleep(base_time: float, **_kwargs) -> None:
-    """Sleep for *base_time* seconds.
-
-    Accepts (and ignores) the old ``min_time`` / ``max_time`` keyword
-    arguments so existing call-sites don't need updating.
-    """
-    time.sleep(base_time)
+def adaptive_sleep(base_time: float, min_time: float = 0.01, max_time: float = 5.0) -> None:
+    """Sleep for *base_time* scaled by the performance-profile multiplier,
+    clamped to [*min_time*, *max_time*]."""
+    adjusted = base_time * timing.multiplier
+    clamped = max(min_time, min(max_time, adjusted))
+    time.sleep(clamped)
 
 
 def wait_with_timeout(
@@ -92,7 +148,7 @@ def wait_with_timeout(
 ) -> bool:
     """Poll *condition_fn* until it returns ``True`` or *timeout* elapses."""
     if poll_interval is None:
-        poll_interval = TIMINGS['position_update']
+        poll_interval = timing.get('position_update')
     start = time.time()
     while time.time() - start < timeout:
         if condition_fn():
@@ -108,7 +164,7 @@ def verify_with_retry(
 ) -> bool:
     """Call *verify_fn* up to *max_attempts* times with a fixed delay between."""
     if delay is None:
-        delay = TIMINGS['template_retry_delay']
+        delay = timing.get('template_retry_delay')
     for attempt in range(max_attempts):
         if verify_fn():
             return True
