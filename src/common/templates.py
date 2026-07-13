@@ -88,7 +88,7 @@ def load_template(filename: str, grayscale: bool = True,
 # UI Templates
 REVIVE_TEMPLATE = load_template('ui/dialog/revive.png')
 ARDENT_TEMPLATE = load_template('ui/game/window/ardent/ardent.png')
-TOWN_MENU_EXPAND = load_template('ui/town/expand_arrow.png')
+TOWN_QUICK_MOVE = load_template('ui/town/quick_move.png')
 EXPOSED_TEMPLATE = load_template('detection/status/exposed.png')
 WORLD_MAP_ICON = load_template('ui/navigation/world_map_icon.png')
 MAX_MESO = load_template('ui/storage/max_meso.png')
@@ -111,7 +111,7 @@ def get_loaded_templates() -> dict[str, bool]:
     return {
         'revive_template': REVIVE_TEMPLATE is not None,
         'ardent': ARDENT_TEMPLATE is not None,
-        'town_menu_expand': TOWN_MENU_EXPAND is not None,
+        'town_quick_move': TOWN_QUICK_MOVE is not None,
         'exposed': EXPOSED_TEMPLATE is not None,
         'world_map_icon': WORLD_MAP_ICON is not None,
         'max_meso': MAX_MESO is not None,

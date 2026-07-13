@@ -16,7 +16,7 @@ import time
 
 from src.common import config, utils
 from src.common.bot_state import BotState
-from src.common.templates import load_template, thresholds
+from src.common.templates import TOWN_QUICK_MOVE, load_template, thresholds
 from src.common.timing import adaptive_sleep
 from src.common.ui_interfaces import DetectionResult, WindowInterface
 from src.common.vkeys import operational_click
@@ -24,8 +24,9 @@ from src.common.vkeys import operational_click
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
-# Expand arrow (clickable arrow to open the sidebar)
-EXPAND_ARROW = load_template('ui/town/expand_arrow.png')
+# The "Quick Move" pill button that opens the sidebar. Imported from the
+# central registry rather than re-loaded here, so the startup health check
+# (main.py) and the matching below can never drift to different files.
 
 # Menu item icons
 STORAGE_ICON = load_template('ui/storage/icon.png')
@@ -82,11 +83,11 @@ class TownMenu(WindowInterface):
         Returns:
             True if the expand arrow was found and clicked.
         """
-        if EXPAND_ARROW is None:
+        if TOWN_QUICK_MOVE is None:
             print(f"[{self.name}] No expand arrow template loaded")
             return False
 
-        return self.click_template(EXPAND_ARROW, threshold=_TH_EXPAND)
+        return self.click_template(TOWN_QUICK_MOVE, threshold=_TH_EXPAND)
 
     def _do_close(self) -> bool:
         """
@@ -95,10 +96,10 @@ class TownMenu(WindowInterface):
         Returns:
             True if the action was performed.
         """
-        if EXPAND_ARROW is None:
+        if TOWN_QUICK_MOVE is None:
             return False
 
-        return self.click_template(EXPAND_ARROW, threshold=_TH_EXPAND)
+        return self.click_template(TOWN_QUICK_MOVE, threshold=_TH_EXPAND)
 
     # ------------------------------------------------------------------
     # Public — Menu Item Actions
@@ -172,10 +173,10 @@ class TownMenu(WindowInterface):
         Returns:
             True if the expand arrow template is found.
         """
-        if EXPAND_ARROW is None:
+        if TOWN_QUICK_MOVE is None:
             return False
 
-        result = self.detect_template(EXPAND_ARROW, threshold=_TH_EXPAND)
+        result = self.detect_template(TOWN_QUICK_MOVE, threshold=_TH_EXPAND)
         return result.found
 
 
