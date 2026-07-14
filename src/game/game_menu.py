@@ -109,7 +109,7 @@ class GameMenu(WindowInterface):
         if frame is None:
             return False
 
-        matches = utils.multi_match(frame, MENU_ICON, threshold=_TH_ICON)
+        matches = utils.multi_match_scaled(frame, MENU_ICON, threshold=_TH_ICON)
         if not matches:
             return False
 
@@ -190,7 +190,7 @@ class GameMenu(WindowInterface):
             CursorSafety.move_cursor_safe()
             frame = config.capture.frame
             if frame is not None:
-                matches = utils.multi_match(frame, template, threshold=threshold)
+                matches = utils.multi_match_scaled(frame, template, threshold=threshold)
                 if matches:
                     pos = min(matches, key=lambda p: p[0])
                     window = config.capture.window
@@ -233,7 +233,7 @@ class GameMenu(WindowInterface):
             CursorSafety.move_cursor_safe()
             frame = config.capture.frame
             if frame is not None:
-                matches = utils.multi_match(frame, template, threshold=threshold)
+                matches = utils.multi_match_scaled(frame, template, threshold=threshold)
                 if matches:
                     pos = min(matches, key=lambda p: p[0])
                     window = config.capture.window
@@ -291,7 +291,7 @@ class GameMenu(WindowInterface):
         frame = config.capture.frame
         if frame is None:
             return False
-        matches = utils.multi_match(frame, MENU_ICON, threshold=_TH_ICON)
+        matches = utils.multi_match_scaled(frame, MENU_ICON, threshold=_TH_ICON)
         return bool(matches)
 
 

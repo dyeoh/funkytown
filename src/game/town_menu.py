@@ -148,7 +148,7 @@ class TownMenu(WindowInterface):
                 adaptive_sleep(0.2)
                 continue
 
-            matches = utils.multi_match(frame, template, threshold=_TH_ITEM)
+            matches = utils.multi_match_scaled(frame, template, threshold=_TH_ITEM)
             if matches:
                 best = min(matches, key=lambda p: p[0])
                 window = config.capture.window

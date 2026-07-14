@@ -245,6 +245,62 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
             _multi_match_scored(frame, template, threshold, gray, nms_threshold)]
 
 
+def scale_template(template):
+    """
+    Resize TEMPLATE to the capture client's actual size.
+
+    Templates are authored against the reference client (1366x768, see
+    REFERENCE_WIDTH/HEIGHT in capture.py). Matching an unscaled template
+    against a client of any other size — a VM, a resized window — silently
+    finds nothing, so every template match must go through this first.
+
+    :param template:    Template authored at the reference size.
+    :return:            Template resized to the current client, or the
+                        original if the client is at reference size (or no
+                        capture exists yet).
+    """
+    capture = config.capture
+    if capture is None or template is None:
+        return template
+
+    window = capture.window
+    scale_x = window.get('scale_x', 1.0)
+    scale_y = window.get('scale_y', 1.0)
+    if abs(scale_x - 1.0) <= 0.01 and abs(scale_y - 1.0) <= 0.01:
+        return template
+
+    return cv2.resize(template, None, fx=scale_x, fy=scale_y)
+
+
+def scale_offset(offset_x, offset_y):
+    """
+    Scale a pixel offset authored at the reference client size.
+
+    Companion to scale_template(): a template match gives the right anchor,
+    but an offset from that anchor (to an OK button, a list slot) is still in
+    reference pixels and lands off-target unless scaled the same way.
+
+    :return: (offset_x, offset_y) scaled to the current client, as ints.
+    """
+    capture = config.capture
+    if capture is None:
+        return round(offset_x), round(offset_y)
+
+    window = capture.window
+    return (round(offset_x * window.get('scale_x', 1.0)),
+            round(offset_y * window.get('scale_y', 1.0)))
+
+
+def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):
+    """
+    multi_match() with the template scaled to the client (see scale_template).
+
+    Prefer this over a bare multi_match() for any template loaded from
+    assets/ — a raw match only works on a reference-sized client.
+    """
+    return multi_match(frame, scale_template(template), threshold, gray, nms_threshold)
+
+
 def fit_aspect_ratio(ratio, max_width, max_height):
     """
     Returns the largest (width, height) with width/height == ratio that

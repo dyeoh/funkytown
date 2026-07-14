@@ -229,10 +229,8 @@ class UIInterface(ABC):
             return DetectionResult(found=False)
 
         window = config.capture.window
-        scale_x = window.get('scale_x', 1.0)
         scale_y = window.get('scale_y', 1.0)
-        if abs(scale_x - 1.0) > 0.01 or abs(scale_y - 1.0) > 0.01:
-            template = cv2.resize(template, None, fx=scale_x, fy=scale_y)
+        template = utils.scale_template(template)
 
         if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
             return DetectionResult(found=False)

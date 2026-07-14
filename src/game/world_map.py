@@ -86,8 +86,10 @@ class WorldMap(WindowInterface):
         if pos is None:
             return False
 
-        # Click World Map (below Adventure header)
-        target = (pos[0], pos[1] + _WORLD_MAP_Y_OFFSET)
+        # Click World Map (below Adventure header). The offset is in reference
+        # pixels, so it must be scaled to the client like the template was.
+        _, offset_y = utils.scale_offset(0, _WORLD_MAP_Y_OFFSET)
+        target = (pos[0], pos[1] + offset_y)
         operational_click(target, button='left')
         return True
 
@@ -126,9 +128,10 @@ class WorldMap(WindowInterface):
             return
 
         window = config.capture.window
+        _, slot_offset_y = utils.scale_offset(0, _BOOKMARK_SLOT_Y_OFFSET)
         target = (
             round(header_result.position[0] + window['left']),
-            round(header_result.position[1] + window['top'] + _BOOKMARK_SLOT_Y_OFFSET)
+            round(header_result.position[1] + window['top'] + slot_offset_y)
         )
         interception.move_to(target)
         interception.left_click(2)
@@ -174,7 +177,7 @@ class WorldMap(WindowInterface):
         start = time.time()
         while time.time() - start < _BOOKMARK_FIND_TIMEOUT:
             # Check if bookmark header is already visible
-            header = utils.multi_match(config.capture.frame, BOOKMARK_HEADER,
+            header = utils.multi_match_scaled(config.capture.frame, BOOKMARK_HEADER,
                                        threshold=_TH_HEADER)
             if header:
                 return True
@@ -190,7 +193,7 @@ class WorldMap(WindowInterface):
         if BOOKMARK_ICON is None:
             return
 
-        matches = utils.multi_match(config.capture.frame, BOOKMARK_ICON,
+        matches = utils.multi_match_scaled(config.capture.frame, BOOKMARK_ICON,
                                     threshold=_TH_ICON)
         if not matches:
             return
@@ -216,7 +219,7 @@ class WorldMap(WindowInterface):
         start = time.time()
         while time.time() - start < _MAP_LOAD_TIMEOUT:
             print("Looking for menu icon...")
-            matches = utils.multi_match(config.capture.frame, MENU_ICON,
+            matches = utils.multi_match_scaled(config.capture.frame, MENU_ICON,
                                         threshold=_TH_ICON)
             if matches:
                 print("Map loaded")
@@ -231,7 +234,7 @@ class WorldMap(WindowInterface):
             return False
         CursorSafety.move_cursor_safe()
         time.sleep(0.3)
-        matches = utils.multi_match(config.capture.frame, BOOKMARK_ICON,
+        matches = utils.multi_match_scaled(config.capture.frame, BOOKMARK_ICON,
                                     threshold=_TH_ICON)
         return bool(matches)
 

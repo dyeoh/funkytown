@@ -223,7 +223,7 @@ class ChannelSelector(ScreenInterface):
             print(f"[{self.name}] No frame available")
             return False
 
-        matches = utils.multi_match(
+        matches = utils.multi_match_scaled(
             frame, BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
         )
         if not matches:
@@ -340,7 +340,7 @@ class ChannelSelector(ScreenInterface):
         if frame is None:
             return None
 
-        matches = utils.multi_match(
+        matches = utils.multi_match_scaled(
             frame, BOOTES_CHANNEL_HEADER, threshold=_TH_HEADER
         )
         if not matches:

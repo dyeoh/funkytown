@@ -733,7 +733,7 @@ class CashShop(ScreenInterface):
         CursorSafety.move_cursor_safe()
 
         def check():
-            matches = utils.multi_match(
+            matches = utils.multi_match_scaled(
                 config.capture.frame, MENU_ICON, threshold=_TH_ICON
             )
             return bool(matches)

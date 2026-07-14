@@ -139,10 +139,14 @@ class CharacterSwap(WindowInterface):
         target_x = round(header_pos[0] + window['left'])
         target_y = round(header_pos[1] + window['top'])
 
-        # Click the target preset slot (verified double-click)
+        # Click the target preset slot (verified double-click). Slot pitch and
+        # drop are in reference pixels — scale them to the client, or the slot
+        # clicks drift further off with each preset on a resized/VM client.
         offset = next_preset - 1
-        slot_x = target_x + (_PRESET_SLOT_WIDTH * offset)
-        slot_y = target_y + _PRESET_SLOT_Y_OFFSET
+        slot_dx, slot_dy = utils.scale_offset(_PRESET_SLOT_WIDTH * offset,
+                                              _PRESET_SLOT_Y_OFFSET)
+        slot_x = target_x + slot_dx
+        slot_y = target_y + slot_dy
         if not verified_interception_click(
             (slot_x, slot_y), clicks=2, max_wait=3.0,
             label=f"Preset slot {next_preset}",
@@ -153,7 +157,7 @@ class CharacterSwap(WindowInterface):
         # Wait for and confirm the "Yes" dialog
         yes_found = False
         for _ in range(10):
-            if utils.multi_match(config.capture.frame, YES_BUTTON, threshold=0.9):
+            if utils.multi_match_scaled(config.capture.frame, YES_BUTTON, threshold=0.9):
                 yes_found = True
                 break
             time.sleep(0.5)
@@ -174,7 +178,7 @@ class CharacterSwap(WindowInterface):
         time.sleep(1)
         start = time.time()
         while time.time() - start < _LOADING_TIMEOUT:
-            if not utils.multi_match(config.capture.frame, NOW_LOADING, threshold=0.8):
+            if not utils.multi_match_scaled(config.capture.frame, NOW_LOADING, threshold=0.8):
                 break
             time.sleep(0.5)
 

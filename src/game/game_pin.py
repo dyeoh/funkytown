@@ -169,7 +169,7 @@ class GamePin(WindowInterface):
         if frame is None:
             return None
 
-        matches = utils.multi_match(frame, PIN_HEADER, threshold=_TH_HEADER)
+        matches = utils.multi_match_scaled(frame, PIN_HEADER, threshold=_TH_HEADER)
         if not matches:
             return None
 

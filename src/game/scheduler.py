@@ -294,7 +294,7 @@ class Dailies(WindowInterface):
             return None
 
         for _ in range(retries):
-            matches = utils.multi_match(config.capture.frame, template,
+            matches = utils.multi_match_scaled(config.capture.frame, template,
                                         threshold=threshold)
             if matches:
                 return min(matches, key=lambda p: p[0])
