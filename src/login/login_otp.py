@@ -28,7 +28,7 @@ import os
 
 import numpy as np
 
-from src.common import config, utils
+from src.common import config
 from src.common.bot_state import BotState
 from src.common.templates import load_template
 from src.common.timing import adaptive_sleep
@@ -277,20 +277,16 @@ class LoginOtp(WindowInterface):
             adaptive_sleep(0.5)
             return
 
-        frame = config.capture.frame
-        if frame is None:
-            print(f"[{self.name}] No frame available, pressing Enter as fallback")
-            operational_press('enter', 1, down_time=0.3)
-            adaptive_sleep(0.5)
-            return
-
-        matches = utils.multi_match(frame, INCORRECT_OTP_HEADER, threshold=_TH_ERROR)
-        if matches:
-            best = matches[0]  # Best-scoring match (multi_match returns best-first)
+        # detect_template (not a raw match) so the template is scaled to the
+        # client's actual size; _ERROR_OK_OFFSET_Y is likewise authored at the
+        # reference size and scaled here.
+        result = self.detect_template(INCORRECT_OTP_HEADER, threshold=_TH_ERROR)
+        if result.found and result.position is not None:
             window = config.capture.window
             ok_target = (
-                round(best[0] + window['left']),
-                round(best[1] + window['top'] + _ERROR_OK_OFFSET_Y)
+                round(result.position[0] + window['left']),
+                round(result.position[1] + window['top']
+                      + _ERROR_OK_OFFSET_Y * window.get('scale_y', 1.0))
             )
             print(f"[{self.name}] Clicking error dialog OK at {ok_target}")
             operational_click(ok_target, button='left')
@@ -322,10 +318,7 @@ class LoginOtp(WindowInterface):
             return False
 
         # Click the input field (centered below header)
-        input_target = (
-            self._header_pos[0],
-            self._header_pos[1] + _INPUT_FIELD_OFFSET_Y
-        )
+        input_target = self._target_from_header(0, _INPUT_FIELD_OFFSET_Y)
         print(f"[{self.name}] Clicking input field at {input_target}")
         operational_click(input_target, button='left')
         adaptive_sleep(_FIELD_CLICK_DELAY)
@@ -350,10 +343,7 @@ class LoginOtp(WindowInterface):
             adaptive_sleep(0.5)
             return True
 
-        ok_target = (
-            self._header_pos[0] + _OK_BUTTON_OFFSET_X,
-            self._header_pos[1] + _OK_BUTTON_OFFSET_Y
-        )
+        ok_target = self._target_from_header(_OK_BUTTON_OFFSET_X, _OK_BUTTON_OFFSET_Y)
         print(f"[{self.name}] Clicking OK at {ok_target}")
         operational_click(ok_target, button='left')
         adaptive_sleep(0.5)
@@ -365,10 +355,7 @@ class LoginOtp(WindowInterface):
             operational_press('escape', 1, down_time=0.3)
             return True
 
-        cancel_target = (
-            self._header_pos[0] + _CANCEL_BUTTON_OFFSET_X,
-            self._header_pos[1] + _CANCEL_BUTTON_OFFSET_Y
-        )
+        cancel_target = self._target_from_header(_CANCEL_BUTTON_OFFSET_X, _CANCEL_BUTTON_OFFSET_Y)
         operational_click(cancel_target, button='left')
         adaptive_sleep(0.5)
         return True
@@ -378,10 +365,7 @@ class LoginOtp(WindowInterface):
         if self._header_pos is None:
             return
 
-        input_target = (
-            self._header_pos[0],
-            self._header_pos[1] + _INPUT_FIELD_OFFSET_Y
-        )
+        input_target = self._target_from_header(0, _INPUT_FIELD_OFFSET_Y)
         operational_click(input_target, button='left')
         adaptive_sleep(_FIELD_CLICK_DELAY)
         select_all()
@@ -396,6 +380,13 @@ class LoginOtp(WindowInterface):
         """
         Find the OTP header position in screen coordinates.
 
+        Goes through detect_template() rather than matching the raw template
+        directly: detect_template resizes the template to the client's actual
+        size (Capture.window scale_x/scale_y, relative to the 1366x768
+        reference). A raw match only works on a client that happens to be at
+        the reference size — on a VM at any other size it finds nothing, which
+        is how this failed while _detect() still saw the popup.
+
         Returns:
             (x, y) screen coordinates of the header center, or None.
         """
@@ -403,24 +394,33 @@ class LoginOtp(WindowInterface):
             print(f"[{self.name}] _find_header: template not loaded")
             return None
 
-        frame = config.capture.frame
-        if frame is None:
-            print(f"[{self.name}] _find_header: no frame available")
+        result = self.detect_template(ENTER_OTP_HEADER, threshold=_TH_HEADER)
+        if not result.found or result.position is None:
+            print(f"[{self.name}] _find_header: no match found")
             return None
 
-        matches = utils.multi_match(frame, ENTER_OTP_HEADER, threshold=_TH_HEADER)
-        print(f"[{self.name}] _find_header: {len(matches)} match(es) found")
-        if not matches:
-            return None
-
-        best = matches[0]  # Best-scoring match (multi_match returns best-first)
         window = config.capture.window
         screen_pos = (
-            round(best[0] + window['left']),
-            round(best[1] + window['top'])
+            round(result.position[0] + window['left']),
+            round(result.position[1] + window['top'])
         )
-        print(f"[{self.name}] _find_header: frame pos {best} → screen pos {screen_pos}")
+        print(f"[{self.name}] _find_header: conf={result.confidence:.3f} "
+              f"frame pos {result.position} → screen pos {screen_pos}")
         return screen_pos
+
+    def _target_from_header(self, offset_x: int, offset_y: int) -> tuple[int, int]:
+        """
+        Resolve a click target from a pixel offset relative to the header.
+
+        The offsets above are authored against the 1366x768 reference client,
+        so they must be scaled to the client's actual size or every click
+        lands short/long on a differently-sized (e.g. VM) client.
+        """
+        window = config.capture.window
+        return (
+            round(self._header_pos[0] + offset_x * window.get('scale_x', 1.0)),
+            round(self._header_pos[1] + offset_y * window.get('scale_y', 1.0))
+        )
 
     def _get_otp_secret(self) -> str:
         """Get OTP secret from GUI settings."""
