@@ -169,7 +169,8 @@ class WorldMap(WindowInterface):
             return False
 
         # Click World Map
-        target = (pos[0], pos[1] + _WORLD_MAP_Y_OFFSET)
+        _, offset_y = utils.scale_offset(0, _WORLD_MAP_Y_OFFSET)
+        target = (pos[0], pos[1] + offset_y)
         operational_click(target, button='left')
         time.sleep(0.5)
 

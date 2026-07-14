@@ -97,8 +97,9 @@ if _loaded < _expected:
 # ---------------------------------------------------------------------------
 _TH_KEY = 0.85
 
-# Input field ROI offset relative to password header center
-# (dx, dy, width, height) — the dot area below "ENTER YOUR 2ND PASSWORD"
+# Input field ROI offset relative to password header center, in reference
+# client pixels (1366x768) — the dot area below "ENTER YOUR 2ND PASSWORD".
+# (dx, dy, width, height); scaled to the live client in _get_input_roi().
 _INPUT_ROI_OFFSET = (-125, 75, 250, 25)
 
 _MAX_KEY_RETRIES = 3
@@ -365,7 +366,13 @@ class PinKeyboard:
         window = config.capture.window
         if window is None:
             return None
-        dx, dy, w, h = _INPUT_ROI_OFFSET
+
+        # Offsets are reference-client pixels; scale them to the live client or
+        # the diff samples the wrong rectangle and every keypress reads as
+        # "didn't register".
+        ref_dx, ref_dy, ref_w, ref_h = _INPUT_ROI_OFFSET
+        dx, dy = utils.scale_offset(ref_dx, ref_dy)
+        w, h = utils.scale_offset(ref_w, ref_h)
 
         frame_x = self._header_pos[0] - window['left'] + dx
         frame_y = self._header_pos[1] - window['top'] + dy

@@ -65,6 +65,12 @@ _TRANSITION_DELAY = 4.0  # Delay for screen transitions (entering/exiting cash s
 _CLICK_MAX_WAIT = 4.0   # Max wait for click verification (server response can be slow)
 _CLICK_MOVE_DELAY = 0.8  # Delay between cursor move and click (ensures cursor arrives)
 
+# Pet slot geometry, in reference-client pixels (1366x768). Pets sit in a row
+# below and to the left of the pet tab icon. Scaled via utils.scale_offset().
+_PET_ROW_START_X = -205  # X of the first pet, relative to the tab icon
+_PET_SLOT_WIDTH = 100    # X spacing between adjacent pet slots
+_PET_ROW_Y = 95          # Y of the pet row, relative to the tab icon
+
 
 class CashShop(ScreenInterface):
     """
@@ -394,8 +400,9 @@ class CashShop(ScreenInterface):
         # Pets appear in a row below and to the left of the tab icon
         num_pets = self._get_num_pets()
         for i in range(num_pets):
-            x_offset = -205 + (i * 100)
-            pet_target = (target[0] + x_offset, target[1] + 95)
+            ref_x = _PET_ROW_START_X + (i * _PET_SLOT_WIDTH)
+            offset_x, offset_y = utils.scale_offset(ref_x, _PET_ROW_Y)
+            pet_target = (target[0] + offset_x, target[1] + offset_y)
             success = verified_interception_click(
                 pet_target, clicks=2, max_wait=_CLICK_MAX_WAIT,
                 move_delay=_CLICK_MOVE_DELAY,

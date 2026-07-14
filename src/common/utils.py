@@ -97,24 +97,6 @@ def separate_args(arguments):
     return args, kwargs
 
 
-def single_match(frame, template, gray=None):
-    """
-    Finds the best match within FRAME.
-    :param frame:       The image in which to search for TEMPLATE.
-    :param template:    The template to match with.
-    :param gray:        Optional pre-computed grayscale frame (for batch matching).
-    :return:            The top-left and bottom-right positions of the best match.
-    """
-
-    if gray is None:
-        gray = get_gray_frame(frame)
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF)
-    _, _, _, top_left = cv2.minMaxLoc(result)
-    w, h = template.shape[::-1]
-    bottom_right = (top_left[0] + w, top_left[1] + h)
-    return top_left, bottom_right
-
-
 def _subpixel_refine(result, py, px):
     """
     Parabolic sub-pixel refinement around a correlation peak.
@@ -153,7 +135,8 @@ def _subpixel_refine(result, py, px):
     return sub_x, sub_y
 
 
-def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20):
+def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20,
+                        scale=True, interpolation=None):
     """
     Core of multi_match() that also returns each match's correlation score.
 
@@ -162,10 +145,28 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
     real confidence (not just the position) don't have to re-run
     cv2.matchTemplate a second time. See multi_match() for parameter docs.
 
+    This is the single place cv2.matchTemplate is called — every match in the
+    codebase funnels through here — so it is also where the template is scaled
+    to the live client. Scaling is ON by default: a raw template only matches a
+    reference-sized client (1366x768), and the failure mode off-reference is a
+    silent zero-match, so the safe default is the scaling one.
+
+    :param scale:           Resize TEMPLATE to the client first (see
+                            scale_template). Pass False only when the caller has
+                            already scaled it, or double-scaling will result.
+    :param interpolation:   Override the cv2 interpolation for the resize.
+                            The default (see scale_template) is what measured
+                            best, including for the tiny minimap masks — don't
+                            override it without re-measuring.
     :return: A list of (x, y, score) tuples, best-first.
     """
     if template is None or frame is None:
         return []
+
+    # Scale before the size guards below — resizing changes template.shape.
+    if scale:
+        template = scale_template(template, interpolation)
+
     if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
         return []
     if gray is None:
@@ -226,26 +227,42 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
     return [(sub_x + half_w, sub_y + half_h, float(scores[0]))]
 
 
-def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20):
+def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20,
+                scale=True, interpolation=None):
     """
     Finds all matches in FRAME that are similar to TEMPLATE by at least THRESHOLD.
     Uses Non-Maximum Suppression to eliminate redundant overlapping matches.
     Applies parabolic sub-pixel refinement to the best match for higher precision.
+
+    TEMPLATE is scaled to the live client by default — see _multi_match_scored.
 
     :param frame:           The image in which to search.
     :param template:        The template to match with.
     :param threshold:       The minimum percentage of TEMPLATE that each result must match.
     :param gray:            Optional pre-computed grayscale frame (for batch matching).
     :param nms_threshold:   Distance threshold for NMS (pixels). Matches closer than this are merged.
+    :param scale:           Scale TEMPLATE to the client first. False only if already scaled.
+    :param interpolation:   cv2 interpolation for the resize (INTER_NEAREST for tiny masks).
     :return:                An array of matches that exceed THRESHOLD, best-first.
                             The first (best) match uses sub-pixel refinement and returns floats;
                             subsequent matches use integer coordinates.
     """
     return [(x, y) for x, y, _score in
-            _multi_match_scored(frame, template, threshold, gray, nms_threshold)]
+            _multi_match_scored(frame, template, threshold, gray, nms_threshold,
+                                scale, interpolation)]
 
 
-def scale_template(template):
+# Resized templates, keyed by (id, shape, scale_x, scale_y, interpolation).
+# Scaling now runs on every match — including the 60fps capture loop — and the
+# inputs are a handful of module-level templates against one client size, so the
+# resize result is worth holding onto. Templates are module-level and never
+# freed, so id() is stable for the process lifetime; shape is in the key as a
+# guard in case one ever isn't.
+_SCALED_CACHE: dict = {}
+_SCALE_EPSILON = 0.01
+
+
+def scale_template(template, interpolation=None):
     """
     Resize TEMPLATE to the capture client's actual size.
 
@@ -254,10 +271,21 @@ def scale_template(template):
     against a client of any other size — a VM, a resized window — silently
     finds nothing, so every template match must go through this first.
 
-    :param template:    Template authored at the reference size.
-    :return:            Template resized to the current client, or the
-                        original if the client is at reference size (or no
-                        capture exists yet).
+    :param template:        Template authored at the reference size.
+    :param interpolation:   cv2 interpolation flag. Defaults to INTER_AREA when
+                            shrinking and INTER_LINEAR when growing.
+
+                            INTER_NEAREST looks tempting for the tiny near-binary
+                            minimap masks (no bilinear smearing), but measurement
+                            says otherwise: across a 0.85x-1.35x sweep its
+                            worst-case true-positive score was *worse* than
+                            bilinear's — player 0.582 vs 0.794, rune 0.745 vs
+                            0.820. Interpolating the mask edges apparently helps
+                            TM_CCOEFF_NORMED more than the sharp edges do. Leave
+                            the default alone unless you re-measure.
+    :return:                Template resized to the current client, or the
+                            original if the client is at reference size (or no
+                            capture exists yet).
     """
     capture = config.capture
     if capture is None or template is None:
@@ -266,10 +294,22 @@ def scale_template(template):
     window = capture.window
     scale_x = window.get('scale_x', 1.0)
     scale_y = window.get('scale_y', 1.0)
-    if abs(scale_x - 1.0) <= 0.01 and abs(scale_y - 1.0) <= 0.01:
+    if abs(scale_x - 1.0) <= _SCALE_EPSILON and abs(scale_y - 1.0) <= _SCALE_EPSILON:
         return template
 
-    return cv2.resize(template, None, fx=scale_x, fy=scale_y)
+    key = (id(template), template.shape, scale_x, scale_y, interpolation)
+    cached = _SCALED_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    if interpolation is None:
+        shrinking = scale_x < 1.0 or scale_y < 1.0
+        interpolation = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
+
+    scaled = cv2.resize(template, None, fx=scale_x, fy=scale_y,
+                        interpolation=interpolation)
+    _SCALED_CACHE[key] = scaled
+    return scaled
 
 
 def scale_offset(offset_x, offset_y):
@@ -293,12 +333,13 @@ def scale_offset(offset_x, offset_y):
 
 def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     """
-    multi_match() with the template scaled to the client (see scale_template).
+    Deprecated alias for multi_match(), which now scales by default.
 
-    Prefer this over a bare multi_match() for any template loaded from
-    assets/ — a raw match only works on a reference-sized client.
+    Kept so the call sites introduced in 9320b0a keep working. It must NOT
+    pre-scale any more — multi_match() does that itself, and scaling twice
+    would square the scale factor.
     """
-    return multi_match(frame, scale_template(template), threshold, gray, nms_threshold)
+    return multi_match(frame, template, threshold, gray, nms_threshold)
 
 
 def fit_aspect_ratio(ratio, max_width, max_height):
@@ -558,6 +599,10 @@ def multi_match_roi(frame, template, region, threshold=0.95, gray=None):
     :param threshold:   Match threshold
     :param gray:        Optional pre-computed grayscale
     :return:            List of match positions in FULL FRAME coordinates
+
+    TEMPLATE is scaled to the client by the multi_match() call below. REGION is
+    already resolution-independent: get_roi() derives it from the live frame's
+    own dimensions, not from reference pixels.
     """
     roi_frame, roi_gray, (x_off, y_off) = get_roi(frame, region, gray)
 

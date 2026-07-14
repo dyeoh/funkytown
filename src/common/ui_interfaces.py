@@ -235,7 +235,10 @@ class UIInterface(ABC):
         if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
             return DetectionResult(found=False)
 
-        matches = utils._multi_match_scored(frame, template, threshold=threshold)
+        # scale=False: already scaled above (we need the scaled shape for the
+        # size guard). Letting it scale again would square the scale factor.
+        matches = utils._multi_match_scored(frame, template, threshold=threshold,
+                                            scale=False)
 
         if matches:
             best_x, best_y, best_score = matches[0]  # Best-scoring match (already sorted)
@@ -269,9 +272,11 @@ class UIInterface(ABC):
             return False
 
         window = config.capture.window
+        # OFFSET is authored in reference pixels, like the template itself.
+        offset_x, offset_y = utils.scale_offset(offset[0], offset[1])
         target = (
-            round(result.position[0] + window['left'] + offset[0]),
-            round(result.position[1] + window['top'] + offset[1])
+            round(result.position[0] + window['left'] + offset_x),
+            round(result.position[1] + window['top'] + offset_y)
         )
 
         operational_click(target, button='left')

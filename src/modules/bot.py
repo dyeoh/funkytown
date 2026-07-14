@@ -33,6 +33,10 @@ user32.SetProcessDPIAware()
 # The rune's buff icon
 RUNE_BUFF_TEMPLATE = cv2.imread('assets/detection/buffs/rune_buff.jpg', 0)
 
+# Y offset below the rune buff icon to park the cursor, in reference-client
+# pixels (1366x768). Scaled to the live client via utils.scale_offset().
+_RUNE_BUFF_CURSOR_DY = 75
+
 MENU_ICON = cv2.imread('assets/ui/game/quickslot/menu_icon.png', 0)
 MENU_CHARACTER_HEADER = cv2.imread('assets/ui/menu/character_header.png', 0)
 
@@ -302,9 +306,10 @@ class Bot(Configurable):
                                                 threshold=0.9)
                 if rune_buff:
                     rune_buff_pos = min(rune_buff, key=lambda p: p[0])
+                    _, offset_y = utils.scale_offset(0, _RUNE_BUFF_CURSOR_DY)
                     target = (
                         round(rune_buff_pos[0] + config.capture.window['left']),
-                        round(rune_buff_pos[1] + config.capture.window['top'] + 75)
+                        round(rune_buff_pos[1] + config.capture.window['top'] + offset_y)
                     )
                     interception.move_to(target)
             break

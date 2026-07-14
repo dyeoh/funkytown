@@ -94,9 +94,10 @@ class Dailies(WindowInterface):
         result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
+            offset_x, offset_y = utils.scale_offset(*_START_BUTTON_OFFSET)
             target = (
-                round(result.position[0] + window['left'] + _START_BUTTON_OFFSET[0]),
-                round(result.position[1] + window['top'] + _START_BUTTON_OFFSET[1])
+                round(result.position[0] + window['left'] + offset_x),
+                round(result.position[1] + window['top'] + offset_y)
             )
             operational_click(target, button='left')
             time.sleep(1)
@@ -120,9 +121,10 @@ class Dailies(WindowInterface):
         result = self._detect()
         if result.found and result.position is not None:
             window = config.capture.window
+            offset_x, offset_y = utils.scale_offset(*_COMPLETE_BUTTON_OFFSET)
             target = (
-                round(result.position[0] + window['left'] + _COMPLETE_BUTTON_OFFSET[0]),
-                round(result.position[1] + window['top'] + _COMPLETE_BUTTON_OFFSET[1])
+                round(result.position[0] + window['left'] + offset_x),
+                round(result.position[1] + window['top'] + offset_y)
             )
             operational_click(target, button='left')
             time.sleep(2)
@@ -210,9 +212,10 @@ class Dailies(WindowInterface):
 
         print("\n[!] Found scheduler text. Completing dailies...")
         window = config.capture.window
+        offset_x, offset_y = utils.scale_offset(*_TEXT_CLICK_OFFSET)
         target = (
-            round(text_pos[0] + window['left'] + _TEXT_CLICK_OFFSET[0]),
-            round(text_pos[1] + window['top'] + _TEXT_CLICK_OFFSET[1])
+            round(text_pos[0] + window['left'] + offset_x),
+            round(text_pos[1] + window['top'] + offset_y)
         )
         operational_click(target, button='left')
         time.sleep(1)

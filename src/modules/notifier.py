@@ -62,6 +62,10 @@ OTHER_RANGES = (
 other_filtered = utils.filter_color(cv2.imread('assets/detection/minimap/other_player.png'), OTHER_RANGES)
 OTHER_TEMPLATE = cv2.cvtColor(other_filtered, cv2.COLOR_BGR2GRAY)
 
+# X offset from the "end chat" match to its confirm button, in reference-client
+# pixels (1366x768). Scaled to the live client via utils.scale_offset().
+_END_CHAT_CONFIRM_X = 350
+
 
 
 def get_alert_path(name):
@@ -563,7 +567,8 @@ class Notifier(Configurable):
                 time.sleep(0.2)
                 click(target, button='left')
                 time.sleep(0.2)
-                click((target[0] + 350, target[1]), button='left')
+                confirm_dx, _ = utils.scale_offset(_END_CHAT_CONFIRM_X, 0)
+                click((target[0] + confirm_dx, target[1]), button='left')
                 time.sleep(5)
 
     def _handle_stray_windows(self, frame):
