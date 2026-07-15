@@ -20,7 +20,7 @@ from src.common.movement import teleport_step_factory
 import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
-    Teleport as BaseTeleport, CooldownSkill, CooldownBuff, BuffEntry,
+    Teleport as BaseTeleport, CooldownSkill, CooldownBuff, BuffEntry, DirectionalAttack
 )
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
@@ -30,33 +30,15 @@ class Key:
     # Movement
     JUMP = 'space'
     TELEPORT = 'x'
-    CHARM = 'alt'
 
     # Buffs
-    HAKU = 'page up'
-    SENGOKU_WARRIOR = '8'
-    HOLY_SYMBOL = '9'
-    SPEED_INFUSION = 'l'
-    SENGOKU_ALLY = '2'
+    SEQUENCE_120 = 'q'
+    SEQUENCE_60 = 'w'
 
     # Skills
     SHIKIGAMI = 'c'
-    TENGU = 'v'
-    LUCID_SOUL = '5'
-    YAKSHA = 'e'
-    VANQUISHER = 'shift'
-    KISHIN = 'j'
-    NINE_TAILS = 'end'
-    ARACHNID = 'r'
-    YIN_YANG = 'a'
-    DOMAIN = 'q'
-    PHANTOM_YAKSHA = 'w'
-    BLOSSOM_BARRIER = 'd'
-    YUKIONA = '`'
-    OVERLOAD_MANA = '-'
-    BALANCE = '1'
-    ERDA_SHOWER = 'u'
-    SOL_JANUS = '0'
+    ERDA_SHOWER = 'h'
+    SOL_JANUS = 'j'
 
     #Potions
     UNION_MESO = '7'
@@ -86,37 +68,9 @@ class Buff(CooldownBuff):
     whenever it is available."""
 
     BUFFS = [
-        BuffEntry(name='sengoku_warrior', key=Key.SENGOKU_WARRIOR,
-                  cooldown=30 * 60, presses=1, extra_sleep=2.0),
-        BuffEntry(name='yukimusume', key=Key.YUKIONA, cooldown=77, post_sleep=False),
-        BuffEntry(name='haku', key=Key.HAKU, cooldown=300, post_sleep=False),
-        BuffEntry(name='sengoku_ally', key=Key.SENGOKU_ALLY, cooldown=122, post_sleep=False),
+        BuffEntry(name='sequence_120', key=Key.SEQUENCE_120, cooldown=120, post_sleep=False),
+        BuffEntry(name='sequence_60', key=Key.SEQUENCE_60, cooldown=60, post_sleep=False),
     ]
-
-    def __init__(self):
-        super().__init__()
-        # "Regular buffs" (Balance/Nine Tails/Phantom Yaksha) use
-        # settings.buff_cooldown, a live-tunable value (some routines
-        # override it via a $buff_cooldown Setting component) — kept as a
-        # manual timer here rather than a BuffEntry, since BuffEntry.cooldown
-        # is a frozen dataclass field baked in at class-definition time and
-        # would silently stop tracking runtime changes (the same staleness
-        # bug fixed earlier for Layout.TOLERANCE).
-        self._regular_buff_time = 0
-
-    def pre_buff(self):
-        press('4', 1, down_time=t.buff_delay())
-        time.sleep(2)  # Long animation wait
-
-    def main(self):
-        super().main()
-
-        now = time.time()
-        if self._regular_buff_time == 0 or now - self._regular_buff_time > settings.buff_cooldown:
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            press(Key.NINE_TAILS, 3, down_time=t.buff_delay())
-            press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
-            self._regular_buff_time = now
 
 
 class ErdaShower(CooldownSkill):
@@ -137,262 +91,7 @@ class Teleport(BaseTeleport):
     """
     JUMP_KEY = Key.JUMP
 
-
-class Shikigami(Command):
-    """Attacks using 'Shikigami Haunting' in a given direction."""
-    ACTION_TYPE = ActionType.ATTACK
-    POST_DELAY = 0.25
-
-    def __init__(self, direction, attacks=2, repetitions=1, jump=False):
-        super().__init__(locals())
-        self.direction = settings.validate_horizontal_arrows(direction)
-        self.attacks = int(attacks)
-        self.repetitions = int(repetitions)
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        t.sleep_fast()
-        key_down(self.direction)
-        t.sleep_fast()
-        
-        # Optional jump attack
-        if self.jump:
-            t.sleep_fast()
-            press(Key.JUMP, 1, down_time=t.key_hold(0.2))
-        
-        # Execute attack combo
-        for _ in range(self.repetitions):
-            press(Key.TENGU, 1, up_time=t.key_delay())
-            press(Key.SHIKIGAMI, self.attacks, up_time=t.key_delay())
-        
-        key_up(self.direction)
-
-
-class Tengu(Command):
-    """Uses 'Tengu Strike' once."""
-    ACTION_TYPE = ActionType.ATTACK
-
-    def main(self):
-        press(Key.TENGU, 1, up_time=t.key_delay())
-
-
-class CharacterJump(Command):
-    """Simple jump action."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        t.sleep_fast()
-        press(Key.JUMP, 1, down_time=t.key_hold(0.2))
-
-class LucidSoul(Command):
-    """Places 'Lucid Soul Summon', facing direction or towards center of map."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        if direction is None:
-            self.direction = direction
-        else:
-            self.direction = settings.validate_horizontal_arrows(direction)
-
-    def main(self):
-        # Face direction or auto-face center
-        if self.direction:
-            press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-        else:
-            auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
-            press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-        press(Key.LUCID_SOUL, 3, down_time=t.skill_delay())
-
-
-class Yaksha(Command):
-    """Places 'Ghost Yaksha Boss' summon (40s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        if direction is None:
-            self.direction = direction
-        else:
-            self.direction = settings.validate_horizontal_arrows(direction)
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 40:
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            # Face direction
-            if self.direction:
-                press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            else:
-                auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
-                press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            press(Key.YAKSHA, 3, down_time=t.skill_delay())
-            self.cd = now
-        
-class YakshaFineTuned(Command):
-    """Places 'Ghost Yaksha Boss' at a specific position."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, x, y, direction=None):
-        super().__init__(locals())
-        if direction is None:
-            self.direction = direction
-        else:
-            self.direction = settings.validate_horizontal_arrows(direction)
-        self.cd = 0
-        self.x = x
-        self.y = y
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 31:
-            # Move to position first
-            Adjust(self.x, self.y).main()
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            # Face direction
-            if self.direction:
-                press(self.direction, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            else:
-                auto_dir = 'left' if config.player_pos[0] > 0.5 else 'right'
-                press(auto_dir, 1, down_time=t.key_hold(0.1), up_time=t.key_delay())
-            press(Key.YAKSHA, 3, down_time=t.skill_delay())
-            self.cd = now
-
-
-class Vanquisher(Command):
-    """Toggles 'Vanquisher's Charm' hold state."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def main(self):
-        key_up(Key.VANQUISHER)
-        t.sleep_fast()
-        key_down(Key.VANQUISHER)
-
-
-class Kishin(Command):
-    """Uses 'Kishin Shoukan' (60s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            press(Key.KISHIN, 2, down_time=t.skill_delay())
-            self.cd = now
-
-
-class KishinFineTuned(Command):
-    """Places 'Kishin Shoukan' at a specific position."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, x, y, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-        self.x = x
-        self.y = y
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 60:
-            Adjust(self.x, self.y).main()
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            press(Key.KISHIN, 2, down_time=t.skill_delay())
-            self.cd = now
-
-
-class NineTails(Command):
-    """Uses 'Nine-Tailed Fury' once."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def main(self):
-        press(Key.NINE_TAILS, 3, down_time=t.skill_delay())
-
-
-class Arachnid(Command):
-    """Uses 'True Arachnid Reflection' (180s cooldown)."""
-    ACTION_TYPE = ActionType.BUFF
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 180:
-            press(Key.ARACHNID, 2, down_time=t.skill_delay())
-            self.cd = now
-
-
-class Exorcist(Command):
-    """Uses 'Exorcist's Charm', optionally with a jump."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def __init__(self, jump='False'):
-        super().__init__(locals())
-        self.jump = settings.validate_boolean(jump)
-
-    def main(self):
-        if self.jump:
-            press(Key.JUMP, 1, down_time=t.key_hold(0.1), up_time=t.key_hold(0.15))
-        press(Key.YIN_YANG, 2, up_time=t.key_delay())
-
-
-class Domain(Command):
-    """Uses 'Spirit's Domain' (196s cooldown)."""
-    ACTION_TYPE = ActionType.SUMMON
-
-    def __init__(self, direction=None):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 196:
-            press(Key.BALANCE, 2, down_time=t.skill_delay())
-            press(Key.DOMAIN, 3, down_time=t.skill_delay())
-            self.cd = now
-
-
-class Legion(Command):
-    """Uses 'Ghost Yaksha: Great Oni Lord's Legion'."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def main(self):
-        press(Key.PHANTOM_YAKSHA, 2, down_time=t.key_delay())
-
-
-class BlossomBarrier(Command):
-    """Places a 'Blossom Barrier' on the ground once."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def main(self):
-        press(Key.BLOSSOM_BARRIER, 2, down_time=t.skill_delay())
-
-
-class Yukimusume(Command):
-    """Uses 'Yuki-musume Shoukan' once."""
-    ACTION_TYPE = ActionType.BUFF
-
-    def main(self):
-        press(Key.YUKIONA, 2, down_time=t.buff_delay())
-
-
-class Balance(Command):
-    """Restores mana using 'Mana Balance' once."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press(Key.BALANCE, 2, down_time=t.skill_delay())
-
-
-class Charm(Command):
-    """Jumps up using 'Shikigami Charm'."""
-    ACTION_TYPE = ActionType.UTILITY
-
-    def main(self):
-        press(Key.CHARM, 2, down_time=t.skill_delay())
+class Shikigami(DirectionalAttack):
+    """Uses 'Shikigami Haunting' once."""
+    ATTACK_KEY = Key.SHIKIGAMI
+    ATTACK_DOWN_TIME = 0.25

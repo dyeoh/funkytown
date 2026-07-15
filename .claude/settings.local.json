@@ -11,12 +11,13 @@
       "WebSearch(*)",
       "mcp__funkytown__run_action",
       "Task(*)",
-      "NotebookEdit(*)"
+      "NotebookEdit(*)",
+      "mcp__gemini__ask"
     ]
   },
+  "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "funkytown",
     "funkytown2"
-  ],
-  "enableAllProjectMcpServers": true
+  ]
 }
