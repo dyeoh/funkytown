@@ -23,11 +23,13 @@ from src.common import config, key_state, utils
 from src.common.audio_alert import AudioPlayer
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
+from src.common.local_settings import local_settings
 from src.common.templates import (
     END_CHAT_HASH,
     END_CHAT_TEMPLATE,
     EXPOSED_TEMPLATE,
     MAX_MESO,
+    MAX_MESO_MASK,
     MENU_ICON,
     REVIVE_TEMPLATE,
     UNABLE_CC_HASH,
@@ -40,6 +42,7 @@ from src.common.vkeys import click, key_down, key_up, operational_press, press, 
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
+from src.game.character_swap import _MAX_PRESETS as MAX_PRESETS
 from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
@@ -97,7 +100,7 @@ class Notifier(Configurable):
         self._rune_start_time = 0
         self._frame_counter = 0
         self._stray_window_misses = 0
-        self._meso_cap_start_preset = None  # Tracks which preset started max-meso rotation
+        self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -365,15 +368,39 @@ class Notifier(Configurable):
         # New day — clear meso cap and rotation tracking so potions resume
         if hasattr(config, 'consumables'):
             config.consumables.reset_cap()
-        self._meso_cap_start_preset = None
+        self._meso_rotation_queue = None
+
+    def _build_rotation_queue(self, start: int | None) -> list[int]:
+        """Build the ordered list of other configured presets to rotate through.
+
+        Walks presets in round-robin order starting right after START (same
+        ordering `character_swap.swap_character` uses), collecting every
+        preset that is configured in local settings and isn't START itself.
+        If START is None (no active preset), every configured preset is
+        included.
+        """
+        queue = []
+        for offset in range(1, MAX_PRESETS + 1):
+            if start is None:
+                i = offset
+            else:
+                i = ((start - 1 + offset) % MAX_PRESETS) + 1
+            if i == start:
+                continue
+            if local_settings.get_preset(i):
+                queue.append(i)
+        return queue
 
     def _handle_max_meso(self, frame, gray, height, width, auto_settings):
         """Check for max meso and handle character swap if configured.
 
-        Rotation tracking: records which preset first hit the cap. After each
-        swap, checks if we've looped back to the starting preset — if so, all
-        presets are capped. Swaps back to preset 1 and sets meso_capped so
-        ConsumableManager stops pressing wealth/union potions.
+        Rotation tracking: on first cap detection, builds an ordered queue of
+        the other configured presets (round-robin from the starting preset).
+        Each cap event pops the next preset off the queue and swaps to it.
+        The rotation is complete once the queue is empty — an unambiguous
+        condition that doesn't misfire when `current_preset` is None or a
+        swap silently fails (raised `SwapError`s now abort the step via
+        `_safe_step` instead of masquerading as success).
         """
         stop_on_max = auto_settings.stop_on_max.get()
         if not stop_on_max or auto_settings.check_ignore_automation():
@@ -385,9 +412,11 @@ class Notifier(Configurable):
 
         bottom_right = frame[height // 2:, width // 2:]
         bottom_right_gray = gray[height // 2:, width // 2:]
-        max_meso = utils.multi_match(bottom_right, MAX_MESO, threshold=0.7,
-                                     gray=bottom_right_gray)
-        if len(max_meso) == 0:
+        # Masked match: the banner floats over the game world, so score only the
+        # orange text and ignore the varying background behind it (see match_masked).
+        if not utils.match_masked(bottom_right, MAX_MESO, MAX_MESO_MASK,
+                                  threshold=thresholds.MAX_MESO,
+                                  gray=bottom_right_gray):
             return
 
         config.state_manager.set_state(BotState.IDLE)
@@ -395,63 +424,82 @@ class Notifier(Configurable):
         time.sleep(0.3)
         release_all_keys()
 
-        # Record which preset started the rotation (first cap detection)
-        if self._meso_cap_start_preset is None:
-            self._meso_cap_start_preset = config.current_preset
-            print(f"[MaxMeso] Rotation started at preset {self._meso_cap_start_preset}")
+        # Plan the rotation on first cap detection this cycle
+        if self._meso_rotation_queue is None:
+            self._meso_rotation_queue = self._build_rotation_queue(config.current_preset)
+            print(f"[MaxMeso] Rotation planned: {self._meso_rotation_queue}")
 
         if not self._travel_to_town('MaxMeso'):
             return
 
         swap_char = auto_settings.swap_char.get()
         if not swap_char:
-            # No swap configured — store meso and suppress potions
+            # Swapping disabled — store meso, suppress potions, and stay idle
+            # in town (intentional: no further presets to rotate through).
             self._safe_step(storage.store_meso, 'Store meso', 'MaxMeso')
             if hasattr(config, 'consumables'):
                 config.consumables.meso_capped = True
-                print("[MaxMeso] Single preset capped — suppressing wealth/union potions")
-            self._meso_cap_start_preset = None
+                print("[MaxMeso] Swap disabled — suppressing wealth/union potions, staying in town")
+            self._meso_rotation_queue = None
             self._alert('siren', message='Max meso reached — no swap configured')
             return
 
-        # Store meso FIRST to protect gains before risky swap operations
-        pre_swap_steps = [
-            (storage.store_meso, 'Store meso'),
+        # Store meso FIRST to protect gains before any risky swap operations
+        if not self._safe_step(storage.store_meso, 'Store meso', 'MaxMeso'):
+            return
+
+        # Rotation exhausted — every configured preset is capped. Park on the
+        # main character, suppress potions until midnight, and keep farming.
+        # (Empty queue is unambiguous: it doesn't misfire on a None preset or
+        # a silently-failed swap the way the old loop-back check did.)
+        if not self._meso_rotation_queue:
+            self._complete_rotation('MaxMeso')
+            return
+
+        # Swap to the next preset in the rotation, then resume farming on it
+        next_preset = self._meso_rotation_queue.pop(0)
+        swap_steps = [
             (dailies.complete_dailies, 'Complete dailies'),
             (dailies.collect_union_coins, 'Collect union coins'),
             (cash_shop_win.store_pets, 'Store pets'),
-            (character_swap.swap_character, 'Swap character'),
-        ]
-
-        for fn, desc in pre_swap_steps:
-            if not self._safe_step(fn, desc, 'MaxMeso'):
-                return
-
-        # After swap: check if we've looped back to the starting preset
-        if config.current_preset == self._meso_cap_start_preset:
-            print("[MaxMeso] Full rotation complete — all presets capped")
-            # Return to main character (preset 1) if not already there
-            if config.current_preset != 1:
-                if not self._safe_step(cash_shop_win.store_pets, 'Store pets', 'MaxMeso'):
-                    return
-                if not self._safe_step(character_swap.swap_to_first, 'Swap to first', 'MaxMeso'):
-                    return
-            if hasattr(config, 'consumables'):
-                config.consumables.meso_capped = True
-                print("[MaxMeso] Suppressing wealth/union potions until midnight")
-            self._meso_cap_start_preset = None
-
-        # Retrieve pets and start dailies on the new (or final) character
-        post_swap_steps = [
+            (lambda: character_swap.swap_to(next_preset), 'Swap character'),
             (cash_shop_win.retrieve_pets, 'Retrieve pets'),
             (dailies.start_dailies, 'Start dailies'),
         ]
 
-        for fn, desc in post_swap_steps:
+        for fn, desc in swap_steps:
             if not self._safe_step(fn, desc, 'MaxMeso'):
                 return
 
         self._resume_farming('MaxMeso')
+
+    def _complete_rotation(self, label: str):
+        """Finish a max-meso rotation: park on preset 1, suppress potions, resume.
+
+        Called when the rotation queue is empty — every configured preset has
+        hit the cap. Returns to the main character (preset 1), retrieves pets,
+        restarts dailies, and sets meso_capped so ConsumableManager stops
+        pressing wealth/union potions until midnight resets it. Resumes farming
+        on the main so the run keeps going (just without meso potions).
+        """
+        print("[MaxMeso] Full rotation complete — all presets capped")
+
+        steps = []
+        if config.current_preset != 1:
+            steps.append((cash_shop_win.store_pets, 'Store pets'))
+            steps.append((character_swap.swap_to_first, 'Swap to first'))
+            steps.append((cash_shop_win.retrieve_pets, 'Retrieve pets'))
+        steps.append((dailies.start_dailies, 'Start dailies'))
+
+        for fn, desc in steps:
+            if not self._safe_step(fn, desc, label):
+                return
+
+        if hasattr(config, 'consumables'):
+            config.consumables.meso_capped = True
+            print("[MaxMeso] Suppressing wealth/union potions until midnight")
+        self._meso_rotation_queue = None
+        self._resume_farming(label)
 
     # ==================================================================
     #  Swap helpers (shared by midnight + max meso flows)

@@ -93,10 +93,7 @@ class Listener(Configurable):
                 elif self.restricted_pressed('Retrieve pets'):
                     Listener.retrieve_pets()
                 elif self.restricted_pressed('Travel and start'):
-                    dailies.start_dailies()
-                    world_map.travel_to_bookmark()
-                    time.sleep(1.5)
-                    Listener.toggle_enabled()
+                    Listener.travel_and_start()
                 elif self.restricted_pressed('Swap next character'):
                     character_swap.swap_character()
                 elif self.restricted_pressed('Login'):
@@ -115,6 +112,24 @@ class Listener(Configurable):
                 print(f"\n[!] Cannot use '{action}' while Auto Maple is enabled")
                 self.block_time = now
         return False
+
+    @staticmethod
+    def travel_and_start():
+        """Run dailies, travel to the farming bookmark, then start the bot.
+
+        Guards on `config.ensure_current_preset()` first — the max-meso
+        rotation relies on `config.current_preset` being set, and this is
+        the only start path that never went through the GUI preset button.
+        Refuses to start (and does not toggle the bot on) if no preset is
+        configured.
+        """
+        if not config.ensure_current_preset():
+            return
+
+        dailies.start_dailies()
+        world_map.travel_to_bookmark()
+        time.sleep(1.5)
+        Listener.toggle_enabled()
 
     @staticmethod
     def toggle_enabled():
@@ -272,10 +287,7 @@ class Listener(Configurable):
             if town_menu.is_in_town():
                 print('[~] Character is in town, running travel and start...')
                 time.sleep(1.5)  # Brief settle before starting
-                dailies.start_dailies()
-                world_map.travel_to_bookmark()
-                time.sleep(1.5)
-                Listener.toggle_enabled()
+                Listener.travel_and_start()
                 return
 
             time.sleep(poll)

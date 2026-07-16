@@ -33,6 +33,10 @@ _MAX_PRESETS = 4
 _LOADING_TIMEOUT = 30  # Max seconds to wait for loading screen to clear
 
 
+class SwapError(Exception):
+    """Raised when a character swap cannot complete."""
+
+
 class CharacterSwap(WindowInterface):
     """
     Controller for the character swap dialog.
@@ -79,8 +83,7 @@ class CharacterSwap(WindowInterface):
     def swap_character(self):
         """Swap to the next available preset in round-robin order."""
         if config.current_preset is None:
-            print("[!] No preset selected. Cannot swap character.")
-            return
+            raise SwapError("No preset selected. Cannot swap character.")
 
         current_preset = config.current_preset
         print(f"[~] Swapping from preset {current_preset}")
@@ -94,8 +97,7 @@ class CharacterSwap(WindowInterface):
                 break
 
         if next_preset is None:
-            print("[!] No other presets available. Cannot swap character.")
-            return
+            raise SwapError("No other presets available. Cannot swap character.")
 
         print(f"[~] Swapped to preset {next_preset}")
         self._perform_swap(next_preset)
@@ -103,8 +105,7 @@ class CharacterSwap(WindowInterface):
     def swap_to(self, preset: int):
         """Swap to a specific preset (1-4)."""
         if preset < 1 or preset > _MAX_PRESETS:
-            print(f"[!] Invalid preset {preset}. Must be 1-{_MAX_PRESETS}.")
-            return
+            raise SwapError(f"Invalid preset {preset}. Must be 1-{_MAX_PRESETS}.")
 
         if config.current_preset == preset:
             print(f"[!] Already on preset {preset}. No swap needed.")
@@ -125,14 +126,12 @@ class CharacterSwap(WindowInterface):
         """Execute the UI sequence to swap to the given preset."""
         # Open character switch dialog
         if not self.open(timeout=10.0, max_attempts=3):
-            print("[!] Could not open character switch dialog. Aborting swap.")
-            return
+            raise SwapError("Could not open character switch dialog. Aborting swap.")
 
         # Find header position to anchor preset slot clicks
         result = self._detect()
         if not result.found or result.position is None:
-            print("[!] Lost character switch header. Aborting swap.")
-            return
+            raise SwapError("Lost character switch header. Aborting swap.")
 
         header_pos = result.position
         window = config.capture.window
@@ -151,8 +150,7 @@ class CharacterSwap(WindowInterface):
             (slot_x, slot_y), clicks=2, max_wait=3.0,
             label=f"Preset slot {next_preset}",
         ):
-            print("[!] Preset slot click failed. Aborting swap.")
-            return
+            raise SwapError("Preset slot click failed. Aborting swap.")
 
         # Wait for and confirm the "Yes" dialog
         yes_found = False
@@ -163,16 +161,14 @@ class CharacterSwap(WindowInterface):
             time.sleep(0.5)
 
         if not yes_found:
-            print("[!] Yes dialog not found. Aborting swap.")
-            return
+            raise SwapError("Yes dialog not found. Aborting swap.")
 
         operational_press('enter', 1, down_time=0.5)
 
         # Enter PIN
         from src.game.game_pin import game_pin
         if not game_pin.enter_pin():
-            print("[!] PIN entry failed. Aborting swap.")
-            return
+            raise SwapError("PIN entry failed. Aborting swap.")
 
         # Wait for loading screen to finish (with timeout)
         time.sleep(1)

@@ -56,6 +56,28 @@ def save_preset(preset_num: int | None) -> None:
         pickle.dump({'current_preset': preset_num}, f)
 
 
+def ensure_current_preset() -> bool:
+    """Guarantee `current_preset` is set before a start path relies on it.
+
+    If a preset is already active, this is a no-op. Otherwise, falls back
+    to preset 1 only if it's configured in local settings. Returns False
+    (and prints a warning) if there is nothing usable to fall back to —
+    callers must not proceed with the start sequence in that case.
+    """
+    if current_preset is not None:
+        return True
+
+    from src.common.local_settings import local_settings
+
+    if local_settings.get_preset(1):
+        save_preset(1)
+        print("[~] No active preset — defaulting to preset 1")
+        return True
+
+    print("[!] No preset configured — load/configure a preset before starting")
+    return False
+
+
 def load_saved_preset() -> int | None:
     """Load last active preset from disk. Returns None if not saved."""
     import os
