@@ -23,7 +23,7 @@ class Thresholds:
     MENU_ICON: float = 0.90
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
-    MAX_MESO: float = 0.80
+    MAX_MESO: float = 0.90  # masked TM_CCORR_NORMED (text only) scores ~1.0 on a true hit
 
     # Minimap Elements
     RUNE: float = 0.90
@@ -93,6 +93,32 @@ EXPOSED_TEMPLATE = load_template('detection/status/exposed.png')
 WORLD_MAP_ICON = load_template('ui/navigation/world_map_icon.png')
 MAX_MESO = load_template('ui/storage/max_meso.png')
 END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
+
+
+def _orange_text_mask(bgr: np.ndarray | None) -> np.ndarray | None:
+    """Build a binary mask of the orange message text, dropping the background.
+
+    The "You cannot Earn more Meso today" banner is a floating system message,
+    so the game world shows through between the letters. That live background
+    varies, but the template baked in whatever scene was on screen when it was
+    captured — which is why plain grayscale matching (TM_CCOEFF_NORMED) drifts
+    below threshold and misses. The mask keeps only the orange glyph pixels so
+    masked matching (TM_CCORR_NORMED) scores just the text and ignores whatever
+    is behind it. See utils.match_masked.
+    """
+    if bgr is None:
+        return None
+    blue = bgr[:, :, 0].astype(int)
+    red = bgr[:, :, 2].astype(int)
+    is_text = (red > 120) & (red - blue > 40)
+    return is_text.astype(np.uint8) * 255
+
+
+# Mask for MAX_MESO: matched with the color template loaded once here, kept as a
+# module-level array so scale_template's id()-keyed cache stays warm.
+MAX_MESO_MASK = _orange_text_mask(
+    load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
+)
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 

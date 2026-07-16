@@ -331,6 +331,47 @@ def scale_offset(offset_x, offset_y):
             round(offset_y * window.get('scale_y', 1.0)))
 
 
+def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
+    """Test for TEMPLATE in FRAME while ignoring background pixels via MASK.
+
+    Uses TM_CCORR_NORMED — the correlation method that honors a per-pixel mask —
+    so only masked-in pixels (nonzero in MASK) contribute to the score. This is
+    the fix for templates whose baked-in background varies live, e.g. a floating
+    system message drawn over the game world: plain TM_CCOEFF_NORMED scores the
+    whole patch and drifts below threshold as the scene behind the text changes.
+
+    TEMPLATE and MASK are scaled to the client together (see scale_template), so
+    pass both authored at the reference size.
+
+    :param mask:        uint8 array, same HxW as TEMPLATE. Nonzero = compared, 0 = ignored.
+    :param threshold:   Minimum masked correlation for a hit (true hits score ~1.0).
+    :param gray:        Optional pre-computed grayscale frame.
+    :param scale:       Scale TEMPLATE and MASK to the client first. False if already scaled.
+    :return:            True if any location scores >= THRESHOLD, else False.
+    """
+    if frame is None or template is None or mask is None:
+        return False
+
+    if scale:
+        template = scale_template(template)
+        # Nearest keeps the mask binary — bilinear would blend edge pixels to
+        # fractional weights and let background bleed into the score.
+        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
+
+    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
+        return False
+    if gray is None:
+        gray = get_gray_frame(frame)
+    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
+        return False
+
+    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
+    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
+    # those aren't matches, so scrub them before taking the max.
+    result[~np.isfinite(result)] = 0.0
+    return bool(result.max() >= threshold)
+
+
 def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):
     """
     Deprecated alias for multi_match(), which now scales by default.
