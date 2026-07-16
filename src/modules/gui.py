@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from src.common import config
-from src.gui import Edit, Logs, Menu, Settings, View
+from src.gui import Edit, Logs, Menu, PresetsTab, Settings, View
 from src.gui.system_tray import SystemTray
 from src.gui.theme import Theme
 from src.gui.title_bar import TitleBar
@@ -73,6 +73,7 @@ class GUI:
         self.view = View(self.navigation)
         self.logs = Logs(self.navigation)
         self.edit = Edit(self.navigation)
+        self.presets = PresetsTab(self.navigation)
         self.settings = Settings(self.navigation)
         self.navigation.pack(expand=True, fill='both')
         self.navigation.bind('<<NotebookTabChanged>>', self._resize_window)

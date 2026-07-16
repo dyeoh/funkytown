@@ -399,6 +399,12 @@ class Theme:
         root.option_add('*Background', cls.COLORS['bg'])
         root.option_add('*Foreground', cls.COLORS['text'])
 
+        # Combobox popdown Listbox is a plain Tk widget the 'clam' ttk theme
+        # doesn't style, so it renders light-on-light and is unreadable.
+        # Must be set before comboboxes are created.
+        root.option_add('*TCombobox*Listbox.foreground', 'black')
+        root.option_add('*TCombobox*Listbox.background', '#ebdbb2')  # Gruvbox light1
+
     # =========================================================================
     # WIDGET STYLING HELPERS
     # =========================================================================

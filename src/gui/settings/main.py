@@ -21,7 +21,6 @@ from src.gui.interfaces import Frame, KeyBindings, ScrollableFrame, Tab
 from src.gui.settings.automation import Automation
 from src.gui.settings.devices import DeviceSettings
 from src.gui.settings.pets import Pets
-from src.gui.settings.presets import Presets
 from src.gui.settings.security import Security
 from src.gui.settings.twilio import TwilioSettings
 from src.gui.theme import Theme
@@ -104,11 +103,6 @@ class Settings(Tab):
         # Device settings (Interception keyboard/mouse IDs)
         self.devices = DeviceSettings(self.column1)
         self.devices.pack(side=tk.TOP, fill='x', expand=True,
-                         pady=(Theme.PADDING['medium'], 0))
-
-        # Preset management (command book + routine per slot)
-        self.presets = Presets(self.column1)
-        self.presets.pack(side=tk.TOP, fill='x', expand=True,
                          pady=(Theme.PADDING['medium'], 0))
 
         # ----- Right Column -----
