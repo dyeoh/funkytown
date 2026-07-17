@@ -39,6 +39,7 @@ from src.common.templates import (
 )
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
+from src.detection.meso_cap import MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX, MesoCapDetector
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
@@ -101,6 +102,8 @@ class Notifier(Configurable):
         self._frame_counter = 0
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
+        self._meso_detector = MesoCapDetector(thresholds.MAX_MESO_SENTRY, thresholds.MAX_MESO_JUDGE,
+                                              MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX)
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -404,20 +407,30 @@ class Notifier(Configurable):
         """
         stop_on_max = auto_settings.stop_on_max.get()
         if not stop_on_max or auto_settings.check_ignore_automation():
+            self._meso_detector.reset()
             return
 
         # All presets already capped this cycle — don't re-trigger swap
         if hasattr(config, 'consumables') and config.consumables.meso_capped:
+            self._meso_detector.reset()
             return
 
         bottom_right = frame[height // 2:, width // 2:]
         bottom_right_gray = gray[height // 2:, width // 2:]
         # Masked match: the banner floats over the game world, so score only the
         # orange text and ignore the varying background behind it (see match_masked).
-        if not utils.match_masked(bottom_right, MAX_MESO, MAX_MESO_MASK,
-                                  threshold=thresholds.MAX_MESO,
-                                  gray=bottom_right_gray):
-            return
+        # A single matching frame isn't enough — transient orange text (chat,
+        # damage numbers) can spike the score for one frame — so the raw
+        # (score, location) is fed through MesoCapDetector, which only confirms
+        # after several consecutive, position-stable, high-score frames.
+        score, loc = utils.match_masked_loc(bottom_right, MAX_MESO, MAX_MESO_MASK,
+                                            gray=bottom_right_gray)
+        if not self._meso_detector.update(score, loc):
+            self._log_meso_streak(score)
+            return  # not yet confirmed across enough stable frames
+
+        print(f"[MaxMeso] Confirmed banner (peak={score:.3f}, frames={MESO_CONFIRM_FRAMES})")
+        self._meso_detector.reset()
 
         config.state_manager.set_state(BotState.IDLE)
         print("[MaxMeso] Max meso reached")
@@ -472,6 +485,24 @@ class Notifier(Configurable):
                 return
 
         self._resume_farming('MaxMeso')
+
+    # Log a partial meso-cap streak at most every Nth frame — cheap visibility
+    # into near-misses via /logs without spamming on every loop iteration.
+    _MESO_STREAK_LOG_INTERVAL = 10
+
+    def _log_meso_streak(self, score):
+        """Throttled debug log of an in-progress (unconfirmed) streak.
+
+        Only logs while a streak is actually building, so a steady stream of
+        sub-sentry misses (normal, no banner on screen) stays silent.
+        """
+        if self._meso_detector.streak_count == 0:
+            return
+        if self._frame_counter % self._MESO_STREAK_LOG_INTERVAL != 0:
+            return
+        print(f"[MaxMeso] Streak building: score={score:.3f}, "
+              f"frames={self._meso_detector.streak_count}/{MESO_CONFIRM_FRAMES}, "
+              f"peak={self._meso_detector.peak_score:.3f}")
 
     def _complete_rotation(self, label: str):
         """Finish a max-meso rotation: park on preset 1, suppress potions, resume.

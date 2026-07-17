@@ -331,6 +331,40 @@ def scale_offset(offset_x, offset_y):
             round(offset_y * window.get('scale_y', 1.0)))
 
 
+def _masked_match_result(frame, template, mask, gray, scale):
+    """Shared body for masked TM_CCORR_NORMED matching.
+
+    Runs the scaling/size guards once and returns the peak score plus its
+    top-left location, so callers can either threshold it (match_masked) or
+    use the location for temporal/positional confirmation (match_masked_loc).
+
+    :return: (best_score, best_loc) where best_loc is (x, y) in ROI coords,
+             or (0.0, None) if FRAME/TEMPLATE/MASK are missing or too small.
+    """
+    if frame is None or template is None or mask is None:
+        return 0.0, None
+
+    if scale:
+        template = scale_template(template)
+        # Nearest keeps the mask binary — bilinear would blend edge pixels to
+        # fractional weights and let background bleed into the score.
+        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
+
+    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
+        return 0.0, None
+    if gray is None:
+        gray = get_gray_frame(frame)
+    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
+        return 0.0, None
+
+    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
+    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
+    # those aren't matches, so scrub them before taking the max.
+    result[~np.isfinite(result)] = 0.0
+    _, max_val, _, max_loc = cv2.minMaxLoc(result)
+    return max_val, max_loc
+
+
 def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
     """Test for TEMPLATE in FRAME while ignoring background pixels via MASK.
 
@@ -349,27 +383,28 @@ def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
     :param scale:       Scale TEMPLATE and MASK to the client first. False if already scaled.
     :return:            True if any location scores >= THRESHOLD, else False.
     """
-    if frame is None or template is None or mask is None:
+    score, loc = _masked_match_result(frame, template, mask, gray, scale)
+    if loc is None:
         return False
+    return score >= threshold
 
-    if scale:
-        template = scale_template(template)
-        # Nearest keeps the mask binary — bilinear would blend edge pixels to
-        # fractional weights and let background bleed into the score.
-        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
 
-    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
-        return False
-    if gray is None:
-        gray = get_gray_frame(frame)
-    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
-        return False
+def match_masked_loc(frame, template, mask, gray=None, scale=True):
+    """Like match_masked, but returns the peak score and its location instead
+    of thresholding.
 
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
-    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
-    # those aren't matches, so scrub them before taking the max.
-    result[~np.isfinite(result)] = 0.0
-    return bool(result.max() >= threshold)
+    Callers that need more than a single-frame yes/no — e.g. confirming a
+    banner is stationary across several frames before acting on it — use the
+    location to check positional stability alongside the score. See
+    src.detection.meso_cap.MesoCapDetector for that use.
+
+    :param mask:  uint8 array, same HxW as TEMPLATE. Nonzero = compared, 0 = ignored.
+    :param gray:  Optional pre-computed grayscale frame.
+    :param scale: Scale TEMPLATE and MASK to the client first. False if already scaled.
+    :return:      (best_score, best_loc) where best_loc is (x, y) top-left in ROI
+                  coordinates, or (0.0, None) if not matchable.
+    """
+    return _masked_match_result(frame, template, mask, gray, scale)
 
 
 def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):

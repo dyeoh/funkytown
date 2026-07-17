@@ -24,6 +24,8 @@ class Thresholds:
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
     MAX_MESO: float = 0.90  # masked TM_CCORR_NORMED (text only) scores ~1.0 on a true hit
+    MAX_MESO_SENTRY: float = 0.94  # per-frame candidate gate, feeds MesoCapDetector
+    MAX_MESO_JUDGE: float = 0.97   # peak score required across the streak to confirm a real banner
 
     # Minimap Elements
     RUNE: float = 0.90
