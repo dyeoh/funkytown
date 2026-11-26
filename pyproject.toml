@@ -5,6 +5,11 @@ version_provider = "pep621"
 tag_format = "v$version"
 legacy_tag_formats = ["$version"]
 update_changelog_on_bump = true
+# The root version tracks the LEGACY bot only. Commits scoped to a workspace
+# package (feat(core): ..., fix(contracts): ...) are versioned by that
+# package's own Commitizen config and must not bump the legacy version.
+bump_pattern = '^((BREAKING[\-\ ]CHANGE|feat|fix|refactor|perf)(\((?!(contracts|core|vision|input|agent|solver|orchestrator|assets)\))[^)]*\))?(!)?):'
+bump_map = { "BREAKING CHANGE" = "MAJOR", "BREAKING-CHANGE" = "MAJOR", feat = "MINOR", fix = "PATCH", refactor = "PATCH", perf = "PATCH" }
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
