@@ -23,9 +23,10 @@
   - `orchestrator` may use `contracts` and `core`.
 - **The legacy bot stays in place** (`src/`, `main.py`, `resources/`) as the root workspace member until fleet cutover. VMs that `git pull` `main` keep running it unchanged.
 - **Strangler port:**
-  - Each subsystem is ported on its own `port/*` branch and worktree.
-  - It's merged only when its parity tests and in-game scenario pass.
-  - Fleet VMs move over one at a time after a soak.
+  - Each subsystem is ported on its own `port/*` branch and worktree, branched from the integration branch `develop`.
+  - It merges back into `develop` (no-ff) when its parity tests and in-game scenario pass.
+  - `develop` merges into `main` only at phase milestones, after a soak, because the fleet pulls `main`.
+  - Fleet VMs move over one at a time after their own soak.
 - **bubut and mushroom-world:** their code is copied into the packages during their port phases, recording the source commit in the commit message. Their own repos stay as read-only history.
 
 ## Consequences

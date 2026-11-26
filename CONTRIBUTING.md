@@ -4,21 +4,28 @@ This repo is being rebuilt as a monorepo (`docs/adr/0001-monorepo.md`).
 The legacy bot (`src/`, `main.py`, `resources/`) keeps running the fleet
 until cutover. New code goes into `packages/*` and follows everything below.
 
+## Branches
+```
+port/<subsystem>, feat/*, docs/*  ──PR──▶  develop  ──milestone PR──▶  main
+                                     (integration)          (what the fleet runs)
+fix/<legacy-hotfix>  ──PR──▶  main, then merged back into develop
+```
+- **`main`** is the code the legacy fleet runs (VMs `git pull` it) and the only branch the release workflow tags. It changes only through:
+  - milestone merges from `develop`: a completed phase, after its soak (P5: 4 h farm parity, P6: 48 h unattended, P9: 72 h per VM);
+  - legacy hotfixes.
+- **`develop`** is the integration branch for the rewrite. Every `port/*`, `feat/*` and `docs/*` branch starts from `develop` and merges back into it by PR with `--no-ff`, so each port stays a visible unit in history.
+- **`fix/*` for the legacy bot** branches from `main`, merges into `main`, then `main` is merged back into `develop` straight away so the port works against the current legacy code. Each hotfix also gets a port-backlog issue and a parity test.
+- **Both `main` and `develop` are protected:** merge by PR only.
+
 ## Workflow: one port, one branch, one worktree
 ```bash
-git worktree add ../funkytown-wt/<subsystem> -b port/<subsystem> main
+git fetch && git worktree add ../funkytown-wt/<subsystem> -b port/<subsystem> develop
 cd ../funkytown-wt/<subsystem>
 uv sync --all-packages
 # ... work, commit (conventional commits) ...
-# open a PR; merge only when every gate below is green
+# open a PR into develop; merge (no-ff) only when every gate below is green
 git worktree remove ../funkytown-wt/<subsystem> && git branch -d port/<subsystem>
 ```
-- **Branch prefixes:**
-  - `port/*` ports a legacy subsystem.
-  - `feat/*` adds a new capability.
-  - `fix/*` is a bug fix (legacy hotfixes get a port-backlog issue and a parity test).
-  - `docs/*` and `chore/*` as usual.
-- **`main` is protected:** merge by PR only. Never push the legacy fleet's code paths without a soak.
 
 ## Merge gates (every PR)
 | Gate | Command |
