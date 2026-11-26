@@ -499,3 +499,8 @@ resources/maps/
 # Runtime model cache
 assets/models/
 .update_pending
+
+# WZ game-data exports (large, machine-specific). The committed source of truth
+# is assets/catalog.toml + assets/manifest.json + the extracted files they list.
+assets/wz/raw/
+assets/wz/fonts/
