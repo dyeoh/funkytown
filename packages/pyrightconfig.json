@@ -1,0 +1,12 @@
+// Strict typing for the new packages (legacy src/ keeps the root [tool.pyright]
+// basic config). Ported agent/vision/input modules opt in file by file as they
+// graduate from the legacy port (ADR-009).
+{
+  "include": ["contracts/src", "core/src"],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "strict",
+  "venvPath": "..",
+  "venv": ".venv",
+  "reportMissingTypeStubs": "warning",
+  "reportUnknownMemberType": "warning"
+}

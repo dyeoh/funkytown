@@ -1,0 +1,24 @@
+[importlinter]
+root_packages =
+    maple_contracts
+    maple_core
+include_external_packages = False
+
+# ADR-001: dependency direction is contracts < core < (vision, input) < agent;
+# solver and orchestrator may only use contracts/core (+ vision for solver).
+# Contracts are added here as each package lands.
+
+[importlinter:contract:layers]
+name = Layering: core builds on contracts, never the reverse
+type = layers
+layers =
+    maple_core
+    maple_contracts
+
+[importlinter:contract:contracts-pure]
+name = Contracts are pure models (no maple imports, no I/O frameworks)
+type = forbidden
+source_modules =
+    maple_contracts
+forbidden_modules =
+    maple_core
