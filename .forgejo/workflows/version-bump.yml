@@ -44,12 +44,12 @@ jobs:
       - name: Fetch all tags
         run: |
           git fetch --tags --force
-          echo "Latest tag: $(git describe --tags --abbrev=0 2>/dev/null || echo 'none')"
+          echo "Latest tag: $(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo 'none')"
 
       - name: Sync version with latest tag
         run: |
           # Guards against a merge overwriting a prior bump commit's version.
-          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          LATEST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo "")
           if [ -n "$LATEST_TAG" ]; then
             CURRENT_VERSION=$(grep -m1 '^version' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
             echo "Latest tag: $LATEST_TAG, pyproject.toml version: $CURRENT_VERSION"
@@ -64,7 +64,7 @@ jobs:
       - name: Bump version with Commitizen
         id: bump
         run: |
-          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          LAST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo "")
           if [ -n "$LAST_TAG" ]; then
             echo "Checking commits since $LAST_TAG"
             git log --oneline "$LAST_TAG"..HEAD
