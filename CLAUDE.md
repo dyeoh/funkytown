@@ -3,6 +3,23 @@
 MapleStory automation bot. Python 3.11, OpenCV, numpy, tkinter, Interception driver.
 No game API — all state from screen captures (template matching, pixel analysis).
 
+## Monorepo rewrite (in progress)
+
+This repo is becoming a uv-workspace monorepo that merges funkytown, bubut (solver)
+and mushroom-world (orchestrator). Read `CONTRIBUTING.md`, `docs/architecture/overview.md`
+and `docs/adr/` before working.
+- **Where code goes:** new code goes in `packages/*`, under strict rules (`packages/ruff.toml`, `packages/pyrightconfig.json`, `.importlinter`). The legacy bot below (`src/`, `main.py`) still runs the fleet until cutover. Don't move it; only make hotfixes to it.
+- **How to work:** each port runs on its own `port/<subsystem>` branch and git worktree, branched from **`develop`** (the integration branch). It merges back into `develop` by PR when CI, parity and its in-game live scenario pass.
+- **`main`:** only takes milestone merges from `develop` after a soak, plus legacy hotfixes (`fix/*` from `main`, then merged back into `develop`). The fleet pulls `main`, so never merge unsoaked work there.
+- **Hard rules:**
+  - no globals, prints or raw `time.sleep`;
+  - every wait takes a `Deadline`, and every sleep is abortable;
+  - all coordinates are client-area pixels;
+  - assets are extracted from WZ game data, never screenshot crops.
+- **Parity references:** tag `legacy-baseline` (newest legacy) and `ref/matching-pre-2026` (template matching before the 2026 changes).
+
+The sections below describe the **legacy** bot.
+
 ## Architecture
 
 ```

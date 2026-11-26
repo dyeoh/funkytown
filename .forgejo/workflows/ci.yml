@@ -1,0 +1,73 @@
+# Quality gates for every push and pull request (CONTRIBUTING.md).
+#
+# packages: Linux, new workspace packages only (they are platform-neutral).
+#           The root/legacy project depends on Windows-only wheels (pywin32,
+#           interception), so it is not installed here.
+# windows:  full workspace + legacy tests + Windows-only tests (DPAPI, later
+#           capture/input). Needs a self-hosted Forgejo runner registered with
+#           the "windows" label (see docs/runbooks/ci-runners.md).
+#
+# Live in-game tests are never run here; they run on the "game" runner via
+# the nightly/manual live workflow (P2+).
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.11-slim
+    env:
+      UV_FROZEN: "1"
+    steps:
+      - name: Install git and Node.js (checkout action runtime)
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs
+
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Install uv
+        run: pip install --no-cache-dir "uv>=0.11,<0.12"
+
+      - name: Sync new packages only
+        run: |
+          uv sync --package maple-core --package maple-contracts
+          uv pip install "pytest>=8.3" "pytest-cov>=6.0" "ruff>=0.15.21" "pyright>=1.1.411" "import-linter>=2.1"
+
+      - name: Lint (ruff)
+        run: |
+          uv run --no-sync ruff check packages
+          uv run --no-sync ruff format --check packages
+
+      - name: Types (pyright strict)
+        working-directory: packages
+        run: uv run --no-sync pyright
+
+      - name: Import boundaries (import-linter)
+        run: uv run --no-sync lint-imports
+
+      - name: API contract snapshot (v1 frozen)
+        run: uv run --no-sync python -m maple_contracts.openapi --check
+
+      - name: Tests + coverage
+        run: >
+          uv run --no-sync pytest packages -p no:cacheprovider
+          --cov=maple_contracts --cov=maple_core --cov-fail-under=80
+
+  windows:
+    runs-on: windows
+    env:
+      UV_FROZEN: "1"
+    steps:
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Sync full workspace
+        run: uv sync --all-packages
+
+      - name: Tests (legacy + packages, incl. Windows-only)
+        run: uv run pytest

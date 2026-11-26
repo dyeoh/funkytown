@@ -1,0 +1,41 @@
+# Strict lint for the new packages (legacy src/ keeps the root config).
+# Encodes CONTRIBUTING.md coding standards where a rule exists for them.
+line-length = 120
+target-version = "py311"
+
+[lint]
+preview = true                  # needed for PLR1702 (nested blocks) ...
+explicit-preview-rules = true   # ... without opting into every other preview rule
+select = [
+    "E", "F", "W",   # pycodestyle / pyflakes
+    "I",             # import order
+    "UP",            # modern syntax
+    "B",             # bugbear
+    "SIM",           # simplifications
+    "N",             # naming
+    "RUF",           # ruff-specific
+    "PT",            # pytest style
+    "T20",           # no print()
+    "C901",          # cyclomatic complexity (single responsibility)
+    "PLR1702",       # nested blocks (max indent levels)
+    "PLR2004",       # magic numbers -> named constants
+    "TID251",        # banned APIs (see below)
+    "D1",            # public modules/classes/functions documented
+]
+ignore = [
+    "D105", "D107",  # magic methods / __init__ docstrings
+    "RUF012",        # mutable class defaults are fine on frozen pydantic models
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-nested-blocks = 3   # CONTRIBUTING: max 3 indent levels inside a function
+
+[lint.flake8-tidy-imports.banned-api]
+"time.sleep".msg = "use maple_core.timing.sleep(seconds, abort) so the step can be preempted"
+
+[lint.per-file-ignores]
+"**/tests/**" = ["D1", "PLR2004", "N802", "TID251"]  # tests may block on real time to simulate slowness
+"**/maple_core/timing.py" = ["TID251"]

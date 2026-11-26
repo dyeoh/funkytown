@@ -5,6 +5,11 @@ version_provider = "pep621"
 tag_format = "v$version"
 legacy_tag_formats = ["$version"]
 update_changelog_on_bump = true
+# The root version tracks the LEGACY bot only. Commits scoped to a workspace
+# package (feat(core): ..., fix(contracts): ...) are versioned by that
+# package's own Commitizen config and must not bump the legacy version.
+bump_pattern = '^((BREAKING[\-\ ]CHANGE|feat|fix|refactor|perf)(\((?!(contracts|core|vision|input|agent|solver|orchestrator|assets)\))[^)]*\))?(!)?):'
+bump_map = { "BREAKING CHANGE" = "MAJOR", "BREAKING-CHANGE" = "MAJOR", feat = "MINOR", fix = "PATCH", refactor = "PATCH", perf = "PATCH" }
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -46,12 +51,23 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.1",
     "pyright>=1.1.411",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
     "ruff>=0.15.21",
 ]
 
+# Monorepo workspace (ADR-001). The legacy bot stays the root project and
+# keeps running from src/ + main.py until fleet cutover; new code lives in
+# packages/* (maple-contracts, maple-core, ...).
+[tool.uv.workspace]
+members = ["packages/*"]
+
 [tool.uv.sources]
 interception-python = { git = "https://github.com/kennyhml/pyinterception.git", branch = "master" }
+maple-contracts = { workspace = true }
+maple-core = { workspace = true }
 
 [tool.ruff]
 line-length = 110
@@ -66,3 +82,13 @@ ignore = ["SIM105"]  # try/except/pass kept explicit over contextlib.suppress, p
 include = ["src"]
 pythonVersion = "3.10"
 typeCheckingMode = "basic"
+
+[tool.pytest.ini_options]
+# Legacy tests (tests/) and per-package tests. Live in-game tests are opt-in
+# (MAPLE_LIVE=1), see CONTRIBUTING.md.
+testpaths = ["tests", "packages"]
+markers = [
+    "live: needs the real game client (set MAPLE_LIVE=1)",
+    "slow: long-running simulator/accuracy gates (nightly)",
+]
+addopts = "-m 'not live and not slow'"

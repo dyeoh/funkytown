@@ -1,0 +1,102 @@
+"""Settings layering, secret references/stores and the log ring buffer."""
+
+import logging
+import sys
+from pathlib import Path
+
+import pytest
+from maple_core.errors import SecretUnavailableError, SettingsError
+from maple_core.logging import RingBufferHandler
+from maple_core.secrets import DpapiFileStore, EnvStore, SecretResolver, is_secret_ref, parse_ref
+from maple_core.settings import apply_patch, env_overrides, load_settings, read_toml, write_toml
+from pydantic import BaseModel
+
+
+class Api(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8377
+    token: str = "dpapi:agent_api_token"
+
+
+class Demo(BaseModel):
+    name: str = "agent"
+    debug: bool = False
+    api: Api = Api()
+
+
+def test_layers_defaults_toml_env_cli(tmp_path: Path):
+    toml = tmp_path / "agent.toml"
+    toml.write_text('name = "vm1"\n[api]\nport = 9000\n', encoding="utf-8")
+    env = {"MAPLE_API__PORT": "9100", "MAPLE_DEBUG": "true", "OTHER": "x"}
+    settings = load_settings(Demo, toml, environ=env, cli={"api.host": "0.0.0.0"})
+    assert settings.name == "vm1"  # toml
+    assert settings.api.port == 9100  # env beats toml
+    assert settings.debug is True  # env JSON-parsed
+    assert settings.api.host == "0.0.0.0"  # cli beats all
+
+
+def test_env_overrides_nesting_and_strings():
+    assert env_overrides("MAPLE_", {"MAPLE_A__B__C": "x y", "MAPLE_N": "3"}) == {"a": {"b": {"c": "x y"}}, "n": 3}
+
+
+def test_invalid_values_raise_settings_error(tmp_path: Path):
+    with pytest.raises(SettingsError):
+        load_settings(Demo, None, environ={"MAPLE_API__PORT": '"not-a-port"'})
+    bad = tmp_path / "bad.toml"
+    bad.write_text("name = ", encoding="utf-8")
+    with pytest.raises(SettingsError):
+        read_toml(bad)
+
+
+def test_apply_patch_revalidates_and_write_round_trips(tmp_path: Path):
+    patched = apply_patch(Demo(), {"api.port": 1234, "debug": True})
+    assert patched.api.port == 1234
+    assert patched.debug
+    with pytest.raises(SettingsError):
+        apply_patch(Demo(), {"api.port": "nope"})
+    path = tmp_path / "out" / "agent.toml"
+    write_toml(patched, path)
+    assert load_settings(Demo, path, environ={}) == patched
+
+
+def test_secret_refs_parse_and_resolve_from_env():
+    assert parse_ref("credman:maple/twilio") == ("credman", "maple/twilio")
+    assert is_secret_ref("dpapi:x")
+    assert not is_secret_ref("plain")
+    assert not is_secret_ref(3)
+    with pytest.raises(ValueError, match="invalid secret reference"):
+        parse_ref("vault:x")
+    resolver = SecretResolver([EnvStore({"TOKEN": "s3cret"})])
+    assert resolver.resolve("env:TOKEN") == "s3cret"
+    with pytest.raises(SecretUnavailableError, match="not set"):
+        resolver.resolve("env:MISSING")
+    with pytest.raises(SecretUnavailableError, match="no store"):
+        resolver.resolve("credman:x")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows-only")
+def test_dpapi_store_round_trip_and_ciphertext_on_disk(tmp_path: Path):
+    store = DpapiFileStore(tmp_path)
+    store.set("twilio/token", "hunter2")
+    files = list(tmp_path.iterdir())
+    assert len(files) == 1
+    assert b"hunter2" not in files[0].read_bytes()
+    assert store.get("twilio/token") == "hunter2"
+    assert store.get("missing") is None
+
+
+def test_ring_buffer_keeps_newest_with_extra_fields():
+    ring = RingBufferHandler(capacity=3)
+    logger = logging.getLogger("test.ring")
+    logger.addHandler(ring)
+    logger.setLevel(logging.INFO)
+    try:
+        for i in range(5):
+            logger.info("tick %d", i, extra={"step": i})
+    finally:
+        logger.removeHandler(ring)
+    tail = ring.tail(10)
+    assert [r["event"] for r in tail] == ["tick 2", "tick 3", "tick 4"]
+    assert tail[-1]["fields"] == {"step": 4}
+    assert tail[-1]["level"] == "info"
+    assert ring.tail(0) == []
