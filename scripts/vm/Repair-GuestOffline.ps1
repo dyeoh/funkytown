@@ -53,35 +53,48 @@ function Stop-VMWithTimeout([string]$Vm) {
     }
 }
 
-function Wait-MountedDisk([string]$VhdPath, [int]$TimeoutSec = 30) {
-    # Mount-VHD returns before the storage stack publishes the disk; poll for it.
-    $number = (Mount-VHD -Path $VhdPath -Passthru).DiskNumber
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        if ($null -eq $number) { $number = (Get-VHD -Path $VhdPath).DiskNumber }
-        if ($null -ne $number) {
-            Update-HostStorageCache
-            $disk = Get-Disk -Number $number -ErrorAction SilentlyContinue
-            if ($disk -and (Get-Partition -DiskNumber $number -ErrorAction SilentlyContinue)) { return $disk }
-        }
-        Start-Sleep -Seconds 1
+function Get-VolumeMap {
+    # volume GUID path -> list of mount points, parsed from `mountvol` (no Storage/CIM
+    # dependency: on this host Get-Disk can't see freshly mounted VHDs)
+    $map = @{}
+    $current = $null
+    foreach ($line in (& mountvol.exe)) {
+        $text = $line.Trim()
+        if ($text -like '\?\Volume{*}\') { $current = $text; $map[$current] = @(); continue }
+        if ($current -and $text -match '^[A-Z]:\') { $map[$current] += $text }
     }
-    throw "disk for $VhdPath did not appear within ${TimeoutSec}s"
+    return $map
 }
 
-function Get-WindowsDrive([string]$VhdPath) {
-    $disk = Wait-MountedDisk $VhdPath
-    foreach ($part in ($disk | Get-Partition)) {
-        if (-not $part.DriveLetter) {
-            # assign a letter only to large basic partitions (the OS volume)
-            if ($part.Type -ne 'Basic' -or $part.Size -lt 20GB) { continue }
-            $part | Add-PartitionAccessPath -AssignDriveLetter
-            $part = Get-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber
+function Get-FreeDriveLetter {
+    $used = [IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) }
+    foreach ($letter in [char[]]'MNOPQRSTUVWXYZ') { if ($used -notcontains [string]$letter) { return "${letter}:" } }
+    throw 'no free drive letter'
+}
+
+function Get-WindowsDrive([string]$VhdPath, [int]$TimeoutSec = 60) {
+    # Mount, then watch for the new volumes the VHDX brings and find the one holding Windows.
+    $before = (Get-VolumeMap).Keys
+    Mount-VHD -Path $VhdPath
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $map = Get-VolumeMap
+        foreach ($volume in ($map.Keys | Where-Object { $before -notcontains $_ })) {
+            $mounts = $map[$volume]
+            if (-not $mounts) {
+                $letter = Get-FreeDriveLetter
+                & mountvol.exe $letter $volume | Out-Null
+                $mounts = @("$letter\")
+            }
+            foreach ($root in $mounts) {
+                if (Test-Path (Join-Path $root 'Windows\System32\config\SYSTEM')) { return $root }
+            }
         }
-        $root = "$($part.DriveLetter):\"
-        if (Test-Path (Join-Path $root 'Windows\System32\config\SYSTEM')) { return $root }
+        Start-Sleep -Seconds 2
     }
-    throw "no Windows volume found in $VhdPath"
+    $vhd = Get-VHD -Path $VhdPath
+    $newVolumes = ((Get-VolumeMap).Keys | Where-Object { $before -notcontains $_ }) -join ', '
+    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (attached=$($vhd.Attached) disk=$($vhd.DiskNumber) new volumes: $newVolumes)"
 }
 
 function Set-OfflineRegistry([string]$Root) {
