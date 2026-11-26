@@ -53,8 +53,24 @@ function Stop-VMWithTimeout([string]$Vm) {
     }
 }
 
+function Wait-MountedDisk([string]$VhdPath, [int]$TimeoutSec = 30) {
+    # Mount-VHD returns before the storage stack publishes the disk; poll for it.
+    $number = (Mount-VHD -Path $VhdPath -Passthru).DiskNumber
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if ($null -eq $number) { $number = (Get-VHD -Path $VhdPath).DiskNumber }
+        if ($null -ne $number) {
+            Update-HostStorageCache
+            $disk = Get-Disk -Number $number -ErrorAction SilentlyContinue
+            if ($disk -and (Get-Partition -DiskNumber $number -ErrorAction SilentlyContinue)) { return $disk }
+        }
+        Start-Sleep -Seconds 1
+    }
+    throw "disk for $VhdPath did not appear within ${TimeoutSec}s"
+}
+
 function Get-WindowsDrive([string]$VhdPath) {
-    $disk = Mount-VHD -Path $VhdPath -Passthru | Get-Disk
+    $disk = Wait-MountedDisk $VhdPath
     foreach ($part in ($disk | Get-Partition)) {
         if (-not $part.DriveLetter) {
             # assign a letter only to large basic partitions (the OS volume)
@@ -92,6 +108,7 @@ foreach ($vm in $VMName) {
     $vhd = (Get-VMHardDiskDrive -VMName $vm | Select-Object -First 1).Path
     if (-not $PSCmdlet.ShouldProcess("$vm ($vhd)", 'shut down, edit disk offline, start')) { continue }
     Stop-VMWithTimeout $vm
+    $ok = $false
     try {
         $root = Get-WindowsDrive $vhd
         Write-Step $vm "mounted Windows volume at $root"
@@ -100,10 +117,20 @@ foreach ($vm in $VMName) {
         Copy-Item $payload $dest -Force
         Set-OfflineRegistry $root
         Write-Step $vm 'copied fix scripts and set RDP + RunOnce'
+        $ok = $true
+    }
+    catch {
+        Write-Warning "[$vm] repair failed: $_"
     }
     finally {
-        Dismount-VHD -Path $vhd
+        if ((Get-VHD -Path $vhd).Attached) { Dismount-VHD -Path $vhd }
+        # always bring the VM back, repaired or not
+        Start-VM -Name $vm
     }
-    Start-VM -Name $vm
-    Write-Step $vm 'started; the fix runs at the next autologon (log: C:\ProgramData\Maple\setup\guest-fix.log)'
+    if ($ok) {
+        Write-Step $vm 'started; the fix runs at the next autologon (log: C:\ProgramData\Maple\setup\guest-fix.log)'
+    }
+    else {
+        Write-Step $vm 'started UNCHANGED (see warning above)'
+    }
 }
