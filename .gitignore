@@ -503,3 +503,8 @@ resources/maps/
 # Runtime model cache
 assets/models/
 .update_pending
+
+# VM provisioning scripts are tracked (docs/runbooks/hyperv-headless-display.md)
+!scripts/
+scripts/*
+!scripts/vm/
