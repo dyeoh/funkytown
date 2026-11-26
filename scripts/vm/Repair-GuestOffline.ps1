@@ -72,12 +72,31 @@ function Get-FreeDriveLetter {
     throw 'no free drive letter'
 }
 
+function Invoke-DiskPart([string[]]$Commands) {
+    # diskpart instead of Get-Disk/Set-Disk: the Storage cmdlets can't see mounted VHDs here
+    $script = Join-Path $env:TEMP "maple-diskpart-$PID.txt"
+    Set-Content -Path $script -Value $Commands -Encoding ASCII
+    try { return (& diskpart.exe /s $script) -join "`n" }
+    finally { Remove-Item $script -ErrorAction SilentlyContinue }
+}
+
+function Set-DiskOnline([int]$Number) {
+    # SAN policy can attach mounted VHDs offline/read-only, which hides their volumes
+    Invoke-DiskPart @("select disk $Number", 'online disk noerr', 'attributes disk clear readonly noerr') | Out-Null
+}
+
 function Get-WindowsDrive([string]$VhdPath, [int]$TimeoutSec = 60) {
     # Mount, then watch for the new volumes the VHDX brings and find the one holding Windows.
     $before = (Get-VolumeMap).Keys
     Mount-VHD -Path $VhdPath
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    $onlined = $false
     while ((Get-Date) -lt $deadline) {
+        $number = (Get-VHD -Path $VhdPath).DiskNumber
+        if (-not $onlined -and $null -ne $number) {
+            Set-DiskOnline $number
+            $onlined = $true
+        }
         $map = Get-VolumeMap
         foreach ($volume in ($map.Keys | Where-Object { $before -notcontains $_ })) {
             $mounts = $map[$volume]
@@ -94,7 +113,11 @@ function Get-WindowsDrive([string]$VhdPath, [int]$TimeoutSec = 60) {
     }
     $vhd = Get-VHD -Path $VhdPath
     $newVolumes = ((Get-VolumeMap).Keys | Where-Object { $before -notcontains $_ }) -join ', '
-    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (attached=$($vhd.Attached) disk=$($vhd.DiskNumber) new volumes: $newVolumes)"
+    $detail = ''
+    if ($null -ne $vhd.DiskNumber) {
+        $detail = Invoke-DiskPart @("select disk $($vhd.DiskNumber)", 'detail disk')
+    }
+    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (attached=$($vhd.Attached) disk=$($vhd.DiskNumber) new volumes: $newVolumes)`n$detail"
 }
 
 function Set-OfflineRegistry([string]$Root) {
