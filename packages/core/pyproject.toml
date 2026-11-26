@@ -1,0 +1,29 @@
+[project]
+name = "maple-core"
+version = "0.1.0"
+description = "Runtime foundations for maple: timing, event bus, FSM, settings, secrets, logging"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "maple-contracts",
+    "pydantic>=2.7,<3",
+    "structlog>=24.1",
+    "keyring>=25.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maple_core"]
+
+[tool.uv.sources]
+maple-contracts = { workspace = true }
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+version = "0.1.0"
+version_provider = "pep621"
+tag_format = "core-v$version"
+update_changelog_on_bump = true
