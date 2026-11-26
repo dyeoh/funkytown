@@ -1,0 +1,1481 @@
+{
+  "components": {
+    "schemas": {
+      "ActionRequest": {
+        "additionalProperties": false,
+        "description": "``POST /v1/actions/{name}``: run a named, registered agent action.\n\nExamples: ``swap_character``, ``change_channel``, ``go_to_town``,\n``open_cash_shop``. Arguments are validated by the action itself.",
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Args",
+            "type": "object"
+          },
+          "timeout_s": {
+            "default": 120.0,
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "title": "Timeout S",
+            "type": "number"
+          }
+        },
+        "title": "ActionRequest",
+        "type": "object"
+      },
+      "ActionResult": {
+        "additionalProperties": false,
+        "description": "Outcome of a completed action (also published as an event).",
+        "properties": {
+          "command_id": {
+            "title": "Command Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration S"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command_id",
+          "name",
+          "ok"
+        ],
+        "title": "ActionResult",
+        "type": "object"
+      },
+      "Alert": {
+        "additionalProperties": false,
+        "description": "Something a human should know about (CRITICAL = siren + SMS).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertSeverity"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "alert",
+            "default": "alert",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "severity",
+          "code",
+          "message"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "AlertSeverity": {
+        "description": "How loudly to escalate an alert.",
+        "enum": [
+          "info",
+          "warning",
+          "critical"
+        ],
+        "title": "AlertSeverity",
+        "type": "string"
+      },
+      "BotState": {
+        "description": "Agent lifecycle states.\n\nPorted 1:1 from legacy ``src/common/bot_state.py`` (values are the wire\nnames, stable across versions) plus ``LIE_DETECTOR``, ``PAUSED`` and\n``ERROR`` for the new runtime. Transitions are defined by the agent's FSM\ntable, not here.",
+        "enum": [
+          "client_closed",
+          "client_patching",
+          "launching",
+          "client_launched",
+          "login",
+          "login_channel_select",
+          "login_character_select",
+          "idle",
+          "enabled",
+          "ardent",
+          "in_cash_shop",
+          "reviving",
+          "changing_channels",
+          "lie_detector",
+          "paused",
+          "error"
+        ],
+        "title": "BotState",
+        "type": "string"
+      },
+      "CaptureInfo": {
+        "additionalProperties": false,
+        "description": "Which capture backend the prober selected and how it is performing.",
+        "properties": {
+          "backend": {
+            "enum": [
+              "wgc",
+              "dxgi",
+              "gdi",
+              "fake",
+              "none"
+            ],
+            "title": "Backend",
+            "type": "string"
+          },
+          "client_size": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Size"
+          },
+          "fps": {
+            "default": 0.0,
+            "title": "Fps",
+            "type": "number"
+          },
+          "p95_latency_ms": {
+            "default": 0.0,
+            "title": "P95 Latency Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "backend"
+        ],
+        "title": "CaptureInfo",
+        "type": "object"
+      },
+      "ClientBox": {
+        "additionalProperties": false,
+        "description": "An axis-aligned box in client-area pixels; ``x2``/``y2`` are exclusive.",
+        "properties": {
+          "x1": {
+            "minimum": 0,
+            "title": "X1",
+            "type": "integer"
+          },
+          "x2": {
+            "minimum": 0,
+            "title": "X2",
+            "type": "integer"
+          },
+          "y1": {
+            "minimum": 0,
+            "title": "Y1",
+            "type": "integer"
+          },
+          "y2": {
+            "minimum": 0,
+            "title": "Y2",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "title": "ClientBox",
+        "type": "object"
+      },
+      "ClientPoint": {
+        "additionalProperties": false,
+        "description": "A point in client-area pixels.",
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "ClientPoint",
+        "type": "object"
+      },
+      "CommandAccepted": {
+        "additionalProperties": false,
+        "description": "Commands are queued, not executed inline; poll status or watch events.",
+        "properties": {
+          "accepted": {
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "command_id": {
+            "title": "Command Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "command_id"
+        ],
+        "title": "CommandAccepted",
+        "type": "object"
+      },
+      "ConfigPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH /v1/config``: dotted-path updates, validated against AgentSettings.\n\nSecrets are never sent in clear: a value of the form ``{\"secret_ref\": ...}``\nstores a reference, and ``PUT /v1/secrets/{name}`` (local only) sets them.",
+        "properties": {
+          "changes": {
+            "additionalProperties": true,
+            "title": "Changes",
+            "type": "object"
+          },
+          "persist": {
+            "default": true,
+            "title": "Persist",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "ConfigPatch",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "Body of every non-2xx response.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "EventEnvelope": {
+        "additionalProperties": false,
+        "description": "Wire wrapper used on ``/v1/events`` (sequence numbers detect gaps).",
+        "properties": {
+          "event": {
+            "discriminator": {
+              "mapping": {
+                "alert": "#/components/schemas/Alert",
+                "frame_stats": "#/components/schemas/FrameStats",
+                "lie_detector_detected": "#/components/schemas/LieDetectorDetected",
+                "player_moved": "#/components/schemas/PlayerMoved",
+                "rune_detected": "#/components/schemas/RuneDetected",
+                "state_changed": "#/components/schemas/StateChanged"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StateChanged"
+              },
+              {
+                "$ref": "#/components/schemas/PlayerMoved"
+              },
+              {
+                "$ref": "#/components/schemas/RuneDetected"
+              },
+              {
+                "$ref": "#/components/schemas/LieDetectorDetected"
+              },
+              {
+                "$ref": "#/components/schemas/Alert"
+              },
+              {
+                "$ref": "#/components/schemas/FrameStats"
+              }
+            ],
+            "title": "Event"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "event"
+        ],
+        "title": "EventEnvelope",
+        "type": "object"
+      },
+      "FrameStats": {
+        "additionalProperties": false,
+        "description": "Periodic capture performance sample.",
+        "properties": {
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "number"
+          },
+          "p95_latency_ms": {
+            "title": "P95 Latency Ms",
+            "type": "number"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "frame_stats",
+            "default": "frame_stats",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "backend",
+          "fps",
+          "p95_latency_ms"
+        ],
+        "title": "FrameStats",
+        "type": "object"
+      },
+      "InputInfo": {
+        "additionalProperties": false,
+        "description": "Which input backend is active and which devices were detected.",
+        "properties": {
+          "backend": {
+            "enum": [
+              "interception",
+              "sendinput",
+              "recording",
+              "none"
+            ],
+            "title": "Backend",
+            "type": "string"
+          },
+          "keyboard_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Keyboard Id"
+          },
+          "mouse_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mouse Id"
+          },
+          "self_test_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Self Test Ok"
+          }
+        },
+        "required": [
+          "backend"
+        ],
+        "title": "InputInfo",
+        "type": "object"
+      },
+      "InputSelfTestResult": {
+        "additionalProperties": false,
+        "description": "``POST /v1/input/selftest``: re-run Interception device auto-detection.",
+        "properties": {
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "keyboard_hwid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Keyboard Hwid"
+          },
+          "keyboard_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Keyboard Id"
+          },
+          "mouse_hwid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mouse Hwid"
+          },
+          "mouse_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mouse Id"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backend",
+          "ok"
+        ],
+        "title": "InputSelfTestResult",
+        "type": "object"
+      },
+      "LieDetectorDetected": {
+        "additionalProperties": false,
+        "description": "A lie detector window appeared; the agent preempts everything else.",
+        "properties": {
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "lie_detector_detected",
+            "default": "lie_detector_detected",
+            "title": "Type",
+            "type": "string"
+          },
+          "variant": {
+            "title": "Variant",
+            "type": "string"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "ts",
+          "variant"
+        ],
+        "title": "LieDetectorDetected",
+        "type": "object"
+      },
+      "LogLine": {
+        "additionalProperties": false,
+        "description": "One structured log record from the agent's ring buffer.",
+        "properties": {
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Fields",
+            "type": "object"
+          },
+          "level": {
+            "enum": [
+              "debug",
+              "info",
+              "warning",
+              "error",
+              "critical"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "logger": {
+            "title": "Logger",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "level",
+          "event",
+          "logger"
+        ],
+        "title": "LogLine",
+        "type": "object"
+      },
+      "LogsResponse": {
+        "additionalProperties": false,
+        "description": "``GET /v1/logs``: newest-last log records.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "LogsResponse",
+        "type": "object"
+      },
+      "PlayerMoved": {
+        "additionalProperties": false,
+        "description": "The player's minimap position changed.",
+        "properties": {
+          "map_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Map Name"
+          },
+          "position": {
+            "$ref": "#/components/schemas/ClientPoint"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "player_moved",
+            "default": "player_moved",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "position"
+        ],
+        "title": "PlayerMoved",
+        "type": "object"
+      },
+      "RecordRequest": {
+        "additionalProperties": false,
+        "description": "``POST /v1/debug/record``: dump the recorder ring buffer (and optionally keep recording).",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Label"
+          },
+          "seconds_after": {
+            "default": 0.0,
+            "maximum": 300,
+            "minimum": 0,
+            "title": "Seconds After",
+            "type": "number"
+          },
+          "seconds_before": {
+            "default": 20.0,
+            "maximum": 60,
+            "minimum": 0,
+            "title": "Seconds Before",
+            "type": "number"
+          }
+        },
+        "title": "RecordRequest",
+        "type": "object"
+      },
+      "RecordResult": {
+        "additionalProperties": false,
+        "description": "Where the ``.mrec`` recording was written.",
+        "properties": {
+          "frames": {
+            "title": "Frames",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "path",
+          "frames",
+          "seconds"
+        ],
+        "title": "RecordResult",
+        "type": "object"
+      },
+      "RuneDetected": {
+        "additionalProperties": false,
+        "description": "A rune appeared on the minimap.",
+        "properties": {
+          "position": {
+            "$ref": "#/components/schemas/ClientPoint"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "rune_detected",
+            "default": "rune_detected",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "position"
+        ],
+        "title": "RuneDetected",
+        "type": "object"
+      },
+      "StateChanged": {
+        "additionalProperties": false,
+        "description": "The FSM moved between states.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/BotState"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotState"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "state_changed",
+            "default": "state_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "previous",
+          "current",
+          "trigger"
+        ],
+        "title": "StateChanged",
+        "type": "object"
+      },
+      "StatusResponse": {
+        "additionalProperties": false,
+        "description": "``GET /v1/status``: one snapshot of the agent.",
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/CaptureInfo"
+          },
+          "daily_limit_reached": {
+            "default": false,
+            "title": "Daily Limit Reached",
+            "type": "boolean"
+          },
+          "input": {
+            "$ref": "#/components/schemas/InputInfo"
+          },
+          "map_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Map Name"
+          },
+          "player": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientPoint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Preset"
+          },
+          "routine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Routine"
+          },
+          "server_online": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Server Online"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BotState"
+          },
+          "state_since": {
+            "format": "date-time",
+            "title": "State Since",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/VersionInfo"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClientBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "state",
+          "state_since",
+          "capture",
+          "input",
+          "version"
+        ],
+        "title": "StatusResponse",
+        "type": "object"
+      },
+      "VersionInfo": {
+        "additionalProperties": false,
+        "description": "Build/version identity reported by every service.",
+        "properties": {
+          "api_version": {
+            "default": "v1",
+            "title": "Api Version",
+            "type": "string"
+          },
+          "git_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Git Sha"
+          },
+          "package": {
+            "title": "Package",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Started At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package",
+          "version"
+        ],
+        "title": "VersionInfo",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "maple agent",
+    "version": "v1 (maple-contracts 0.1.0)"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/actions/{command_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Result of a queued action"
+      }
+    },
+    "/v1/actions/{name}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAccepted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run a registered action"
+      }
+    },
+    "/v1/bot/{command}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "command",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAccepted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start/stop/pause/resume/reload/restart"
+      }
+    },
+    "/v1/config": {
+      "patch": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAccepted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Validated runtime settings change"
+      }
+    },
+    "/v1/debug/record": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dump the frame/input/event recorder to .mrec"
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventEnvelope"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Event stream (EventEnvelope JSON messages)",
+        "x-websocket": true
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Liveness probe"
+      }
+    },
+    "/v1/input/selftest": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputSelfTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Re-run input device auto-detection"
+      }
+    },
+    "/v1/logs": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent structured log lines (?lines=N)"
+      }
+    },
+    "/v1/metrics": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Prometheus text metrics (loop/capture timings)"
+      }
+    },
+    "/v1/minimap": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current minimap crop"
+      }
+    },
+    "/v1/screenshot": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current client-area frame (?region=x,y,w,h&quality=N)"
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current agent snapshot"
+      }
+    },
+    "/v1/version": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Build and API version"
+      }
+    }
+  }
+}
