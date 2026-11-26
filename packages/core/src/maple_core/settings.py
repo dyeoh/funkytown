@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
+import tomli_w
 from pydantic import BaseModel, ValidationError
 
 from .errors import SettingsError
@@ -113,29 +114,25 @@ def apply_patch(current: M, changes: Mapping[str, Any]) -> M:
 
 
 def write_toml(settings: BaseModel, path: Path) -> None:
-    """Persist settings as TOML (minimal writer: tables, scalars, lists; None omitted)."""
+    """Persist settings as TOML 1.0 via ``tomli-w``, atomically.
+
+    TOML has no null: ``None`` values are dropped recursively (including inside
+    lists), which round-trips because optional settings default to ``None``.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    data = strip_none(settings.model_dump(mode="json"))
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(_to_toml(settings.model_dump(mode="json")), encoding="utf-8")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(tomli_w.dumps(cast(dict[str, Any], data)))
     tmp.replace(path)  # atomic on the same volume
 
 
-def _scalar(value: Any) -> str:
-    return json.dumps(value)  # JSON scalars/lists are valid TOML for str/int/float/bool/arrays
-
-
-def _to_toml(data: Mapping[str, Any], prefix: str = "") -> str:
-    lines: list[str] = []
-    tables: list[tuple[str, Mapping[str, Any]]] = []
-    for key, value in data.items():
-        if value is None:
-            continue
-        if isinstance(value, Mapping):
-            tables.append((f"{prefix}{key}", cast(Mapping[str, Any], value)))
-        else:
-            lines.append(f"{key} = {_scalar(value)}")
-    out = "\n".join(lines)
-    for name, table in tables:
-        body = _to_toml(table, prefix=f"{name}.")
-        out += f"\n\n[{name}]\n{body}" if body.strip() else f"\n\n[{name}]"
-    return out.strip() + "\n"
+def strip_none(value: Any) -> Any:
+    """Recursively remove ``None`` from dicts and lists (TOML cannot represent null)."""
+    if isinstance(value, Mapping):
+        mapping = cast(Mapping[str, Any], value)
+        return {k: strip_none(v) for k, v in mapping.items() if v is not None}
+    if isinstance(value, list):
+        items = cast(list[Any], value)
+        return [strip_none(v) for v in items if v is not None]
+    return value

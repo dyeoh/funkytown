@@ -2,9 +2,12 @@
 
 * Events are the pydantic classes from ``maple_contracts.api.v1.events`` (or
   any immutable object); subscribers register per event *type*.
-* ``subscribe`` handlers run synchronously on the publisher's thread: keep
-  them tiny (set a flag, enqueue). An exception in one handler is logged and
-  never breaks the publisher or other handlers.
+* ``subscribe`` handlers run synchronously on the publisher's thread, which is
+  often the CaptureThread or BotThread. They MUST be non-blocking O(1) work
+  (set a flag, enqueue); anything slower belongs on a ``subscribe_queue``
+  consumer. A handler slower than ``SLOW_HANDLER_S`` is logged as a warning.
+  An exception in one handler is logged and never breaks the publisher or
+  other handlers.
 * ``subscribe_queue`` gives a bounded queue for consumers on other threads
   (API WebSocket, recorder). When full the *oldest* event is dropped and
   counted, so a slow consumer can never block the bot.
@@ -13,8 +16,9 @@
 from __future__ import annotations
 
 import logging
-import queue
 import threading
+import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,48 +27,49 @@ log = logging.getLogger(__name__)
 
 Handler = Callable[[Any], None]
 DEFAULT_QUEUE_SIZE = 256
+SLOW_HANDLER_S = 0.005  # sync handlers slower than this are reported (they stall the publisher)
 
 
 @dataclass(eq=False)  # identity equality: two subscriptions are never "equal"
 class Subscription:
-    """A bounded queue of events for one consumer."""
+    """A bounded queue of events for one consumer.
+
+    Backed by ``deque(maxlen)`` under a condition variable: appending to a full
+    deque atomically discards the oldest item, so drop-oldest is exact even
+    with concurrent publishers and consumers (no put/get retry race).
+    """
 
     types: tuple[type, ...]
     maxsize: int = DEFAULT_QUEUE_SIZE
     dropped: int = 0
-    _queue: queue.Queue[Any] = field(init=False)
+    _items: deque[Any] = field(init=False)
+    _cond: threading.Condition = field(init=False)
 
     def __post_init__(self) -> None:
-        self._queue = queue.Queue(self.maxsize)
+        self._items = deque(maxlen=self.maxsize)
+        self._cond = threading.Condition()
 
     def offer(self, event: object) -> None:
         """Enqueue, dropping the oldest event when full (never blocks)."""
-        while True:
-            try:
-                self._queue.put_nowait(event)
-                return
-            except queue.Full:
-                try:
-                    self._queue.get_nowait()
-                    self.dropped += 1
-                except queue.Empty:
-                    continue
+        with self._cond:
+            if len(self._items) == self.maxsize:
+                self.dropped += 1
+            self._items.append(event)
+            self._cond.notify()
 
     def get(self, timeout: float) -> Any | None:
         """Next event, or None after ``timeout`` seconds."""
-        try:
-            return self._queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
+        with self._cond:
+            if not self._cond.wait_for(lambda: bool(self._items), timeout):
+                return None
+            return self._items.popleft()
 
     def drain(self) -> list[Any]:
         """All currently queued events (non-blocking)."""
-        items: list[Any] = []
-        while True:
-            try:
-                items.append(self._queue.get_nowait())
-            except queue.Empty:
-                return items
+        with self._cond:
+            items = list(self._items)
+            self._items.clear()
+            return items
 
 
 class EventBus:
@@ -112,9 +117,26 @@ class EventBus:
             subs = [s for s in self._subscriptions if isinstance(event, s.types)]
             self.published += 1
         for handler in handlers:
-            try:
-                handler(event)
-            except Exception:
-                log.exception("event handler failed", extra={"event_type": type(event).__name__})
+            self._call(handler, event)
         for sub in subs:
             sub.offer(event)
+
+    @staticmethod
+    def _call(handler: Handler, event: object) -> None:
+        """Run one sync handler, isolating failures and reporting slow ones."""
+        start = time.perf_counter()
+        try:
+            handler(event)
+        except Exception:
+            log.exception("event handler failed", extra={"event_type": type(event).__name__})
+            return
+        elapsed = time.perf_counter() - start
+        if elapsed > SLOW_HANDLER_S:
+            log.warning(
+                "slow sync event handler",
+                extra={
+                    "event_type": type(event).__name__,
+                    "handler": getattr(handler, "__qualname__", repr(handler)),
+                    "elapsed_ms": round(elapsed * 1000, 2),
+                },
+            )

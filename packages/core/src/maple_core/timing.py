@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -63,66 +64,88 @@ SYSTEM_CLOCK = PerfClock()
 class AbortToken:
     """Cooperative cancellation shared between a requester and a worker.
 
-    ``fire(reason)`` is thread-safe and sticky until ``reset()``. Child tokens
-    fire when their parent fires, so one CRITICAL preemption cancels every
-    nested wait of the step that is running.
+    ``fire(reason)`` is thread-safe and sticky until ``reset()``. Firing is
+    pushed down to child tokens immediately (no polling), so one CRITICAL
+    preemption wakes every nested wait of the running step at once, and
+    ``wait`` is a plain OS event wait with no idle wake-ups.
     """
 
-    def __init__(self, parent: AbortToken | None = None) -> None:
+    def __init__(self) -> None:
         self._event = threading.Event()
         self._reason = ""
-        self._parent = parent
+        self._lock = threading.Lock()
+        self._children: weakref.WeakSet[AbortToken] = weakref.WeakSet()
+        # Strong ref upward, weak refs downward: a live descendant keeps its whole
+        # ancestor chain alive (so propagation can reach it), while finished step
+        # tokens are collected without the parent leaking them.
+        self._parent: AbortToken | None = None
 
     def fire(self, reason: str = "aborted") -> None:
-        """Request cancellation (thread-safe, idempotent)."""
-        self._reason = reason
-        self._event.set()
+        """Request cancellation of this token and all its children (thread-safe)."""
+        with self._lock:
+            if not self._event.is_set():
+                self._reason = reason
+                self._event.set()
+            children = list(self._children)
+        for child in children:
+            child.fire(reason)
 
     def reset(self) -> None:
-        """Clear this token so it can be reused for the next step."""
-        self._reason = ""
-        self._event.clear()
+        """Clear this token and its children so they can be reused for the next step."""
+        with self._lock:
+            self._reason = ""
+            self._event.clear()
+            children = list(self._children)
+        for child in children:
+            child.reset()
 
     @property
     def fired(self) -> bool:
-        """True once this token or any ancestor has fired."""
-        if self._event.is_set():
-            return True
-        return self._parent is not None and self._parent.fired
+        """True once this token (or an ancestor, via propagation) has fired."""
+        return self._event.is_set()
 
     @property
     def reason(self) -> str:
         """Why it fired (empty if it has not)."""
-        if self._event.is_set():
-            return self._reason
-        if self._parent is not None:
-            return self._parent.reason
-        return ""
+        return self._reason if self._event.is_set() else ""
 
     def check(self) -> None:
-        """Raise ``AbortedError`` if this token (or an ancestor) has fired."""
-        if self.fired:
-            raise AbortedError(self.reason)
+        """Raise ``AbortedError`` if this token has fired."""
+        if self._event.is_set():
+            raise AbortedError(self._reason)
 
     def child(self) -> AbortToken:
-        """A token that also fires when this one does (for nested steps)."""
-        return AbortToken(parent=self)
+        """A token that also fires when this one does (for nested steps).
+
+        Children are held weakly, so short-lived step tokens never leak.
+        """
+        token = AbortToken()
+        token._parent = self
+        with self._lock:
+            self._children.add(token)
+            already = self._event.is_set()
+            reason = self._reason
+        if already:
+            token.fire(reason)
+        return token
 
     def wait(self, timeout: float) -> bool:
         """Block up to ``timeout`` seconds; True if fired meanwhile."""
-        if self._parent is None:
-            return self._event.wait(timeout)
-        end = time.perf_counter() + timeout
-        while True:
-            if self.fired:
-                return True
-            remaining = end - time.perf_counter()
-            if remaining <= 0:
-                return False
-            self._event.wait(min(remaining, DEFAULT_POLL_S))
+        return self._event.wait(timeout)
 
 
-NEVER = AbortToken()  # a token nobody fires, for call sites that cannot be preempted
+class _NeverToken(AbortToken):
+    """A token that can never fire, so it cannot poison every wait in the process."""
+
+    def fire(self, reason: str = "aborted") -> None:
+        """Refuse: firing the shared NEVER token would abort unrelated waits."""
+        raise RuntimeError(f"NEVER cannot be fired (reason={reason!r}); use a dedicated AbortToken")
+
+    def reset(self) -> None:
+        """No-op: NEVER is never fired."""
+
+
+NEVER: AbortToken = _NeverToken()  # for call sites that cannot be preempted
 
 
 @dataclass

@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7,<3",
     "structlog>=24.1",
     "keyring>=25.0",
+    "tomli-w>=1.0",
 ]
 
 [build-system]

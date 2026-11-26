@@ -8,7 +8,9 @@ change in the system is declared in exactly one place and is testable.
 
 from __future__ import annotations
 
+import logging
 import threading
+from collections import deque
 from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -16,6 +18,8 @@ from typing import Generic, TypeVar
 
 from .errors import IllegalTransitionError
 from .timing import SYSTEM_CLOCK, Clock
+
+log = logging.getLogger(__name__)
 
 S = TypeVar("S", bound=Enum)
 Guard = Callable[[], bool]
@@ -58,6 +62,8 @@ class StateMachine(Generic[S]):
         self._clock = clock
         self._lock = threading.RLock()
         self._listeners: list[Listener[S]] = []
+        self._pending: deque[StateChange[S]] = deque()
+        self._notifying = False
 
     @property
     def state(self) -> S:
@@ -72,8 +78,13 @@ class StateMachine(Generic[S]):
             return self._since
 
     def on_change(self, listener: Listener[S]) -> None:
-        """Register a callback invoked (outside the lock) after each transition."""
-        self._listeners.append(listener)
+        """Register a callback invoked (outside the lock) after each transition.
+
+        Listeners see changes in exactly the order they were committed, even
+        across threads and when a listener itself calls ``fire``.
+        """
+        with self._lock:
+            self._listeners.append(listener)
 
     def can_fire(self, trigger: str) -> bool:
         """True if ``trigger`` has a transition here and its guard allows it."""
@@ -94,9 +105,27 @@ class StateMachine(Generic[S]):
             change = StateChange(self._state, transition.target, trigger, self._clock.now())
             self._state = transition.target
             self._since = change.at
-        for listener in list(self._listeners):
-            listener(change)
+            self._pending.append(change)
+            if self._notifying:
+                return change.current  # the draining caller delivers it, in commit order
+            self._notifying = True
+        self._drain()
         return change.current
+
+    def _drain(self) -> None:
+        """Deliver queued changes FIFO, outside the lock (one drainer at a time)."""
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._notifying = False
+                    return
+                change = self._pending.popleft()
+                listeners = list(self._listeners)
+            for listener in listeners:
+                try:
+                    listener(change)
+                except Exception:
+                    log.exception("state listener failed", extra={"trigger": change.trigger})
 
     def triggers(self) -> list[str]:
         """Triggers valid from the current state (ignoring guards)."""
