@@ -53,25 +53,6 @@ function Stop-VMWithTimeout([string]$Vm) {
     }
 }
 
-function Get-VolumeMap {
-    # volume GUID path -> list of mount points, parsed from `mountvol` (no Storage/CIM
-    # dependency: on this host Get-Disk can't see freshly mounted VHDs)
-    $map = @{}
-    $current = $null
-    foreach ($line in (& mountvol.exe)) {
-        $text = $line.Trim()
-        if ($text -like '\?\Volume{*}\') { $current = $text; $map[$current] = @(); continue }
-        if ($current -and $text -match '^[A-Z]:\') { $map[$current] += $text }
-    }
-    return $map
-}
-
-function Get-FreeDriveLetter {
-    $used = [IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) }
-    foreach ($letter in [char[]]'MNOPQRSTUVWXYZ') { if ($used -notcontains [string]$letter) { return "${letter}:" } }
-    throw 'no free drive letter'
-}
-
 function Invoke-DiskPart([string[]]$Commands) {
     # diskpart instead of Get-Disk/Set-Disk: the Storage cmdlets can't see mounted VHDs here
     $script = Join-Path $env:TEMP "maple-diskpart-$PID.txt"
@@ -85,39 +66,42 @@ function Set-DiskOnline([int]$Number) {
     Invoke-DiskPart @("select disk $Number", 'online disk noerr', 'attributes disk clear readonly noerr') | Out-Null
 }
 
+function Get-DiskVolumes([int]$Number) {
+    # [pscustomobject]@{Volume; Letter; Fs} for each volume diskpart lists on this disk
+    $detail = Invoke-DiskPart @("select disk $Number", 'detail disk')
+    $volumes = @()
+    foreach ($line in ($detail -split "`n")) {
+        if ($line -match '^\s*Volume\s+(\d+)\s+([A-Z])?\s+.*?\b(NTFS|FAT32|ReFS|RAW)\b') {
+            $volumes += [pscustomobject]@{ Volume = [int]$Matches[1]; Letter = $Matches[2]; Fs = $Matches[3] }
+        }
+    }
+    return $volumes
+}
+
 function Get-WindowsDrive([string]$VhdPath, [int]$TimeoutSec = 60) {
-    # Mount, then watch for the new volumes the VHDX brings and find the one holding Windows.
-    $before = (Get-VolumeMap).Keys
+    # Mount, bring the disk online, then look at THIS disk's NTFS volumes (giving them a
+    # letter if they have none) for the Windows registry hives.
     Mount-VHD -Path $VhdPath
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     $onlined = $false
+    $number = $null
     while ((Get-Date) -lt $deadline) {
         $number = (Get-VHD -Path $VhdPath).DiskNumber
-        if (-not $onlined -and $null -ne $number) {
-            Set-DiskOnline $number
-            $onlined = $true
-        }
-        $map = Get-VolumeMap
-        foreach ($volume in ($map.Keys | Where-Object { $before -notcontains $_ })) {
-            $mounts = $map[$volume]
-            if (-not $mounts) {
-                $letter = Get-FreeDriveLetter
-                & mountvol.exe $letter $volume | Out-Null
-                $mounts = @("$letter\")
+        if ($null -eq $number) { Start-Sleep -Seconds 2; continue }
+        if (-not $onlined) { Set-DiskOnline $number; $onlined = $true }
+        foreach ($vol in (Get-DiskVolumes $number | Where-Object Fs -eq 'NTFS')) {
+            if (-not $vol.Letter) {
+                Invoke-DiskPart @("select volume $($vol.Volume)", 'assign') | Out-Null
+                continue  # re-read letters next pass
             }
-            foreach ($root in $mounts) {
-                if (Test-Path (Join-Path $root 'Windows\System32\config\SYSTEM')) { return $root }
-            }
+            $root = "$($vol.Letter):\"
+            if (Test-Path (Join-Path $root 'Windows\System32\config\SYSTEM')) { return $root }
         }
         Start-Sleep -Seconds 2
     }
-    $vhd = Get-VHD -Path $VhdPath
-    $newVolumes = ((Get-VolumeMap).Keys | Where-Object { $before -notcontains $_ }) -join ', '
     $detail = ''
-    if ($null -ne $vhd.DiskNumber) {
-        $detail = Invoke-DiskPart @("select disk $($vhd.DiskNumber)", 'detail disk')
-    }
-    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (attached=$($vhd.Attached) disk=$($vhd.DiskNumber) new volumes: $newVolumes)`n$detail"
+    if ($null -ne $number) { $detail = Invoke-DiskPart @("select disk $number", 'detail disk') }
+    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (disk=$number)`n$detail"
 }
 
 function Set-OfflineRegistry([string]$Root) {
