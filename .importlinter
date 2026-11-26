@@ -2,6 +2,7 @@
 root_packages =
     maple_contracts
     maple_core
+    maple_assettools
 include_external_packages = False
 
 # ADR-001: dependency direction is contracts < core < (vision, input) < agent;
@@ -12,6 +13,7 @@ include_external_packages = False
 name = Layering: core builds on contracts, never the reverse
 type = layers
 layers =
+    maple_assettools
     maple_core
     maple_contracts
 
@@ -22,3 +24,12 @@ source_modules =
     maple_contracts
 forbidden_modules =
     maple_core
+
+[importlinter:contract:assettools-offline]
+name = Asset tooling is an offline build tool: no runtime package may depend on it
+type = forbidden
+source_modules =
+    maple_core
+    maple_contracts
+forbidden_modules =
+    maple_assettools
