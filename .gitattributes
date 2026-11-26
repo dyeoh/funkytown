@@ -1,0 +1,20 @@
+# Line endings. Scoped so legacy src/ checkouts are untouched (autocrlf users).
+# New packages, CI and docs are LF everywhere, so committed snapshots (e.g.
+# packages/contracts/openapi/agent-v1.json) compare byte-for-byte on every OS.
+packages/**        text=auto eol=lf
+.forgejo/**        text eol=lf
+docs/**            text eol=lf
+CONTRIBUTING.md    text eol=lf
+.importlinter      text eol=lf
+.gitattributes     text eol=lf
+
+# Windows scripts must keep CRLF.
+*.ps1              text eol=crlf
+*.bat              text eol=crlf
+*.cmd              text eol=crlf
+
+# Binary assets.
+*.png              binary
+*.jpg              binary
+*.mrec             binary
+*.weights          binary

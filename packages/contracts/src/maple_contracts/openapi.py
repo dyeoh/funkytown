@@ -95,7 +95,8 @@ def main() -> int:
         current = SNAPSHOT.read_text(encoding="utf-8") if SNAPSHOT.exists() else ""
         return 0 if current == text else 1
     SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
-    SNAPSHOT.write_text(text, encoding="utf-8")
+    with SNAPSHOT.open("w", encoding="utf-8", newline="\n") as handle:  # LF on every OS (.gitattributes)
+        handle.write(text)
     return 0
 
 
