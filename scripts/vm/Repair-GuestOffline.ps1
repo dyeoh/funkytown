@@ -30,14 +30,16 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string[]]$VMName,
-    [int]$ShutdownTimeoutSec = 120
+    [int]$ShutdownTimeoutSec = 120,
+    # script (in scripts/vm) to run once, elevated, at the next autologon
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1')][string]$RunOnce = 'Invoke-GuestFix.ps1'
 )
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$payload = @('Invoke-GuestFix.ps1', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
+$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
 $guestDir = 'ProgramData\Maple\setup'
-$runOnceCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\Invoke-GuestFix.ps1'
+$runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
 function Write-Step([string]$Vm, [string]$Message) { Write-Host "[$Vm] $Message" }
 
@@ -114,7 +116,7 @@ function Set-OfflineRegistry([string]$Root) {
         $cs = 'ControlSet{0:D3}' -f $select.Current
         reg add "$sys\$cs\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null
         reg add "$sys\$cs\Services\TermService" /v Start /t REG_DWORD /d 2 /f | Out-Null
-        reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v MapleGuestFix /t REG_SZ /d $runOnceCmd /f | Out-Null
+        reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null
     }
     finally {
         [gc]::Collect()
