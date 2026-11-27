@@ -36,7 +36,7 @@ from src.common.bot_state import BotState
 from src.common.templates import load_template
 from src.common.timing import adaptive_sleep, timing
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
-from src.common.vkeys import operational_click
+from src.common.vkeys import operational_click, operational_press
 
 # Login-specific assets live in src/login/assets/, not the shared assets tree
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
@@ -52,6 +52,8 @@ def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | 
 # ---------------------------------------------------------------------------
 BOOTES_WORLD_SELECTOR = _load_login_template('bootes_world_selector.png')
 BOOTES_CHANNEL_HEADER = _load_login_template('bootes_channel_header.png')
+# v255 "Welcome, Warrior!" character creation guide covers the world list until skipped
+SKIP_GUIDE_BUTTON = _load_login_template('skip_guide_button.png')
 
 # ---------------------------------------------------------------------------
 # Channel Grid Layout
@@ -80,6 +82,8 @@ _ROW_STEP_REL = 34 / 768
 # ---------------------------------------------------------------------------
 _TH_WORLD = 0.80
 _TH_HEADER = 0.80
+_TH_SKIP_GUIDE = 0.80
+_GUIDE_DISMISS_DELAY = 1.0
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -186,6 +190,7 @@ class ChannelSelector(ScreenInterface):
 
         # Try clicking Bootes world up to 3 times
         for attempt in range(1, 4):
+            self._skip_guide_if_shown()
             if not self._click_bootes_world():
                 return False
 
@@ -199,6 +204,17 @@ class ChannelSelector(ScreenInterface):
                   "did not open channel grid, retrying...")
 
         return False
+
+    def _skip_guide_if_shown(self) -> bool:
+        """Press ESC if the character creation guide overlay blocks the world list."""
+        if SKIP_GUIDE_BUTTON is None:
+            return False
+        if not self.detect_template(SKIP_GUIDE_BUTTON, threshold=_TH_SKIP_GUIDE).found:
+            return False
+        print(f"[{self.name}] Character creation guide shown, skipping (ESC)...")
+        operational_press('esc', 1, down_time=0.3)
+        adaptive_sleep(_GUIDE_DISMISS_DELAY)
+        return True
 
     def _click_bootes_world(self) -> bool:
         """Click the Bootes world selector button in the world list.
