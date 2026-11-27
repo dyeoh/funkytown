@@ -32,7 +32,10 @@ param(
     [Parameter(Mandatory)][string[]]$VMName,
     [int]$ShutdownTimeoutSec = 120,
     # script (in scripts/vm) to run once, elevated, at the next autologon
-    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1')][string]$RunOnce = 'Invoke-GuestFix.ps1'
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
+    # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
+    [string[]]$BotFile = @(),
+    [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 
 $ErrorActionPreference = 'Stop'
@@ -116,7 +119,7 @@ function Set-OfflineRegistry([string]$Root) {
         $cs = 'ControlSet{0:D3}' -f $select.Current
         reg add "$sys\$cs\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null
         reg add "$sys\$cs\Services\TermService" /v Start /t REG_DWORD /d 2 /f | Out-Null
-        reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null
+        if ($RunOnce -ne 'None') { reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null }
     }
     finally {
         [gc]::Collect()
@@ -137,8 +140,14 @@ foreach ($vm in $VMName) {
         $dest = Join-Path $root $guestDir
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item $payload $dest -Force
+        foreach ($rel in $BotFile) {
+            $target = Join-Path $root (Join-Path 'funkytown' $rel)
+            if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
+            Copy-Item (Join-Path $BotSource $rel) $target -Force
+            Write-Step $vm "deployed bot file $rel"
+        }
         Set-OfflineRegistry $root
-        Write-Step $vm 'copied fix scripts and set RDP + RunOnce'
+        Write-Step $vm "copied fix scripts and set RDP + RunOnce ($RunOnce)"
         $ok = $true
     }
     catch {
