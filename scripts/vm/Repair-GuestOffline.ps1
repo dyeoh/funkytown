@@ -32,12 +32,12 @@ param(
     [Parameter(Mandatory)][string[]]$VMName,
     [int]$ShutdownTimeoutSec = 120,
     # script (in scripts/vm) to run once, elevated, at the next autologon
-    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1')][string]$RunOnce = 'Invoke-GuestFix.ps1'
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1')][string]$RunOnce = 'Invoke-GuestFix.ps1'
 )
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
+$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
 $guestDir = 'ProgramData\Maple\setup'
 $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
