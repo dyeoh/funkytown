@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from .catalog import Status, build_catalog, load_catalog, to_toml
+from .live import Verdict, load_frames, result_json, verify_live
 from .manifest import build_manifest
 from .sources import ACCEPT_SCORE, Candidate, find_sources, load_template
 from .sprites import GRAY_NDIM, Sprite, has_alpha, imread_any, iter_sprites
@@ -146,6 +147,20 @@ def extract_cmd(catalog_path: Path, assets_dir: Path, wz_root: Path, game_versio
     return 0
 
 
+def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo_root: Path, out: Path) -> int:
+    """Match WZ + legacy templates on live frames; exit 1 if any WZ source misses a legacy hit."""
+    results = verify_live(load_catalog(catalog_path), load_frames(frames_dir), assets_dir, repo_root)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps([result_json(r) for r in results], indent=2), encoding="utf-8")
+    for r in results:
+        wz = f"{r.wz.score:.3f}" if r.wz else "  -  "
+        legacy = f"{r.legacy.score:.3f}" if r.legacy else "  -  "
+        print(f"{r.verdict.value:9} {r.status:6} wz={wz} legacy={legacy} {r.id}  [{r.frame}]")  # noqa: T201
+    counts = {v.value: sum(1 for r in results if r.verdict is v) for v in Verdict}
+    print(f"{len(results)} assets -> {out}: {counts}")  # noqa: T201
+    return 1 if counts[Verdict.WZ_MISS.value] else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for ``maple-assets``."""
     parser = argparse.ArgumentParser(prog="maple-assets")
@@ -164,6 +179,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ext.add_argument("--assets", type=Path, default=Path("assets"))
     ext.add_argument("--wz", type=Path, default=Path("assets/wz/raw"))
     ext.add_argument("--game-version", default=None)
+    live = sub.add_parser("verify-live", help="check WZ sprites against live game frames")
+    live.add_argument("--catalog", type=Path, default=Path("assets/catalog.toml"))
+    live.add_argument("--assets", type=Path, default=Path("assets"))
+    live.add_argument("--frames", type=Path, required=True)
+    live.add_argument("--repo-root", type=Path, default=Path())
+    live.add_argument("--out", type=Path, default=Path("build/live/verify.json"))
     args = parser.parse_args(argv)
     if args.command == "find-sources":
         return find_sources_cmd(args.templates, args.wz, args.out, args.workers)
@@ -171,6 +192,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return catalog_cmd(args.report, args.out, args.force)
     if args.command == "extract":
         return extract_cmd(args.catalog, args.assets, args.wz, args.game_version)
+    if args.command == "verify-live":
+        return verify_live_cmd(args.catalog, args.assets, args.frames, args.repo_root, args.out)
     return 2
 
 
