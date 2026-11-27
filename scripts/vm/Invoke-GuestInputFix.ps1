@@ -3,6 +3,7 @@
     One-time input fix inside a game VM (launched elevated by HKLM RunOnce).
 
 .DESCRIPTION
+    0. Runs Invoke-GuestFix.ps1 (power/display/lock screen), idempotent.
     1. Disables the legacy 'Funkytown Autostart' task (setup-funkytown-vm.ps1) and stops
        that second bot; the 'Funkytown' task (deploy-funkytown-to-vm.ps1, uv/.venv) stays.
     2. Runs guest_input_probe.py with the bot's venv Python: tests every Interception
@@ -22,6 +23,10 @@ $BotStartWaitSec = 45
 New-Item -ItemType Directory -Force $diag | Out-Null
 Start-Transcript -Path (Join-Path $diag 'input-fix.log') -Append | Out-Null
 try {
+    # ---- 0. base guest fix (power timeouts, lock screen, display tasks); idempotent
+    & (Join-Path $setup 'Invoke-GuestFix.ps1')
+    Start-Transcript -Path (Join-Path $diag 'input-fix.log') -Append | Out-Null  # GuestFix closed ours
+
     # ---- 1. one bot only
     $legacy = Get-ScheduledTask -TaskName 'Funkytown Autostart' -ErrorAction SilentlyContinue
     if ($legacy) {

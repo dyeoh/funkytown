@@ -35,7 +35,12 @@ param(
     [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
     # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
     [string[]]$BotFile = @(),
-    [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+    # copy each -BotFile only if the guest's copy equals that file at this git ref in
+    # -BotSource (line endings ignored), so an unexpected guest version is never overwritten
+    [string]$BaseRef,
+    # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
+    [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +50,30 @@ $guestDir = 'ProgramData\Maple\setup'
 $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
 function Write-Step([string]$Vm, [string]$Message) { Write-Host "[$Vm] $Message" }
+
+function Get-NormalizedText([string]$Text) { return ($Text -replace "`r`n", "`n").TrimEnd() }
+
+function Test-GuestFileAtBase([string]$Rel, [string]$Target) {
+    if (-not $BaseRef) { return $true }
+    if (-not (Test-Path $Target)) { return $false }
+    $base = (& git -C $BotSource show "${BaseRef}:$($Rel.Replace('\', '/'))") -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "git show ${BaseRef}:$Rel failed" }
+    return (Get-NormalizedText $base) -eq (Get-NormalizedText ([IO.File]::ReadAllText($Target)))
+}
+
+function Copy-BotFiles([string]$Vm, [string]$Root) {
+    if (-not $BotFile) { return }
+    foreach ($rel in $BotFile) {
+        $target = Join-Path $Root (Join-Path 'funkytown' $rel)
+        if (-not (Test-GuestFileAtBase $rel $target)) {
+            Write-Warning "[$Vm] $rel on guest differs from ${BaseRef}; NOT copied"
+            continue
+        }
+        if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
+        Copy-Item (Join-Path $BotSource $rel) $target -Force
+        Write-Step $Vm "deployed bot file $rel"
+    }
+}
 
 function Stop-VMWithTimeout([string]$Vm) {
     if ((Get-VM $Vm).State -eq 'Off') { return }
@@ -133,6 +162,11 @@ foreach ($vm in $VMName) {
     $vhd = (Get-VMHardDiskDrive -VMName $vm | Select-Object -First 1).Path
     if (-not $PSCmdlet.ShouldProcess("$vm ($vhd)", 'shut down, edit disk offline, start')) { continue }
     Stop-VMWithTimeout $vm
+    if ($Resolution) {
+        $w, $h = $Resolution -split 'x'
+        Set-VMVideo -VMName $vm -ResolutionType Single -HorizontalResolution ([int]$w) -VerticalResolution ([int]$h)
+        Write-Step $vm "video pinned to $Resolution"
+    }
     $ok = $false
     try {
         $root = Get-WindowsDrive $vhd
@@ -140,12 +174,7 @@ foreach ($vm in $VMName) {
         $dest = Join-Path $root $guestDir
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item $payload $dest -Force
-        foreach ($rel in $BotFile) {
-            $target = Join-Path $root (Join-Path 'funkytown' $rel)
-            if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
-            Copy-Item (Join-Path $BotSource $rel) $target -Force
-            Write-Step $vm "deployed bot file $rel"
-        }
+        Copy-BotFiles $vm $root
         Set-OfflineRegistry $root
         Write-Step $vm "copied fix scripts and set RDP + RunOnce ($RunOnce)"
         $ok = $true
