@@ -44,6 +44,8 @@ param(
     # copy the -BotFile set only if EVERY file passes the -BaseRef check (files
     # that depend on each other, e.g. a caller and the function it now expects)
     [switch]$AllOrNothing,
+    # machine env vars to set on the guest, NAME=value (NAME= removes it)
+    [string[]]$GuestEnv = @(),
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
     [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution
 )
@@ -217,6 +219,13 @@ function Set-OfflineRegistry([string]$Root) {
         $cs = 'ControlSet{0:D3}' -f $select.Current
         reg add "$sys\$cs\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null
         reg add "$sys\$cs\Services\TermService" /v Start /t REG_DWORD /d 2 /f | Out-Null
+        foreach ($pair in $GuestEnv) {
+            # machine-wide env var, seen by the bot after this boot (e.g. FUNKYTOWN_WALKER=closed_loop)
+            $name, $value = $pair -split '=', 2
+            $envKey = "$sys\$cs\Control\Session Manager\Environment"
+            if ($value) { reg add $envKey /v $name /t REG_SZ /d $value /f | Out-Null }
+            else { reg delete $envKey /v $name /f 2>$null | Out-Null }
+        }
         if ($RunOnce -ne 'None') { reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null }
     }
     finally {
