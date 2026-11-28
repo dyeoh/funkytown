@@ -233,4 +233,8 @@ def background_health_check():
 health_thread = threading.Thread(target=background_health_check, daemon=True)
 health_thread.start()
 
+# Load a preset's command book + routine so an unattended start (auto-login ->
+# travel and start) has something to run; on the GUI thread, before mainloop.
+gui.view.status.auto_load_preset()
+
 gui.start()

@@ -157,6 +157,20 @@ class Status(LabelFrame):
         """
         self.curr_bot_state.set(state.value if hasattr(state, 'value') else str(state))
 
+    def auto_load_preset(self) -> int | None:
+        """Load the startup preset (restored if still usable, else the first usable).
+
+        Sets config.current_preset too, so login picks character slot N-1.
+        Returns the preset loaded, or None if no preset is configured.
+        """
+        preset_num = config.startup_preset()
+        if preset_num is None:
+            print("[!] No preset configured — set one up on the Presets tab")
+            return None
+        print(f"[~] Auto-loading preset {preset_num}")
+        self._load_preset(preset_num)
+        return preset_num
+
     @utils.run_if_disabled('\n[!] Cannot load presets while Auto Maple is enabled')
     def _load_preset(self, preset_num):
         """Load command book and routine from local settings preset.
