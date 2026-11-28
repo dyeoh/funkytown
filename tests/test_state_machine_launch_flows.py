@@ -26,6 +26,7 @@ def monitor(monkeypatch):
     """
     import src.modules.server_monitor as server_monitor_module
     monkeypatch.setattr(server_monitor_module.time, 'sleep', lambda _seconds: None)
+    monkeypatch.setattr(launcher_screen, 'find_client_error_dialog', lambda: None)
 
     m = ServerMonitor(check_interval_sec=0, patch_poll_interval_sec=0)
     m.running = True

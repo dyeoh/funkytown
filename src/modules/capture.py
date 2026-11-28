@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from src.common import config, utils
+from src.login.launcher_screen import launcher_screen
 from src.modules.map_cache import MapCache
 
 # Capture backend priority: windows-capture (WGC) → bettercam (DXGI DD) → mss (GDI)
@@ -605,8 +606,8 @@ class Capture:
         self._create_backend()
 
         while True:
-            # Wait for MapleStory window
-            handle = user32.FindWindowW(None, 'MapleStory')
+            # Wait for the MapleStory game window (not its same-titled error boxes)
+            handle = launcher_screen.find_client_window()
             if not handle:
                 time.sleep(1)
                 continue

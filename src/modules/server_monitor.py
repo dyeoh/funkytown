@@ -52,6 +52,7 @@ class ServerMonitor:
         self._window_appeared_at = None
         self._client_launched_by_us = False
         self._launched_at = None
+        self._handled_error_hwnd = None
 
     def start(self):
         """Start the background monitoring thread."""
@@ -233,6 +234,27 @@ class ServerMonitor:
             print(f"[ServerMonitor] ERROR: could not end {PATCHER_PROCESS_NAME}: {e}")
         self._play_clicked_at = None
 
+    def _handle_client_error_dialog(self) -> bool:
+        """Close a fatal client error box and queue a relaunch. True if one was handled.
+
+        The client shows e.g. "The connection to the server has ended." as a
+        native MessageBox titled "MapleStory", then exits once it's dismissed.
+        """
+        dialog = launcher_screen.find_client_error_dialog()
+        if dialog is None or dialog.hwnd == self._handled_error_hwnd:
+            return False
+        self._handled_error_hwnd = dialog.hwnd
+        print(f'[ServerMonitor] Client error dialog: "{dialog.text}" -- '
+              "closing the client and relaunching.")
+        if not launcher_screen.close_client_error_dialog(dialog):
+            print("[ServerMonitor] ERROR: client did not exit after its error dialog.")
+        config.state_manager.set_state(BotState.CLIENT_CLOSED)
+        self._window_appeared_at = None
+        self._client_launched_by_us = False
+        self._launched_at = None
+        self._last_state_online = None  # relaunch on the next online check
+        return True
+
     def _run(self):
         """Core monitoring loop."""
         # Wait a short moment during initial bot startup
@@ -241,6 +263,9 @@ class ServerMonitor:
         while self.running:
             if not self.enabled:
                 time.sleep(5)
+                continue
+
+            if self._handle_client_error_dialog():
                 continue
 
             game_open = launcher_screen.is_client_window_open()
