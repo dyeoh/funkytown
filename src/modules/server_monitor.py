@@ -344,6 +344,10 @@ class ServerMonitor:
                           "Transitioning bot state to BotState.CLIENT_CLOSED.")
                     config.state_manager.set_state(BotState.CLIENT_CLOSED)
                     self._window_appeared_at = None
+                    # The launch left this True and the pre-login branch never
+                    # clears it, so without this a client that closes before
+                    # login is never relaunched (launch fires on None/False only).
+                    self._last_state_online = None
 
                 # Closed state = MapleStorySEA not launched. Check server status and launch it if online
                 if config.state_manager.state == BotState.CLIENT_CLOSED:
