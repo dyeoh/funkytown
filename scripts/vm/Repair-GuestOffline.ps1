@@ -39,6 +39,8 @@ param(
     # copy each -BotFile only if the guest's copy equals that file at this git ref in
     # -BotSource (line endings ignored), so an unexpected guest version is never overwritten
     [string]$BaseRef,
+    # where to save guest copies of -BotFile that differ from -BaseRef (for review)
+    [string]$ExportDir,
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
     [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution
 )
@@ -55,8 +57,13 @@ function Get-NormalizedText([string]$Text) { return ($Text -replace "`r`n", "`n"
 
 function Test-GuestFileAtBase([string]$Rel, [string]$Target) {
     if (-not $BaseRef) { return $true }
+    $gitPath = "${BaseRef}:$($Rel.Replace('\', '/'))"
+    & git -C $BotSource cat-file -e $gitPath 2>$null
+    $inBase = ($LASTEXITCODE -eq 0)
+    # a file new since BaseRef may be added only where the guest doesn't have it either
+    if (-not $inBase) { return -not (Test-Path $Target) }
     if (-not (Test-Path $Target)) { return $false }
-    $base = (& git -C $BotSource show "${BaseRef}:$($Rel.Replace('\', '/'))") -join "`n"
+    $base = (& git -C $BotSource show $gitPath) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "git show ${BaseRef}:$Rel failed" }
     return (Get-NormalizedText $base) -eq (Get-NormalizedText ([IO.File]::ReadAllText($Target)))
 }
@@ -67,6 +74,12 @@ function Copy-BotFiles([string]$Vm, [string]$Root) {
         $target = Join-Path $Root (Join-Path 'funkytown' $rel)
         if (-not (Test-GuestFileAtBase $rel $target)) {
             Write-Warning "[$Vm] $rel on guest differs from ${BaseRef}; NOT copied"
+            if ($ExportDir -and (Test-Path $target)) {
+                $out = Join-Path (Join-Path $ExportDir $Vm) $rel
+                New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+                Copy-Item $target $out -Force
+                Write-Step $Vm "exported guest copy to $out"
+            }
             continue
         }
         if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
