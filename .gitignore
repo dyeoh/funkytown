@@ -504,7 +504,8 @@ resources/maps/
 assets/models/
 .update_pending
 
-# VM provisioning scripts are tracked (docs/runbooks/hyperv-headless-display.md)
+# Fleet scripts are tracked (docs/runbooks/hyperv-headless-display.md, rune-solver-host.md)
 !scripts/
 scripts/*
 !scripts/vm/
+!scripts/solver/
