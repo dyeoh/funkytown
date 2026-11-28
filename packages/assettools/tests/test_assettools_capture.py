@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from maple_assettools.capture import FrameSampler, capture, frame_name, may_save
+from maple_assettools.privacy import PinDialogGuard
 
 
 def _frame(level: int, seed: int = 0) -> np.ndarray:
@@ -28,6 +29,8 @@ def test_may_save_skips_desktop_and_pin_states() -> None:
     assert may_save("Enabled")
     assert not may_save("Client Closed")
     assert not may_save("CharacterSelect")
+    assert not may_save("Login")
+    assert not may_save("Patching")
     assert may_save("CharacterSelect", include_pin=True)
     assert not may_save("Launching", include_pin=True)
 
@@ -41,11 +44,12 @@ def test_frame_name_is_filesystem_safe() -> None:
 def test_capture_saves_kept_frames_and_survives_fetch_errors(tmp_path: Path) -> None:
     replies: list[tuple[str, np.ndarray | None] | OSError] = [
         ("Client Closed", _frame(240)),  # desktop / bot GUI: never saved
-        ("Login", _frame(50)),
+        ("Login", _frame(80)),  # login screens: never saved
+        ("Idle", _frame(50)),
         OSError("bot restarting"),
-        ("Login", _frame(50, seed=3)),  # duplicate
-        ("ChannelSelect", _frame(150)),
-        ("ChannelSelect", None),  # undecodable screenshot
+        ("Idle", _frame(50, seed=3)),  # duplicate
+        ("Enabled", _frame(150)),
+        ("Enabled", None),  # undecodable screenshot
     ]
     now = [0.0]
 
@@ -59,7 +63,15 @@ def test_capture_saves_kept_frames_and_survives_fetch_errors(tmp_path: Path) -> 
         now[0] += seconds
 
     saved = capture(
-        "http://vm", tmp_path, "maple", seconds=5, interval=1, fetch=fetch, clock=lambda: now[0], sleep=sleep
+        "http://vm",
+        tmp_path,
+        "maple",
+        seconds=6,
+        interval=1,
+        fetch=fetch,
+        clock=lambda: now[0],
+        sleep=sleep,
+        guard=PinDialogGuard(None),
     )
-    assert [p.name.split("_")[1] for p in saved] == ["login", "channelselect"]
+    assert [p.name.split("_")[1] for p in saved] == ["idle", "enabled"]
     assert all(p.exists() for p in saved)

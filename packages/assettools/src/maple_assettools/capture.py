@@ -21,6 +21,10 @@ import cv2
 import numpy as np
 from maple_core import timing
 
+from .privacy import PinDialogGuard, has_game_window, state_is_private
+
+__all__ = ["FrameSampler", "capture", "frame_name", "has_game_window", "may_save"]
+
 HTTP_TIMEOUT_SEC = 10
 SCREENSHOT_QUALITY = 90
 # mean absolute grey-level difference (0..255) on a downscaled frame that counts
@@ -29,26 +33,11 @@ MIN_SCENE_DIFF = 12.0
 # within one bot state, keep at most one frame per this many seconds
 MIN_STATE_GAP_SEC = 10.0
 _THUMB = (160, 90)
-# Bot states with no game window: the status server's capture then falls back to
-# the desktop (e.g. the bot GUI, with its settings), which must never be saved.
-NO_GAME_STATES = frozenset({"client closed", "client patching", "launching"})
-
-
-# The 2nd-password keypad is typed in this state; frames taken while it is typed
-# show the cursor walking the keys, i.e. the PIN. Skipped unless opted in.
-PIN_STATES = frozenset({"characterselect"})
-
-
-def has_game_window(state: str) -> bool:
-    """False for bot states in which /screenshot would show the desktop, not the game."""
-    return state.strip().lower() not in NO_GAME_STATES
 
 
 def may_save(state: str, *, include_pin: bool = False) -> bool:
-    """Whether a frame from STATE may be written to disk at all."""
-    if not has_game_window(state):
-        return False
-    return include_pin or state.strip().lower() not in PIN_STATES
+    """Whether a frame from STATE may be written to disk at all (see ``privacy``)."""
+    return not state_is_private(state, include_login=include_pin)
 
 
 @dataclass
@@ -78,6 +67,14 @@ class FrameSampler:
         self._last_thumb = thumb
         self._last_kept_at = now
         return True
+
+
+def _keep(
+    state: str, frame: np.ndarray, guard: PinDialogGuard, sampler: FrameSampler, now: float, *, include_pin: bool
+) -> bool:
+    if not may_save(state, include_pin=include_pin) or guard.shows_pin_dialog(frame):
+        return False
+    return sampler.keep(state, frame, now)
 
 
 def _get(url: str) -> bytes:
@@ -115,9 +112,14 @@ def capture(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = timing.sleep,
     include_pin: bool = False,
+    guard: PinDialogGuard | None = None,
 ) -> list[Path]:
-    """Poll for SECONDS, saving kept frames into OUT_DIR. Returns the saved paths."""
+    """Poll for SECONDS, saving kept frames into OUT_DIR. Returns the saved paths.
+
+    Frames showing the 2nd-password dialog are skipped unless INCLUDE_PIN.
+    """
     sampler = sampler or FrameSampler()
+    guard = guard or (PinDialogGuard(None) if include_pin else PinDialogGuard.load())
     fetch = fetch or (lambda url: (fetch_state(url), fetch_frame(url)))
     out_dir.mkdir(parents=True, exist_ok=True)
     saved: list[Path] = []
@@ -128,7 +130,7 @@ def capture(
         except OSError:  # bot restarting / VM rebooting: keep polling until the deadline
             sleep(interval)
             continue
-        if frame is not None and may_save(state, include_pin=include_pin) and sampler.keep(state, frame, clock()):
+        if frame is not None and _keep(state, frame, guard, sampler, clock(), include_pin=include_pin):
             path = out_dir / frame_name(tag, state, datetime.now(UTC))
             cv2.imwrite(str(path), frame)
             saved.append(path)

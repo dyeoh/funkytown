@@ -23,6 +23,7 @@ from .capture import capture
 from .catalog import Status, build_catalog, load_catalog, to_toml
 from .live import Verdict, load_frames, parity_failures, result_json, verify_live
 from .manifest import build_manifest
+from .record import DEFAULT_FPS, DEFAULT_KEEP_HOURS, record
 from .sources import ACCEPT_SCORE, Candidate, find_sources, load_template
 from .sprites import GRAY_NDIM, Sprite, has_alpha, imread_any, iter_sprites
 
@@ -211,7 +212,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="also save CharacterSelect frames; they can show the 2nd password being typed",
     )
+    rec = sub.add_parser("record", help="record a bot's game screen to hourly AVI files")
+    rec.add_argument("--url", required=True, help="status server, e.g. http://10.0.100.10:8377")
+    rec.add_argument("--out", type=Path, required=True)
+    rec.add_argument("--tag", required=True, help="sub-folder and file prefix, e.g. the VM name")
+    rec.add_argument("--fps", type=float, default=DEFAULT_FPS)
+    rec.add_argument("--keep-hours", type=float, default=DEFAULT_KEEP_HOURS)
+    rec.add_argument("--seconds", type=float, default=None, help="stop after this long (default: run until closed)")
     args = parser.parse_args(argv)
+    if args.command == "record":
+        n = record(
+            args.url.rstrip("/"), args.out, args.tag, fps=args.fps, keep_hours=args.keep_hours, seconds=args.seconds
+        )
+        print(f"{n} frames -> {args.out / args.tag}")  # noqa: T201
+        return 0
     if args.command == "capture":
         return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval, args.include_pin)
     if args.command == "find-sources":
