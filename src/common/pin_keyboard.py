@@ -27,6 +27,7 @@ Usage:
 
 import time
 
+import cv2
 import numpy as np
 
 from src.common import config, utils
@@ -84,6 +85,15 @@ for _c in range(ord('a'), ord('z') + 1):
 # Backspace key template
 KEY_BACKSPACE = _load_pin_template('key_backspace.png', quiet=True)
 
+# In-game (Character Switch) keypad caps, cut from the live v255 dialog
+# (assets/pin/game). Kept apart from the login crops above: the login keypad is
+# drawn slightly differently. Uppercase sits on the same caps once CASE toggles.
+CAP_KEYS: dict[str, np.ndarray] = {}
+for _key in [str(_d) for _d in range(10)] + [chr(_c) for _c in range(ord('a'), ord('z') + 1)]:
+    _tmpl = _load_pin_template(f'game/key_{_key}.png', quiet=True)
+    if _tmpl is not None:
+        CAP_KEYS[_key] = _tmpl
+
 # Summarize loaded templates
 _loaded = (len(DIGIT_KEYS) + len(LOWER_KEYS) + len(UPPER_KEYS)
            + (1 if KEY_BACKSPACE else 0))
@@ -100,7 +110,11 @@ _TH_KEY = 0.85
 # Input field ROI offset relative to password header center, in reference
 # client pixels (1366x768) — the dot area below "ENTER YOUR 2ND PASSWORD".
 # (dx, dy, width, height); scaled to the live client in _get_input_roi().
-_INPUT_ROI_OFFSET = (-125, 75, 250, 25)
+# Measured on the v255 in-game dialog (Character Switch): the "PASSWORD" title
+# matches at (431, 214) and the white input field spans x 590-775, y 294-312.
+# (The old (-125, 75, 250, 25) sat left of the field, over the animated
+# character behind the dialog, so clicks "registered" at random.)
+_INPUT_ROI_OFFSET = (159, 80, 186, 19)
 
 _MAX_KEY_RETRIES = 3
 _KEY_FIND_TIMEOUT = 5.0
@@ -111,6 +125,27 @@ _KEY_FIND_TIMEOUT = 5.0
 _SLOW_REGISTER_WAIT = 0.8
 _POST_CLICK_DELAY = 0.25
 _PIXEL_DIFF_THRESHOLD = 50
+# Each typed character shows as a small grey '*' (~4x4 px); the text cursor is
+# a 1 px wide, 12 px tall bar that blinks, so the check counts star-shaped dark
+# blobs instead of diffing pixels (which the blinking cursor trips).
+# Keypad grid of the v255 2nd-password dialog, relative to the "PASSWORD" title
+# centre (reference px). The decoy (blank) keys move each time the dialog opens,
+# so caps are labelled per entry by comparing each cap with every key image:
+# searching the frame for one key's image also hits other caps (they differ
+# only by a small glyph), and the old leftmost-match rule picked wrong keys.
+_GRID_X0 = -16
+_GRID_PITCH = 45
+_GRID_ROW_DY = (131, 176, 219, 262)
+_GRID_COLS = 12
+_CAP_SIZE = (41, 37)      # cap w, h; templates are the cap minus a 2 px border
+_CAP_INSET = 2
+_CAP_SLACK = 3            # px of search room around each cap
+_TH_CAP = 0.85            # a cap's best key image must score this ...
+_CAP_MARGIN = 0.03        # ... and beat the next-best key image by this
+_STAR_DARK_MAX = 200     # grey level below which a field pixel is ink
+_STAR_MIN_WIDTH = 2      # narrower ink is the text cursor
+_STAR_MAX_HEIGHT = 9     # taller ink is the text cursor
+_FIELD_INSET = (5, 3)    # skip the field's rounded border (x, y)
 
 
 class PinKeyboard:
@@ -137,6 +172,7 @@ class PinKeyboard:
         self._header_pos: tuple[int, int] | None = None
         # Log lines name the character's position ("2/4"), never the character
         self._position = ""
+        self._keymap: dict[str, tuple[int, int]] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -164,6 +200,10 @@ class PinKeyboard:
 
         CursorSafety.move_cursor_safe()
         adaptive_sleep(0.1)
+
+        self._keymap = self._read_keypad()
+        if self._keymap:
+            print(f"[PinKeyboard] Keypad: {len(self._keymap)}/{len(CAP_KEYS)} keys located")
 
         print(f"[PinKeyboard] Entering PIN ({len(pin)} chars)...")
 
@@ -273,6 +313,10 @@ class PinKeyboard:
         """
         before_roi = self._get_input_roi()
 
+        mapped = self._keymap.get(char.lower())
+        if mapped is not None:
+            return self._click_and_verify(char, mapped, before_roi)
+
         for attempt in range(_MAX_KEY_RETRIES):
             pos = self._find_key(template)
             if pos is not None:
@@ -320,7 +364,7 @@ class PinKeyboard:
 
             matches = utils.multi_match(frame, template, threshold=_TH_KEY)
             if matches:
-                best = min(matches, key=lambda p: p[0])
+                best = matches[0]  # highest score (the leftmost was often another key)
                 window = config.capture.window
                 return (
                     round(best[0] + window['left']),
@@ -333,6 +377,19 @@ class PinKeyboard:
     def _click_at(self, pos: tuple[int, int]):
         """Click at a screen position."""
         operational_click(pos, button='left')
+
+    def _read_keypad(self) -> dict[str, tuple[int, int]]:
+        """Screen centre of every key cap that can be labelled (empty if no title)."""
+        if config.capture is None:
+            return {}
+        frame = config.capture.frame
+        window = config.capture.window
+        if self._header_pos is None or frame is None or window is None:
+            return {}
+        title = (self._header_pos[0] - window['left'], self._header_pos[1] - window['top'])
+        caps = read_keypad(frame, title)
+        return {key: (round(x + window['left']), round(y + window['top']))
+                for key, (x, y) in caps.items()}
 
     # ------------------------------------------------------------------
     # Verification
@@ -373,7 +430,11 @@ class PinKeyboard:
         return frame[y1:y2, x1:x2].copy()
 
     def _verify_input_changed(self, before_roi: np.ndarray | None) -> bool:
-        """Check if the input field changed after a key click."""
+        """True once the field shows exactly one more '*' than BEFORE_ROI did.
+
+        More than one extra (a doubled click) also returns False, so entry is
+        abandoned rather than submitted with a wrong length.
+        """
         if before_roi is None:
             return True
 
@@ -386,8 +447,63 @@ class PinKeyboard:
         if before_roi.shape != after_roi.shape:
             return True
 
-        diff = np.sum(np.abs(before_roi.astype(int) - after_roi.astype(int)))
-        return diff > _PIXEL_DIFF_THRESHOLD
+        return count_stars(after_roi) == count_stars(before_roi) + 1
+
+
+def count_stars(field: np.ndarray) -> int:
+    """Number of typed characters ('*') shown in an input-field crop (BGR or gray)."""
+    gray = field if field.ndim == 2 else cv2.cvtColor(field, cv2.COLOR_BGR2GRAY)
+    inset_x, inset_y = _FIELD_INSET
+    inner = gray[inset_y:gray.shape[0] - inset_y, inset_x:gray.shape[1] - inset_x]
+    ink = (inner < _STAR_DARK_MAX).astype(np.uint8)
+    count, _labels, stats, _centroids = cv2.connectedComponentsWithStats(ink)
+    stars = 0
+    for _x, _y, w, h, _area in stats[1:]:
+        if w >= _STAR_MIN_WIDTH and h <= _STAR_MAX_HEIGHT:
+            stars += 1
+    return stars
+
+
+def read_keypad(frame: np.ndarray, title_center: tuple[float, float]) -> dict[str, tuple[float, float]]:
+    """Label the keypad's caps: {key: frame centre} for caps that clearly match one key.
+
+    A cap is labelled with the key image it matches best, only when that score
+    clears _TH_CAP and beats the next-best key by _CAP_MARGIN; decoys and the
+    CASE/backspace bar stay unlabelled. A key seen on two caps keeps the better one.
+    """
+    gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    templates = {key: utils.scale_template(t) for key, t in CAP_KEYS.items()}
+    found: dict[str, tuple[float, tuple[float, float]]] = {}
+    for row_dy in _GRID_ROW_DY:
+        for col in range(_GRID_COLS):
+            label = _label_cap(gray, title_center, col, row_dy, templates)
+            if label is None:
+                continue
+            key, score, centre = label
+            if key not in found or score > found[key][0]:
+                found[key] = (score, centre)
+    return {key: centre for key, (_score, centre) in found.items()}
+
+
+def _label_cap(gray, title_center, col, row_dy, templates):
+    dx, dy = utils.scale_offset(_GRID_X0 + _GRID_PITCH * col, row_dy)
+    cap_w, cap_h = utils.scale_offset(*_CAP_SIZE)
+    inset, slack = utils.scale_offset(_CAP_INSET, _CAP_SLACK)
+    x, y = round(title_center[0] + dx), round(title_center[1] + dy)
+    region = gray[max(0, y + inset - slack):y + cap_h - inset + slack,
+                  max(0, x + inset - slack):x + cap_w - inset + slack]
+    scores = []
+    for key, tmpl in templates.items():
+        if region.shape[0] < tmpl.shape[0] or region.shape[1] < tmpl.shape[1]:
+            continue
+        scores.append((float(cv2.matchTemplate(region, tmpl, cv2.TM_CCOEFF_NORMED).max()), key))
+    if len(scores) < 2:
+        return None
+    scores.sort(reverse=True)
+    (best, key), (second, _other) = scores[0], scores[1]
+    if best < _TH_CAP or best - second < _CAP_MARGIN:
+        return None
+    return key, best, (x + cap_w / 2, y + cap_h / 2)
 
 
 # Singleton instance
