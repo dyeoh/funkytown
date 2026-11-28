@@ -19,6 +19,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .capture import capture
 from .catalog import Status, build_catalog, load_catalog, to_toml
 from .live import Verdict, load_frames, result_json, verify_live
 from .manifest import build_manifest
@@ -161,6 +162,15 @@ def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo
     return 1 if counts[Verdict.WZ_MISS.value] else 0
 
 
+def capture_cmd(url: str, out: Path, tag: str, seconds: float, interval: float) -> int:
+    """Collect state-tagged live frames from a bot's status server."""
+    saved = capture(url.rstrip("/"), out, tag, seconds, interval)
+    for path in saved:
+        print(path.name)  # noqa: T201
+    print(f"{len(saved)} frames -> {out}")  # noqa: T201
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for ``maple-assets``."""
     parser = argparse.ArgumentParser(prog="maple-assets")
@@ -185,7 +195,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     live.add_argument("--frames", type=Path, required=True)
     live.add_argument("--repo-root", type=Path, default=Path())
     live.add_argument("--out", type=Path, default=Path("build/live/verify.json"))
+    cap = sub.add_parser("capture", help="collect live frames from a running bot's status server")
+    cap.add_argument("--url", required=True, help="status server, e.g. http://10.0.100.10:8377")
+    cap.add_argument("--out", type=Path, default=Path("build/live/frames"))
+    cap.add_argument("--tag", required=True, help="file name prefix, e.g. the VM name")
+    cap.add_argument("--seconds", type=float, default=600.0)
+    cap.add_argument("--interval", type=float, default=2.0)
     args = parser.parse_args(argv)
+    if args.command == "capture":
+        return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval)
     if args.command == "find-sources":
         return find_sources_cmd(args.templates, args.wz, args.out, args.workers)
     if args.command == "catalog":
