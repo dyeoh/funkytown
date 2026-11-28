@@ -6,7 +6,7 @@ import winsound
 from datetime import datetime
 
 from src.common import config, key_state, utils
-from src.common.bot_state import BotState, LOGIN_STATES
+from src.common.bot_state import LOGIN_STATES, BotState
 from src.common.interfaces import Configurable
 from src.common.timing import timing
 from src.common.vkeys import operational_press
@@ -278,12 +278,15 @@ class Listener(Configurable):
         in a town and the game has fully loaded). Once detected, runs
         the full F5 flow: dailies → travel to bookmark → start routine.
         """
+        from src.game.login_popups import login_popups
         from src.game.town_menu import town_menu
 
         print('[~] Waiting for game to load (town menu check)...')
 
         start = time.time()
         while time.time() - start < timeout:
+            # website panel / "Union Stats reset" notices arrive as the map loads
+            login_popups.dismiss_all()
             if town_menu.is_in_town():
                 print('[~] Character is in town, running travel and start...')
                 time.sleep(1.5)  # Brief settle before starting
