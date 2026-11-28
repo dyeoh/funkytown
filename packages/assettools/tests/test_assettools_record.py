@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from maple_assettools.privacy import PinDialogGuard
-from maple_assettools.record import FRAME_SIZE, prune, record, safe_frame, segment_path
+from maple_assettools.record import FRAME_SIZE, SegmentWriter, prune, record, safe_frame, segment_path
 
 PIN_TITLE = Path(__file__).parents[3] / "assets" / "pin" / "header.png"
 
@@ -56,6 +56,7 @@ def test_record_writes_hourly_files_and_keeps_going_offline(tmp_path: Path) -> N
         clock=lambda: clock[0],
         now=lambda: next(times),
         sleep=sleep,
+        ffmpeg="",  # OpenCV path; the ffmpeg path is checked in test_ffmpeg_segment_plays
     )
     assert n == 3
     files = sorted(p.name for p in (tmp_path / "Maple").iterdir())
@@ -75,3 +76,24 @@ def test_prune_drops_segments_past_retention(tmp_path: Path) -> None:
     removed = prune(tmp_path, "Maple", datetime(2026, 11, 29, 3), keep_hours=12)
     assert [p.name for p in removed] == ["Maple_20261128_0000.avi", "Maple_20261128_1000.avi"]
     assert (tmp_path / "Maple" / "Maple_20261128_2200.avi").exists()
+
+
+def test_ffmpeg_segment_plays(tmp_path: Path) -> None:
+    import shutil
+
+    import pytest
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("ffmpeg not installed")
+    writer = SegmentWriter(tmp_path, "Maple", 10, ffmpeg=ffmpeg)
+    when = datetime(2026, 11, 29, 3)
+    for i in range(12):
+        path = writer.write(_game(i), when)
+    writer.close()
+    assert path.suffix == ".mkv"
+    reader = cv2.VideoCapture(str(path))
+    count = 0
+    while reader.read()[0]:
+        count += 1
+    assert count == 12

@@ -1,15 +1,21 @@
-"""Record a bot's game screen to hourly AVI files (debugging and review).
+"""Record a bot's game screen to hourly video files (debugging and review).
 
 Polls the bot's read-only status server (``/status`` + ``/screenshot``) at a
 fixed rate and appends each frame, stamped with time and bot state, to
-``<out>/<tag>/<tag>_<YYYYmmdd_HH>00.avi``. Files older than ``keep_hours`` are
+``<out>/<tag>/<tag>_<YYYYmmdd_HH>00.mkv``. Files older than ``keep_hours`` are
 deleted. Frames that must not be kept (desktop, login screens, the
 2nd-password dialog; see ``privacy``) are replaced by a dark PRIVATE frame and
 an unreachable bot by an OFFLINE frame, so the timeline stays continuous.
+
+Encoding: H.264 through ffmpeg into MKV when ffmpeg is on PATH (~10x smaller
+than OpenCV's MPEG-4 at 10 fps), else XVID into AVI. Both containers stay
+playable when the recorder is killed mid-file.
 """
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,9 +30,14 @@ from .capture import fetch_frame, fetch_state
 from .privacy import PinDialogGuard, state_is_private
 
 FRAME_SIZE = (1366, 768)  # reference client; other sizes are scaled to it
-FOURCC = "XVID"  # in AVI: a file cut off by a crash still plays up to its last frame
+FOURCC = "XVID"  # OpenCV fallback, in AVI: a file cut off by a crash still plays
 EXT = ".avi"
-DEFAULT_FPS = 2.0
+FFMPEG_EXT = ".mkv"
+# x264: quality (lower = better/bigger) and speed; text in the game UI stays legible at 28
+FFMPEG_CRF = 28
+FFMPEG_PRESET = "veryfast"
+VIDEO_EXTS = (EXT, FFMPEG_EXT)
+DEFAULT_FPS = 10.0
 DEFAULT_KEEP_HOURS = 48.0
 _PLACEHOLDER_GREY = 24
 _TEXT_SCALE = 0.6
@@ -36,9 +47,9 @@ _BIG_TEXT_SCALE = 1.4
 Fetch = Callable[[str], tuple[str, np.ndarray | None]]
 
 
-def segment_path(out_dir: Path, tag: str, when: datetime) -> Path:
+def segment_path(out_dir: Path, tag: str, when: datetime, ext: str = EXT) -> Path:
     """The hourly file a frame taken at WHEN belongs to."""
-    return out_dir / tag / f"{tag}_{when:%Y%m%d_%H}00{EXT}"
+    return out_dir / tag / f"{tag}_{when:%Y%m%d_%H}00{ext}"
 
 
 def placeholder(label: str) -> np.ndarray:
@@ -75,7 +86,7 @@ def prune(out_dir: Path, tag: str, now: datetime, keep_hours: float) -> list[Pat
     """Delete this tag's segments that ended more than KEEP_HOURS ago."""
     cutoff = now - timedelta(hours=keep_hours)
     removed: list[Path] = []
-    for path in sorted((out_dir / tag).glob(f"{tag}_*{EXT}")):
+    for path in sorted(p for p in (out_dir / tag).glob(f"{tag}_*") if p.suffix in VIDEO_EXTS):
         started = _segment_start(path, tag)
         if started is not None and started + timedelta(hours=1) < cutoff:
             path.unlink(missing_ok=True)
@@ -91,6 +102,42 @@ def _segment_start(path: Path, tag: str) -> datetime | None:
         return None
 
 
+class _CvSink:
+    """OpenCV VideoWriter (XVID/AVI)."""
+
+    def __init__(self, path: Path, fps: float) -> None:
+        self._writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*FOURCC), fps, FRAME_SIZE)
+
+    def write(self, frame: np.ndarray) -> None:
+        self._writer.write(frame)
+
+    def close(self) -> None:
+        self._writer.release()
+
+
+class _FfmpegSink:
+    """Raw BGR frames piped to ffmpeg's libx264 (MKV)."""
+
+    def __init__(self, path: Path, fps: float, ffmpeg: str) -> None:
+        args = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{FRAME_SIZE[0]}x{FRAME_SIZE[1]}",
+            "-r", f"{fps:g}", "-i", "-",
+            "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", str(FFMPEG_CRF), "-pix_fmt", "yuv420p",
+            str(path),
+        ]  # fmt: skip
+        self._proc = subprocess.Popen(args, stdin=subprocess.PIPE)
+
+    def write(self, frame: np.ndarray) -> None:
+        assert self._proc.stdin is not None
+        self._proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+
+    def close(self) -> None:
+        if self._proc.stdin is not None:
+            self._proc.stdin.close()
+        self._proc.wait(timeout=30)
+
+
 @dataclass
 class SegmentWriter:
     """Appends frames to the right hourly file, opening a new one each hour."""
@@ -98,33 +145,38 @@ class SegmentWriter:
     out_dir: Path
     tag: str
     fps: float
+    ffmpeg: str | None = field(default_factory=lambda: shutil.which("ffmpeg"))
     _path: Path | None = None
-    _writer: cv2.VideoWriter | None = field(default=None, repr=False)
+    _sink: _CvSink | _FfmpegSink | None = field(default=None, repr=False)
+
+    @property
+    def ext(self) -> str:
+        """File extension of the segments this writer produces."""
+        return FFMPEG_EXT if self.ffmpeg else EXT
 
     def write(self, frame: np.ndarray, when: datetime) -> Path:
         """Append FRAME (already FRAME_SIZE) to WHEN's segment; returns that file."""
-        path = segment_path(self.out_dir, self.tag, when)
+        path = segment_path(self.out_dir, self.tag, when, self.ext)
         if path != self._path:
             self.close()
             self._open(path)
-        assert self._writer is not None
-        self._writer.write(frame)
+        assert self._sink is not None
+        self._sink.write(frame)
         return path
 
     def _open(self, segment: Path) -> None:
         segment.parent.mkdir(parents=True, exist_ok=True)
         target = segment
         if target.exists():  # restarted within the hour: keep the earlier part
-            target = segment.with_name(f"{segment.stem}_{datetime.now():%M%S}{EXT}")
-        fourcc = cv2.VideoWriter.fourcc(*FOURCC)
-        self._writer = cv2.VideoWriter(str(target), fourcc, self.fps, FRAME_SIZE)
+            target = segment.with_name(f"{segment.stem}_{datetime.now():%M%S}{self.ext}")
+        self._sink = _FfmpegSink(target, self.fps, self.ffmpeg) if self.ffmpeg else _CvSink(target, self.fps)
         self._path = segment  # the hour this writer serves, whatever the file is called
 
     def close(self) -> None:
         """Finish the open file."""
-        if self._writer is not None:
-            self._writer.release()
-        self._writer = None
+        if self._sink is not None:
+            self._sink.close()
+        self._sink = None
         self._path = None
 
 
@@ -141,11 +193,12 @@ def record(
     clock: Callable[[], float] = time.monotonic,
     now: Callable[[], datetime] = datetime.now,
     sleep: Callable[[float], None] = timing.sleep,
+    ffmpeg: str | None = None,
 ) -> int:
     """Record until SECONDS pass (forever if None). Returns the number of frames written."""
     guard = guard or PinDialogGuard.load()
     fetch = fetch or _fetch_live
-    writer = SegmentWriter(out_dir, tag, fps)
+    writer = SegmentWriter(out_dir, tag, fps, ffmpeg=ffmpeg if ffmpeg is not None else shutil.which("ffmpeg"))
     interval = 1.0 / fps
     end = None if seconds is None else clock() + seconds
     written = 0
@@ -167,8 +220,20 @@ def record(
     return written
 
 
+# Bot state changes rarely; fetching it once a second halves the requests. Safe
+# for privacy: login/character-select states are set seconds before anything is
+# typed, and every frame is still checked for the 2nd-password dialog itself.
+STATE_REFRESH_SEC = 1.0
+_state_cache: dict[str, tuple[float, str]] = {}
+
+
 def _fetch_live(base_url: str) -> tuple[str, np.ndarray | None]:
-    return fetch_state(base_url), fetch_frame(base_url)
+    now = time.monotonic()
+    cached = _state_cache.get(base_url)
+    if cached is None or now - cached[0] >= STATE_REFRESH_SEC:
+        cached = (now, fetch_state(base_url))
+        _state_cache[base_url] = cached
+    return cached[1], fetch_frame(base_url)
 
 
 def _poll(base_url: str, fetch: Fetch) -> tuple[str, np.ndarray | None]:
