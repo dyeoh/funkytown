@@ -104,6 +104,11 @@ _INPUT_ROI_OFFSET = (-125, 75, 250, 25)
 
 _MAX_KEY_RETRIES = 3
 _KEY_FIND_TIMEOUT = 5.0
+# A click that hasn't shown up in the input field yet gets this much longer
+# before it counts as missed. A missed click is never re-clicked: a "missed"
+# click that did register types an extra character, and a wrong 2nd password
+# counts toward the account lockout, while abandoning the dialog costs nothing.
+_SLOW_REGISTER_WAIT = 0.8
 _POST_CLICK_DELAY = 0.25
 _PIXEL_DIFF_THRESHOLD = 50
 
@@ -130,6 +135,8 @@ class PinKeyboard:
         self._last_char: str | None = None
         self._last_click_pos: tuple[int, int] | None = None
         self._header_pos: tuple[int, int] | None = None
+        # Log lines name the character's position ("2/4"), never the character
+        self._position = ""
 
     # ------------------------------------------------------------------
     # Public API
@@ -161,8 +168,9 @@ class PinKeyboard:
         print(f"[PinKeyboard] Entering PIN ({len(pin)} chars)...")
 
         for i, char in enumerate(pin):
+            self._position = f"{i + 1}/{len(pin)}"
             if not self._enter_char(char):
-                print(f"[PinKeyboard] Failed to enter char {i + 1}/{len(pin)}")
+                print(f"[PinKeyboard] Failed to enter char {self._position}")
                 return False
 
         print(f"[PinKeyboard] All {len(pin)} chars entered")
@@ -179,7 +187,7 @@ class PinKeyboard:
         elif char.isalpha():
             return self._click_letter(char)
         else:
-            print(f"[PinKeyboard] Unsupported character: '{char}'")
+            print(f"[PinKeyboard] Unsupported character at {self._position}")
             return False
 
     def _click_digit(self, digit: str) -> bool:
@@ -189,7 +197,7 @@ class PinKeyboard:
 
         template = DIGIT_KEYS.get(digit)
         if template is None:
-            print(f"[PinKeyboard] No template for digit '{digit}'")
+            print(f"[PinKeyboard] No key template for char {self._position}")
             return False
 
         return self._find_and_click(digit, template)
@@ -199,7 +207,7 @@ class PinKeyboard:
         need_upper = letter.isupper()
 
         if need_upper != self._is_uppercase and not self._toggle_case():
-            print(f"[PinKeyboard] Failed to toggle CASE for '{letter}'")
+            print(f"[PinKeyboard] Failed to toggle CASE for char {self._position}")
             return False
 
         # Case-insensitive: same physical key regardless of case
@@ -216,7 +224,7 @@ class PinKeyboard:
             template = LOWER_KEYS.get(letter)
 
         if template is None:
-            print(f"[PinKeyboard] No template for letter '{letter}'")
+            print(f"[PinKeyboard] No key template for char {self._position}")
             return False
 
         return self._find_and_click(letter, template)
@@ -257,73 +265,49 @@ class PinKeyboard:
     # ------------------------------------------------------------------
 
     def _find_and_click(self, char: str, template: np.ndarray) -> bool:
-        """Find a key template and click it, with pixel-diff verification."""
+        """Find a key and click it once; verify it registered.
+
+        Retries only while the key can't be found (nothing clicked yet). Once
+        clicked, a click that doesn't verify is never repeated (see
+        _SLOW_REGISTER_WAIT): the caller abandons the dialog instead.
+        """
         before_roi = self._get_input_roi()
 
         for attempt in range(_MAX_KEY_RETRIES):
             pos = self._find_key(template)
-            if pos is None:
-                print(f"[PinKeyboard] Key '{char}' not found "
-                      f"(attempt {attempt + 1})")
-                CursorSafety.move_cursor_safe()
-                adaptive_sleep(0.3)
-                continue
-
-            self._click_at(pos)
-            adaptive_sleep(_POST_CLICK_DELAY)
-
-            if self._verify_input_changed(before_roi):
-                self._last_char = char
-                self._last_click_pos = pos
-                CursorSafety.move_cursor_safe()
-                adaptive_sleep(0.1)
-                return True
-
-            print(f"[PinKeyboard] Key '{char}' click didn't register "
+            if pos is not None:
+                return self._click_and_verify(char, pos, before_roi)
+            print(f"[PinKeyboard] Key for char {self._position} not found "
                   f"(attempt {attempt + 1})")
-            # Move cursor away so next template match isn't obstructed
             CursorSafety.move_cursor_safe()
-            adaptive_sleep(0.2)
+            adaptive_sleep(0.3)
 
         return False
 
     def _click_cached(self, char: str) -> bool:
-        """Click the cached position for same-key optimization."""
-        before_roi = self._get_input_roi()
+        """Click the cached position again (same key as the previous char)."""
+        return self._click_and_verify(char, self._last_click_pos, self._get_input_roi())
 
-        for attempt in range(_MAX_KEY_RETRIES):
-            self._click_at(self._last_click_pos)
-            adaptive_sleep(_POST_CLICK_DELAY)
+    def _click_and_verify(self, char: str, pos: tuple[int, int], before_roi) -> bool:
+        """One click at POS; True once the input field shows it."""
+        self._click_at(pos)
+        adaptive_sleep(_POST_CLICK_DELAY)
 
-            if self._verify_input_changed(before_roi):
-                self._last_char = char
-                CursorSafety.move_cursor_safe()
-                adaptive_sleep(0.1)
-                return True
+        registered = self._verify_input_changed(before_roi)
+        if not registered:
+            adaptive_sleep(_SLOW_REGISTER_WAIT)
+            registered = self._verify_input_changed(before_roi)
 
-            print(f"[PinKeyboard] Cached click for '{char}' failed "
-                  f"(attempt {attempt + 1})")
-            adaptive_sleep(0.2)
-
-        # All cached attempts failed — clear cache and move cursor
-        # away so template matching can find keys unobstructed
-        self._last_click_pos = None
-        self._last_char = None
         CursorSafety.move_cursor_safe()
         adaptive_sleep(0.1)
+        if not registered:
+            print(f"[PinKeyboard] Char {self._position} not confirmed in the input "
+                  "field; abandoning entry (no re-click)")
+            return False
 
-        # Fall back to full template matching
-        if char.isdigit():
-            template = DIGIT_KEYS.get(char)
-        elif char.isupper():
-            template = UPPER_KEYS.get(char) or LOWER_KEYS.get(char.lower())
-        else:
-            template = LOWER_KEYS.get(char)
-
-        if template is not None:
-            return self._find_and_click(char, template)
-
-        return False
+        self._last_char = char
+        self._last_click_pos = pos
+        return True
 
     def _find_key(self, template: np.ndarray) -> tuple[int, int] | None:
         """Find a key template in the current frame, return screen coords."""
