@@ -82,9 +82,8 @@ function Get-GuestBlobs([string]$Target) {
 function Test-GuestFileAtBase([string]$Rel, [string]$Target) {
     if (-not $BaseRef) { return $true }
     $base = Get-BaseBlobs $Rel
-    # a file new since every BaseRef may be added only where the guest doesn't have it either
-    if (-not $base) { return -not (Test-Path $Target) }
-    if (-not (Test-Path $Target)) { return $false }
+    # a guest without the file is at base when some BaseRef lacks it too (a new file)
+    if (-not (Test-Path $Target)) { return $base.Count -lt @($BaseRef).Count }
     return [bool](Get-GuestBlobs $Target | Where-Object { $base -contains $_ })
 }
 
