@@ -354,8 +354,9 @@ class Notifier(Configurable):
         if not self.travel_to_town('MidnightSwap'):
             return
 
+        # No "store meso" before swapping: since v255 meso is shared by every
+        # character on the account, so it no longer has to be parked in storage.
         steps = [
-            (storage.store_meso, 'Store meso'),
             (cash_shop_win.store_pets, 'Store pets'),
             (character_swap.swap_to_first, 'Swap to preset 1'),
             (cash_shop_win.retrieve_pets, 'Retrieve pets'),
@@ -457,9 +458,7 @@ class Notifier(Configurable):
             self._alert('siren', message='Max meso reached — no swap configured')
             return
 
-        # Store meso FIRST to protect gains before any risky swap operations
-        if not self._safe_step(storage.store_meso, 'Store meso', 'MaxMeso'):
-            return
+        # Meso is account-wide since v255, so nothing is stored before swapping.
 
         # Rotation exhausted — every configured preset is capped. Park on the
         # main character, suppress potions until midnight, and keep farming.
