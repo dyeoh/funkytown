@@ -3,6 +3,9 @@
 #   wz                 confident WZ source
 #   review             plausible; confirm the node/state on a live MapleSEA client (Hyper-V VM)
 #   legacy_screenshot  no WZ source yet; the screenshot crop is a flagged fallback
+# roi = [x, y, w, h] limits matching to where the element appears (reference 1366x768 px).
+# legacy_stale = true: reviewed on live frames, the legacy crop misses instances the WZ
+#   sprite finds, so verify-live's parity gate ignores that entry's wz_only frames.
 # After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json.
 [[asset]]
 id = "app.icon"
@@ -23,7 +26,14 @@ legacy = "assets/detection/minimap/br_corner_a.png"
 wz_path = "UI/UIWindow2.img/MiniMap/MaxMap/se"
 score = 0.9609
 color_score = 0.8391
-note = "live-confirmed on maple_dead_v255.jpg (2026-11-28)"
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
+legacy_stale = true
+note = "live-confirmed on maple_dead_v255.jpg (2026-11-28); legacy crop has baked-in map background and misses the corner on large minimaps where the WZ sprite sits exactly on it (maple_idle_20261128T090839, maple_ingame_news_022517; reviewed 2026-11-28)"
 
 [[asset]]
 id = "detection.minimap.br_corner_back"
@@ -32,11 +42,25 @@ legacy = "assets/detection/minimap/br_corner_back.png"
 wz_path = "UI/UIWindow2.img/MiniMap/MaxMap/se"
 score = 0.9994
 color_score = 0.9854
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
+legacy_stale = true
+note = "legacy crop has baked-in map background and misses the corner on large minimaps where the WZ sprite sits exactly on it (maple2_idle_20261128T092018, maple_idle_20261128T090839; reviewed 2026-11-28)"
 
 [[asset]]
 id = "detection.minimap.br_corner_c"
 status = "legacy_screenshot"
 legacy = "assets/detection/minimap/br_corner_c.png"
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 note = "best WZ candidate too weak (UI/UITotalMenu.img/quickMenu/menu/31/mouseOver/0 0.779)"
 
 [[asset]]
@@ -46,6 +70,12 @@ legacy = "assets/detection/minimap/elite.jpg"
 wz_path = "UI/UIWindow4.img/bossWarning/warning/0"
 score = 0.9904
 color_score = 0.9591
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 
 [[asset]]
 id = "detection.minimap.other_player"
@@ -54,6 +84,12 @@ legacy = "assets/detection/minimap/other_player.png"
 wz_path = "Map/MapHelper.img/minimap/partymaster"
 score = 0.927
 color_score = 0.8112
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 
 [[asset]]
 id = "detection.minimap.player"
@@ -62,6 +98,12 @@ legacy = "assets/detection/minimap/player.png"
 wz_path = "Map/MapHelper.img/minimap/user"
 score = 0.9088
 color_score = 0.891
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
@@ -71,11 +113,23 @@ legacy = "assets/detection/minimap/rune.png"
 wz_path = "Map/MapHelper.img/minimap/rune"
 score = 0.9996
 color_score = 0.9958
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 
 [[asset]]
 id = "detection.minimap.tl_corner_back"
 status = "legacy_screenshot"
 legacy = "assets/detection/minimap/tl_corner_back.png"
+roi = [
+    0,
+    0,
+    420,
+    320,
+]
 note = "best WZ candidate too weak (UI/UIMap.img/MiniMap/MinMap/nw 0.798)"
 
 [[asset]]
@@ -116,16 +170,9 @@ note = "ComboBox24 background is generic: matched unrelated UI at 0.95 on live f
 
 [[asset]]
 id = "pin.key_2"
-status = "wz"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_2.png"
-wz_path = "UI/Login.img/Common/SoftKey/BtNum/2/normal/0"
-score = 1.0
-color_score = 1.0
-alternates = [
-    "UI/Login.img/Common/SoftKey/BtNum/2/pressed/0",
-    "UI/Login.img/Common/SoftKey/BtNum/2/disabled/0",
-    "UI/Login.img/Common/SoftKey/BtNum/2/mouseOver/0",
-]
+note = "v255 2nd-password keypad differs from Login.img/Common/SoftKey: on the live keypad the sprite scores 0.815 where the legacy crop scores 0.99, and it matches unrelated UI (was UI/Login.img/Common/SoftKey/BtNum/2/normal/0)"
 
 [[asset]]
 id = "pin.key_case_game"
@@ -135,51 +182,27 @@ note = "best WZ candidate too weak (UI/UIWindow2.img/NewMonsterCarnival/coolTime
 
 [[asset]]
 id = "pin.key_case_login"
-status = "wz"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_case_login.png"
-wz_path = "UI/Login.img/Common/SoftKey/BtShift/normal/0"
-score = 1.0
-color_score = 1.0
-alternates = [
-    "UI/Login.img/Common/SoftKey/BtShift/pressed/0",
-    "UI/Login.img/Common/SoftKey/BtShift/disabled/0",
-    "UI/Login.img/Common/SoftKey/BtShift/mouseOver/0",
-]
+note = "v255 2nd-password keypad differs from Login.img/Common/SoftKey: on the live keypad the sprite scores 0.8 where the legacy crop scores 0.99, and it matches unrelated UI (was UI/Login.img/Common/SoftKey/BtShift/normal/0)"
 
 [[asset]]
 id = "pin.key_q"
-status = "wz"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_q.png"
-wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/16/pressed/0"
-score = 0.9732
-color_score = 0.9975
-alternates = [
-    "UI/Login.img/Common/SoftKey/BtLowCase/16/normal/0",
-]
+note = "v255 2nd-password keypad differs from Login.img/Common/SoftKey: on the live keypad the sprite scores 0.87 where the legacy crop scores 0.99, and it matches unrelated UI (was UI/Login.img/Common/SoftKey/BtLowCase/16/pressed/0)"
 
 [[asset]]
 id = "pin.key_q_upper"
-status = "wz"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_q_upper.png"
-wz_path = "UI/Login.img/Common/SoftKey/BtHighCase/16/pressed/0"
-score = 0.9985
-color_score = 0.9994
-alternates = [
-    "UI/Login.img/Common/SoftKey/BtHighCase/16/normal/0",
-]
+note = "v255 2nd-password keypad differs from Login.img/Common/SoftKey: on the live keypad the sprite scores 0.849 where the legacy crop scores 0.99, and it matches unrelated UI (was UI/Login.img/Common/SoftKey/BtHighCase/16/pressed/0)"
 
 [[asset]]
 id = "pin.key_upper_lower"
-status = "wz"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_upper_lower.png"
-wz_path = "UI/Login.img/Common/SoftKey/BtShift/normal/0"
-score = 0.9984
-color_score = 0.9998
-alternates = [
-    "UI/Login.img/Common/SoftKey/BtShift/pressed/0",
-    "UI/Login.img/Common/SoftKey/BtShift/disabled/0",
-    "UI/Login.img/Common/SoftKey/BtShift/mouseOver/0",
-]
+note = "v255 2nd-password keypad differs from Login.img/Common/SoftKey: on the live keypad the sprite scores 0.8 where the legacy crop scores 0.99, and it matches unrelated UI (was UI/Login.img/Common/SoftKey/BtShift/normal/0)"
 
 [[asset]]
 id = "skills.demon_frenzy"

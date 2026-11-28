@@ -2,8 +2,8 @@
   "schema_version": 1,
   "region": "MSEA",
   "game_version": null,
-  "extracted_at": "2026-11-28T08:56:41.977906Z",
-  "extractor_sha": "900b094",
+  "extracted_at": "2026-11-28T09:45:21.861600Z",
+  "extractor_sha": "0867286",
   "entries": [
     {
       "id": "app.icon",
@@ -231,17 +231,17 @@
     },
     {
       "id": "pin.key_2",
-      "wz_path": "UI/Login.img/Common/SoftKey/BtNum/2/normal/0",
-      "file": "game/pin.key_2.png",
-      "sha256": "810686a6fbb8c1254246a39a086ea076f12d4d0d4fae9cae8cf853ba4ec1cdc5",
-      "width": 41,
-      "height": 42,
+      "wz_path": "",
+      "file": "pin/key_2.png",
+      "sha256": "ff8f709308f304a1d3b96dbea93002cbd7f48313f51cf4a8aaac87fac0c537f9",
+      "width": 37,
+      "height": 32,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.key_case_game",
@@ -259,59 +259,59 @@
     },
     {
       "id": "pin.key_case_login",
-      "wz_path": "UI/Login.img/Common/SoftKey/BtShift/normal/0",
-      "file": "game/pin.key_case_login.png",
-      "sha256": "e72f3c9f6e6b61989a619d19bd2b287cce1d2229d43d15df8aca6c8b1231f424",
-      "width": 86,
-      "height": 42,
+      "wz_path": "",
+      "file": "pin/key_case_login.png",
+      "sha256": "fecd6837d36c7129d7a14631f0b8dc43798a3095c6423e58ebb2054be867e7ce",
+      "width": 79,
+      "height": 30,
       "origin": [
-        -59,
-        -391
+        0,
+        0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.key_q",
-      "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/16/pressed/0",
-      "file": "game/pin.key_q.png",
-      "sha256": "a325f897eed7d648d6b5932f1cf0747c72251f6cb2792c9a9b7dc58a251cfc39",
+      "wz_path": "",
+      "file": "pin/key_q.png",
+      "sha256": "d6948d0a291d3695dc9b0dc602eac04d0dcf7afb376b899082a68411cf791f91",
       "width": 41,
-      "height": 42,
+      "height": 35,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.key_q_upper",
-      "wz_path": "UI/Login.img/Common/SoftKey/BtHighCase/16/pressed/0",
-      "file": "game/pin.key_q_upper.png",
-      "sha256": "436ad00df8ea4f9df93da97e744409fcf0bf8797119e51094600ca42374aa4fe",
-      "width": 41,
-      "height": 42,
+      "wz_path": "",
+      "file": "pin/key_q_upper.png",
+      "sha256": "b05b04b8cbee8f19649f63e502e2e60dafb96f220b54ada0cc2af144faec6245",
+      "width": 40,
+      "height": 31,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.key_upper_lower",
-      "wz_path": "UI/Login.img/Common/SoftKey/BtShift/normal/0",
-      "file": "game/pin.key_upper_lower.png",
-      "sha256": "e72f3c9f6e6b61989a619d19bd2b287cce1d2229d43d15df8aca6c8b1231f424",
-      "width": 86,
-      "height": 42,
+      "wz_path": "",
+      "file": "pin/key_upper_lower.png",
+      "sha256": "41dfa02bac4231a7653b0cf749450a62904e85fdf9ce0368dc518dc0fddd0e29",
+      "width": 84,
+      "height": 36,
       "origin": [
-        -59,
-        -391
+        0,
+        0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "skills.demon_frenzy",
