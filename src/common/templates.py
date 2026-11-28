@@ -5,6 +5,7 @@ import os
 import cv2
 import numpy as np
 
+from src.detection.lie_detector import yellow_text
 from src.detection.meso_cap import red_text
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
@@ -116,6 +117,10 @@ END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
 # level so scale_template's id()-keyed cache stays warm.
 _MAX_MESO_BGR = load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
 MAX_MESO_RED = None if _MAX_MESO_BGR is None else red_text(_MAX_MESO_BGR)
+
+# Lie Detector captcha panel text, as a yellowness map (src/detection/lie_detector.py)
+_LIE_DETECTOR_BGR = load_template('ui/dialog/lie_detector_text.png', grayscale=False)
+LIE_DETECTOR_YELLOW = None if _LIE_DETECTOR_BGR is None else yellow_text(_LIE_DETECTOR_BGR)
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
