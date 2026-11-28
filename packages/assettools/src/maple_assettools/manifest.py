@@ -100,13 +100,27 @@ def _entry_for(entry: Entry, assets_dir: Path, wz_root: Path, origins: dict[str,
     )
 
 
+def prune_game_dir(assets_dir: Path, keep: set[str]) -> list[Path]:
+    """Delete ``assets/game`` sprites no manifest entry points at (e.g. an entry
+    demoted to legacy_screenshot). Returns the removed files."""
+    game = assets_dir / GAME_DIR
+    if not game.is_dir():
+        return []
+    stale = [p for p in game.glob("*.png") if p.relative_to(assets_dir).as_posix() not in keep]
+    for path in stale:
+        path.unlink()
+    return stale
+
+
 def build_manifest(entries: list[Entry], assets_dir: Path, wz_root: Path, game_version: str | None) -> AssetManifest:
-    """Copy WZ sprites into ``assets/game`` and describe every entry."""
+    """Copy WZ sprites into ``assets/game``, drop stale ones, and describe every entry."""
     origins = read_origins(wz_root / "properties.tsv")
+    described = [_entry_for(e, assets_dir, wz_root, origins) for e in entries]
+    prune_game_dir(assets_dir, {a.file for a in described})
     return AssetManifest(
         region="MSEA",
         game_version=game_version,
         extracted_at=datetime.now(UTC),
         extractor_sha=git_sha(assets_dir.parent),
-        entries=[_entry_for(e, assets_dir, wz_root, origins) for e in entries],
+        entries=described,
     )

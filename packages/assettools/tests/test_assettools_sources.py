@@ -136,6 +136,21 @@ def test_catalog_round_trip_and_manifest(wz_tree: Path, tmp_path: Path):
     assert by_id["ui.text.label"].source == "legacy_screenshot"
 
 
+def test_manifest_prunes_stale_game_sprites(wz_tree: Path, tmp_path: Path):
+    assets = tmp_path / "assets"
+    legacy = _write(assets / "ui/buttons/ok.png", _screenshot_crop(_button((200, 120, 40))))
+    stale = _write(assets / "game/ui.menu.demoted.png", _button((10, 20, 30)))
+    entries = [
+        build_entry(
+            str(legacy), [{"wz_path": "UI/Basic.img/BtOK/normal/0", "score": 0.99, "color_score": 0.97}], tmp_path
+        )
+    ]
+    manifest = build_manifest(entries, assets, wz_tree, game_version="test")
+    assert not stale.exists()
+    assert (assets / manifest.by_id()["ui.buttons.ok"].file).exists()
+    assert legacy.exists()
+
+
 def test_read_origins_ignores_non_origin_rows(tmp_path: Path):
     tsv = tmp_path / "properties.tsv"
     tsv.write_text("A\\b\\origin\tvec\t1,2\nA\\b\\z\tInt32\t3\nA\\c\tPNG\t4x4\n", encoding="utf-8")
