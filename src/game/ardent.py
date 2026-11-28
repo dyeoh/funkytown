@@ -11,6 +11,8 @@ The Ardent menu can only be opened while the bot is actively running
 
 import time
 
+import numpy as np
+
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -23,6 +25,10 @@ from src.common.vkeys import operational_click, operational_press, release_all_k
 ARDENT_BUTTON = load_template('ui/game/window/ardent/ardent.png')
 ARDENT_OKAY = load_template('ui/game/window/ardent/ardent-okay.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
+
+RETURN_TIMEOUT_SEC = 10.0   # Up on the Exit portal -> back on the farming map
+CLOSE_TIMEOUT_SEC = 3.0     # split across close attempts (1.5 s each)
+MINIMAP_CHANGED_DIFF = 25   # mean abs pixel diff: a different map's minimap
 
 
 class Ardent(WindowInterface, Configurable):
@@ -342,14 +348,39 @@ class Ardent(WindowInterface, Configurable):
                 print(f"[{self.name}] Production Skill window still open")
             adaptive_sleep(timing.get('frame_stabilize'))
 
+            # The return's black screen can come and go before a black-screen
+            # wait starts, so judge by the minimap no longer being Ardentmill's.
+            ardentmill = self._minimap_snapshot()
             operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
 
-            if self.wait_for_map_load():
+            if self._wait_left_map(ardentmill, RETURN_TIMEOUT_SEC):
+                print(f"[{self.name}] Left Ardentmill")
+                self._wait_for_menu_icon(timeout=RETURN_TIMEOUT_SEC)
                 return True
 
             print(f"[{self.name}] Return teleport not detected")
 
         return False
+
+    @staticmethod
+    def _minimap_snapshot():
+        """The minimap crop of the latest frame (capture updates it every frame)."""
+        latest = getattr(config.capture, 'minimap', None) or {}
+        sample = latest.get('minimap')
+        return None if sample is None else sample.copy()
+
+    def _wait_left_map(self, before, timeout: float) -> bool:
+        """True once the minimap stops looking like BEFORE (a different map loaded)."""
+        def changed() -> bool:
+            now = self._minimap_snapshot()
+            if before is None or now is None:
+                return False
+            if now.shape != before.shape:
+                return True
+            diff = np.abs(now.astype(np.int16) - before.astype(np.int16)).mean()
+            return diff > MINIMAP_CHANGED_DIFF
+
+        return wait_with_timeout(changed, timeout, timing.get('frame_stabilize'))
 
     @utils.run_if_enabled
     def visit_ardent(self) -> bool:
@@ -454,7 +485,9 @@ class Ardent(WindowInterface, Configurable):
 
         if result.found:
             print(f"[{self.name}] Found stray window open, closing...")
-            return self.close()
+            # generous per-attempt wait: a second ESC on an already-closing
+            # window opens the v255 game MENU, which then swallows the return
+            return self.close(timeout=CLOSE_TIMEOUT_SEC, max_attempts=2)
 
         # Also check for OK dialog
         result = self.detect_template(
