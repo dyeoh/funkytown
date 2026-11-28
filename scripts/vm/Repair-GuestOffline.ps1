@@ -109,17 +109,40 @@ function Copy-BotFiles([string]$Vm, [string]$Root) {
             return
         }
     }
-    foreach ($rel in $BotFile) {
-        $target = Join-Path $Root (Join-Path 'funkytown' $rel)
-        if (-not (Test-GuestFileAtBase $rel $target)) {
-            Write-Warning "[$Vm] $rel on guest differs from ${BaseRef}; NOT copied"
-            Export-GuestFile $Vm $Root $rel
-            continue
+    $stamp = Get-Date -Format yyyyMMddHHmmss
+    $done = @()  # (target, backup or $null) of files already written, for rollback
+    try {
+        foreach ($rel in $BotFile) {
+            $target = Join-Path $Root (Join-Path 'funkytown' $rel)
+            if (-not (Test-GuestFileAtBase $rel $target)) {
+                Write-Warning "[$Vm] $rel on guest differs from ${BaseRef}; NOT copied"
+                Export-GuestFile $Vm $Root $rel
+                continue
+            }
+            $backup = $null
+            if (Test-Path $target) {
+                $backup = "$target.bak-$stamp"
+                Copy-Item $target $backup -Force
+            }
+            New-Item -ItemType Directory -Force (Split-Path $target -Parent) | Out-Null  # new files may need new folders
+            Copy-Item (Join-Path $BotSource $rel) $target -Force
+            $done += , @($target, $backup)
+            Write-Step $Vm "deployed bot file $rel"
         }
-        if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
-        Copy-Item (Join-Path $BotSource $rel) $target -Force
-        Write-Step $Vm "deployed bot file $rel"
     }
+    catch {
+        if ($AllOrNothing) { Undo-BotFiles $Vm $done }
+        throw
+    }
+}
+
+function Undo-BotFiles([string]$Vm, [object[]]$Done) {
+    # -AllOrNothing: a copy failed midway, so put back every file already written
+    foreach ($entry in $Done) {
+        $target, $backup = $entry
+        if ($backup) { Copy-Item $backup $target -Force } else { Remove-Item $target -Force }
+    }
+    Write-Warning "[$Vm] rolled back $($Done.Count) bot file(s) after a failed copy"
 }
 
 function Stop-VMWithTimeout([string]$Vm) {
