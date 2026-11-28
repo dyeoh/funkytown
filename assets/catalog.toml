@@ -4,7 +4,6 @@
 #   review             plausible; confirm the node/state on a live MapleSEA client (Hyper-V VM)
 #   legacy_screenshot  no WZ source yet; the screenshot crop is a flagged fallback
 # After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json.
-
 [[asset]]
 id = "app.icon"
 status = "legacy_screenshot"
@@ -19,11 +18,12 @@ note = "best WZ candidate too weak (UI/UIWindow.img/PartySearch/icon0/1 0.694)"
 
 [[asset]]
 id = "detection.minimap.br_corner_a"
-status = "review"
+status = "wz"
 legacy = "assets/detection/minimap/br_corner_a.png"
 wz_path = "UI/UIWindow2.img/MiniMap/MaxMap/se"
 score = 0.9609
 color_score = 0.8391
+note = "live-confirmed on maple_dead_v255.jpg (2026-11-28)"
 
 [[asset]]
 id = "detection.minimap.br_corner_back"
@@ -57,11 +57,12 @@ color_score = 0.8112
 
 [[asset]]
 id = "detection.minimap.player"
-status = "review"
+status = "wz"
 legacy = "assets/detection/minimap/player.png"
 wz_path = "Map/MapHelper.img/minimap/user"
 score = 0.9088
 color_score = 0.891
+note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
 id = "detection.minimap.rune"
@@ -109,15 +110,9 @@ note = "best WZ candidate too weak (UI/UIWindow2.img/ProductionSkill/Disassemble
 
 [[asset]]
 id = "pin.key_1"
-status = "review"
+status = "legacy_screenshot"
 legacy = "assets/pin/key_1.png"
-wz_path = "UI/Basic.img/ComboBox24/mouseOver/0"
-score = 0.9379
-color_score = 0.7124
-alternates = [
-    "UI/Basic.img/ComboBox24/pressed/0",
-    "UI/Basic.img/ComboBox24/selected/0",
-]
+note = "ComboBox24 background is generic: matched unrelated UI at 0.95 on live frames (was UI/Basic.img/ComboBox24/mouseOver/0)"
 
 [[asset]]
 id = "pin.key_2"
@@ -405,15 +400,9 @@ note = "best WZ candidate too weak (UI/UIWindow2.img/LinkSkillApply/button_Ok/mo
 
 [[asset]]
 id = "ui.inventory.expand"
-status = "review"
+status = "legacy_screenshot"
 legacy = "assets/ui/inventory/expand.png"
-wz_path = "UI/UIInventory.img/itemTrade/AutoBuild/button_max/normal/0"
-score = 0.8759
-color_score = 0.981
-alternates = [
-    "UI/UIInventory.img/itemTrade/AutoBuild/button_max/pressed/0",
-    "UI/UIInventory.img/itemTrade/AutoBuild/button_max/mouseOver/0",
-]
+note = "itemTrade AutoBuild button_max is unrelated: matched character select at 0.89 (was UI/UIInventory.img/itemTrade/AutoBuild/button_max/normal/0)"
 
 [[asset]]
 id = "ui.inventory.header"
@@ -429,7 +418,7 @@ note = "best WZ candidate too weak (UI/UIInventory.img/itemTrade/AutoBuild/butto
 
 [[asset]]
 id = "ui.menu.change_character"
-status = "review"
+status = "wz"
 legacy = "assets/ui/menu/change_character.png"
 wz_path = "UI/UITotalMenu.img/main/button_characterSwitching/normal/0"
 score = 0.973
@@ -438,6 +427,7 @@ alternates = [
     "UI/UITotalMenu.img/main/button_characterSwitching/pressed/0",
     "UI/UITotalMenu.img/main/button_characterSwitching/disabled/0",
 ]
+note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
 id = "ui.menu.character_header"
@@ -459,7 +449,7 @@ alternates = [
 
 [[asset]]
 id = "ui.menu.daily_gift"
-status = "review"
+status = "wz"
 legacy = "assets/ui/menu/daily_gift.png"
 wz_path = "UI/UITotalMenu.img/main/menu/buttonEditMode/5/1/pressed/0"
 score = 0.9616
@@ -467,43 +457,29 @@ color_score = 0.8614
 alternates = [
     "UI/UITotalMenu.img/main/menu/buttonEditMode/5/1/disabled/0",
 ]
+note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
 id = "ui.menu.equip"
-status = "review"
+status = "legacy_screenshot"
 legacy = "assets/ui/menu/equip.png"
-wz_path = "UI/UITotalMenu.img/main/menu/buttonEditMode/1/0/disabled/0"
-score = 0.9617
-color_score = 0.7767
-alternates = [
-    "UI/UITotalMenu.img/main/menu/buttonEditMode/1/0/pressed/0",
-]
+note = "v255 MENU label is runtime text; no UITotalMenu sprite state matches live (best 0.69) (was UI/UITotalMenu.img/main/menu/buttonEditMode/1/0/disabled/0)"
 
 [[asset]]
 id = "ui.menu.guide"
-status = "review"
+status = "legacy_screenshot"
 legacy = "assets/ui/menu/guide.png"
-wz_path = "UI/UITotalMenu.img/main/menu/buttonEditMode/3/5/pressed/0"
-score = 0.9695
-color_score = 0.8789
-alternates = [
-    "UI/UITotalMenu.img/main/menu/buttonEditMode/3/5/disabled/0",
-]
+note = "v255 MENU label is runtime text; no UITotalMenu sprite state matches live (best 0.69) (was UI/UITotalMenu.img/main/menu/buttonEditMode/3/5/pressed/0)"
 
 [[asset]]
 id = "ui.menu.inventory"
-status = "review"
+status = "legacy_screenshot"
 legacy = "assets/ui/menu/inventory.png"
-wz_path = "UI/UITotalMenu.img/main/menu/buttonEditMode/1/2/pressed/0"
-score = 0.9483
-color_score = 0.8255
-alternates = [
-    "UI/UITotalMenu.img/main/menu/buttonEditMode/1/2/disabled/0",
-]
+note = "v255 MENU label is runtime text; no UITotalMenu sprite state matches live (best 0.68) (was UI/UITotalMenu.img/main/menu/buttonEditMode/1/2/pressed/0)"
 
 [[asset]]
 id = "ui.menu.union"
-status = "review"
+status = "wz"
 legacy = "assets/ui/menu/union.png"
 wz_path = "UI/UITotalMenu.img/main/menu/buttonEditMode/0/2/pressed/0"
 score = 0.9656
@@ -511,6 +487,7 @@ color_score = 0.8187
 alternates = [
     "UI/UITotalMenu.img/main/menu/buttonEditMode/0/2/disabled/0",
 ]
+note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
 id = "ui.navigation.bookmark_header"

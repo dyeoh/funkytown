@@ -2,8 +2,8 @@
   "schema_version": 1,
   "region": "MSEA",
   "game_version": null,
-  "extracted_at": "2026-11-26T13:34:21.430932Z",
-  "extractor_sha": "bf2f514",
+  "extracted_at": "2026-11-28T08:56:41.977906Z",
+  "extractor_sha": "900b094",
   "entries": [
     {
       "id": "app.icon",
@@ -217,17 +217,17 @@
     },
     {
       "id": "pin.key_1",
-      "wz_path": "UI/Basic.img/ComboBox24/mouseOver/0",
-      "file": "game/pin.key_1.png",
-      "sha256": "2e45968100c545f8937b998d416cb58d9c8f2a082474816c03ae1fb33c7f1f4a",
-      "width": 15,
-      "height": 30,
+      "wz_path": "",
+      "file": "pin/key_1.png",
+      "sha256": "a7b55f045fe6d2e28b018a9d2f90ced2e322dd0768c3fbcf596452b6452f625d",
+      "width": 36,
+      "height": 36,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.key_2",
@@ -665,17 +665,17 @@
     },
     {
       "id": "ui.inventory.expand",
-      "wz_path": "UI/UIInventory.img/itemTrade/AutoBuild/button_max/normal/0",
-      "file": "game/ui.inventory.expand.png",
-      "sha256": "2818a0351467a5a1bc4f2727f8716f5af4b8e2ae5a847bda8e27cd8bb1065c10",
-      "width": 27,
-      "height": 27,
+      "wz_path": "",
+      "file": "ui/inventory/expand.png",
+      "sha256": "881b847f9895cd787c7cc198f800158f77f24a322de147e0622b20e4a900bcbb",
+      "width": 11,
+      "height": 10,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.inventory.header",
@@ -763,45 +763,45 @@
     },
     {
       "id": "ui.menu.equip",
-      "wz_path": "UI/UITotalMenu.img/main/menu/buttonEditMode/1/0/disabled/0",
-      "file": "game/ui.menu.equip.png",
-      "sha256": "51f0062cf1aabccc8a24ea54ac3a980b246fe2aa7274b39f62573e0ec13b0f36",
-      "width": 136,
-      "height": 40,
+      "wz_path": "",
+      "file": "ui/menu/equip.png",
+      "sha256": "da2fcfaf7b079902eff744795bd8706b513ae18a90682a62ecc18d57a47da8b8",
+      "width": 69,
+      "height": 28,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.menu.guide",
-      "wz_path": "UI/UITotalMenu.img/main/menu/buttonEditMode/3/5/pressed/0",
-      "file": "game/ui.menu.guide.png",
-      "sha256": "c3e5b3643ea37dacf351459f0a7a188f47a5542d869187d99818defa6ad646d8",
-      "width": 136,
-      "height": 40,
+      "wz_path": "",
+      "file": "ui/menu/guide.png",
+      "sha256": "6fe0394673bd1184cdc022231849422bb4c426c9761dea18564f710c2f63f70c",
+      "width": 72,
+      "height": 23,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.menu.inventory",
-      "wz_path": "UI/UITotalMenu.img/main/menu/buttonEditMode/1/2/pressed/0",
-      "file": "game/ui.menu.inventory.png",
-      "sha256": "5c12c01daba49be74de04faac0fd2ee3ea43e3d362a9f68adc9dd10a31f95f2d",
-      "width": 136,
-      "height": 40,
+      "wz_path": "",
+      "file": "ui/menu/inventory.png",
+      "sha256": "1713b1b20cdab448b272144bf05137c3200e86e4998cb6c07e663203300469d5",
+      "width": 81,
+      "height": 26,
       "origin": [
         0,
         0
       ],
       "has_alpha": true,
-      "source": "wz"
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.menu.union",
