@@ -17,7 +17,7 @@ from src.common.interfaces import Configurable
 from src.common.templates import load_template, thresholds
 from src.common.timing import adaptive_sleep, timing, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
-from src.common.vkeys import operational_click, operational_press, press, release_all_keys
+from src.common.vkeys import operational_click, operational_press, release_all_keys
 
 # Templates for Ardent window detection
 ARDENT_BUTTON = load_template('ui/game/window/ardent/ardent.png')
@@ -125,7 +125,9 @@ class Ardent(WindowInterface, Configurable):
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
 
-        press('esc', 1, down_time=timing.get('key_down'))
+        # operational_press: plain press() is a no-op outside ENABLED, and a
+        # visit runs in the ARDENT state, so the window never closed
+        operational_press('esc', 1, down_time=max(0.1, timing.get('key_down')))
         adaptive_sleep(timing.get('menu_close_wait'))
         return True
 
@@ -327,19 +329,19 @@ class Ardent(WindowInterface, Configurable):
         """
         Return from Ardentmill to previous location.
 
-        Closes stray windows, then uses ardent key + up to trigger return.
-        Retries if teleport doesn't trigger.
+        v255: the player arrives on Ardentmill's Exit portal with the
+        Production Skill window still open; the window blocks the portal, so
+        close it and press up. (Pressing the ardent key here only reopens the
+        window.) Retries if teleport doesn't trigger.
         """
         for attempt in range(max_attempts):
             if attempt > 0:
                 print(f"[{self.name}] Return attempt {attempt + 1}/{max_attempts}")
 
-            self.ensure_closed()
+            if not self.ensure_closed():
+                print(f"[{self.name}] Production Skill window still open")
             adaptive_sleep(timing.get('frame_stabilize'))
 
-            key_delay = timing.get('key_down') * 4
-            operational_press(self.ardent_key, 1, down_time=max(0.3, key_delay))
-            adaptive_sleep(timing.get('ui_transition'))
             operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
 
             if self.wait_for_map_load():
