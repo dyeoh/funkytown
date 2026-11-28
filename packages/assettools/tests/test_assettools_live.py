@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 from maple_assettools.catalog import Entry, Status
-from maple_assettools.live import Match, Verdict, best_match, containment, parity_failures, verdict, verify_live
+from maple_assettools.live import (
+    Match,
+    Verdict,
+    best_match,
+    containment,
+    crop_roi,
+    parity_failures,
+    verdict,
+    verify_live,
+)
 
 FRAME_W, FRAME_H = 320, 200
 SPRITE_AT = (120, 70)
@@ -113,6 +123,30 @@ def test_parity_fails_for_wz_entry_whose_legacy_crop_is_stale(repo: tuple[Path, 
     [result] = verify_live([entry], {"b.png": _frame_with(_sprite_bgra())}, root / "assets", root)
     assert result.counts.wz_only == 1
     assert [r.id for r in parity_failures([result])] == ["ui.buttons.ok"]
+
+
+def test_crop_roi_scales_and_clamps() -> None:
+    frame = np.zeros((384, 683, 3), np.uint8)  # half the reference size
+    sub, x0, y0 = crop_roi(frame, (100, 50, 200, 100))
+    assert (x0, y0, sub.shape[1], sub.shape[0]) == (50, 25, 100, 50)
+    sub, x0, y0 = crop_roi(frame, (1300, 700, 500, 500))  # runs off the frame
+    assert (x0, y0) == (650, 350)
+    assert sub.shape[:2] == (34, 33)
+    assert crop_roi(frame, None)[0] is frame
+
+
+def test_roi_excludes_matches_outside_it(repo: tuple[Path, Entry]) -> None:
+    root, entry = repo
+    frames = {"b.png": _frame_with(_sprite_bgra())}  # sprite at (120, 70) in a 320x200 frame
+    # roi in reference px; frame is 320x200, so scale ~0.234 x 0.260: roi below covers x>=~70
+    outside = dataclasses.replace(entry, roi=(0, 0, 300, 200))
+    inside = dataclasses.replace(entry, roi=(300, 0, 1066, 768))
+    [miss] = verify_live([outside], frames, root / "assets", root)
+    [hit] = verify_live([inside], frames, root / "assets", root)
+    assert miss.verdict is Verdict.ABSENT
+    assert hit.verdict is Verdict.CONFIRMED
+    assert hit.wz is not None
+    assert (hit.wz.x, hit.wz.y) == SPRITE_AT  # back in full-frame coords
 
 
 def test_containment() -> None:

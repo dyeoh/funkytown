@@ -143,13 +143,36 @@ def _load_templates(
     return wz, legacy
 
 
+REFERENCE_SIZE = (1366, 768)  # client size the catalog's roi coordinates refer to
+
+
+def crop_roi(frame: np.ndarray, roi: tuple[int, int, int, int] | None) -> tuple[np.ndarray, int, int]:
+    """The part of FRAME inside ROI (scaled from the reference size), plus its offset."""
+    if roi is None:
+        return frame, 0, 0
+    fh, fw = frame.shape[:2]
+    sx, sy = fw / REFERENCE_SIZE[0], fh / REFERENCE_SIZE[1]
+    x0 = max(0, round(roi[0] * sx))
+    y0 = max(0, round(roi[1] * sy))
+    x1 = min(fw, round((roi[0] + roi[2]) * sx))
+    y1 = min(fh, round((roi[1] + roi[3]) * sy))
+    return frame[y0:y1, x0:x1], x0, y0
+
+
+def _shift(match: Match | None, dx: int, dy: int) -> Match | None:
+    if match is None:
+        return None
+    return Match(match.score, match.x + dx, match.y + dy, match.w, match.h)
+
+
 def verify_entry(entry: Entry, frames: dict[str, np.ndarray], assets_dir: Path, repo_root: Path) -> AssetResult:
-    """Match one asset against every frame and keep the most informative frame."""
+    """Match one asset against every frame (within its roi) and keep the most informative frame."""
     wz_tpl, legacy_tpl = _load_templates(entry, assets_dir, repo_root)
     per_frame: list[tuple[Verdict, Match | None, Match | None, str]] = []
-    for name, frame in frames.items():
-        wz = best_match(frame, wz_tpl[0], wz_tpl[1]) if wz_tpl is not None else None
-        legacy = best_match(frame, legacy_tpl) if legacy_tpl is not None else None
+    for name, full in frames.items():
+        frame, dx, dy = crop_roi(full, entry.roi)
+        wz = _shift(best_match(frame, wz_tpl[0], wz_tpl[1]), dx, dy) if wz_tpl is not None else None
+        legacy = _shift(best_match(frame, legacy_tpl), dx, dy) if legacy_tpl is not None else None
         per_frame.append((verdict(wz, legacy), wz, legacy, name))
     if not per_frame:
         return AssetResult(entry.id, entry.status.value, Verdict.ABSENT, "", None, None)
