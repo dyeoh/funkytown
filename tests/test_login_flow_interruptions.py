@@ -50,6 +50,9 @@ def _patch_handlers(monkeypatch, *, incorrect_otp=False, wrong_password=False,
                         lambda: calls.append('incorrect_otp'))
 
     monkeypatch.setattr(login_screen, 'detect_wrong_password', lambda: wrong_password)
+    # the real dismiss presses Enter through the Interception driver (absent on CI)
+    monkeypatch.setattr(login_screen, 'dismiss_wrong_password',
+                        lambda: calls.append('wrong_password'))
 
     monkeypatch.setattr(character_select, 'detect_weak_security_dialog',
                         lambda: weak_security_dialog)
