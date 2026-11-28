@@ -1,13 +1,60 @@
 """Layered temporal + positional confirmation for the max-meso banner.
 
-TM_CCORR_NORMED (see src.common.utils.match_masked) isn't mean-subtracted, so
-it can spike above threshold for a single frame on bright orange text that
-isn't the banner at all — chat scrolling by, a floating damage number. A real
-"You cannot Earn more Meso today" banner is a stationary overlay that persists
-for seconds, so requiring several consecutive, position-stable, high-score
-frames rejects that transient text while still catching the real banner well
-inside its on-screen window.
+match_banner() scores the red v255 message ("You cannot earn more Meso
+today.") on a redness map, only where the right-aligned pickup-message stack
+can put it. A single frame can still spike on red skill effects, so
+MesoCapDetector requires several consecutive, position-stable, high-score
+frames; the real line stays put for seconds.
 """
+
+import cv2
+import numpy as np
+
+# v255 message: red "You cannot earn more Meso today." in the right-aligned
+# pickup-message stack above the quickslots. Its right edge sits at this x on
+# the 1366-wide reference client; any other location is not the message.
+BANNER_RIGHT_X = 1359
+REFERENCE_WIDTH = 1366
+ALIGN_TOLERANCE_PX = 4
+# Search band (fractions of the client): the stack grows upward from the quickslots.
+ROI_TOP = 0.45
+ROI_BOTTOM = 0.92
+ROI_WIDTH_PX = 300  # at the reference width; the 202 px line plus slack
+
+
+def red_text(bgr):
+    """How much redder than green/blue each pixel is (float32, 0 on grey/blue/yellow).
+
+    The message floats over the game world, so matching on this instead of
+    brightness ignores the scene behind it and the yellow EXP lines around it.
+    """
+    b, g, r = (bgr[:, :, i].astype(np.float32) for i in range(3))
+    return np.clip(r - np.maximum(g, b), 0, 255)
+
+
+def match_banner(frame, template_red, scale_x=1.0):
+    """Best TM_CCOEFF_NORMED score of the red message in its right-aligned band.
+
+    :param frame:        Full client frame (BGR).
+    :param template_red: red_text() of the reference template, already scaled to the client.
+    :param scale_x:      Client width / reference width (for the alignment check).
+    :return:             (score, (x, y)) in frame coordinates, or (0.0, None) when the
+                         best match is not right-aligned like the real message.
+    """
+    height, width = frame.shape[:2]
+    top, bottom = int(height * ROI_TOP), int(height * ROI_BOTTOM)
+    left = max(0, width - int(ROI_WIDTH_PX * scale_x))
+    roi = frame[top:bottom, left:]
+    th, tw = template_red.shape[:2]
+    if roi.shape[0] < th or roi.shape[1] < tw:
+        return 0.0, None
+    result = cv2.matchTemplate(red_text(roi), template_red, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(result)
+    right_edge = left + x + tw
+    if abs(right_edge - BANNER_RIGHT_X * scale_x) > ALIGN_TOLERANCE_PX * max(scale_x, 1.0):
+        return 0.0, None
+    return float(score), (left + x, top + y)
+
 
 # Consecutive stable-location sentry hits required before a candidate can be
 # confirmed. ~250 ms at the notifier's ~20 Hz loop (50 ms/iteration).

@@ -5,6 +5,8 @@ import os
 import cv2
 import numpy as np
 
+from src.detection.meso_cap import red_text
+
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 
 
@@ -23,9 +25,10 @@ class Thresholds:
     MENU_ICON: float = 0.90
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
-    MAX_MESO: float = 0.90  # masked TM_CCORR_NORMED (text only) scores ~1.0 on a true hit
-    MAX_MESO_SENTRY: float = 0.94  # per-frame candidate gate, feeds MesoCapDetector
-    MAX_MESO_JUDGE: float = 0.97   # peak score required across the streak to confirm a real banner
+    # v255 red message on a redness map (meso_cap.match_banner): live hits 0.86-1.00,
+    # partly covered 0.71-0.75, best non-message 0.69 (Maple, 2026-11-29)
+    MAX_MESO_SENTRY: float = 0.70  # per-frame candidate gate, feeds MesoCapDetector
+    MAX_MESO_JUDGE: float = 0.85   # peak score required across the streak to confirm
 
     # Minimap Elements
     RUNE: float = 0.90
@@ -97,30 +100,10 @@ MAX_MESO = load_template('ui/storage/max_meso.png')
 END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
 
 
-def _orange_text_mask(bgr: np.ndarray | None) -> np.ndarray | None:
-    """Build a binary mask of the orange message text, dropping the background.
-
-    The "You cannot Earn more Meso today" banner is a floating system message,
-    so the game world shows through between the letters. That live background
-    varies, but the template baked in whatever scene was on screen when it was
-    captured — which is why plain grayscale matching (TM_CCOEFF_NORMED) drifts
-    below threshold and misses. The mask keeps only the orange glyph pixels so
-    masked matching (TM_CCORR_NORMED) scores just the text and ignores whatever
-    is behind it. See utils.match_masked.
-    """
-    if bgr is None:
-        return None
-    blue = bgr[:, :, 0].astype(int)
-    red = bgr[:, :, 2].astype(int)
-    is_text = (red > 120) & (red - blue > 40)
-    return is_text.astype(np.uint8) * 255
-
-
-# Mask for MAX_MESO: matched with the color template loaded once here, kept as a
-# module-level array so scale_template's id()-keyed cache stays warm.
-MAX_MESO_MASK = _orange_text_mask(
-    load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
-)
+# Redness map of the color template for meso_cap.match_banner, kept at module
+# level so scale_template's id()-keyed cache stays warm.
+_MAX_MESO_BGR = load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
+MAX_MESO_RED = None if _MAX_MESO_BGR is None else red_text(_MAX_MESO_BGR)
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 

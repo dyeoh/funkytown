@@ -28,8 +28,7 @@ from src.common.templates import (
     END_CHAT_HASH,
     END_CHAT_TEMPLATE,
     EXPOSED_TEMPLATE,
-    MAX_MESO,
-    MAX_MESO_MASK,
+    MAX_MESO_RED,
     MENU_ICON,
     REVIVE_TEMPLATE,
     UNABLE_CC_HASH,
@@ -39,7 +38,7 @@ from src.common.templates import (
 )
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
-from src.detection.meso_cap import MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX, MesoCapDetector
+from src.detection.meso_cap import MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
@@ -436,16 +435,12 @@ class Notifier(Configurable):
             self._meso_detector.reset()
             return
 
-        bottom_right = frame[height // 2:, width // 2:]
-        bottom_right_gray = gray[height // 2:, width // 2:]
-        # Masked match: the banner floats over the game world, so score only the
-        # orange text and ignore the varying background behind it (see match_masked).
-        # A single matching frame isn't enough — transient orange text (chat,
-        # damage numbers) can spike the score for one frame — so the raw
-        # (score, location) is fed through MesoCapDetector, which only confirms
-        # after several consecutive, position-stable, high-score frames.
-        score, loc = utils.match_masked_loc(bottom_right, MAX_MESO, MAX_MESO_MASK,
-                                            gray=bottom_right_gray)
+        # The red v255 message, matched on a redness map in its right-aligned
+        # band (see meso_cap.match_banner). One matching frame is not enough —
+        # red skill effects can spike — so MesoCapDetector confirms only after
+        # several consecutive, position-stable, high-score frames.
+        scale_x = config.capture.window.get('scale_x', 1.0) if config.capture else 1.0
+        score, loc = match_banner(frame, utils.scale_template(MAX_MESO_RED), scale_x)
         if not self._meso_detector.update(score, loc):
             self._log_meso_streak(score)
             return  # not yet confirmed across enough stable frames
