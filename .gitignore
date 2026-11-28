@@ -505,8 +505,10 @@ assets/models/
 assets/wz/raw/
 assets/wz/fonts/
 
-# Fleet scripts are tracked (docs/runbooks/hyperv-headless-display.md, rune-solver-host.md)
+# Tracked scripts: fleet (docs/runbooks/hyperv-headless-display.md, rune-solver-host.md)
+# and CI runner setup (docs/runbooks/ci-runners.md)
 !scripts/
 scripts/*
 !scripts/vm/
 !scripts/solver/
+!scripts/ci/

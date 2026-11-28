@@ -9,17 +9,20 @@
 | `game` *(P2+)* | the test VM or PC with MapleStory installed | nightly/manual live in-game suite |
 
 ## Register the Windows runner
-1. On a Windows machine that can reach Forgejo, such as the host or a utility VM, download `forgejo-runner` for Windows from the Forgejo releases page.
-2. In Forgejo, go to repo → Settings → Actions → Runners and create a registration token.
-3. Register it:
+`scripts/ci/WindowsRunner.ps1` sets up a dedicated runner (label `windows:host`) in `%LOCALAPPDATA%\funkytown\ci-runner`. It needs git, Node.js (for `actions/checkout`), Python 3.11 and uv on PATH.
+
+1. In Forgejo, go to repo → Settings → Actions → Runners and create a registration token.
+2. Register. The script prompts for the token and doesn't echo it:
    ```powershell
-   forgejo-runner register --instance http://localhost:3000 --token <TOKEN> `
-     --name win-ci --labels windows:host --no-interactive
+   .\scripts\ci\WindowsRunner.ps1 -Register -RunnerExe C:\path\to\forgejo-runner.exe
    ```
-4. Install Python 3.11 and uv (`pip install uv`) on the machine, then run the runner as a service (`forgejo-runner daemon`).
+3. Start it at logon in a visible window, and right away:
+   ```powershell
+   .\scripts\ci\WindowsRunner.ps1 -InstallTask -Start
+   ```
+   Or run it in the current console with `.\scripts\ci\WindowsRunner.ps1 -Run`.
 
 Until a `windows` runner exists, that job stays queued; the `packages` job still gates PRs.
-
 ## The `game` runner (P2+)
 - Same steps, label `game:host`, on a test VM (or PC) with the game client installed and logged in.
 - It must run in the interactive session (session 1), not as a service in session 0, because capture and input need the desktop.
