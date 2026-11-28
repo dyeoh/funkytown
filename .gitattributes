@@ -18,3 +18,8 @@ CONTRIBUTING.md    text eol=lf
 *.jpg              binary
 *.mrec             binary
 *.weights          binary
+
+# generated files are written with LF
+uv.lock text eol=lf
+assets/catalog.toml text eol=lf
+assets/manifest.json text eol=lf

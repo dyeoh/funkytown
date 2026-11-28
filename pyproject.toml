@@ -68,6 +68,7 @@ members = ["packages/*"]
 interception-python = { git = "https://github.com/kennyhml/pyinterception.git", branch = "master" }
 maple-contracts = { workspace = true }
 maple-core = { workspace = true }
+maple-assettools = { workspace = true }
 
 [tool.ruff]
 line-length = 110
