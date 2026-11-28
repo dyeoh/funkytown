@@ -18,6 +18,9 @@ from src.common.vkeys import key_down, key_up
 
 SETTING_ENABLED = 'movement.closed_loop_walker'
 SETTING_STOP_S = 'movement.stop_s'
+# Adjust only accepts ~1.5 minimap px (components.Adjust._DEAD_BAND); a looser
+# walker would stop short and leave Adjust re-asking for a walk it refuses.
+LEGACY_TOL_PX = 1.5
 ENV_WALKER = 'FUNKYTOWN_WALKER'
 ENV_CLOSED_LOOP = 'closed_loop'
 
@@ -56,8 +59,8 @@ class InterceptionKeys:
 def _tuning() -> WalkTuning:
     stop_s = local_settings.get(SETTING_STOP_S)
     if stop_s is None:
-        return WalkTuning()
-    return WalkTuning(stop_s=float(stop_s))
+        return WalkTuning(tol_px=LEGACY_TOL_PX)
+    return WalkTuning(tol_px=LEGACY_TOL_PX, stop_s=float(stop_s))
 
 
 def walk_relative(target_x: float, log=print) -> WalkOutcome | None:
