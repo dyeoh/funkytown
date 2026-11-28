@@ -16,13 +16,11 @@ Only regular channels are selected; VIP channels are excluded.
 
 Flow: Login → OTP → Channel Select (this) → Character Select
 
-Channel grid layout (5 columns × 6 rows):
-    Row 0: CH.1   CH.2   CH.3   CH.4   CH.5
-    Row 1: CH.6   CH.7   CH.8   CH.9   CH.10
-    Row 2: CH.11  CH.12  CH.13  CH.14  CH.15
-    Row 3: CH.16  CH.17  CH.18  CH.19  CH.20
-    Row 4: CH.21  CH.22  CH.23  CH.24  CH.25
-    Row 5: CH.26  CH.27  VIP1   VIP2   VIP3
+Channel grid layout (v255, 8 columns × 4 rows):
+    Row 0: CH.1   CH.2   CH.3   CH.4   CH.5   CH.6   CH.7   CH.8
+    Row 1: CH.9   CH.10  CH.11  CH.12  CH.13  CH.14  CH.15  CH.16
+    Row 2: CH.17  CH.18  CH.19  CH.20  CH.21  CH.22  CH.23  CH.24
+    Row 3: CH.25  CH.26  CH.27  VIP1   VIP2   VIP3   (empty) (empty)
 """
 
 import os
@@ -36,7 +34,7 @@ from src.common.bot_state import BotState
 from src.common.templates import load_template
 from src.common.timing import adaptive_sleep, timing
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
-from src.common.vkeys import operational_click, operational_press
+from src.common.vkeys import operational_click
 
 # Login-specific assets live in src/login/assets/, not the shared assets tree
 _LOGIN_ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
@@ -51,30 +49,35 @@ def _load_login_template(filename: str, grayscale: bool = True) -> np.ndarray | 
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 BOOTES_WORLD_SELECTOR = _load_login_template('bootes_world_selector.png')
+# v255 draws the world button blue once Bootes is the selected world
+BOOTES_WORLD_SELECTED = _load_login_template('bootes_world_selected.png')
 BOOTES_CHANNEL_HEADER = _load_login_template('bootes_channel_header.png')
-# v255 "Welcome, Warrior!" character creation guide covers the world list until skipped
-SKIP_GUIDE_BUTTON = _load_login_template('skip_guide_button.png')
+
+# v255 "Welcome, Warrior!" character creation guide covers the world list. ESC only
+# cancels it once a guide is in progress, so it is declined through its dialogs:
+#   Welcome -> [Next] -> "view the guide?" -> [I'm fine.] -> "skip for good?" -> [OK]
+# Confirming hides the guide for the account permanently.
+SKIP_GUIDE_BUTTON = _load_login_template('skip_guide_button.png')  # "Esc Skip Guide", shown throughout
+GUIDE_NEXT_BUTTON = _load_login_template('guide_next_button.png')
+GUIDE_DECLINE_BUTTON = _load_login_template('guide_decline_button.png')
+GUIDE_SKIP_CONFIRM_OK = _load_login_template('guide_skip_confirm_ok.png')  # = UI/Basic.img/sysPop/button/BtOK
+_GUIDE_STEPS = (GUIDE_NEXT_BUTTON, GUIDE_DECLINE_BUTTON, GUIDE_SKIP_CONFIRM_OK)
 
 # ---------------------------------------------------------------------------
 # Channel Grid Layout
 # ---------------------------------------------------------------------------
-_GRID_COLS = 5
+_GRID_COLS = 8
 _TOTAL_REGULAR_CHANNELS = 27
 
 # Channel cell positions as fractions of frame width/height — same pattern
 # as character_select.py's grid (_FIRST_CHAR_REL_X etc). Grid position is
-# deterministic (not draggable/anchor-relative), so computing cells from
-# a detected header position was an unnecessary point of failure: it
-# coupled channel-grid clicking to the header template's visual stability
-# for no benefit, and broke independently of resolution when the header
-# graphic changed. Measured directly from a live 1366x768 client-area
-# screenshot (capture.REFERENCE_WIDTH/HEIGHT) — CH.1 center (492, 317),
-# column spacing 83.5px, row spacing 34px — and verified by rendering all
-# 27 predicted points back onto the screenshot; every one landed inside
-# its button.
-_FIRST_CH_REL_X = 492 / 1366
-_FIRST_CH_REL_Y = 317 / 768
-_COL_STEP_REL = 83.5 / 1366
+# deterministic (not draggable/anchor-relative). Measured from a live v255
+# 1366x768 client-area screenshot (capture.REFERENCE_WIDTH/HEIGHT): CH.1
+# center (396, 318), column spacing 82px, row spacing 34px; all 27 predicted
+# points rendered back onto the screenshot land inside their buttons.
+_FIRST_CH_REL_X = 396 / 1366
+_FIRST_CH_REL_Y = 318 / 768
+_COL_STEP_REL = 82 / 1366
 _ROW_STEP_REL = 34 / 768
 
 # ---------------------------------------------------------------------------
@@ -83,7 +86,11 @@ _ROW_STEP_REL = 34 / 768
 _TH_WORLD = 0.80
 _TH_HEADER = 0.80
 _TH_SKIP_GUIDE = 0.80
-_GUIDE_DISMISS_DELAY = 1.0
+_TH_GUIDE_STEP = 0.80
+_GUIDE_MAX_STEPS = 5           # Next, I'm fine., OK, plus slack for a slow redraw
+_GUIDE_STEP_DELAY = 1.5        # Dialog transition between guide steps
+# The world list sits on the right; the character card on the left also reads "Bootes"
+_WORLD_LIST_MIN_REL_X = 0.5
 
 # ---------------------------------------------------------------------------
 # Timing
@@ -132,11 +139,11 @@ class ChannelSelector(ScreenInterface):
             if result.found:
                 return result
 
-        # Fall back to world selector button
-        if BOOTES_WORLD_SELECTOR is not None:
-            result = self.detect_template(
-                BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
-            )
+        # Fall back to the world selector button (normal or selected)
+        for template in (BOOTES_WORLD_SELECTOR, BOOTES_WORLD_SELECTED):
+            if template is None:
+                continue
+            result = self.detect_template(template, threshold=_TH_WORLD)
             if result.found:
                 return result
 
@@ -205,16 +212,36 @@ class ChannelSelector(ScreenInterface):
 
         return False
 
-    def _skip_guide_if_shown(self) -> bool:
-        """Press ESC if the character creation guide overlay blocks the world list."""
+    def _guide_shown(self) -> bool:
         if SKIP_GUIDE_BUTTON is None:
             return False
-        if not self.detect_template(SKIP_GUIDE_BUTTON, threshold=_TH_SKIP_GUIDE).found:
+        return self.detect_template(SKIP_GUIDE_BUTTON, threshold=_TH_SKIP_GUIDE).found
+
+    def _skip_guide_if_shown(self) -> bool:
+        """Decline the character creation guide if it covers the world list.
+
+        Clicks whichever guide button is showing (Next, I'm fine., OK) until the
+        guide is gone. Returns True if the guide was shown and is now dismissed.
+        """
+        if not self._guide_shown():
             return False
-        print(f"[{self.name}] Character creation guide shown, skipping (ESC)...")
-        operational_press('esc', 1, down_time=0.3)
-        adaptive_sleep(_GUIDE_DISMISS_DELAY)
-        return True
+        print(f"[{self.name}] Character creation guide shown, declining it...")
+        for _ in range(_GUIDE_MAX_STEPS):
+            if not self._click_guide_step():
+                break
+            adaptive_sleep(_GUIDE_STEP_DELAY)
+            if not self._guide_shown():
+                print(f"[{self.name}] Character creation guide skipped")
+                return True
+        print(f"[{self.name}] Could not dismiss the character creation guide")
+        return False
+
+    def _click_guide_step(self) -> bool:
+        """Click the first guide dialog button found. False if none is showing."""
+        for template in _GUIDE_STEPS:
+            if template is not None and self.click_template(template, threshold=_TH_GUIDE_STEP):
+                return True
+        return False
 
     def _click_bootes_world(self) -> bool:
         """Click the Bootes world selector button in the world list.
@@ -239,15 +266,11 @@ class ChannelSelector(ScreenInterface):
             print(f"[{self.name}] No frame available")
             return False
 
-        matches = utils.multi_match_scaled(
-            frame, BOOTES_WORLD_SELECTOR, threshold=_TH_WORLD
-        )
+        matches = self._world_button_matches(frame)
         if not matches:
             print(f"[{self.name}] Could not find Bootes world selector")
             return False
 
-        # Pick the RIGHTMOST match — the world selector list is on the
-        # right side of the screen, not the character card on the left
         best = max(matches, key=lambda p: p[0])
         print(f"[{self.name}] All matches: {[(round(m[0]),round(m[1])) for m in matches]}")
 
@@ -262,6 +285,22 @@ class ChannelSelector(ScreenInterface):
 
         operational_click(target, button='left')
         return True
+
+    @staticmethod
+    def _world_button_matches(frame: np.ndarray) -> list:
+        """Bootes world-list button centers (normal or selected) in the right half.
+
+        The character card on the left also shows "Bootes" in a similar button,
+        so only matches inside the world list's half of the frame count.
+        """
+        min_x = frame.shape[1] * _WORLD_LIST_MIN_REL_X
+        matches = []
+        for template in (BOOTES_WORLD_SELECTOR, BOOTES_WORLD_SELECTED):
+            if template is None:
+                continue
+            found = utils.multi_match_scaled(frame, template, threshold=_TH_WORLD)
+            matches.extend(m for m in found if m[0] >= min_x)
+        return matches
 
     def _wait_for_channel_grid(self,
                                timeout: float = _CHANNEL_GRID_TIMEOUT) -> bool:
