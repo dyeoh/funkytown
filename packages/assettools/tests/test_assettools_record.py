@@ -97,3 +97,29 @@ def test_ffmpeg_segment_plays(tmp_path: Path) -> None:
     while reader.read()[0]:
         count += 1
     assert count == 12
+
+
+def test_slow_polling_repeats_frames_to_stay_real_time(tmp_path: Path) -> None:
+    clock = [0.0]
+
+    def fetch(_url: str) -> tuple[str, np.ndarray | None]:
+        clock[0] += 0.25  # each poll takes 2.5 frame slots at 10 fps
+        return "Enabled", _game(7)
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    n = record(
+        "http://vm",
+        tmp_path,
+        "Maple",
+        fps=10,
+        seconds=3.0,
+        guard=PinDialogGuard(None),
+        fetch=fetch,
+        clock=lambda: clock[0],
+        now=lambda: datetime(2026, 11, 29, 3),
+        sleep=sleep,
+        ffmpeg="",
+    )
+    assert 29 <= n <= 33  # ~3 s of video at 10 fps despite only ~12 polls

@@ -38,6 +38,8 @@ FFMPEG_CRF = 28
 FFMPEG_PRESET = "veryfast"
 VIDEO_EXTS = (EXT, FFMPEG_EXT)
 DEFAULT_FPS = 10.0
+# After a long stall (VM reboot) don't write minutes of copies; skip ahead instead
+MAX_CATCH_UP_FRAMES = 40
 DEFAULT_KEEP_HOURS = 48.0
 _PLACEHOLDER_GREY = 24
 _TEXT_SCALE = 0.6
@@ -200,21 +202,27 @@ def record(
     fetch = fetch or _fetch_live
     writer = SegmentWriter(out_dir, tag, fps, ffmpeg=ffmpeg if ffmpeg is not None else shutil.which("ffmpeg"))
     interval = 1.0 / fps
-    end = None if seconds is None else clock() + seconds
+    start = clock()
+    end = None if seconds is None else start + seconds
     written = 0
     last_hour: datetime | None = None
     try:
         while end is None or clock() < end:
-            tick = clock()
             when = now()
             state, frame = _poll(base_url, fetch)
-            writer.write(stamp(safe_frame(state, frame, guard), when, state), when)
-            written += 1
+            # One frame per due slot: when polling falls behind the target rate
+            # (slow VM, reconnect), repeat this frame so playback stays real-time.
+            due = int((clock() - start) * fps) + 1
+            copies = min(max(1, due - written), MAX_CATCH_UP_FRAMES)
+            stamped = stamp(safe_frame(state, frame, guard), when, state)
+            for _ in range(copies):
+                writer.write(stamped, when)
+            written = max(written + copies, due - MAX_CATCH_UP_FRAMES)
             hour = when.replace(minute=0, second=0, microsecond=0)
             if hour != last_hour:
                 prune(out_dir, tag, when, keep_hours)
                 last_hour = hour
-            sleep(max(0.0, interval - (clock() - tick)))
+            sleep(max(0.0, start + written * interval - clock()))
     finally:
         writer.close()
     return written
