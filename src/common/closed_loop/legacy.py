@@ -18,9 +18,10 @@ from src.common.vkeys import key_down, key_up
 
 SETTING_ENABLED = 'movement.closed_loop_walker'
 SETTING_STOP_S = 'movement.stop_s'
-# Adjust only accepts ~1.5 minimap px (components.Adjust._DEAD_BAND); a looser
-# walker would stop short and leave Adjust re-asking for a walk it refuses.
-LEGACY_TOL_PX = 1.5
+# Arrive just inside Adjust's acceptance (components.Adjust._DEAD_BAND = 0.0063
+# relative x, i.e. 1.2 px on a 188 px minimap): a looser walker stops where
+# Adjust refuses, and Adjust spends its steps on walks that do nothing.
+LEGACY_TOL_REL = 0.006
 ENV_WALKER = 'FUNKYTOWN_WALKER'
 ENV_CLOSED_LOOP = 'closed_loop'
 
@@ -56,11 +57,12 @@ class InterceptionKeys:
         key_up(key)
 
 
-def _tuning() -> WalkTuning:
+def _tuning(width: float) -> WalkTuning:
+    tol_px = LEGACY_TOL_REL * width
     stop_s = local_settings.get(SETTING_STOP_S)
     if stop_s is None:
-        return WalkTuning(tol_px=LEGACY_TOL_PX)
-    return WalkTuning(tol_px=LEGACY_TOL_PX, stop_s=float(stop_s))
+        return WalkTuning(tol_px=tol_px)
+    return WalkTuning(tol_px=tol_px, stop_s=float(stop_s))
 
 
 def walk_relative(target_x: float, log=print) -> WalkOutcome | None:
@@ -69,7 +71,7 @@ def walk_relative(target_x: float, log=print) -> WalkOutcome | None:
     if sample is None:
         return None
     width = sample[4]
-    walker = HorizontalWalker(CaptureSource(), InterceptionKeys(), _tuning())
+    walker = HorizontalWalker(CaptureSource(), InterceptionKeys(), _tuning(width))
     outcome = walker.walk(target_x * width)
     log(format_outcome(outcome, width))
     return outcome

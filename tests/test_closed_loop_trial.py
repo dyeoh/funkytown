@@ -47,3 +47,10 @@ def test_microwalker_delegates_when_enabled(monkeypatch):
     monkeypatch.setattr('src.common.movement.key_up', lambda key: None)
     assert MicroWalker().walk('right', 0.4) == MicroWalker.WALK_STUCK
     assert calls == [0.4]
+
+
+def test_tolerance_sits_inside_adjust_dead_band():
+    from src.routine.components import Adjust
+    for width in (150, 188, 238):
+        tol_rel = legacy._tuning(width).tol_px / width
+        assert tol_rel < Adjust._DEAD_BAND
