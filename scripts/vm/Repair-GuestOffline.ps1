@@ -41,6 +41,9 @@ param(
     [string[]]$BaseRef,
     # where to save guest copies of -BotFile that differ from -BaseRef (for review)
     [string]$ExportDir,
+    # copy the -BotFile set only if EVERY file passes the -BaseRef check (files
+    # that depend on each other, e.g. a caller and the function it now expects)
+    [switch]$AllOrNothing,
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
     [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution
 )
@@ -85,18 +88,32 @@ function Test-GuestFileAtBase([string]$Rel, [string]$Target) {
     return [bool](Get-GuestBlobs $Target | Where-Object { $base -contains $_ })
 }
 
+function Export-GuestFile([string]$Vm, [string]$Root, [string]$Rel) {
+    # save the guest's copy for review when it is not the expected base version
+    $target = Join-Path $Root (Join-Path 'funkytown' $Rel)
+    if (-not $ExportDir -or -not (Test-Path $target)) { return }
+    $out = Join-Path (Join-Path $ExportDir $Vm) $Rel
+    New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+    Copy-Item $target $out -Force
+    Write-Step $Vm "exported guest copy to $out"
+}
+
 function Copy-BotFiles([string]$Vm, [string]$Root) {
     if (-not $BotFile) { return }
+    if ($AllOrNothing) {
+        # files that depend on each other must not land half-applied
+        $refused = @($BotFile | Where-Object { -not (Test-GuestFileAtBase $_ (Join-Path $Root (Join-Path 'funkytown' $_))) })
+        if ($refused) {
+            Write-Warning "[$Vm] -AllOrNothing: $($refused -join ', ') differ from ${BaseRef}; copying NONE of the bot files"
+            foreach ($rel in $refused) { Export-GuestFile $Vm $Root $rel }
+            return
+        }
+    }
     foreach ($rel in $BotFile) {
         $target = Join-Path $Root (Join-Path 'funkytown' $rel)
         if (-not (Test-GuestFileAtBase $rel $target)) {
             Write-Warning "[$Vm] $rel on guest differs from ${BaseRef}; NOT copied"
-            if ($ExportDir -and (Test-Path $target)) {
-                $out = Join-Path (Join-Path $ExportDir $Vm) $rel
-                New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
-                Copy-Item $target $out -Force
-                Write-Step $Vm "exported guest copy to $out"
-            }
+            Export-GuestFile $Vm $Root $rel
             continue
         }
         if (Test-Path $target) { Copy-Item $target "$target.bak-$(Get-Date -Format yyyyMMddHHmmss)" -Force }
