@@ -36,9 +36,9 @@ param(
     # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
     [string[]]$BotFile = @(),
     [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
-    # copy each -BotFile only if the guest's copy equals that file at this git ref in
-    # -BotSource (line endings ignored), so an unexpected guest version is never overwritten
-    [string]$BaseRef,
+    # copy each -BotFile only if the guest's copy equals that file at one of these git refs
+    # in -BotSource (line endings ignored), so an unexpected guest version is never overwritten
+    [string[]]$BaseRef,
     # where to save guest copies of -BotFile that differ from -BaseRef (for review)
     [string]$ExportDir,
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
@@ -53,19 +53,36 @@ $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy By
 
 function Write-Step([string]$Vm, [string]$Message) { Write-Host "[$Vm] $Message" }
 
-function Get-NormalizedText([string]$Text) { return ($Text -replace "`r`n", "`n").TrimEnd() }
+function Get-BaseBlobs([string]$Rel) {
+    # blob ids of $Rel at each -BaseRef that has it (rev-parse --quiet: no stderr, so
+    # ErrorActionPreference=Stop can't turn "not in this ref" into a terminating error)
+    $gitRel = $Rel.Replace('\', '/')
+    return @($BaseRef | ForEach-Object { & git -C $BotSource rev-parse --verify --quiet "${_}:$gitRel" } | Where-Object { $_ })
+}
+
+function Get-GuestBlobs([string]$Target) {
+    # blob id of the guest file as-is and with CRLF -> LF (checkouts may use either);
+    # byte-level, so no text decoding can mangle non-ASCII characters
+    $bytes = [IO.File]::ReadAllBytes($Target)
+    $latin1 = [Text.Encoding]::GetEncoding(28591)  # byte <-> char 1:1
+    $lf = $latin1.GetBytes($latin1.GetString($bytes).Replace("`r`n", "`n"))
+    $tmp = Join-Path $env:TEMP "maple-blob-$PID.bin"
+    try {
+        return @($bytes, $lf) | ForEach-Object {
+            [IO.File]::WriteAllBytes($tmp, $_)
+            (& git hash-object --no-filters $tmp).Trim()
+        }
+    }
+    finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+}
 
 function Test-GuestFileAtBase([string]$Rel, [string]$Target) {
     if (-not $BaseRef) { return $true }
-    $gitPath = "${BaseRef}:$($Rel.Replace('\', '/'))"
-    & git -C $BotSource cat-file -e $gitPath 2>$null
-    $inBase = ($LASTEXITCODE -eq 0)
-    # a file new since BaseRef may be added only where the guest doesn't have it either
-    if (-not $inBase) { return -not (Test-Path $Target) }
+    $base = Get-BaseBlobs $Rel
+    # a file new since every BaseRef may be added only where the guest doesn't have it either
+    if (-not $base) { return -not (Test-Path $Target) }
     if (-not (Test-Path $Target)) { return $false }
-    $base = (& git -C $BotSource show $gitPath) -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw "git show ${BaseRef}:$Rel failed" }
-    return (Get-NormalizedText $base) -eq (Get-NormalizedText ([IO.File]::ReadAllText($Target)))
+    return [bool](Get-GuestBlobs $Target | Where-Object { $base -contains $_ })
 }
 
 function Copy-BotFiles([string]$Vm, [string]$Root) {
