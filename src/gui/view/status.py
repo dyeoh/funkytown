@@ -112,8 +112,8 @@ class Status(LabelFrame):
         self.button_frame.grid(row=3, column=1, columnspan=2,
                               pady=(Theme.PADDING['small'], Theme.PADDING['medium']))
 
+        self.preset_buttons = {}
         for num in range(1, 5):
-            preset = local_settings.get_preset(num)
             btn = tk.Button(
                 self.button_frame,
                 text=str(num),
@@ -123,12 +123,22 @@ class Status(LabelFrame):
             Theme.apply_to_button(btn, secondary=True)
             btn.pack(side=tk.LEFT, padx=Theme.PADDING['small'])
 
-            # Disable button if preset not configured
-            if not preset:
-                btn.config(state=tk.DISABLED)
-
-            # Store reference
+            # Store references (by number and as the legacy button{n} attribute)
+            self.preset_buttons[num] = btn
             setattr(self, f'button{num}', btn)
+
+        self.refresh_preset_buttons()
+
+    def refresh_preset_buttons(self):
+        """Re-read local settings and enable/disable each preset button to match.
+
+        Called after the Presets tab saves changes, so the quick-load
+        buttons here reflect the new configuration without a restart.
+        """
+        for num, btn in self.preset_buttons.items():
+            preset = local_settings.get_preset(num)
+            state = tk.NORMAL if preset else tk.DISABLED
+            btn.config(state=state)
 
     def set_cb(self, string):
         """
