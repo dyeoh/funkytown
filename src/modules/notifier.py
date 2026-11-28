@@ -348,7 +348,7 @@ class Notifier(Configurable):
         time.sleep(0.3)
         release_all_keys()
 
-        if not self._travel_to_town('MidnightSwap'):
+        if not self.travel_to_town('MidnightSwap'):
             return
 
         steps = [
@@ -429,7 +429,7 @@ class Notifier(Configurable):
             self._meso_rotation_queue = self._build_rotation_queue(config.current_preset)
             print(f"[MaxMeso] Rotation planned: {self._meso_rotation_queue}")
 
-        if not self._travel_to_town('MaxMeso'):
+        if not self.travel_to_town('MaxMeso'):
             return
 
         swap_char = auto_settings.swap_char.get()
@@ -505,7 +505,7 @@ class Notifier(Configurable):
     #  Swap helpers (shared by midnight + max meso flows)
     # ==================================================================
 
-    def _travel_to_town(self, label: str) -> bool:
+    def travel_to_town(self, label: str) -> bool:
         """Travel to Henesys and wait for the map to load.
 
         Returns True if successfully in town, False on failure (alerts user).
