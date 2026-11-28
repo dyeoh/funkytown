@@ -158,3 +158,29 @@ def test_autologin_fires_on_first_login_detection_when_preloaded(
     wait_until(fired.is_set, message='auto-login never fired on first LOGIN detection')
 
     login_flow._thread = None
+
+
+def test_client_closing_before_login_is_relaunched(monitor, state_manager, monkeypatch):
+    """Regression: a client launched by us that closes while still on a
+    pre-login screen used to stay CLIENT_CLOSED forever, because the launch
+    left _last_state_online=True and the pre-login branch never cleared it.
+    """
+    monitor_obj, thread = monitor
+    monitor_obj._last_state_online = True  # as left by the earlier launch_game()
+    state_manager.set_state(BotState.CLIENT_LAUNCHED)
+
+    monkeypatch.setattr(launcher_screen, 'is_client_window_open', lambda: False)
+    monkeypatch.setattr(launcher_screen, 'is_patching', lambda: False)
+    monkeypatch.setattr(ServerMonitor, 'check_sea_online', lambda self: True)
+
+    launched = threading.Event()
+
+    def fake_launch_game(self):
+        launched.set()
+        config.state_manager.set_state(BotState.LAUNCHING)
+        return True
+
+    monkeypatch.setattr(ServerMonitor, 'launch_game', fake_launch_game)
+    thread.start()
+
+    wait_until(launched.is_set, message='client was not relaunched after closing before login')
