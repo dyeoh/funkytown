@@ -52,6 +52,25 @@ class Match:
 
 
 @dataclass(frozen=True)
+class FrameCounts:
+    """Per-frame verdict tally for one asset over the whole frame set (P1 parity gate).
+
+    With the legacy crop as the reference: ``wz_miss`` frames are WZ recall
+    failures and ``wz_only`` frames are WZ hits the legacy crop doesn't confirm.
+    """
+
+    confirmed: int = 0
+    wz_miss: int = 0
+    wz_only: int = 0
+    absent: int = 0
+
+    @property
+    def parity(self) -> bool:
+        """WZ recall >= legacy and no unconfirmed WZ hits on these frames."""
+        return self.wz_miss == 0 and self.wz_only == 0
+
+
+@dataclass(frozen=True)
 class AssetResult:
     """Verdict for one asset plus the frame that decided it."""
 
@@ -61,6 +80,7 @@ class AssetResult:
     frame: str
     wz: Match | None
     legacy: Match | None
+    counts: FrameCounts = FrameCounts()
 
 
 def best_match(frame: np.ndarray, template: np.ndarray, mask: np.ndarray | None = None) -> Match | None:
@@ -134,7 +154,19 @@ def verify_entry(entry: Entry, frames: dict[str, np.ndarray], assets_dir: Path, 
     if not per_frame:
         return AssetResult(entry.id, entry.status.value, Verdict.ABSENT, "", None, None)
     v, wz, legacy, name = min(per_frame, key=_rank_key)
-    return AssetResult(entry.id, entry.status.value, v, name, wz, legacy)
+    tally = {verdict_: sum(1 for item in per_frame if item[0] is verdict_) for verdict_ in Verdict}
+    counts = FrameCounts(
+        confirmed=tally[Verdict.CONFIRMED],
+        wz_miss=tally[Verdict.WZ_MISS],
+        wz_only=tally[Verdict.WZ_ONLY],
+        absent=tally[Verdict.ABSENT],
+    )
+    return AssetResult(entry.id, entry.status.value, v, name, wz, legacy, counts)
+
+
+def parity_failures(results: list[AssetResult]) -> list[AssetResult]:
+    """Entries trusted as ``wz`` that miss or over-detect on any frame (P1 exit gate)."""
+    return [r for r in results if r.status == Status.WZ.value and not r.counts.parity]
 
 
 def load_frames(frames_dir: Path) -> dict[str, np.ndarray]:
@@ -161,4 +193,5 @@ def result_json(result: AssetResult) -> dict[str, object]:
     """JSON-ready dict for one result."""
     data = asdict(result)
     data["verdict"] = result.verdict.value
+    data["counts"]["parity"] = result.counts.parity
     return data

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 from maple_assettools.catalog import Entry, Status
-from maple_assettools.live import Match, Verdict, best_match, containment, verdict, verify_live
+from maple_assettools.live import Match, Verdict, best_match, containment, parity_failures, verdict, verify_live
 
 FRAME_W, FRAME_H = 320, 200
 SPRITE_AT = (120, 70)
@@ -94,6 +94,25 @@ def test_verify_live_absent_and_skips_legacy_only_entries(repo: tuple[Path, Entr
     results = verify_live([entry, legacy_only], {"empty.png": _frame_with(None)}, root / "assets", root)
     assert [r.id for r in results] == ["ui.buttons.ok"]
     assert results[0].verdict is Verdict.ABSENT
+
+
+def test_counts_tally_every_frame_and_pass_parity(repo: tuple[Path, Entry]) -> None:
+    root, entry = repo
+    frames = {"a.png": _frame_with(None), "b.png": _frame_with(_sprite_bgra()), "c.png": _frame_with(_sprite_bgra())}
+    [result] = verify_live([entry], frames, root / "assets", root)
+    assert (result.counts.confirmed, result.counts.absent) == (2, 1)
+    assert result.counts.parity
+    assert parity_failures([result]) == []
+
+
+def test_parity_fails_for_wz_entry_whose_legacy_crop_is_stale(repo: tuple[Path, Entry]) -> None:
+    root, entry = repo
+    # legacy crop no longer matches anything, but the WZ sprite is on screen -> wz_only
+    noise = np.random.default_rng(3).integers(0, 255, (16, 24, 3), dtype=np.uint8)
+    cv2.imwrite(str(root / entry.legacy), noise)
+    [result] = verify_live([entry], {"b.png": _frame_with(_sprite_bgra())}, root / "assets", root)
+    assert result.counts.wz_only == 1
+    assert [r.id for r in parity_failures([result])] == ["ui.buttons.ok"]
 
 
 def test_containment() -> None:

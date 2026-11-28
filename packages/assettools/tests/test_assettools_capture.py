@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-from maple_assettools.capture import FrameSampler, capture, frame_name
+from maple_assettools.capture import FrameSampler, capture, frame_name, may_save
 
 
 def _frame(level: int, seed: int = 0) -> np.ndarray:
@@ -16,11 +16,20 @@ def _frame(level: int, seed: int = 0) -> np.ndarray:
 
 
 def test_sampler_keeps_first_state_change_and_scene_change() -> None:
-    sampler = FrameSampler()
-    assert sampler.keep("Enabled", _frame(100))
-    assert not sampler.keep("Enabled", _frame(100, seed=1))  # same screen, animation noise
-    assert sampler.keep("Ardent", _frame(100, seed=2))  # state change
-    assert sampler.keep("Ardent", _frame(200))  # different screen
+    sampler = FrameSampler(min_gap=10)
+    assert sampler.keep("Enabled", _frame(100), now=0)
+    assert not sampler.keep("Enabled", _frame(100, seed=1), now=20)  # same screen, animation noise
+    assert sampler.keep("Ardent", _frame(100, seed=2), now=21)  # state change: kept at once
+    assert not sampler.keep("Ardent", _frame(200), now=25)  # different screen, but within min_gap
+    assert sampler.keep("Ardent", _frame(200), now=32)  # different screen after min_gap
+
+
+def test_may_save_skips_desktop_and_pin_states() -> None:
+    assert may_save("Enabled")
+    assert not may_save("Client Closed")
+    assert not may_save("CharacterSelect")
+    assert may_save("CharacterSelect", include_pin=True)
+    assert not may_save("Launching", include_pin=True)
 
 
 def test_frame_name_is_filesystem_safe() -> None:
@@ -35,8 +44,8 @@ def test_capture_saves_kept_frames_and_survives_fetch_errors(tmp_path: Path) -> 
         ("Login", _frame(50)),
         OSError("bot restarting"),
         ("Login", _frame(50, seed=3)),  # duplicate
-        ("CharacterSelect", _frame(150)),
-        ("CharacterSelect", None),  # undecodable screenshot
+        ("ChannelSelect", _frame(150)),
+        ("ChannelSelect", None),  # undecodable screenshot
     ]
     now = [0.0]
 
@@ -52,5 +61,5 @@ def test_capture_saves_kept_frames_and_survives_fetch_errors(tmp_path: Path) -> 
     saved = capture(
         "http://vm", tmp_path, "maple", seconds=5, interval=1, fetch=fetch, clock=lambda: now[0], sleep=sleep
     )
-    assert [p.name.split("_")[1] for p in saved] == ["login", "characterselect"]
+    assert [p.name.split("_")[1] for p in saved] == ["login", "channelselect"]
     assert all(p.exists() for p in saved)

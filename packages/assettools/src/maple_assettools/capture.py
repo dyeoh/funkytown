@@ -26,10 +26,17 @@ SCREENSHOT_QUALITY = 90
 # mean absolute grey-level difference (0..255) on a downscaled frame that counts
 # as "a different screen"; farming animation alone stays well below this
 MIN_SCENE_DIFF = 12.0
+# within one bot state, keep at most one frame per this many seconds
+MIN_STATE_GAP_SEC = 10.0
 _THUMB = (160, 90)
 # Bot states with no game window: the status server's capture then falls back to
 # the desktop (e.g. the bot GUI, with its settings), which must never be saved.
 NO_GAME_STATES = frozenset({"client closed", "client patching", "launching"})
+
+
+# The 2nd-password keypad is typed in this state; frames taken while it is typed
+# show the cursor walking the keys, i.e. the PIN. Skipped unless opted in.
+PIN_STATES = frozenset({"characterselect"})
 
 
 def has_game_window(state: str) -> bool:
@@ -37,23 +44,39 @@ def has_game_window(state: str) -> bool:
     return state.strip().lower() not in NO_GAME_STATES
 
 
+def may_save(state: str, *, include_pin: bool = False) -> bool:
+    """Whether a frame from STATE may be written to disk at all."""
+    if not has_game_window(state):
+        return False
+    return include_pin or state.strip().lower() not in PIN_STATES
+
+
 @dataclass
 class FrameSampler:
-    """Decides which polled frames are worth keeping."""
+    """Decides which polled frames are worth keeping.
+
+    A new bot state is always kept. Within one state a frame needs a clearly
+    different screen AND at least ``min_gap`` seconds since the last kept one,
+    so a busy field (farming, Ardentmill) doesn't flood the frame set.
+    """
 
     min_diff: float = MIN_SCENE_DIFF
+    min_gap: float = MIN_STATE_GAP_SEC
     _last_state: str | None = None
     _last_thumb: np.ndarray | None = field(default=None, repr=False)
+    _last_kept_at: float = float("-inf")
 
-    def keep(self, state: str, frame: np.ndarray) -> bool:
-        """True for the first frame, a new bot state, or a clearly different screen."""
+    def keep(self, state: str, frame: np.ndarray, now: float = 0.0) -> bool:
+        """True for the first frame, a new bot state, or a different screen after ``min_gap``."""
         thumb = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), _THUMB, interpolation=cv2.INTER_AREA)
-        changed_state = state != self._last_state
-        changed_scene = self._last_thumb is None or float(cv2.absdiff(thumb, self._last_thumb).mean()) >= self.min_diff
-        if not (changed_state or changed_scene):
-            return False
+        if state == self._last_state:
+            if now - self._last_kept_at < self.min_gap:
+                return False
+            if self._last_thumb is not None and float(cv2.absdiff(thumb, self._last_thumb).mean()) < self.min_diff:
+                return False
         self._last_state = state
         self._last_thumb = thumb
+        self._last_kept_at = now
         return True
 
 
@@ -91,6 +114,7 @@ def capture(
     fetch: Callable[[str], tuple[str, np.ndarray | None]] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = timing.sleep,
+    include_pin: bool = False,
 ) -> list[Path]:
     """Poll for SECONDS, saving kept frames into OUT_DIR. Returns the saved paths."""
     sampler = sampler or FrameSampler()
@@ -104,7 +128,7 @@ def capture(
         except OSError:  # bot restarting / VM rebooting: keep polling until the deadline
             sleep(interval)
             continue
-        if frame is not None and has_game_window(state) and sampler.keep(state, frame):
+        if frame is not None and may_save(state, include_pin=include_pin) and sampler.keep(state, frame, clock()):
             path = out_dir / frame_name(tag, state, datetime.now(UTC))
             cv2.imwrite(str(path), frame)
             saved.append(path)

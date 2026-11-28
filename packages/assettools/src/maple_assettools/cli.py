@@ -21,7 +21,7 @@ import numpy as np
 
 from .capture import capture
 from .catalog import Status, build_catalog, load_catalog, to_toml
-from .live import Verdict, load_frames, result_json, verify_live
+from .live import Verdict, load_frames, parity_failures, result_json, verify_live
 from .manifest import build_manifest
 from .sources import ACCEPT_SCORE, Candidate, find_sources, load_template
 from .sprites import GRAY_NDIM, Sprite, has_alpha, imread_any, iter_sprites
@@ -159,12 +159,17 @@ def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo
         print(f"{r.verdict.value:9} {r.status:6} wz={wz} legacy={legacy} {r.id}  [{r.frame}]")  # noqa: T201
     counts = {v.value: sum(1 for r in results if r.verdict is v) for v in Verdict}
     print(f"{len(results)} assets -> {out}: {counts}")  # noqa: T201
-    return 1 if counts[Verdict.WZ_MISS.value] else 0
+    failures = parity_failures(results)
+    for r in failures:
+        c = r.counts
+        print(f"PARITY FAIL {r.id}: wz_miss on {c.wz_miss} frame(s), wz_only on {c.wz_only}")  # noqa: T201
+    print(f"parity: {len(failures)} of {sum(1 for r in results if r.status == 'wz')} wz entries fail")  # noqa: T201
+    return 1 if counts[Verdict.WZ_MISS.value] or failures else 0
 
 
-def capture_cmd(url: str, out: Path, tag: str, seconds: float, interval: float) -> int:
+def capture_cmd(url: str, out: Path, tag: str, seconds: float, interval: float, include_pin: bool) -> int:
     """Collect state-tagged live frames from a bot's status server."""
-    saved = capture(url.rstrip("/"), out, tag, seconds, interval)
+    saved = capture(url.rstrip("/"), out, tag, seconds, interval, include_pin=include_pin)
     for path in saved:
         print(path.name)  # noqa: T201
     print(f"{len(saved)} frames -> {out}")  # noqa: T201
@@ -201,9 +206,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cap.add_argument("--tag", required=True, help="file name prefix, e.g. the VM name")
     cap.add_argument("--seconds", type=float, default=600.0)
     cap.add_argument("--interval", type=float, default=2.0)
+    cap.add_argument(
+        "--include-pin",
+        action="store_true",
+        help="also save CharacterSelect frames; they can show the 2nd password being typed",
+    )
     args = parser.parse_args(argv)
     if args.command == "capture":
-        return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval)
+        return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval, args.include_pin)
     if args.command == "find-sources":
         return find_sources_cmd(args.templates, args.wz, args.out, args.workers)
     if args.command == "catalog":
