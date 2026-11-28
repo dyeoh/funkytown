@@ -669,6 +669,13 @@ class Notifier(Configurable):
             self._stray_window_misses = 0
             return
 
+        # Windows that leave the menu icon visible (game MENU, notices, website
+        # panel) still block the character, so look for them explicitly first.
+        from src.game.login_popups import login_popups
+        if login_popups.dismiss_blocking(frame):
+            self._stray_window_misses = 0
+            return
+
         menu_matches = utils.multi_match(frame, MENU_ICON, threshold=thresholds.MENU_ICON)
         if menu_matches:
             self._stray_window_misses = 0

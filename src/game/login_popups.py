@@ -1,18 +1,22 @@
 """
-Post-Login Popups
-==================
+In-Game Popups
+===============
 
-Clears the popups the client stacks up right after a character loads:
+Closes windows that block the character, both right after login and while
+farming (Notifier stray-window check):
 
+    - the game MENU window (closed with its X; ESC would toggle it, and ESC is
+      also what opens it when nothing else is open)
     - the MapleSEA Website panel (embedded browser; closed with its X)
-    - system notices such as "All Union Stats have been reset." [OK]
+    - system notices such as "All Union Stats have been reset." or "You do not
+      have a pet that can be fed." [OK]
       (UI/Basic.img/sysPop: the same OK button as assets/ui/buttons/ok.png)
 
 A system popup that also offers Cancel is a question, not a notice, so it is
 cancelled (ESC) rather than confirmed.
 """
 
-from src.common import config
+from src.common import config, utils
 from src.common.templates import load_template
 from src.common.timing import adaptive_sleep
 from src.common.ui_interfaces import DetectionResult, UIInterface
@@ -21,34 +25,38 @@ from src.common.vkeys import operational_click, operational_press
 WEBSITE_HEADER = load_template('ui/dialog/website_header.png')
 OK_BUTTON = load_template('ui/buttons/ok.png')
 CANCEL_BUTTON = load_template('ui/buttons/cancel.png')
+MENU_HEADER = load_template('ui/menu/character_header.png')  # "Character" column of MENU
 
 _TH_POPUP = 0.85
-# The header crop's close X sits this far right of the crop's center (reference px)
-_WEBSITE_CLOSE_DX = 105
+# Close-X offsets from each header template's center (reference px, 1366x768)
+_WEBSITE_CLOSE_OFFSET = (105, 0)
+_MENU_CLOSE_OFFSET = (904, -42)
 _MAX_POPUPS = 6
 _POPUP_CLOSE_DELAY = 1.0
 
 
 class LoginPopups(UIInterface):
-    """Detects and dismisses popups shown on entering the game."""
+    """Detects and dismisses windows that block the character."""
 
     def __init__(self):
-        super().__init__(name="LoginPopups")
+        super().__init__(name="Popups")
 
     def _detect(self) -> DetectionResult:
-        for template in (WEBSITE_HEADER, OK_BUTTON):
-            if template is None:
-                continue
-            result = self.detect_template(template, threshold=_TH_POPUP)
-            if result.found:
-                return result
+        for template in (MENU_HEADER, WEBSITE_HEADER, OK_BUTTON):
+            position = self._find(template)
+            if position is not None:
+                return DetectionResult(found=True, position=(round(position[0]), round(position[1])))
         return DetectionResult(found=False)
 
     def dismiss_all(self) -> int:
-        """Close popups until none is left (bounded). Returns how many were closed."""
+        """Close popups until none is left (bounded). Returns how many were closed.
+
+        Moves the cursor aside before each check; use dismiss_blocking() from
+        loops that already hold a frame and must not move the cursor.
+        """
         closed = 0
         for _ in range(_MAX_POPUPS):
-            if not self._dismiss_one():
+            if self._dismiss_one(frame=None) is None:
                 break
             closed += 1
             adaptive_sleep(_POPUP_CLOSE_DELAY)
@@ -56,36 +64,58 @@ class LoginPopups(UIInterface):
             print(f"[{self.name}] Closed {closed} popup(s)")
         return closed
 
-    def _dismiss_one(self) -> bool:
-        if self._close_website_panel():
-            return True
-        return self._answer_system_popup()
+    def dismiss_blocking(self, frame) -> str | None:
+        """Close one blocking window found in FRAME, without moving the cursor first.
 
-    def _close_website_panel(self) -> bool:
-        if WEBSITE_HEADER is None:
-            return False
-        result = self.detect_template(WEBSITE_HEADER, threshold=_TH_POPUP)
-        if not result.found or result.position is None:
+        Returns what was closed ('menu', 'website', 'notice', 'question'), or None.
+        """
+        return self._dismiss_one(frame=frame)
+
+    # ------------------------------------------------------------------
+
+    def _dismiss_one(self, frame) -> str | None:
+        if self._close_by_x(MENU_HEADER, _MENU_CLOSE_OFFSET, frame, 'the game MENU'):
+            return 'menu'
+        if self._close_by_x(WEBSITE_HEADER, _WEBSITE_CLOSE_OFFSET, frame, 'the MapleSEA Website panel'):
+            return 'website'
+        return self._answer_system_popup(frame)
+
+    def _find(self, template, frame=None) -> tuple[float, float] | None:
+        """Center of TEMPLATE in FRAME (or a fresh frame after moving the cursor aside)."""
+        if template is None:
+            return None
+        if frame is None:
+            result = self.detect_template(template, threshold=_TH_POPUP)
+            return result.position if result.found else None
+        matches = utils.multi_match(frame, template, threshold=_TH_POPUP)
+        return matches[0] if matches else None
+
+    def _click_frame_point(self, x: float, y: float) -> None:
+        window = config.capture.window
+        operational_click((round(x + window['left']), round(y + window['top'])), button='left')
+
+    def _close_by_x(self, header, offset, frame, label: str) -> bool:
+        position = self._find(header, frame)
+        if position is None:
             return False
         window = config.capture.window
-        dx = round(_WEBSITE_CLOSE_DX * window.get('scale_x', 1.0))
-        target = (round(result.position[0] + window['left'] + dx),
-                  round(result.position[1] + window['top']))
-        print(f"[{self.name}] Closing the MapleSEA Website panel")
-        operational_click(target, button='left')
+        dx = offset[0] * window.get('scale_x', 1.0)
+        dy = offset[1] * window.get('scale_y', 1.0)
+        print(f"[{self.name}] Closing {label}")
+        self._click_frame_point(position[0] + dx, position[1] + dy)
         return True
 
-    def _answer_system_popup(self) -> bool:
-        if OK_BUTTON is None:
-            return False
-        if not self.detect_template(OK_BUTTON, threshold=_TH_POPUP).found:
-            return False
-        if CANCEL_BUTTON is not None and self.detect_template(CANCEL_BUTTON, threshold=_TH_POPUP).found:
+    def _answer_system_popup(self, frame) -> str | None:
+        ok = self._find(OK_BUTTON, frame)
+        if ok is None:
+            return None
+        if self._find(CANCEL_BUTTON, frame) is not None:
             print(f"[{self.name}] Question popup (OK/Cancel) -- cancelling")
             operational_press('esc', 1, down_time=0.3)
-            return True
+            return 'question'
         print(f"[{self.name}] Confirming notice popup")
-        return self.click_template(OK_BUTTON, threshold=_TH_POPUP)
+        self._click_frame_point(*ok)
+        return 'notice'
 
 
 login_popups = LoginPopups()
