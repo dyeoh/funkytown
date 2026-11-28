@@ -87,6 +87,18 @@ def load_template(filename: str, grayscale: bool = True,
     return template
 
 
+def load_game_asset(asset_id: str, quiet: bool = False) -> np.ndarray | None:
+    """Load a game sprite extracted from the WZ data (assets/game/<id>.png, BGRA).
+
+    The alpha channel is kept: the matcher uses it as a mask (utils._match_gray),
+    so these match on the sprite alone, whatever is behind it in game.
+    """
+    template = cv2.imread(asset_path(f'game/{asset_id}.png'), cv2.IMREAD_UNCHANGED)
+    if template is None and not quiet:
+        print(f"[!] Warning: Failed to load game asset: {asset_id}")
+    return template
+
+
 #############################
 #    Template Definitions   #
 #############################

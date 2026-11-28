@@ -135,6 +135,22 @@ def _subpixel_refine(result, py, px):
     return sub_x, sub_y
 
 
+def _match_gray(gray, template):
+    """TM_CCOEFF_NORMED of TEMPLATE over the grayscale frame.
+
+    A 4-channel template is a game sprite (assets/game, from the WZ data): its
+    alpha becomes the match mask, so only the sprite's own pixels are scored
+    and whatever the game draws behind it is ignored.
+    """
+    if template.ndim == 2:
+        return cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+    sprite = cv2.cvtColor(template[:, :, :3], cv2.COLOR_BGR2GRAY)
+    mask = (template[:, :, 3] > 0).astype(np.uint8) * 255
+    result = cv2.matchTemplate(gray, sprite, cv2.TM_CCOEFF_NORMED, mask=mask)
+    # masked CCOEFF is undefined (inf/nan) where the frame patch is flat
+    return np.nan_to_num(result, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20,
                         scale=True, interpolation=None):
     """
@@ -175,7 +191,7 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
     if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
         return []
 
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+    result = _match_gray(gray, template)
     locations = np.where(result >= threshold)
 
     if len(locations[0]) == 0:
