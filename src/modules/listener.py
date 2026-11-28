@@ -184,6 +184,11 @@ class Listener(Configurable):
         if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Store pets" while Auto Maple is enabled')
             return
+        # Same order as the max-meso swap chain: pets are stored from town
+        from src.game.town_menu import town_menu
+        if not town_menu.is_in_town() and not config.notifier.travel_to_town('StorePets'):
+            print('\n[!] Store pets: could not reach town')
+            return
         print('\n[~] Storing pets via cash shop...')
         cash_shop.store_pets()
 
