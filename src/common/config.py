@@ -26,6 +26,9 @@ RESOURCES_DIR: str = 'resources'
 #################################
 # The player's position relative to the minimap
 player_pos: tuple[float, float] = (0, 0)
+# (x_px, y_px, frame_seq, captured_at, minimap_width) per new frame with a player
+# match; read by the closed-loop walker trial (src/common/closed_loop).
+player_sample: tuple[float, float, int, float, int] | None = None
 
 # Describes whether the main bot loop is currently running or not
 enabled: bool = False

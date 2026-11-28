@@ -45,6 +45,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from src.common import config
+from src.common.closed_loop import legacy as closed_loop
 from src.common.command_timing import t
 from src.common.timing import timing
 from src.common.vkeys import key_down, key_up, press
@@ -817,6 +818,11 @@ class MicroWalker:
             WALK_EDGE (1): Edge was hit (fell off)
             WALK_STUCK (2): Character didn't move (stuck at wall/boundary)
         """
+        if closed_loop.enabled():
+            result = self._closed_loop_walk(target_x)
+            if result is not None:
+                return result
+
         start_x = config.player_pos[0]
         start_y = config.player_pos[1]
 
@@ -834,6 +840,22 @@ class MicroWalker:
             return poll_result
 
         return self._finalize_walk(direction, start_x, target_x, release_x, release_velocity)
+
+    def _closed_loop_walk(self, target_x):
+        """Trial: walk with the monorepo's closed-loop walker (movement.closed_loop_walker).
+
+        Returns a WALK_* code, or None when capture has no position sample yet
+        (the legacy walk runs instead).
+        """
+        self.release_direction()
+        outcome = closed_loop.walk_relative(target_x, log=self._closed_loop_log)
+        if outcome is None:
+            return None
+        return closed_loop.to_legacy_result(outcome.result, self.WALK_OK, self.WALK_EDGE, self.WALK_STUCK)
+
+    def _closed_loop_log(self, line):
+        self._log(line)
+        print(line)
 
     def _start_walk(self, direction, target_x, start_x, start_y):
         """Decide the walk's starting position: skip straight to walking for

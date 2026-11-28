@@ -347,6 +347,7 @@ class Capture:
         # Performance tracking
         self._last_frame_time = 0
         self._frame_count = 0
+        self._sample_seq = 0
         self._screenshot_failures = 0
 
         self.ready = False
@@ -703,10 +704,14 @@ class Capture:
                     self.calibrated = False
                     break
 
-                # Take screenshot
+                # Take screenshot (bettercam hands back the previous frame
+                # object when nothing new arrived; that is not a new sample)
+                previous_frame = self.frame
+                grabbed_at = time.perf_counter()
                 self.frame = self.screenshot()
                 if self.frame is None:
                     continue
+                new_frame = self.frame is not previous_frame
 
                 # Crop the frame to only show the minimap
                 minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
@@ -717,6 +722,10 @@ class Capture:
                 player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
                 if player:
                     config.player_pos = utils.convert_to_relative(player[0], minimap)
+                    if new_frame:
+                        self._sample_seq += 1
+                        config.player_sample = (float(player[0][0]), float(player[0][1]),
+                                                self._sample_seq, grabbed_at, minimap.shape[1])
 
                 # Package display information to be polled by GUI
                 self.minimap = {
