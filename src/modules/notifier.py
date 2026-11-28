@@ -286,15 +286,35 @@ class Notifier(Configurable):
                 print(f"[BlackScreen] Exposed check attempt {attempt}/{MAX_EXPOSED_RETRIES} — not found")
                 time.sleep(EXPOSED_CHECK_INTERVAL)
 
-        # Try to travel back via world map
-        print("[BlackScreen] World map detected, attempting to travel back to bookmark...")
+        # Map changed (portal, town warp): travel back via the world map
+        print("[BlackScreen] Map changed — returning to the farming bookmark...")
         self.mixer.stop()
         config.state_manager.set_state(BotState.IDLE)
+        # A held attack (e.g. Wild Hunter's hold-down skill) swallows the ESC
+        # that opens the game MENU, so let go of everything first.
+        release_all_keys()
         time.sleep(2)
         config.listener.enabled = True
-        world_map.travel_to_bookmark()
+        if not self._travel_to_bookmark_with_retry('BlackScreen'):
+            print("[BlackScreen] Could not return to the bookmark — staying idle")
+            self._alert('siren', message='Map changed and travel back to the bookmark failed — bot paused')
+            return
         time.sleep(1.5)
         config.state_manager.set_state(BotState.ENABLED)
+
+    _TRAVEL_ATTEMPTS = 3
+    _TRAVEL_RETRY_DELAY = 3.0
+
+    def _travel_to_bookmark_with_retry(self, label: str) -> bool:
+        """travel_to_bookmark(), retried with keys released in between. True on success."""
+        for attempt in range(1, self._TRAVEL_ATTEMPTS + 1):
+            if world_map.travel_to_bookmark():
+                return True
+            print(f"[{label}] Travel to bookmark failed (attempt {attempt}/{self._TRAVEL_ATTEMPTS})")
+            release_all_keys()
+            operational_press('esc', 1, down_time=0.3)  # close whatever half-opened
+            time.sleep(self._TRAVEL_RETRY_DELAY)
+        return False
 
     def _handle_possible_disconnect(self):
         """
