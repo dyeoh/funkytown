@@ -23,3 +23,6 @@ Until a `windows` runner exists, that job stays queued; the `packages` job still
 ## The `game` runner (P2+)
 - Same steps, label `game:host`, on a test VM (or PC) with the game client installed and logged in.
 - It must run in the interactive session (session 1), not as a service in session 0, because capture and input need the desktop.
+
+## GitHub (github.com/dyeoh/funkytown)
+`.github/workflows/ci.yml` runs the same two jobs on GitHub-hosted runners: `ubuntu-latest` for `packages` and `windows-latest` for `windows`. It needs no self-hosted runner. Keep it in step with `.forgejo/workflows/ci.yml`.
