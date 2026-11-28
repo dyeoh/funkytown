@@ -53,6 +53,9 @@ class Entry:
     # where the element can appear: (x, y, w, h) in reference client px (1366x768).
     # Matching is limited to it, as the runtime controllers do; None = whole frame.
     roi: tuple[int, int, int, int] | None = None
+    # reviewed on live frames: the legacy crop misses real instances the WZ sprite
+    # finds (e.g. baked-in map background), so its wz_only frames are not failures
+    legacy_stale: bool = False
 
 
 def asset_id(legacy_path: str) -> str:
@@ -115,6 +118,8 @@ CATALOG_HEADER = """\
 #   review             plausible; confirm the node/state on a live MapleSEA client (Hyper-V VM)
 #   legacy_screenshot  no WZ source yet; the screenshot crop is a flagged fallback
 # roi = [x, y, w, h] limits matching to where the element appears (reference 1366x768 px).
+# legacy_stale = true: reviewed on live frames, the legacy crop misses instances the WZ
+#   sprite finds, so verify-live's parity gate ignores that entry's wz_only frames.
 # After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json.
 """
 
@@ -130,6 +135,8 @@ def to_toml(entries: list[Entry]) -> str:
             row["alternates"] = e.alternates
         if e.roi:
             row["roi"] = list(e.roi)
+        if e.legacy_stale:
+            row["legacy_stale"] = True
         if e.note:
             row["note"] = e.note
         rows.append(row)
@@ -153,6 +160,7 @@ def load_catalog(path: Path) -> list[Entry]:
                 alternates=list(row.get("alternates", [])),
                 note=row.get("note", ""),
                 roi=_roi(row.get("roi")),
+                legacy_stale=bool(row.get("legacy_stale", False)),
             )
         )
     return entries

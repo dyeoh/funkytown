@@ -83,6 +83,14 @@ def test_best_match_skips_template_larger_than_frame() -> None:
         (Match(0.50, 10, 10, 20, 20), Match(0.97, 10, 10, 20, 20), Verdict.WZ_MISS),
         (None, Match(0.97, 10, 10, 20, 20), Verdict.WZ_MISS),
         (Match(0.95, 10, 10, 20, 20), Match(0.40, 10, 10, 20, 20), Verdict.WZ_ONLY),
+        # minimap player dot under other markers: WZ just under the cutoff, same spot
+        (Match(0.78, 10, 10, 20, 20), Match(0.80, 10, 10, 20, 20), Verdict.CONFIRMED),
+        # ...but too far under it is still a miss
+        (Match(0.65, 10, 10, 20, 20), Match(0.95, 10, 10, 20, 20), Verdict.WZ_MISS),
+        # stale legacy crop (baked-in background) still peaks on the WZ match
+        (Match(0.82, 275, 250, 60, 25), Match(0.61, 300, 254, 35, 21), Verdict.CONFIRMED),
+        # weak legacy peak somewhere else: genuinely unconfirmed WZ hit
+        (Match(0.82, 275, 250, 60, 25), Match(0.61, 10, 10, 35, 21), Verdict.WZ_ONLY),
         (Match(0.30, 10, 10, 20, 20), None, Verdict.ABSENT),
     ],
 )
@@ -123,6 +131,14 @@ def test_parity_fails_for_wz_entry_whose_legacy_crop_is_stale(repo: tuple[Path, 
     [result] = verify_live([entry], {"b.png": _frame_with(_sprite_bgra())}, root / "assets", root)
     assert result.counts.wz_only == 1
     assert [r.id for r in parity_failures([result])] == ["ui.buttons.ok"]
+    # once reviewed as a stale legacy crop, its wz_only frames no longer fail the gate
+    [reviewed] = verify_live(
+        [dataclasses.replace(entry, legacy_stale=True)],
+        {"b.png": _frame_with(_sprite_bgra())},
+        root / "assets",
+        root,
+    )
+    assert parity_failures([reviewed]) == []
 
 
 def test_crop_roi_scales_and_clamps() -> None:

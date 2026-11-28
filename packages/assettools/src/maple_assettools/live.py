@@ -29,6 +29,11 @@ FOUND_SCORE = 0.80  # legacy detect_template threshold for buttons/popups
 # the smaller box lies (mostly) inside the larger one, not equal top-left corners
 MIN_CONTAINMENT = 0.8
 MIN_MASK_PIXELS = 16  # masks this sparse make TM_CCOEFF_NORMED meaningless
+# how far under FOUND_SCORE a WZ peak may sit and still agree with a found legacy crop
+NEAR_MARGIN = 0.10
+# a legacy crop peaking this high at the WZ match's spot still locates it
+# (crops cut with map-specific background score low on other maps)
+LEGACY_LOCATE_MIN = 0.50
 
 
 class Verdict(StrEnum):
@@ -81,6 +86,14 @@ class AssetResult:
     wz: Match | None
     legacy: Match | None
     counts: FrameCounts = FrameCounts()
+    legacy_stale: bool = False
+
+    @property
+    def passes_parity(self) -> bool:
+        """No WZ recall loss; wz_only frames are tolerated only for a reviewed stale legacy crop."""
+        if self.counts.wz_miss:
+            return False
+        return self.legacy_stale or self.counts.wz_only == 0
 
 
 def best_match(frame: np.ndarray, template: np.ndarray, mask: np.ndarray | None = None) -> Match | None:
@@ -116,13 +129,32 @@ def _same_place(a: Match, b: Match) -> bool:
     return containment(a, b) >= MIN_CONTAINMENT
 
 
+def _agree(stronger: Match | None, weaker: Match | None, weaker_min: float) -> bool:
+    """Weaker template still peaks at the stronger one's spot, above WEAKER_MIN."""
+    if stronger is None or weaker is None:
+        return False
+    return weaker.score >= weaker_min and _same_place(stronger, weaker)
+
+
 def verdict(wz: Match | None, legacy: Match | None) -> Verdict:
-    """Classify one frame's pair of matches."""
-    if not _found(legacy):
-        return Verdict.WZ_ONLY if _found(wz) else Verdict.ABSENT
-    if wz is not None and legacy is not None and _found(wz) and _same_place(wz, legacy):
-        return Verdict.CONFIRMED
-    return Verdict.WZ_MISS
+    """Classify one frame's pair of matches.
+
+    Both templates peaking at the same place is agreement even when one sits
+    just under FOUND_SCORE: a WZ sprite a hair below the cutoff where the
+    legacy crop clears it (overlapping minimap markers), or a stale legacy
+    crop with baked-in background that only reaches LEGACY_LOCATE_MIN where
+    the WZ sprite is found. Peaks in different places stay a miss / wz_only.
+    """
+    wz_found, legacy_found = _found(wz), _found(legacy)
+    if wz_found and legacy_found:
+        return (
+            Verdict.CONFIRMED if wz is not None and legacy is not None and _same_place(wz, legacy) else Verdict.WZ_MISS
+        )
+    if legacy_found:
+        return Verdict.CONFIRMED if _agree(legacy, wz, FOUND_SCORE - NEAR_MARGIN) else Verdict.WZ_MISS
+    if wz_found:
+        return Verdict.CONFIRMED if _agree(wz, legacy, LEGACY_LOCATE_MIN) else Verdict.WZ_ONLY
+    return Verdict.ABSENT
 
 
 # lower rank wins when choosing the deciding frame for an asset
@@ -184,12 +216,12 @@ def verify_entry(entry: Entry, frames: dict[str, np.ndarray], assets_dir: Path, 
         wz_only=tally[Verdict.WZ_ONLY],
         absent=tally[Verdict.ABSENT],
     )
-    return AssetResult(entry.id, entry.status.value, v, name, wz, legacy, counts)
+    return AssetResult(entry.id, entry.status.value, v, name, wz, legacy, counts, entry.legacy_stale)
 
 
 def parity_failures(results: list[AssetResult]) -> list[AssetResult]:
     """Entries trusted as ``wz`` that miss or over-detect on any frame (P1 exit gate)."""
-    return [r for r in results if r.status == Status.WZ.value and not r.counts.parity]
+    return [r for r in results if r.status == Status.WZ.value and not r.passes_parity]
 
 
 def load_frames(frames_dir: Path) -> dict[str, np.ndarray]:
@@ -217,4 +249,5 @@ def result_json(result: AssetResult) -> dict[str, object]:
     data = asdict(result)
     data["verdict"] = result.verdict.value
     data["counts"]["parity"] = result.counts.parity
+    data["passes_parity"] = result.passes_parity
     return data
