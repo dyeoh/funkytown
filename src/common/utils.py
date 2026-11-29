@@ -135,6 +135,22 @@ def _subpixel_refine(result, py, px):
     return sub_x, sub_y
 
 
+def _match_gray(gray, template):
+    """TM_CCOEFF_NORMED of TEMPLATE over the grayscale frame.
+
+    A 4-channel template is a game sprite (assets/game, from the WZ data): its
+    alpha becomes the match mask, so only the sprite's own pixels are scored
+    and whatever the game draws behind it is ignored.
+    """
+    if template.ndim == 2:
+        return cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+    sprite = cv2.cvtColor(template[:, :, :3], cv2.COLOR_BGR2GRAY)
+    mask = (template[:, :, 3] > 0).astype(np.uint8) * 255
+    result = cv2.matchTemplate(gray, sprite, cv2.TM_CCOEFF_NORMED, mask=mask)
+    # masked CCOEFF is undefined (inf/nan) where the frame patch is flat
+    return np.nan_to_num(result, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20,
                         scale=True, interpolation=None):
     """
@@ -175,7 +191,7 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
     if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
         return []
 
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
+    result = _match_gray(gray, template)
     locations = np.where(result >= threshold)
 
     if len(locations[0]) == 0:
@@ -331,40 +347,6 @@ def scale_offset(offset_x, offset_y):
             round(offset_y * window.get('scale_y', 1.0)))
 
 
-def _masked_match_result(frame, template, mask, gray, scale):
-    """Shared body for masked TM_CCORR_NORMED matching.
-
-    Runs the scaling/size guards once and returns the peak score plus its
-    top-left location, so callers can either threshold it (match_masked) or
-    use the location for temporal/positional confirmation (match_masked_loc).
-
-    :return: (best_score, best_loc) where best_loc is (x, y) in ROI coords,
-             or (0.0, None) if FRAME/TEMPLATE/MASK are missing or too small.
-    """
-    if frame is None or template is None or mask is None:
-        return 0.0, None
-
-    if scale:
-        template = scale_template(template)
-        # Nearest keeps the mask binary — bilinear would blend edge pixels to
-        # fractional weights and let background bleed into the score.
-        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
-
-    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
-        return 0.0, None
-    if gray is None:
-        gray = get_gray_frame(frame)
-    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
-        return 0.0, None
-
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
-    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
-    # those aren't matches, so scrub them before taking the max.
-    result[~np.isfinite(result)] = 0.0
-    _, max_val, _, max_loc = cv2.minMaxLoc(result)
-    return max_val, max_loc
-
-
 def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
     """Test for TEMPLATE in FRAME while ignoring background pixels via MASK.
 
@@ -383,28 +365,27 @@ def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
     :param scale:       Scale TEMPLATE and MASK to the client first. False if already scaled.
     :return:            True if any location scores >= THRESHOLD, else False.
     """
-    score, loc = _masked_match_result(frame, template, mask, gray, scale)
-    if loc is None:
+    if frame is None or template is None or mask is None:
         return False
-    return score >= threshold
 
+    if scale:
+        template = scale_template(template)
+        # Nearest keeps the mask binary — bilinear would blend edge pixels to
+        # fractional weights and let background bleed into the score.
+        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
 
-def match_masked_loc(frame, template, mask, gray=None, scale=True):
-    """Like match_masked, but returns the peak score and its location instead
-    of thresholding.
+    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
+        return False
+    if gray is None:
+        gray = get_gray_frame(frame)
+    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
+        return False
 
-    Callers that need more than a single-frame yes/no — e.g. confirming a
-    banner is stationary across several frames before acting on it — use the
-    location to check positional stability alongside the score. See
-    src.detection.meso_cap.MesoCapDetector for that use.
-
-    :param mask:  uint8 array, same HxW as TEMPLATE. Nonzero = compared, 0 = ignored.
-    :param gray:  Optional pre-computed grayscale frame.
-    :param scale: Scale TEMPLATE and MASK to the client first. False if already scaled.
-    :return:      (best_score, best_loc) where best_loc is (x, y) top-left in ROI
-                  coordinates, or (0.0, None) if not matchable.
-    """
-    return _masked_match_result(frame, template, mask, gray, scale)
+    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
+    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
+    # those aren't matches, so scrub them before taking the max.
+    result[~np.isfinite(result)] = 0.0
+    return bool(result.max() >= threshold)
 
 
 def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):

@@ -17,7 +17,7 @@
 - **Screenshot templates as a fallback:** only for elements with no WZ source, flagged `source="legacy_screenshot"` in the manifest.
 - **Parity gate (P1):**
   - The WZ templates must reach recall ≥ legacy with false positives ≤ legacy on the replay corpus.
-  - Measured against two references: the current baseline (`legacy-baseline`) and the pre-2026 matching code (`ref/matching-pre-2026`).
+  - Measured against two references: the current baseline (`legacy-baseline`, `main` @ `9c1f68ae` since 2026-11-29) and the pre-2026 matching code (`ref/matching-pre-2026`).
 
 ## Consequences
 - Templates are exact and versioned, and patches show up as reviewable diffs.

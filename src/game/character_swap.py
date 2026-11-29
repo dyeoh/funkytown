@@ -99,7 +99,7 @@ class CharacterSwap(WindowInterface):
         if next_preset is None:
             raise SwapError("No other presets available. Cannot swap character.")
 
-        print(f"[~] Swapped to preset {next_preset}")
+        print(f"[~] Swapping to preset {next_preset}")
         self._perform_swap(next_preset)
 
     def swap_to(self, preset: int):

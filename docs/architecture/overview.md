@@ -49,5 +49,6 @@ Each phase is one or more `port/*` branches with exit gates. The full plan and A
 Until P9 the fleet runs the legacy bot from `src/` and `main.py` on `main`.
 
 **Parity references:**
-- `legacy-baseline`: the newest legacy code.
+- `legacy-baseline`: the newest legacy code, `main` @ `9c1f68ae` (2026-11-29, #22): the code both VMs run, consolidated from the fleet deploy branch. Moved whenever a legacy hotfix lands on `main`; the previous one is kept as `legacy-baseline-2026-07` (`c0d3ecdb`).
+- `docs/port-backlog.md`: the legacy hotfixes each port must carry over, with their parity tests.
 - `ref/matching-pre-2026`: the last commit before the 2026 template-matching changes.

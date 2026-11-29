@@ -196,6 +196,12 @@ class LoginScreen(ScreenInterface):
         if self.detect_weak_security_first_password():
             self.dismiss_weak_security_first_password()
             adaptive_sleep(_WEAK_SECURITY_DISMISS_DELAY)
+            # MapleSEA can show this nag BEFORE the OTP prompt; the OTP
+            # dialog then hides the login screen and the transition check
+            # below would falsely pass. Re-check OTP once the nag is gone.
+            if not login_otp.handle_otp(otp_secret):
+                print(f"[{self.name}] OTP failed")
+                return False
 
         # Step 5: Wait for transition to channel select
         print(f"[{self.name}] Waiting for channel select screen...")
