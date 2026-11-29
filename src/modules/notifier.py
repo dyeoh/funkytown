@@ -28,8 +28,7 @@ from src.common.templates import (
     END_CHAT_HASH,
     END_CHAT_TEMPLATE,
     EXPOSED_TEMPLATE,
-    MAX_MESO,
-    MAX_MESO_MASK,
+    MAX_MESO_RED,
     MENU_ICON,
     REVIVE_TEMPLATE,
     UNABLE_CC_HASH,
@@ -39,11 +38,13 @@ from src.common.templates import (
 )
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
-from src.detection.meso_cap import MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX, MesoCapDetector
+from src.detection.lie_detector import CaptchaDetector
+from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
 from src.game.character_swap import _MAX_PRESETS as MAX_PRESETS
+from src.game.lie_detector import FAILED, FALSE_ALARM, lie_detector_solver
 from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
@@ -102,8 +103,8 @@ class Notifier(Configurable):
         self._frame_counter = 0
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
-        self._meso_detector = MesoCapDetector(thresholds.MAX_MESO_SENTRY, thresholds.MAX_MESO_JUDGE,
-                                              MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX)
+        self._captcha_detector = CaptchaDetector()
+        self._meso_detector = MesoCapDetector()
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -150,6 +151,8 @@ class Notifier(Configurable):
                 minimap_changed = utils.minimap_changed(minimap)
 
                 # --- Priority checks (every frame) ---
+                if self._handle_lie_detector(frame):
+                    continue
                 if self._handle_revive(frame, gray, height, width):
                     continue
                 if self._handle_black_screen(frame):
@@ -174,6 +177,43 @@ class Notifier(Configurable):
                     print(f'[Notifier] Error in handler: {e}')
 
             time.sleep(0.05)
+
+    # ==================================================================
+    #  Lie Detector captcha
+    # ==================================================================
+
+    _LIE_DETECTOR_CHECK_EVERY = 3  # frames (~150 ms): a 60 s countdown, act within ~0.5 s
+
+    def _handle_lie_detector(self, frame):
+        """Stop everything and answer the Lie Detector captcha when it appears.
+
+        Unanswered within 60 s it sends the character to the Room of Truth and
+        flags the account, so input stops at once (keys released, bot paused).
+        The solver reads the animated strip, types the answer and records the
+        whole appearance to logs/captcha/. Passed: farming resumes. Otherwise
+        the siren + SMS give a human the remaining time.
+        """
+        if self._frame_counter % self._LIE_DETECTOR_CHECK_EVERY != 0:
+            return False
+        if not self._captcha_detector.update(frame):
+            return False
+        print(f"[LieDetector] Captcha detected (score={self._captcha_detector.last_score:.2f}) "
+              "— stopping the bot and solving")
+        resume = config.state_manager.state == BotState.ENABLED
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
+        if outcome == FAILED:
+            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc)  # samples while a human answers
+            self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
+            return True
+        if outcome == FALSE_ALARM:
+            print("[LieDetector] False alarm (gone before a reading) — resuming")
+        else:
+            self._ping('ding')
+        if resume:
+            config.state_manager.set_state(BotState.ENABLED)
+        return True
 
     # ==================================================================
     #  Death & revival
@@ -289,15 +329,35 @@ class Notifier(Configurable):
                 print(f"[BlackScreen] Exposed check attempt {attempt}/{MAX_EXPOSED_RETRIES} — not found")
                 time.sleep(EXPOSED_CHECK_INTERVAL)
 
-        # Try to travel back via world map
-        print("[BlackScreen] World map detected, attempting to travel back to bookmark...")
+        # Map changed (portal, town warp): travel back via the world map
+        print("[BlackScreen] Map changed — returning to the farming bookmark...")
         self.mixer.stop()
         config.state_manager.set_state(BotState.IDLE)
+        # A held attack (e.g. Wild Hunter's hold-down skill) swallows the ESC
+        # that opens the game MENU, so let go of everything first.
+        release_all_keys()
         time.sleep(2)
         config.listener.enabled = True
-        world_map.travel_to_bookmark()
+        if not self._travel_to_bookmark_with_retry('BlackScreen'):
+            print("[BlackScreen] Could not return to the bookmark — staying idle")
+            self._alert('siren', message='Map changed and travel back to the bookmark failed — bot paused')
+            return
         time.sleep(1.5)
         config.state_manager.set_state(BotState.ENABLED)
+
+    _TRAVEL_ATTEMPTS = 3
+    _TRAVEL_RETRY_DELAY = 3.0
+
+    def _travel_to_bookmark_with_retry(self, label: str) -> bool:
+        """travel_to_bookmark(), retried with keys released in between. True on success."""
+        for attempt in range(1, self._TRAVEL_ATTEMPTS + 1):
+            if world_map.travel_to_bookmark():
+                return True
+            print(f"[{label}] Travel to bookmark failed (attempt {attempt}/{self._TRAVEL_ATTEMPTS})")
+            release_all_keys()
+            operational_press('esc', 1, down_time=0.3)  # close whatever half-opened
+            time.sleep(self._TRAVEL_RETRY_DELAY)
+        return False
 
     def _handle_possible_disconnect(self):
         """
@@ -351,11 +411,12 @@ class Notifier(Configurable):
         time.sleep(0.3)
         release_all_keys()
 
-        if not self._travel_to_town('MidnightSwap'):
+        if not self.travel_to_town('MidnightSwap'):
             return
 
+        # No "store meso" before swapping: since v255 meso is shared by every
+        # character on the account, so it no longer has to be parked in storage.
         steps = [
-            (storage.store_meso, 'Store meso'),
             (cash_shop_win.store_pets, 'Store pets'),
             (character_swap.swap_to_first, 'Swap to preset 1'),
             (cash_shop_win.retrieve_pets, 'Retrieve pets'),
@@ -415,22 +476,18 @@ class Notifier(Configurable):
             self._meso_detector.reset()
             return
 
-        bottom_right = frame[height // 2:, width // 2:]
-        bottom_right_gray = gray[height // 2:, width // 2:]
-        # Masked match: the banner floats over the game world, so score only the
-        # orange text and ignore the varying background behind it (see match_masked).
-        # A single matching frame isn't enough — transient orange text (chat,
-        # damage numbers) can spike the score for one frame — so the raw
-        # (score, location) is fed through MesoCapDetector, which only confirms
-        # after several consecutive, position-stable, high-score frames.
-        score, loc = utils.match_masked_loc(bottom_right, MAX_MESO, MAX_MESO_MASK,
-                                            gray=bottom_right_gray)
+        # The red v255 message, matched on a redness map in its right-aligned
+        # band (see meso_cap.match_banner). It is re-posted on every blocked
+        # pickup and scrolls with the message stack, so MesoCapDetector
+        # confirms on strong hits recurring within a window, not a still streak.
+        scale_x = config.capture.window.get('scale_x', 1.0) if config.capture else 1.0
+        score, loc = match_banner(frame, utils.scale_template(MAX_MESO_RED), scale_x)
         if not self._meso_detector.update(score, loc):
             self._log_meso_streak(score)
+            self._log_meso_best()
             return  # not yet confirmed across enough stable frames
 
-        print(f"[MaxMeso] Confirmed banner (peak={score:.3f}, frames={MESO_CONFIRM_FRAMES})")
-        self._meso_detector.reset()
+        print(f"[MaxMeso] Confirmed message ({MESO_CONFIRM_HITS} strong hits, last={score:.3f})")
 
         config.state_manager.set_state(BotState.IDLE)
         print("[MaxMeso] Max meso reached")
@@ -442,7 +499,7 @@ class Notifier(Configurable):
             self._meso_rotation_queue = self._build_rotation_queue(config.current_preset)
             print(f"[MaxMeso] Rotation planned: {self._meso_rotation_queue}")
 
-        if not self._travel_to_town('MaxMeso'):
+        if not self.travel_to_town('MaxMeso'):
             return
 
         swap_char = auto_settings.swap_char.get()
@@ -457,9 +514,7 @@ class Notifier(Configurable):
             self._alert('siren', message='Max meso reached — no swap configured')
             return
 
-        # Store meso FIRST to protect gains before any risky swap operations
-        if not self._safe_step(storage.store_meso, 'Store meso', 'MaxMeso'):
-            return
+        # Meso is account-wide since v255, so nothing is stored before swapping.
 
         # Rotation exhausted — every configured preset is capped. Park on the
         # main character, suppress potions until midnight, and keep farming.
@@ -486,22 +541,28 @@ class Notifier(Configurable):
 
         self._resume_farming('MaxMeso')
 
-    # Log a partial meso-cap streak at most every Nth frame — cheap visibility
-    # into near-misses via /logs without spamming on every loop iteration.
-    _MESO_STREAK_LOG_INTERVAL = 10
+    _MESO_STREAK_LOG_INTERVAL = 20  # frames between "streak building" lines
+
+    _MESO_BEST_LOG_EVERY = 100   # frames (~5 s): live score visibility when nothing confirms
+    _MESO_BEST_LOG_MIN = 0.5     # below this the red line is simply not on screen
+
+    def _log_meso_best(self):
+        """Every ~5 s, the best right-aligned score seen (diagnostics for misses)."""
+        if self._frame_counter % self._MESO_BEST_LOG_EVERY != 0:
+            return
+        best = self._meso_detector.recent_best
+        self._meso_detector.recent_best = 0.0
+        if best >= self._MESO_BEST_LOG_MIN:
+            print(f"[MaxMeso] best score last ~5 s: {best:.3f} (hit >= {MESO_HIT_SCORE})")
 
     def _log_meso_streak(self, score):
-        """Throttled debug log of an in-progress (unconfirmed) streak.
-
-        Only logs while a streak is actually building, so a steady stream of
-        sub-sentry misses (normal, no banner on screen) stays silent.
-        """
-        if self._meso_detector.streak_count == 0:
+        """Throttled debug log while strong hits are accumulating (silent otherwise)."""
+        if self._meso_detector.hit_count == 0:
             return
         if self._frame_counter % self._MESO_STREAK_LOG_INTERVAL != 0:
             return
-        print(f"[MaxMeso] Streak building: score={score:.3f}, "
-              f"frames={self._meso_detector.streak_count}/{MESO_CONFIRM_FRAMES}, "
+        print(f"[MaxMeso] Hits building: score={score:.3f}, "
+              f"hits={self._meso_detector.hit_count}/{MESO_CONFIRM_HITS}, "
               f"peak={self._meso_detector.peak_score:.3f}")
 
     def _complete_rotation(self, label: str):
@@ -536,7 +597,7 @@ class Notifier(Configurable):
     #  Swap helpers (shared by midnight + max meso flows)
     # ==================================================================
 
-    def _travel_to_town(self, label: str) -> bool:
+    def travel_to_town(self, label: str) -> bool:
         """Travel to Henesys and wait for the map to load.
 
         Returns True if successfully in town, False on failure (alerts user).
@@ -590,6 +651,11 @@ class Notifier(Configurable):
             self._alert('siren', message=f'{label} — could not return to map')
             return
 
+        # A swap only changes config.current_preset; load that character's
+        # command book and routine now, on its farming map, so the minimap
+        # is calibrated (and cached) for the right map.
+        if config.bot is not None:
+            config.bot.request_preset(config.current_preset)
         if config.ardent:
             config.ardent.reset_timer()
         Listener.toggle_enabled()
@@ -666,6 +732,13 @@ class Notifier(Configurable):
         if MENU_ICON is None:
             return
         if is_black_screen(frame, threshold=0.5):
+            self._stray_window_misses = 0
+            return
+
+        # Windows that leave the menu icon visible (game MENU, notices, website
+        # panel) still block the character, so look for them explicitly first.
+        from src.game.login_popups import login_popups
+        if login_popups.dismiss_blocking(frame):
             self._stray_window_misses = 0
             return
 

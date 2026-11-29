@@ -62,6 +62,9 @@ _TH_BUTTON = thresholds.GAME_MENU_BUTTON  # Menu item buttons
 _TH_ICON = thresholds.MENU_ICON
 
 _MENU_SETTLE = 0.8      # Time for menu to render after ESC
+_MENU_OPEN_TIMEOUT = 2.0  # ESC -> MENU header visible (v255 fade-in)
+_MENU_FADE_TIMEOUT = 1.5  # MENU open -> its items readable
+_FRAME_SETTLE = 0.1       # let capture deliver a frame after moving the cursor
 
 
 class GameMenu(WindowInterface):
@@ -185,29 +188,11 @@ class GameMenu(WindowInterface):
             print(f"[{self.name}] Cannot open menu in current state")
             return False
 
-        for _attempt in range(max_attempts):
-            # Check if target is already visible (menu may already be open)
-            CursorSafety.move_cursor_safe()
-            frame = config.capture.frame
-            if frame is not None:
-                matches = utils.multi_match_scaled(frame, template, threshold=threshold)
-                if matches:
-                    pos = min(matches, key=lambda p: p[0])
-                    window = config.capture.window
-                    target = (
-                        round(pos[0] + window['left']),
-                        round(pos[1] + window['top']),
-                    )
-                    operational_click(target, button='left')
-                    return True
-
-            # Template not visible — press ESC to open menu / close other windows
-            operational_press('esc', 1, down_time=0.5)
-            time.sleep(_MENU_SETTLE)
-
-        if label:
-            print(f"[{self.name}] Could not find {label} in menu")
-        return False
+        target = self.open_and_get_position(template, threshold, label, max_attempts)
+        if target is None:
+            return False
+        operational_click(target, button='left')
+        return True
 
     def open_and_get_position(self, template, threshold: float = _TH_BUTTON,
                               label: str = "", max_attempts: int = 5):
@@ -229,25 +214,58 @@ class GameMenu(WindowInterface):
         if not self._check_state():
             return None
 
+        # v255: ESC toggles the MENU, and the MENU fades in. Pressing ESC
+        # whenever the target isn't visible yet closed a menu that was still
+        # fading in, so: ESC only while the MENU is closed (header absent),
+        # and once it is open, wait out the fade instead of toggling it.
         for _attempt in range(max_attempts):
-            CursorSafety.move_cursor_safe()
-            frame = config.capture.frame
-            if frame is not None:
-                matches = utils.multi_match_scaled(frame, template, threshold=threshold)
-                if matches:
-                    pos = min(matches, key=lambda p: p[0])
-                    window = config.capture.window
-                    return (
-                        round(pos[0] + window['left']),
-                        round(pos[1] + window['top']),
-                    )
-
-            operational_press('esc', 1, down_time=0.5)
-            time.sleep(_MENU_SETTLE)
+            pos = self._find(template, threshold)
+            if pos is not None:
+                return pos
+            if self._menu_open():
+                pos = self._wait_for(template, threshold, _MENU_FADE_TIMEOUT)
+                if pos is not None:
+                    return pos
+                break  # MENU is open and the item is not on it
+            operational_press('esc', 1, down_time=0.3)
+            self._wait_until(self._menu_open, _MENU_OPEN_TIMEOUT)
 
         if label:
             print(f"[{self.name}] Could not find {label} in menu")
         return None
+
+    def _find(self, template, threshold: float):
+        """Screen position of TEMPLATE in a fresh frame (leftmost match), or None."""
+        CursorSafety.move_cursor_safe()
+        time.sleep(_FRAME_SETTLE)
+        frame = config.capture.frame
+        if frame is None:
+            return None
+        matches = utils.multi_match_scaled(frame, template, threshold=threshold)
+        if not matches:
+            return None
+        pos = min(matches, key=lambda p: p[0])
+        window = config.capture.window
+        return (round(pos[0] + window['left']), round(pos[1] + window['top']))
+
+    def _menu_open(self) -> bool:
+        return self._find(MENU_CHARACTER_HEADER, _TH_HEADER) is not None
+
+    def _wait_for(self, template, threshold: float, timeout: float):
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            pos = self._find(template, threshold)
+            if pos is not None:
+                return pos
+        return None
+
+    @staticmethod
+    def _wait_until(condition, timeout: float) -> bool:
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            if condition():
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Convenience Click Methods

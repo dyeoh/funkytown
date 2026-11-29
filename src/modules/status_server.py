@@ -115,6 +115,14 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
                 'height': w.get('height', 0),
             }
 
+        # Read-only observability for the orchestrator: True once the daily meso
+        # rotation has fully completed (all presets capped, parked). Set by the
+        # notifier on config.consumables.meso_capped; guarded as consumables may
+        # be None before the bot is running.
+        daily_limit_reached = False
+        if config.consumables is not None:
+            daily_limit_reached = bool(config.consumables.meso_capped)
+
         self._send_json({
             'state': state,
             'player_pos': list(config.player_pos),
@@ -126,6 +134,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
             },
             'capture_ready': config.capture.ready if config.capture else False,
             'current_preset': config.current_preset,
+            'daily_limit_reached': daily_limit_reached,
             'window': window,
             'server_online': server_monitor.server_online,
         })

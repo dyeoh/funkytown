@@ -5,6 +5,8 @@ import os
 import cv2
 import numpy as np
 
+from src.detection.meso_cap import red_text
+
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 
 
@@ -23,9 +25,7 @@ class Thresholds:
     MENU_ICON: float = 0.90
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
-    MAX_MESO: float = 0.90  # masked TM_CCORR_NORMED (text only) scores ~1.0 on a true hit
-    MAX_MESO_SENTRY: float = 0.94  # per-frame candidate gate, feeds MesoCapDetector
-    MAX_MESO_JUDGE: float = 0.97   # peak score required across the streak to confirm a real banner
+    # Max-meso red message: see meso_cap.MESO_HIT_SCORE / MESO_CONFIRM_HITS
 
     # Minimap Elements
     RUNE: float = 0.90
@@ -84,6 +84,18 @@ def load_template(filename: str, grayscale: bool = True,
     return template
 
 
+def load_game_asset(asset_id: str, quiet: bool = False) -> np.ndarray | None:
+    """Load a game sprite extracted from the WZ data (assets/game/<id>.png, BGRA).
+
+    The alpha channel is kept: the matcher uses it as a mask (utils._match_gray),
+    so these match on the sprite alone, whatever is behind it in game.
+    """
+    template = cv2.imread(asset_path(f'game/{asset_id}.png'), cv2.IMREAD_UNCHANGED)
+    if template is None and not quiet:
+        print(f"[!] Warning: Failed to load game asset: {asset_id}")
+    return template
+
+
 #############################
 #    Template Definitions   #
 #############################
@@ -97,30 +109,13 @@ MAX_MESO = load_template('ui/storage/max_meso.png')
 END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
 
 
-def _orange_text_mask(bgr: np.ndarray | None) -> np.ndarray | None:
-    """Build a binary mask of the orange message text, dropping the background.
+# Redness map of the color template for meso_cap.match_banner, kept at module
+# level so scale_template's id()-keyed cache stays warm.
+_MAX_MESO_BGR = load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
+MAX_MESO_RED = None if _MAX_MESO_BGR is None else red_text(_MAX_MESO_BGR)
 
-    The "You cannot Earn more Meso today" banner is a floating system message,
-    so the game world shows through between the letters. That live background
-    varies, but the template baked in whatever scene was on screen when it was
-    captured — which is why plain grayscale matching (TM_CCOEFF_NORMED) drifts
-    below threshold and misses. The mask keeps only the orange glyph pixels so
-    masked matching (TM_CCORR_NORMED) scores just the text and ignores whatever
-    is behind it. See utils.match_masked.
-    """
-    if bgr is None:
-        return None
-    blue = bgr[:, :, 0].astype(int)
-    red = bgr[:, :, 2].astype(int)
-    is_text = (red > 120) & (red - blue > 40)
-    return is_text.astype(np.uint8) * 255
-
-
-# Mask for MAX_MESO: matched with the color template loaded once here, kept as a
-# module-level array so scale_template's id()-keyed cache stays warm.
-MAX_MESO_MASK = _orange_text_mask(
-    load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
-)
+# Green OK button of the "successfully passed the Lie Detector test" notice (MSEA capture)
+LIE_DETECTOR_PASSED_OK = load_template('ui/dialog/lie_detector_passed_ok.png', grayscale=False, quiet=True)
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 

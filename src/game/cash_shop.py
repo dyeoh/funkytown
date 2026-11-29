@@ -23,7 +23,7 @@ import time
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.click_verify import verified_interception_click
-from src.common.templates import load_template, thresholds
+from src.common.templates import load_game_asset, load_template, thresholds
 from src.common.timing import adaptive_sleep, timing, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
 from src.common.vkeys import operational_click, operational_press, release_all_keys
@@ -40,14 +40,14 @@ CASH_STORAGE_HEADER = load_template('ui/cash_shop/storage_header.png')
 # Inventory header inside cash storage view
 CASH_INVENTORY_HEADER = load_template('ui/inventory/header.png')
 
-# Inventory "Cash" sub-tab inside inventory
-INVENTORY_WINDOW_CASH = load_template('ui/cash_shop/inventory_cash_tab.png')
+# Inventory "Cash" sub-tab inside inventory (WZ sprite)
+INVENTORY_WINDOW_CASH = load_game_asset('ui.cash_shop.inventory_cash_tab')
 
 # Inventory expand arrow
 INVENTORY_EXPAND = load_template('ui/inventory/expand.png')
 
-# Pet tab icon (unselected state)
-PET_UNSELECTED_TEMPLATE = load_template('ui/cash_shop/pet_unselected.png')
+# Pet tab icon (unselected state) (WZ sprite)
+PET_UNSELECTED_TEMPLATE = load_game_asset('ui.cash_shop.pet_unselected')
 
 # Menu icon (back in the game world — confirms we left the cash shop)
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
@@ -57,6 +57,10 @@ _TH_MENU = thresholds.DEFAULT       # ESC-menu buttons
 _TH_TAB = thresholds.CASH_SHOP_TAB  # Cash shop tab buttons
 _TH_HEADER = thresholds.DEFAULT     # Panel headers
 _TH_ICON = thresholds.MENU_ICON
+
+# Where to park the cursor before matching: clear of every cash shop template
+# (top-left covers the CASH STORAGE header; the nav buttons are bottom-right).
+CURSOR_PARK = 'bottom_left'
 
 # How long to wait between server-sided interactions (mouse move, click)
 # Cash Shop is entirely server-sided — generous delays prevent missed inputs
@@ -752,8 +756,14 @@ class CashShop(ScreenInterface):
     # ------------------------------------------------------------------
 
     def _match(self, template, threshold: float) -> DetectionResult:
-        """Match a template in the current frame (utility wrapper)."""
-        return self.detect_template(template, threshold=threshold, move_cursor_safe=True)
+        """Match a template in the current frame (utility wrapper).
+
+        Parks the cursor bottom-left: the default top-left spot sits on the
+        v255 CASH STORAGE header and hides it (0.99 -> 0.62).
+        """
+        CursorSafety.move_cursor_safe(CURSOR_PARK)
+        adaptive_sleep(timing.get('frame_stabilize'))
+        return self.detect_template(template, threshold=threshold, move_cursor_safe=False)
 
     def _find_and_click(self, template, threshold: float, label: str = "",
                          retries: int = 3) -> bool:
