@@ -6,7 +6,7 @@ import winsound
 from datetime import datetime
 
 from src.common import config, key_state, utils
-from src.common.bot_state import BotState, LOGIN_STATES
+from src.common.bot_state import LOGIN_STATES, BotState
 from src.common.interfaces import Configurable
 from src.common.timing import timing
 from src.common.vkeys import operational_press
@@ -184,6 +184,11 @@ class Listener(Configurable):
         if config.state_manager.state == BotState.ENABLED:
             print('\n[!] Cannot use "Store pets" while Auto Maple is enabled')
             return
+        # Same order as the max-meso swap chain: pets are stored from town
+        from src.game.town_menu import town_menu
+        if not town_menu.is_in_town() and not config.notifier.travel_to_town('StorePets'):
+            print('\n[!] Store pets: could not reach town')
+            return
         print('\n[~] Storing pets via cash shop...')
         cash_shop.store_pets()
 
@@ -277,20 +282,34 @@ class Listener(Configurable):
         Polls for the town menu expand icon (indicates the character is
         in a town and the game has fully loaded). Once detected, runs
         the full F5 flow: dailies → travel to bookmark → start routine.
+        A character that logged out in a field never shows the town menu,
+        so after the timeout it is sent back to town first.
         """
+        if Listener._wait_in_town(timeout, poll):
+            print('[~] Character is in town, running travel and start...')
+            time.sleep(1.5)  # Brief settle before starting
+            Listener.travel_and_start()
+            return
+
+        print('[~] Not in town after loading -- returning to town first...')
+        if config.notifier is None or not config.notifier.travel_to_town('PostLogin'):
+            print('[!] Could not return to town, start manually with F5')
+            return
+        Listener.travel_and_start()
+
+    @staticmethod
+    def _wait_in_town(timeout: float, poll: float) -> bool:
+        """Poll for the town menu, clearing login popups on the way."""
+        from src.game.login_popups import login_popups
         from src.game.town_menu import town_menu
 
         print('[~] Waiting for game to load (town menu check)...')
-
         start = time.time()
         while time.time() - start < timeout:
+            # website panel / "Union Stats reset" notices arrive as the map loads
+            login_popups.dismiss_all()
             if town_menu.is_in_town():
-                print('[~] Character is in town, running travel and start...')
-                time.sleep(1.5)  # Brief settle before starting
-                Listener.travel_and_start()
-                return
-
+                return True
             time.sleep(poll)
-
-        print('[!] Town menu not detected within timeout, '
-              'start manually with F5')
+        login_popups.dismiss_all()  # travel needs the screen clear
+        return False

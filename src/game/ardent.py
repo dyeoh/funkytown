@@ -11,18 +11,24 @@ The Ardent menu can only be opened while the bot is actively running
 
 import time
 
+import numpy as np
+
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
 from src.common.templates import load_template, thresholds
 from src.common.timing import adaptive_sleep, timing, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
-from src.common.vkeys import operational_click, operational_press, press, release_all_keys
+from src.common.vkeys import operational_click, operational_press, release_all_keys
 
 # Templates for Ardent window detection
 ARDENT_BUTTON = load_template('ui/game/window/ardent/ardent.png')
 ARDENT_OKAY = load_template('ui/game/window/ardent/ardent-okay.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
+
+RETURN_TIMEOUT_SEC = 10.0   # Up on the Exit portal -> back on the farming map
+CLOSE_TIMEOUT_SEC = 3.0     # split across close attempts (1.5 s each)
+MINIMAP_CHANGED_DIFF = 25   # mean abs pixel diff: a different map's minimap
 
 
 class Ardent(WindowInterface, Configurable):
@@ -125,7 +131,9 @@ class Ardent(WindowInterface, Configurable):
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
 
-        press('esc', 1, down_time=timing.get('key_down'))
+        # operational_press: plain press() is a no-op outside ENABLED, and a
+        # visit runs in the ARDENT state, so the window never closed
+        operational_press('esc', 1, down_time=max(0.1, timing.get('key_down')))
         adaptive_sleep(timing.get('menu_close_wait'))
         return True
 
@@ -327,27 +335,52 @@ class Ardent(WindowInterface, Configurable):
         """
         Return from Ardentmill to previous location.
 
-        Closes stray windows, then uses ardent key + up to trigger return.
-        Retries if teleport doesn't trigger.
+        v255: the player arrives on Ardentmill's Exit portal with the
+        Production Skill window still open; the window blocks the portal, so
+        close it and press up. (Pressing the ardent key here only reopens the
+        window.) Retries if teleport doesn't trigger.
         """
         for attempt in range(max_attempts):
             if attempt > 0:
                 print(f"[{self.name}] Return attempt {attempt + 1}/{max_attempts}")
 
-            self.ensure_closed()
+            if not self.ensure_closed():
+                print(f"[{self.name}] Production Skill window still open")
             adaptive_sleep(timing.get('frame_stabilize'))
 
-            key_delay = timing.get('key_down') * 4
-            operational_press(self.ardent_key, 1, down_time=max(0.3, key_delay))
-            adaptive_sleep(timing.get('ui_transition'))
+            # The return's black screen can come and go before a black-screen
+            # wait starts, so judge by the minimap no longer being Ardentmill's.
+            ardentmill = self._minimap_snapshot()
             operational_press('up', 2, down_time=max(0.2, timing.get('key_down') * 3))
 
-            if self.wait_for_map_load():
+            if self._wait_left_map(ardentmill, RETURN_TIMEOUT_SEC):
+                print(f"[{self.name}] Left Ardentmill")
+                self._wait_for_menu_icon(timeout=RETURN_TIMEOUT_SEC)
                 return True
 
             print(f"[{self.name}] Return teleport not detected")
 
         return False
+
+    @staticmethod
+    def _minimap_snapshot():
+        """The minimap crop of the latest frame (capture updates it every frame)."""
+        latest = getattr(config.capture, 'minimap', None) or {}
+        sample = latest.get('minimap')
+        return None if sample is None else sample.copy()
+
+    def _wait_left_map(self, before, timeout: float) -> bool:
+        """True once the minimap stops looking like BEFORE (a different map loaded)."""
+        def changed() -> bool:
+            now = self._minimap_snapshot()
+            if before is None or now is None:
+                return False
+            if now.shape != before.shape:
+                return True
+            diff = np.abs(now.astype(np.int16) - before.astype(np.int16)).mean()
+            return diff > MINIMAP_CHANGED_DIFF
+
+        return wait_with_timeout(changed, timeout, timing.get('frame_stabilize'))
 
     @utils.run_if_enabled
     def visit_ardent(self) -> bool:
@@ -452,7 +485,9 @@ class Ardent(WindowInterface, Configurable):
 
         if result.found:
             print(f"[{self.name}] Found stray window open, closing...")
-            return self.close()
+            # generous per-attempt wait: a second ESC on an already-closing
+            # window opens the v255 game MENU, which then swallows the return
+            return self.close(timeout=CLOSE_TIMEOUT_SEC, max_attempts=2)
 
         # Also check for OK dialog
         result = self.detect_template(

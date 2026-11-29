@@ -19,7 +19,7 @@ import win32com.client as win32_client
 from src.common import config
 from src.common.bot_state import BotState
 from src.common.local_settings import local_settings
-from src.login.launcher_screen import launcher_screen
+from src.login.launcher_screen import PATCHER_PROCESS_NAME, launcher_screen
 
 MS_EXECUTABLE_NAME = "MapleStory.exe"
 MS_INSTALL_DIR_NAME = "MapleStorySEA"
@@ -32,6 +32,10 @@ class ServerMonitor:
     POST_PATCH_LAUNCH_GRACE_SEC = 15  # Time to let the patcher auto-relaunch before we do it ourselves
     LOGIN_DETECT_FAST_WINDOW_SEC = 15  # How long to poll fast for the login screen after the window appears
     LAUNCH_TIMEOUT_SEC = 30  # Max time to wait for the window after launch_game() before treating it as failed
+    # After PLAY the patcher should hand over to the client within seconds. It can
+    # instead start another pass and hang ("Receiving the version info. 0 KB").
+    PATCH_STALL_AFTER_PLAY_SEC = 180
+    TASKKILL_TIMEOUT_SEC = 10
 
     def __init__(self, check_interval_sec: int = 60, patch_poll_interval_sec: int = 3):
         self.check_interval = check_interval_sec
@@ -44,9 +48,11 @@ class ServerMonitor:
         self._was_patching = False
         self._patch_finished_at = None
         self._play_clicked = False
+        self._play_clicked_at = None
         self._window_appeared_at = None
         self._client_launched_by_us = False
         self._launched_at = None
+        self._handled_error_hwnd = None
 
     def start(self):
         """Start the background monitoring thread."""
@@ -211,6 +217,44 @@ class ServerMonitor:
             print(f"[ServerMonitor] ERROR: Failed to launch process: {e}")
             return False
 
+    def _patcher_stalled(self) -> bool:
+        """True if the patcher is still up long after PLAY was clicked."""
+        if not self._play_clicked or self._play_clicked_at is None:
+            return False
+        return time.time() - self._play_clicked_at > self.PATCH_STALL_AFTER_PLAY_SEC
+
+    def _kill_stalled_patcher(self):
+        """End a hung Patcher.exe; the post-patch fallback then launches the client."""
+        print(f"[ServerMonitor] Patcher still running {self.PATCH_STALL_AFTER_PLAY_SEC}s "
+              "after PLAY -- assuming it hung. Ending it and relaunching the client.")
+        try:
+            subprocess.run(['taskkill', '/IM', PATCHER_PROCESS_NAME, '/F'],
+                           capture_output=True, timeout=self.TASKKILL_TIMEOUT_SEC, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"[ServerMonitor] ERROR: could not end {PATCHER_PROCESS_NAME}: {e}")
+        self._play_clicked_at = None
+
+    def _handle_client_error_dialog(self) -> bool:
+        """Close a fatal client error box and queue a relaunch. True if one was handled.
+
+        The client shows e.g. "The connection to the server has ended." as a
+        native MessageBox titled "MapleStory", then exits once it's dismissed.
+        """
+        dialog = launcher_screen.find_client_error_dialog()
+        if dialog is None or dialog.hwnd == self._handled_error_hwnd:
+            return False
+        self._handled_error_hwnd = dialog.hwnd
+        print(f'[ServerMonitor] Client error dialog: "{dialog.text}" -- '
+              "closing the client and relaunching.")
+        if not launcher_screen.close_client_error_dialog(dialog):
+            print("[ServerMonitor] ERROR: client did not exit after its error dialog.")
+        config.state_manager.set_state(BotState.CLIENT_CLOSED)
+        self._window_appeared_at = None
+        self._client_launched_by_us = False
+        self._launched_at = None
+        self._last_state_online = None  # relaunch on the next online check
+        return True
+
     def _run(self):
         """Core monitoring loop."""
         # Wait a short moment during initial bot startup
@@ -219,6 +263,9 @@ class ServerMonitor:
         while self.running:
             if not self.enabled:
                 time.sleep(5)
+                continue
+
+            if self._handle_client_error_dialog():
                 continue
 
             game_open = launcher_screen.is_client_window_open()
@@ -242,6 +289,10 @@ class ServerMonitor:
                     if not self._play_clicked and launcher_screen.click_play():
                         print("[ServerMonitor] Patch download complete. Clicked PLAY.")
                         self._play_clicked = True
+                        self._play_clicked_at = time.time()
+
+                    if self._patcher_stalled():
+                        self._kill_stalled_patcher()
 
                     # Poll faster than the normal check interval so patch
                     # completion (Patcher.exe exiting) is noticed quickly.
@@ -293,6 +344,10 @@ class ServerMonitor:
                           "Transitioning bot state to BotState.CLIENT_CLOSED.")
                     config.state_manager.set_state(BotState.CLIENT_CLOSED)
                     self._window_appeared_at = None
+                    # The launch left this True and the pre-login branch never
+                    # clears it, so without this a client that closes before
+                    # login is never relaunched (launch fires on None/False only).
+                    self._last_state_online = None
 
                 # Closed state = MapleStorySEA not launched. Check server status and launch it if online
                 if config.state_manager.state == BotState.CLIENT_CLOSED:
