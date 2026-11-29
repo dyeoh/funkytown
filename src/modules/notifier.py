@@ -28,7 +28,6 @@ from src.common.templates import (
     END_CHAT_HASH,
     END_CHAT_TEMPLATE,
     EXPOSED_TEMPLATE,
-    LIE_DETECTOR_YELLOW,
     MAX_MESO_RED,
     MENU_ICON,
     REVIVE_TEMPLATE,
@@ -45,6 +44,7 @@ from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
 from src.game.character_swap import _MAX_PRESETS as MAX_PRESETS
+from src.game.lie_detector import lie_detector_solver
 from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
@@ -103,7 +103,7 @@ class Notifier(Configurable):
         self._frame_counter = 0
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
-        self._captcha_detector = CaptchaDetector(LIE_DETECTOR_YELLOW)
+        self._captcha_detector = CaptchaDetector()
         self._meso_detector = MesoCapDetector()
 
     def start(self):
@@ -183,33 +183,33 @@ class Notifier(Configurable):
     # ==================================================================
 
     _LIE_DETECTOR_CHECK_EVERY = 3  # frames (~150 ms): a 60 s countdown, act within ~0.5 s
-    _CAPTCHA_DIR = os.path.join('logs', 'captcha')
 
     def _handle_lie_detector(self, frame):
-        """Stop everything and alert when the Lie Detector captcha appears.
+        """Stop everything and answer the Lie Detector captcha when it appears.
 
         Unanswered within 60 s it sends the character to the Room of Truth and
-        flags the account, so input stops at once (keys released, bot paused)
-        and the siren + SMS give a human the remaining time to type the answer.
-        Each sighting's frame goes to logs/captcha/ for the captcha solver.
+        flags the account, so input stops at once (keys released, bot paused).
+        The solver reads the animated strip, types the answer and records the
+        whole appearance to logs/captcha/. Passed: farming resumes. Otherwise
+        the siren + SMS give a human the remaining time.
         """
         if self._frame_counter % self._LIE_DETECTOR_CHECK_EVERY != 0:
             return False
         if not self._captcha_detector.update(frame):
             return False
         print(f"[LieDetector] Captcha detected (score={self._captcha_detector.last_score:.2f}) "
-              "— stopping the bot and alerting")
+              "— stopping the bot and solving")
+        resume = config.state_manager.state == BotState.ENABLED
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
-        self._save_captcha_frame(frame)
-        self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
+        passed = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
+        if not passed:
+            self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
+            return True
+        self._ping('ding')
+        if resume:
+            config.state_manager.set_state(BotState.ENABLED)
         return True
-
-    def _save_captcha_frame(self, frame):
-        os.makedirs(self._CAPTCHA_DIR, exist_ok=True)
-        path = os.path.join(self._CAPTCHA_DIR, time.strftime('%Y%m%d_%H%M%S') + '.png')
-        cv2.imwrite(path, frame)
-        print(f"[LieDetector] Saved frame to '{path}'")
 
     # ==================================================================
     #  Death & revival

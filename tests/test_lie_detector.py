@@ -1,60 +1,76 @@
-"""Lie Detector captcha panel detection (v255, recorded on Maple2 2026-11-29)."""
+"""Lie Detector panel detection by layout (v255, Maple/Maple2 recordings 2026-11-29)."""
 
-import importlib
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
-from src.common import templates
-from src.detection.lie_detector import CaptchaDetector, panel_score
+from src.detection.lie_detector import (
+    MATCH_THRESHOLD, CaptchaDetector, find_panel, input_point, layout_score, strip_box,
+)
 
 FIX = Path(__file__).parent / 'fixtures'
-PANEL_ORIGIN = (380, 290)  # where the 300x260 panel crops sit on the 1366x768 client
+# fixture -> panel top-left inside the crop
+PANELS = {
+    'panel_58s.jpg': (23, 20),      # Maple2: blue panel, yellow text, yellow-green strip
+    'panel_10s.jpg': (23, 20),
+    'panel_green.jpg': (20, 20),    # Maple: green panel, red text, dark strip
+    'panel_tan.jpg': (20, 20),      # Maple: tan panel, purple text, cyan strip, "Ntimes left"
+    'panel_red.jpg': (20, 20),      # Maple: red panel, blue text, white strip
+}
 
 
-def _frame(crop_path=None, origin=PANEL_ORIGIN, seed=0):
+def _scene(seed=0):
     rng = np.random.default_rng(seed)
-    frame = rng.integers(0, 120, (768, 1366, 3), dtype=np.uint8)  # busy scene
-    if crop_path is not None:
-        crop = cv2.imread(str(crop_path))
-        x, y = origin
-        frame[y:y + crop.shape[0], x:x + crop.shape[1]] = crop
+    return rng.integers(0, 120, (768, 1366, 3), dtype=np.uint8)
+
+
+def _paste(frame, crop_name, at):
+    crop = cv2.imread(str(FIX / 'lie_detector' / crop_name))
+    x, y = at
+    frame[y:y + crop.shape[0], x:x + crop.shape[1]] = crop
     return frame
 
 
-@pytest.mark.parametrize('name', ['panel_58s.jpg', 'panel_10s.jpg'])
-def test_panel_is_found(name):
-    score, loc = panel_score(_frame(FIX / 'lie_detector' / name), templates.LIE_DETECTOR_YELLOW)
-    assert score >= 0.9
-    assert loc is not None
+@pytest.mark.parametrize('name', sorted(PANELS))
+@pytest.mark.parametrize('at', [(380, 290), (1060, 20), (60, 480)])
+def test_every_look_is_found_anywhere(name, at):
+    frame = _paste(_scene(), name, at)
+    score, loc = find_panel(frame)
+    expected = (at[0] + PANELS[name][0], at[1] + PANELS[name][1])
+    assert score >= MATCH_THRESHOLD
+    assert abs(loc[0] - expected[0]) <= 2 and abs(loc[1] - expected[1]) <= 2
 
 
 @pytest.mark.parametrize('name', ['h2.jpg', 'h3.jpg', 'h31.jpg', 'h35.jpg'])
 def test_ordinary_frames_stay_low(name):
-    frame = _frame(FIX / 'meso_cap' / name, origin=(1066, 380))
-    score, _loc = panel_score(frame, templates.LIE_DETECTOR_YELLOW)
-    assert score < 0.5
+    frame = _paste(_scene(), Path('..') / 'meso_cap' / name, (1066, 380))
+    assert find_panel(frame)[0] < MATCH_THRESHOLD
+
+
+def test_damage_number_wall_is_not_a_panel():
+    # sharp edges everywhere but no flat panel margins (Maple2 clip, frame 910)
+    frame = _paste(_scene(), 'damage_wall.jpg', (839, 52))
+    assert find_panel(frame)[0] < MATCH_THRESHOLD
+
+
+def test_strip_and_click_point_follow_the_panel():
+    assert strip_box((403, 310)) == (428, 442, 196, 44)          # Maple2 recording
+    x, y = input_point((403, 310))
+    assert 428 < x < 428 + 196 and 442 + 44 < y < 442 + 44 + 30   # "Please click and enter."
+
+
+def test_layout_score_drops_when_the_panel_moves():
+    frame = _paste(_scene(), 'panel_tan.jpg', (500, 300))
+    assert layout_score(frame, (520, 320)) >= MATCH_THRESHOLD
+    assert layout_score(frame, (620, 320)) < MATCH_THRESHOLD
 
 
 def test_detector_confirms_then_fires_once_per_sighting():
-    detector = CaptchaDetector(templates.LIE_DETECTOR_YELLOW)
-    panel = _frame(FIX / 'lie_detector' / 'panel_58s.jpg')
-    empty = _frame()
+    detector = CaptchaDetector()
+    panel = _paste(_scene(), 'panel_58s.jpg', (380, 290))
+    empty = _scene()
     assert [detector.update(f) for f in (panel, panel, panel)] == [False, True, False]
+    assert detector.last_loc is not None
     assert detector.update(empty) is False
     assert [detector.update(f) for f in (panel, panel)] == [False, True]
-
-
-def test_notifier_stops_and_alerts(monkeypatch):
-    notifier_mod = importlib.import_module('src.modules.notifier')
-    calls = []
-    fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
-    fake._frame_counter = 3
-    fake._captcha_detector = CaptchaDetector(templates.LIE_DETECTOR_YELLOW, confirm=1)
-    monkeypatch.setattr(notifier_mod, 'release_all_keys', lambda: calls.append('release'))
-    monkeypatch.setattr(notifier_mod.config.state_manager, 'set_state', lambda s: calls.append(s.value))
-    monkeypatch.setattr(fake, '_save_captcha_frame', lambda f: calls.append('saved'), raising=False)
-    monkeypatch.setattr(fake, '_alert', lambda name, **k: calls.append(name), raising=False)
-    assert fake._handle_lie_detector(_frame(FIX / 'lie_detector' / 'panel_58s.jpg')) is True
-    assert calls == ['Idle', 'release', 'saved', 'siren']
