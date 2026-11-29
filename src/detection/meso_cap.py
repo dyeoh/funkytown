@@ -23,6 +23,7 @@ ROI_TOP = 0.45
 ROI_BOTTOM = 0.92
 ROI_WIDTH_PX = 300  # at the reference width; the 202 px line plus slack
 MATCH_JPEG_QUALITY = 95
+JPEG_BLOCK_PX = 16          # 4:2:0 JPEG macroblock
 
 
 def red_text(bgr):
@@ -57,8 +58,11 @@ def match_banner(frame, template_red, scale_x=1.0):
                          best match is not right-aligned like the real message.
     """
     height, width = frame.shape[:2]
-    top, bottom = int(height * ROI_TOP), int(height * ROI_BOTTOM)
-    left = max(0, width - int(ROI_WIDTH_PX * scale_x))
+    # on the JPEG 16 px block grid of the full frame, so the round-trip below
+    # compresses the text exactly as a full-frame screenshot would
+    top = int(height * ROI_TOP) // JPEG_BLOCK_PX * JPEG_BLOCK_PX
+    bottom = int(height * ROI_BOTTOM)
+    left = max(0, width - int(ROI_WIDTH_PX * scale_x)) // JPEG_BLOCK_PX * JPEG_BLOCK_PX
     roi = _as_recorded(frame[top:bottom, left:])
     th, tw = template_red.shape[:2]
     if roi.shape[0] < th or roi.shape[1] < tw:
