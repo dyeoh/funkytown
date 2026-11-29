@@ -156,6 +156,8 @@ class _WGCCamera:
 
     def __init__(self):
         self._frame = None
+        self._frame_id = 0          # bumps once per image WGC delivers
+        self._frame_at = None       # perf_counter() when that image arrived
         self._lock = threading.Lock()
         self._control = None
 
@@ -169,8 +171,11 @@ class _WGCCamera:
         def on_frame_arrived(frame: Frame, capture_control: InternalCaptureControl):
             # frame.frame_buffer is a view onto a Rust-owned buffer that is
             # invalidated after this callback returns, so we must copy.
+            copied = frame.frame_buffer.copy()
             with self._lock:
-                self._frame = frame.frame_buffer.copy()
+                self._frame = copied
+                self._frame_id += 1
+                self._frame_at = time.perf_counter()
 
         @capture.event
         def on_closed():
@@ -182,6 +187,11 @@ class _WGCCamera:
         """Start the WGC capture on a background thread."""
         if self._control is None:
             self._control = self._capture.start_free_threaded()
+
+    def frame_info(self):
+        """(id, arrival perf_counter) of the latest image; the id changes only on a new image."""
+        with self._lock:
+            return self._frame_id, self._frame_at
 
     def grab(self, region=None):
         """Return the latest frame, optionally cropped to *region*.
@@ -405,6 +415,8 @@ class Capture:
         self._last_frame_time = 0
         self._frame_count = 0
         self._sample_seq = 0
+        self._last_image_id = None  # camera image id of the previous grab (WGC)
+        self.image_time = None      # arrival time of the current image (WGC), else None
         self._screenshot_failures = 0
 
         self.ready = False
@@ -802,6 +814,8 @@ class Capture:
                 previous_frame = self.frame
                 grabbed_at = time.perf_counter()
                 self.frame = self.screenshot()
+                if _CAPTURE_BACKEND == 'wgc' and self.image_time is not None:
+                    grabbed_at = self.image_time  # when the image arrived, not when we polled
                 if self.frame is None:
                     continue
                 new_frame = self.frame is not previous_frame
@@ -861,6 +875,13 @@ class Capture:
                             self._screenshot_failures = 0
                         return None
                     return self.frame
+                if self._same_image_as_last_grab():
+                    # WGC has not delivered a new image: hand back the frame
+                    # already converted, so "new frame" checks (identity) and
+                    # position timestamps stay honest. Converting again made
+                    # a new array every tick: ~60 "new" samples a second of a
+                    # ~16 fps image, and the walker read repeats as standstill.
+                    return self.frame
             else:
                 frame = np.asarray(self.camera.grab(self.window))
             # Convert BGRA→BGR for bettercam/wgc backends so all downstream
@@ -881,6 +902,18 @@ class Capture:
                   f'retrying in {delay} second' + ('s' if delay != 1 else ''))
             time.sleep(delay)
             return None
+
+    def _same_image_as_last_grab(self):
+        """True if the camera reports no new image since the previous grab (WGC only)."""
+        info = getattr(self.camera, 'frame_info', None)
+        if info is None:
+            return False
+        frame_id, arrived_at = info()
+        if frame_id == self._last_image_id and self.frame is not None:
+            return True
+        self._last_image_id = frame_id
+        self.image_time = arrived_at
+        return False
 
     def get_fresh_player_pos(self):
         """Detect the player's position against a brand-new frame.
