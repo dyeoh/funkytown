@@ -650,6 +650,11 @@ class Notifier(Configurable):
             self._alert('siren', message=f'{label} — could not return to map')
             return
 
+        # A swap only changes config.current_preset; load that character's
+        # command book and routine now, on its farming map, so the minimap
+        # is calibrated (and cached) for the right map.
+        if config.bot is not None:
+            config.bot.request_preset(config.current_preset)
         if config.ardent:
             config.ardent.reset_timer()
         Listener.toggle_enabled()

@@ -71,6 +71,20 @@ def preset_is_usable(preset_num: int | None) -> bool:
     return bool(preset and preset.get('command_book') and preset.get('routine'))
 
 
+def preset_paths(preset_num: int | None) -> tuple[str, str] | None:
+    """(command book path, routine path) of preset N, or None if either is missing."""
+    import os
+    if not preset_is_usable(preset_num):
+        return None
+    from src.common.local_settings import local_settings
+    preset = local_settings.get_preset(preset_num)
+    command_book = os.path.join(RESOURCES_DIR, 'command_books', f"{preset['command_book']}.py")
+    routine = os.path.join(RESOURCES_DIR, 'routines', preset['command_book'], f"{preset['routine']}.csv")
+    if not os.path.exists(command_book) or not os.path.exists(routine):
+        return None
+    return command_book, routine
+
+
 def first_available_preset() -> int | None:
     """Lowest-numbered usable preset (1..MAX_PRESETS), or None if none is set up."""
     for preset_num in range(1, MAX_PRESETS + 1):
