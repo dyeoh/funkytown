@@ -39,7 +39,10 @@ MARGIN_ROWS_ABOVE = 40              # the band runs from 40 px above the strip t
 EDGE_THRESHOLD = 60                 # Sobel magnitude (max over channels) that counts as a border pixel
 BORDER_INSET = 3                    # skip rounded corners
 BORDER_WEIGHT = 0.7                 # score = 0.7 * borders + 0.3 * margin flatness
-MATCH_THRESHOLD = 0.78
+MATCH_THRESHOLD = 0.78    # panel still there (solver tracking): fading-in panels dip to ~0.77-0.79
+# A new sighting must clear a higher bar: settled real panels score 0.85+, while
+# the Laboratory map's window lattice once lined up at 0.80 (Maple, 2026-11-29).
+DETECT_THRESHOLD = 0.82
 CONFIRM_CHECKS = 2                  # consecutive positive checks before acting
 
 
@@ -164,7 +167,7 @@ def input_point(panel_loc):
 class CaptchaDetector:
     """Confirms the panel over CONFIRM_CHECKS consecutive checks; fires once per appearance."""
 
-    def __init__(self, threshold=MATCH_THRESHOLD, confirm=CONFIRM_CHECKS):
+    def __init__(self, threshold=DETECT_THRESHOLD, confirm=CONFIRM_CHECKS):
         self._threshold = threshold
         self._confirm = confirm
         self._hits = 0

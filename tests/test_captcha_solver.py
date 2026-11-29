@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from src.detection import captcha_solver as cs
 from src.detection.lie_detector import CaptchaDetector
+from src.game import lie_detector as ld
 from src.game.lie_detector import _find_passed_ok
 
 FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
@@ -57,7 +58,7 @@ def test_pass_notice_ok_button_is_found():
     assert _find_passed_ok(np.zeros((768, 1366, 3), np.uint8)) is None
 
 
-def _notifier_with_panel(monkeypatch, calls, solved):
+def _notifier_with_panel(monkeypatch, calls, outcome):
     notifier_mod = importlib.import_module('src.modules.notifier')
     fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
     fake._frame_counter = 3
@@ -70,7 +71,7 @@ def _notifier_with_panel(monkeypatch, calls, solved):
     monkeypatch.setattr(type(notifier_mod.config.state_manager), 'state',
                         property(lambda _self: notifier_mod.BotState.ENABLED))
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'solve',
-                        lambda frame, loc: calls.append(('solve', loc)) or solved)
+                        lambda frame, loc: calls.append(('solve', loc)) or outcome)
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'record_until_gone',
                         lambda loc: calls.append('recording'))
     monkeypatch.setattr(fake, '_alert', lambda name, **k: calls.append(name), raising=False)
@@ -80,7 +81,7 @@ def _notifier_with_panel(monkeypatch, calls, solved):
 
 def test_notifier_solves_then_resumes(monkeypatch):
     calls = []
-    fake, panel = _notifier_with_panel(monkeypatch, calls, solved=True)
+    fake, panel = _notifier_with_panel(monkeypatch, calls, ld.PASSED)
     assert fake._handle_lie_detector(panel) is True
     assert calls[:2] == ['Idle', 'release']
     assert calls[2][0] == 'solve' and abs(calls[2][1][0] - 403) <= 2
@@ -89,6 +90,39 @@ def test_notifier_solves_then_resumes(monkeypatch):
 
 def test_notifier_alerts_when_unsolved(monkeypatch):
     calls = []
-    fake, panel = _notifier_with_panel(monkeypatch, calls, solved=False)
+    fake, panel = _notifier_with_panel(monkeypatch, calls, ld.FAILED)
     assert fake._handle_lie_detector(panel) is True
     assert calls[3:] == ['recording', 'siren']
+
+
+def test_notifier_resumes_quietly_after_false_alarm(monkeypatch):
+    calls = []
+    fake, panel = _notifier_with_panel(monkeypatch, calls, ld.FALSE_ALARM)
+    assert fake._handle_lie_detector(panel) is True
+    assert calls[3:] == ['Enabled']                  # no siren, no recording, no ding
+
+
+class _Recorder:
+    def __init__(self):
+        self.events = []
+
+    def event(self, kind, **data):
+        self.events.append(kind)
+
+
+def test_solver_calls_a_vanished_panel_a_false_alarm(monkeypatch):
+    solver = ld.LieDetectorSolver(reader=type('R', (), {'available': True})())
+    monkeypatch.setattr(solver, '_read', lambda *a: None)          # gone before a reading
+    monkeypatch.setattr(solver, '_find_panel', lambda *a: None)    # and not back
+    recorder = _Recorder()
+    assert solver._attempts((900, 120), recorder) == ld.FALSE_ALARM
+    assert 'false_alarm' in recorder.events
+
+
+def test_solver_fails_when_a_read_panel_then_vanishes(monkeypatch):
+    solver = ld.LieDetectorSolver(reader=type('R', (), {'available': True})())
+    reads = iter([('abc', 0.3)])
+    monkeypatch.setattr(solver, '_read', lambda *a: next(reads, None))
+    monkeypatch.setattr(solver, '_enter', lambda *a, **k: None)
+    monkeypatch.setattr(solver, '_outcome', lambda rec: (False, None))  # wrong, no panel after
+    assert solver._attempts((900, 120), _Recorder()) == ld.FAILED

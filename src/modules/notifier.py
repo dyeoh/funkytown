@@ -44,7 +44,7 @@ from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
 from src.game.character_swap import _MAX_PRESETS as MAX_PRESETS
-from src.game.lie_detector import lie_detector_solver
+from src.game.lie_detector import FAILED, FALSE_ALARM, lie_detector_solver
 from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
@@ -202,12 +202,15 @@ class Notifier(Configurable):
         resume = config.state_manager.state == BotState.ENABLED
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
-        passed = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
-        if not passed:
+        outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
+        if outcome == FAILED:
             lie_detector_solver.record_until_gone(self._captcha_detector.last_loc)  # samples while a human answers
             self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
             return True
-        self._ping('ding')
+        if outcome == FALSE_ALARM:
+            print("[LieDetector] False alarm (gone before a reading) — resuming")
+        else:
+            self._ping('ding')
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
         return True

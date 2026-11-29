@@ -66,6 +66,11 @@ RECORD_TAIL_S = 4.0
 HUMAN_RECORD_S = 180.0      # recording while a human answers after a failed solve
 RECORD_ROOT = os.path.join('logs', 'captcha')
 
+# solve() outcomes
+PASSED = 'passed'
+FAILED = 'failed'
+FALSE_ALARM = 'false_alarm'   # gone before one reading and not back: not a real panel
+
 
 class CaptchaRecorder:
     """Screenshots and strip crops of one captcha appearance, for training and debugging."""
@@ -106,7 +111,7 @@ class CaptchaRecorder:
 
 
 class LieDetectorSolver:
-    """Reads and answers the captcha panel. ``solve`` returns True once it is passed."""
+    """Reads and answers the captcha panel. ``solve`` returns PASSED, FAILED or FALSE_ALARM."""
 
     def __init__(self, reader=None):
         self._reader = reader or StripReader()
@@ -116,34 +121,43 @@ class LieDetectorSolver:
         return self._reader.available
 
     def solve(self, first_frame, panel_loc):
-        """Answer the panel found at ``panel_loc``; True when the Lie Detector is passed."""
+        """Answer the panel found at ``panel_loc``: PASSED, FAILED or FALSE_ALARM.
+
+        FALSE_ALARM: the "panel" vanished before a single reading and did not
+        come back; a real captcha stays up until answered (scenery that lines
+        up with the panel layout for a moment does not)."""
         recorder = CaptchaRecorder()
         recorder.frame(first_frame, force=True)
         recorder.event('detected', panel=list(panel_loc), model=self.available)
-        passed = False
+        outcome = FAILED
         try:
-            passed = self._attempts(panel_loc, recorder)
+            outcome = self._attempts(panel_loc, recorder)
         finally:
             self._record_tail(recorder)
-            recorder.event('outcome', passed=passed)
+            recorder.event('outcome', result=outcome)
             recorder.close()
-        return passed
+        return outcome
 
     # ------------------------------------------------------------------
 
     def _attempts(self, panel_loc, recorder):
         if not self.available:
             recorder.event('no_model')
-            return False
+            return FAILED
         deadline = time.perf_counter() + TOTAL_DEADLINE_S
+        read_any = False
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            if panel_loc is None and not read_any:
+                recorder.event('false_alarm', attempt=attempt)
+                return FALSE_ALARM
             if panel_loc is None or time.perf_counter() >= deadline:
                 recorder.event('gave_up', attempt=attempt)
-                return False
+                return FAILED
             reading = self._read(panel_loc, attempt, deadline, recorder)
             if reading is None:
                 panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
                 continue
+            read_any = True
             answer, confidence = reading
             recorder.event('reading', attempt=attempt, panel=list(panel_loc), answer=answer,
                            confidence=round(confidence, 3))
@@ -153,9 +167,9 @@ class LieDetectorSolver:
             passed, panel_loc = self._outcome(recorder)
             if passed:
                 recorder.event('passed_answer', attempt=attempt, answer=answer)  # a verified training label
-                return True
+                return PASSED
             recorder.event('wrong', attempt=attempt, next_panel=panel_loc and list(panel_loc))
-        return False
+        return FAILED
 
     def _frames(self, deadline):
         """New capture frames (copies) until ``deadline``."""
