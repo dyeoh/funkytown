@@ -42,6 +42,9 @@ def test_cache_from_the_previous_detector_is_ignored(tmp_path, monkeypatch):
     ((10, 71), (176, 145), True),     # royallib2, the smallest cached
     ((10, 32), (40, 62), False),      # the 30x30 box Maple2 cached after login
     ((3, 3), (338, 50), False),       # too short
+    ((10, 71), (378, 147), True),     # Henesys, wider than a quarter of the screen
+    ((3, 3), (338, 189), False),      # the login panel
+    ((0, 0), (683, 256), False),      # a window covering the corner
 ])
 def test_plausible_minimap(tl, br, ok):
     assert capture.plausible_minimap(tl, br) is ok

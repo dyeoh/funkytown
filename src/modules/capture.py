@@ -273,14 +273,24 @@ PRE_GAME_STATES = frozenset({
 # 166x71 px and up. A smaller box is an icon or a window covering the corner
 # (Maple2 cached a 30x30 box right after login, 2026-11-29).
 MINIMAP_MIN_W, MINIMAP_MIN_H = 120, 50
+# The minimap sits under the map-name header (its top is at y 68-71); a box
+# reaching the top of the screen is a login panel or another window.
+MINIMAP_MIN_TOP, MINIMAP_MAX_H = 40, 220
+# Search the top-left of the client: wide maps (Henesys, 368 px) do not fit
+# in a quarter of the width, and a cut-off border is never a closed box.
+MINIMAP_SEARCH_H_DIV, MINIMAP_SEARCH_W_DIV = 3, 2
+IMPLAUSIBLE_RETRY_S = 5.0  # keep frames flowing on a doubtful box; look again this often
 # After reaching the game, let the map finish drawing before re-measuring.
 IN_GAME_SETTLE_S = 3.0
 CALIBRATION_RETRY_S = 1.0
 
 
 def plausible_minimap(mm_tl, mm_br):
-    """True if the box is big enough to be a minimap."""
-    return mm_br[0] - mm_tl[0] >= MINIMAP_MIN_W and mm_br[1] - mm_tl[1] >= MINIMAP_MIN_H
+    """True if the box has a minimap's size and place."""
+    width, height = mm_br[0] - mm_tl[0], mm_br[1] - mm_tl[1]
+    if width < MINIMAP_MIN_W or not MINIMAP_MIN_H <= height <= MINIMAP_MAX_H:
+        return False
+    return mm_tl[1] >= MINIMAP_MIN_TOP
 
 
 def farming():
@@ -687,7 +697,7 @@ class Capture:
             else:
                 # Detect the minimap panel's bordered rectangle structurally
                 frame_height, frame_width = self.frame.shape[:2]
-                search_area = self.frame[:frame_height//4, :frame_width//4]
+                search_area = self.frame[:frame_height // MINIMAP_SEARCH_H_DIV, :frame_width // MINIMAP_SEARCH_W_DIV]
 
                 bounds = _detect_minimap_bounds(search_area)
                 if bounds is None:
@@ -710,13 +720,13 @@ class Capture:
             # Validate coordinates create a valid rectangle
             if (mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]):
                 continue
-            # In game, a box too small to be a minimap is never used or cached:
-            # look again (a window or the loading screen may cover the corner).
-            if not provisional and not plausible_minimap(mm_tl, mm_br):
-                print(f"[Capture] Minimap box {tuple(mm_tl)}-{tuple(mm_br)} too small, retrying")
-                self.force_recalibrate = True
-                time.sleep(CALIBRATION_RETRY_S)
-                continue
+            # In game, a box that cannot be a minimap (a window or menu covers
+            # the corner) is used only so frames keep flowing: never cached,
+            # and measured again every IMPLAUSIBLE_RETRY_S.
+            doubtful = not provisional and not plausible_minimap(mm_tl, mm_br)
+            if doubtful:
+                print(f"[Capture] Minimap box {tuple(mm_tl)}-{tuple(mm_br)} implausible; "
+                      f"using it for now, measuring again in {IMPLAUSIBLE_RETRY_S:.0f} s")
 
             # Extract and validate minimap sample
             minimap_sample = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
@@ -725,7 +735,7 @@ class Capture:
 
             # Save to cache only if freshly measured while farming the routine's
             # map; measured elsewhere it is used now and re-measured on start.
-            unsaved = not cached and not provisional and not farming()
+            unsaved = not cached and not provisional and (doubtful or not farming())
             if not cached and not provisional and not unsaved:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
@@ -739,6 +749,7 @@ class Capture:
                   f"{' (not cached: not farming yet)' if unsaved else ''}")
 
             in_game_since = None
+            calibrated_at = time.perf_counter()
             while True:
                 if not self.calibrated:
                     break
@@ -748,7 +759,11 @@ class Capture:
                         print("[Capture] In game — recalibrating the minimap")
                         self.calibrated = False
                         break
-                if unsaved and farming():
+                if doubtful and time.perf_counter() - calibrated_at >= IMPLAUSIBLE_RETRY_S:
+                    self.force_recalibrate = True
+                    self.calibrated = False
+                    break
+                if unsaved and not doubtful and farming():
                     print("[Capture] Farming — measuring the minimap for the routine's map")
                     self.force_recalibrate = True
                     self.calibrated = False
