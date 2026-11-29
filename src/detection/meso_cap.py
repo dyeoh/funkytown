@@ -22,6 +22,7 @@ ALIGN_TOLERANCE_PX = 4
 ROI_TOP = 0.45
 ROI_BOTTOM = 0.92
 ROI_WIDTH_PX = 300  # at the reference width; the 202 px line plus slack
+MATCH_JPEG_QUALITY = 95
 
 
 def red_text(bgr):
@@ -32,6 +33,18 @@ def red_text(bgr):
     """
     b, g, r = (bgr[:, :, i].astype(np.float32) for i in range(3))
     return np.clip(r - np.maximum(g, b), 0, 255)
+
+
+def _as_recorded(roi):
+    """The region as a JPEG round-trip: the template and every measurement come
+    from compressed footage (half-resolution colour), while live capture frames
+    are raw. Raw text scored ~0.64 where the same screen as JPEG scored 0.97+
+    (Maple VM, 2026-11-29), so live frames are compressed the same way first."""
+    ok, buf = cv2.imencode('.jpg', roi, [cv2.IMWRITE_JPEG_QUALITY, MATCH_JPEG_QUALITY])
+    if not ok:
+        return roi
+    decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    return roi if decoded is None else decoded
 
 
 def match_banner(frame, template_red, scale_x=1.0):
@@ -46,7 +59,7 @@ def match_banner(frame, template_red, scale_x=1.0):
     height, width = frame.shape[:2]
     top, bottom = int(height * ROI_TOP), int(height * ROI_BOTTOM)
     left = max(0, width - int(ROI_WIDTH_PX * scale_x))
-    roi = frame[top:bottom, left:]
+    roi = _as_recorded(frame[top:bottom, left:])
     th, tw = template_red.shape[:2]
     if roi.shape[0] < th or roi.shape[1] < tw:
         return 0.0, None
@@ -61,11 +74,11 @@ def match_banner(frame, template_red, scale_x=1.0):
 # The red line is not a fixed banner: it is re-posted to the pickup-message
 # stack every time the character walks over a meso bag it cannot pick up, then
 # scrolls up with the stack and fades (Maple VM, 2026-11-29). A fresh copy
-# scores 0.88-0.99 but is usually moving; one that sits still has faded to
+# scores 0.84-1.00 but is usually moving; one that sits still has faded to
 # ~0.7. So the cap is confirmed by strong, right-aligned hits recurring within
 # a time window, wherever the stack has carried them. Over 1.5 h of farming
-# before the cap (26k frames) no frame scored above 0.72.
-MESO_HIT_SCORE = 0.85        # a strong, fresh copy of the red line
+# before the cap no frame reached 0.80 (max 0.72; 0.70 after _as_recorded).
+MESO_HIT_SCORE = 0.80        # a strong, fresh copy of the red line
 MESO_CONFIRM_HITS = 3        # strong hits needed ...
 MESO_WINDOW_S = 10.0         # ... within this many seconds
 
