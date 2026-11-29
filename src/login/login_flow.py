@@ -436,6 +436,9 @@ class LoginFlow:
         if result == 'pin':
             print(f"[{self.name}] Entering PIN...")
             if not game_pin.enter_pin():
+                if game_pin.last_rejected:
+                    # Retrying would submit the same wrong 2nd password again
+                    raise LoginFatalError("2nd password rejected")
                 print(f"[{self.name}] PIN entry failed")
                 return False
             print(f"[{self.name}] PIN entered, waiting for game to load...")

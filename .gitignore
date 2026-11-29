@@ -503,3 +503,9 @@ resources/maps/
 # Runtime model cache
 assets/models/
 .update_pending
+
+# Fleet scripts are tracked (docs/runbooks/hyperv-headless-display.md, rune-solver-host.md)
+!scripts/
+scripts/*
+!scripts/vm/
+!scripts/solver/
