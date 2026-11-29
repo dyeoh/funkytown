@@ -1,0 +1,21 @@
+*, x=0.270, y=0.240, frequency=1, skip=False, adjust=True
+    ErdaShower
+    JumpMistSlash, direction=right, attacks=2
+*, x=0.384, y=0.240, frequency=1, skip=False, adjust=False
+    JumpMistSlash, direction=right, attacks=2
+*, x=0.53, y=0.240, frequency=1, skip=False, adjust=False
+    JumpMistSlash, direction=right, attacks=2
+*, x=0.646, y=0.240, frequency=1, skip=False, adjust=False
+*, x=0.692, y=0.240, frequency=1, skip=False, adjust=True
+    StormCleave
+*, x=0.692, y=0.127, frequency=1, skip=False, adjust=False
+    SolJanus
+    Walk, direction=right, duration=0.2
+    JumpMistSlash, direction=left, attacks=1
+*, x=0.574, y=0.127, frequency=1, skip=False, adjust=False
+    JumpMistSlash, direction=left, attacks=2
+*, x=0.42, y=0.127, frequency=1, skip=False, adjust=True
+    SolJanus
+    JumpMistSlash, direction=left, attacks=2
+*, x=0.283, y=0.127, frequency=1, skip=False, adjust=True
+    SolJanus

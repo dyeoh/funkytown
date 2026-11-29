@@ -24,7 +24,8 @@ from src.common.movement import flash_jump_step_factory
 import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
-    FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
+    FlashJump as BaseFlashJump, CooldownBuff, BuffEntry,
+    JumpAttack, DirectionalAttack,
     CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
 )
 from src.common.vkeys import press, key_down, key_up
@@ -44,20 +45,16 @@ class Key:
     ROPE = 'alt'
 
     # Buffs
-    AURA_WEAPON = '2'
+    SEQUENCE = 'r'
 
     # Skills
-
-    RAI_SANRENZAN = 'x'
-    HYORU_GETSUKEN = 'c'
-    ERDA_SHOWER = 'w'
-    FALCONS_HONOR = 'a'
-    TACHYON_SLASH = 's'
-    SUMMERS_RAIN = '`'
-    SUSANOO = 'q'
-    SENGOKU_ALLY = 'z'
-    GOD_OF_BLADES = '1'
+    MIST_SLASH = 'x'
+    GRAZING_SLASH = 'c'
+    FLASH_DASH = 'q'
+    STORM_CLEAVE = 't'
+    ERDA_SHOWER = 'h'
     SOL_JANUS = 'j'
+    SOL_HEKATE = '9'
 
     #Potions
     UNION_MESO = '7'
@@ -83,38 +80,15 @@ class Adjust(BaseAdjust):
     ROPE_KEY = Key.ROPE
 
 
-class Buff(Command):
-    """Uses each of Hayato's buffs once."""
-    ACTION_TYPE = ActionType.RAW
+class Buff(CooldownBuff):
+    """Uses each of Wild Hunter's buffs on its own cooldown."""
 
-    def __init__(self):
-        super().__init__(locals())
-        self.cd120_buff_time = 0
-        self.cdaura_weapon = 0
-        self.cd90_buff_time = 0
-        self.cd10min_buff_time = 0
+    BUFFS = [
+        BuffEntry(name='sequence', key=Key.SEQUENCE, cooldown=120, presses=1),
+    ]
 
-    def main(self):
-        now = time.time()
-
-        if self.cd120_buff_time == 0 or now - self.cd120_buff_time > 120:
-            press(Key.SENGOKU_ALLY, 2, down_time=t.buff_delay())
-            time.sleep(utils.rand_float(0.9, 1.1))
-            self.cd120_buff_time = now
-        
-        if self.cdaura_weapon == 0 or now - self.cdaura_weapon > 140:
-            press(Key.AURA_WEAPON, 1, down_time=t.buff_delay())
-            time.sleep(utils.rand_float(0.6, 0.8))
-            self.cdaura_weapon = now
-        
-        if self.cd90_buff_time == 0 or now - self.cd90_buff_time > 90:
-            press(Key.GOD_OF_BLADES, 1, down_time=t.buff_delay())
-            time.sleep(utils.rand_float(0.6, 0.8))
-            self.cd90_buff_time = now
-
-        if self.cd10min_buff_time == 0 or now - self.cd10min_buff_time > 10 * 60:
-            press('d', 1, down_time=t.buff_delay())
-            self.cd10min_buff_time = now
+    def pre_buff(self):
+        press(Key.SOL_HEKATE, 1, down_time=t.buff_delay())
 
 
 class FlashJump(BaseFlashJump):
@@ -122,9 +96,9 @@ class FlashJump(BaseFlashJump):
     FJ_KEY = Key.FLASH_JUMP
 
 
-class JumpRaiSanrenzan(JumpAttack):
-    """Performs a flash jump followed by Rai Sanrenzan attack."""
-    ATTACK_KEY = Key.RAI_SANRENZAN
+class JumpMistSlash(JumpAttack):
+    """Performs a flash jump followed by Mist Slash attack."""
+    ATTACK_KEY = Key.MIST_SLASH
     FJ_KEY = Key.FLASH_JUMP
     ATTACK_COUNT = 3
 
@@ -133,9 +107,9 @@ class JumpRaiSanrenzan(JumpAttack):
         self.direction = settings.validate_arrows(direction)
         self.ATTACK_COUNT = int(attacks)
 
-class RaiSanrenzan(DirectionalAttack):
-    """Uses 'RaiSanrenzan' once."""
-    ATTACK_KEY = Key.RAI_SANRENZAN
+class MistSlash(DirectionalAttack):
+    """Uses 'Mist Slash' once."""
+    ATTACK_KEY = Key.MIST_SLASH
     ATTACK_COUNT = 3
 
     def __init__(self, direction, attacks=3):
@@ -144,71 +118,22 @@ class RaiSanrenzan(DirectionalAttack):
         self.ATTACK_COUNT = int(attacks)
 
 
-class HyoruGetsuken(DirectionalAttack):
-    """Uses 'HyoruGetsuken' once."""
-    ATTACK_KEY = Key.HYORU_GETSUKEN
+class FlashDash(DirectionalAttack):
+    """Uses 'Flash Dash' once."""
+    ATTACK_KEY = Key.FLASH_DASH
+
+class GrazingSlash(DirectionalAttack):
+    """Uses 'Grazing Slash' once."""
+    ATTACK_KEY = Key.GRAZING_SLASH
 
 
-class TachyonSlash(Command):
-    """Uses 'Tachyon Slash' once facing a direction (10s cooldown)."""
-    ACTION_TYPE = ActionType.SKILL
+class StormCleave(CooldownSkill):
 
-    def __init__(self, direction):
-        super().__init__(locals())
-        self.direction = settings.validate_arrows(direction)
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 10:
-            key_down(self.direction)
-            t.sleep_normal()
-            press(Key.TACHYON_SLASH, 1, down_time=t.skill_delay())
-            key_up(self.direction)
-            self.cd = now
-
-
-class FalconsHonor(Command):
-    """Uses 'Falcon's Honor' (8s cooldown)."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 8:
-            press(Key.FALCONS_HONOR, 2, down_time=t.skill_delay())
-            self.cd = now
-
-
-class SummersRain(Command):
-    """Uses 'Summer's Rain' (120s cooldown)."""
-    ACTION_TYPE = ActionType.SKILL
-
-    def __init__(self):
-        super().__init__(locals())
-        self.cd = 0
-
-    def main(self):
-        now = time.time()
-        if self.cd == 0 or now - self.cd > 120:
-            press(Key.SUMMERS_RAIN, 1, down_time=t.buff_delay())
-            self.cd = now
-
-
-class Susanoo(CooldownSkill):
-    """Susanoo buff (120s cooldown)."""
-    SKILL_KEY = Key.SUSANOO
-    COOLDOWN = 120
-    ACTION_TYPE = ActionType.BUFF
-
-class SengokuAlly(CooldownSkill):
-    """Sengoku Ally buff (120s cooldown)."""
-    SKILL_KEY = Key.SENGOKU_ALLY
-    COOLDOWN = 120
-    ACTION_TYPE = ActionType.BUFF
+    """
+    Slashes upwards with Storm Cleave (3s cooldown).
+    """
+    SKILL_KEY = Key.STORM_CLEAVE
+    COOLDOWN = 3
 
 class ErdaShower(CooldownSkill):
     SKILL_KEY = Key.ERDA_SHOWER

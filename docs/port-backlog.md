@@ -4,8 +4,8 @@ Every fix that lands on the legacy bot (`main`) after a phase's port started mus
 carried into the rewrite, with a parity test that runs legacy and new code on the same
 input (CONTRIBUTING: "each hotfix also gets a port-backlog issue and a parity test").
 
-Legacy reference: tag `legacy-baseline` = `main` @ `9c1f68ae` (2026-11-29, #22), the code
-both VMs run. Read legacy sources at that tag, not at a branch.
+Legacy reference: tag `legacy-baseline` = `main` @ `0c0211ab` (2026-11-29, #22, #26, #27), the
+code the VMs run. Read legacy sources at that tag, not at a branch.
 
 | Hotfix (legacy commits) | Legacy code | Target | Parity test needed |
 |---|---|---|---|
@@ -17,5 +17,9 @@ both VMs run. Read legacy sources at that tag, not at a branch.
 | Closed-loop horizontal walker trial (`a03cb345`) | `src/common/closed_loop/*` | P5 movement (`port/movement`) | same `SimPlayer` profiles: arrival rate and final error no worse than legacy, no stuck keys |
 | Lie Detector: layout detection, false-alarm guard, recording (`0e518c5c`, `76c0958d`, `87a1b5fc`, `a449a8c1`) | `src/detection/lie_detector.py`, `src/game/lie_detector.py`, `Notifier._handle_lie_detector` | P8 | `tests/fixtures/lie_detector/*` plus the Laboratory false-positive frame: same detect / false-alarm verdicts |
 | Status reports `daily_limit_reached` (`d0b5ae07`) | `src/modules/status_server.py` | P7 `/v1/status` | contract field present with the same value |
+| Capture: a position only for a new WGC image, stamped with its arrival time (`99f09898`) | `src/modules/capture.py` `_same_image_as_last_grab`, `_WGCCamera.frame_info` | P2 `port/capture` (FrameBuffer seq) | repeated image -> no new sample; sample time = image arrival |
+| Minimap calibration: provisional before game, cached only while farming, plausibility, wider search, never stall capture (`d4f82dea`, `b909f4ed`, `2e7f5a25`, `95d2269e`) | `src/modules/capture.py` (`in_game`, `farming`, `plausible_minimap`), `src/modules/map_cache.py` | P2 `port/capture` / P1 assets (minimap via WZ) | login, Henesys, covered-corner frames: same accept/reject as legacy |
+| Adjust trusts the closed-loop walker: one more X walk at most, WALK_FAILED, fresh allowance after a rope (`037bb5d0`, `f4c412ea`) | `src/routine/components.py` `Adjust`, `src/common/closed_loop/legacy.py` | P5 routine engine (Adjust) | Adjust on HYPERV_HAYATO: one walk median, no drift |
+| Hayato remastered command book + `lockeddoorvac` (#27) | `resources/command_books/hayato.py`, `resources/routines/hayato/` | P5 command books | book loads and its commands resolve |
 
 When an entry is ported, its parity test merged and green, delete the row in the same PR.
