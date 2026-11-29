@@ -204,6 +204,7 @@ class Notifier(Configurable):
         release_all_keys()
         passed = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
         if not passed:
+            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc)  # samples while a human answers
             self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
             return True
         self._ping('ding')
