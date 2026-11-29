@@ -65,3 +65,21 @@ def test_never_stopping_is_an_error() -> None:
 
     with pytest.raises(CalibrationError, match="did not stop"):
         measure_walk(Drifting(), player, 1, clock=clock)
+
+
+def test_frozen_frame_timestamps_are_a_calibration_error() -> None:
+    clock = FakeClock()
+    player = SimPlayer(clock, 100.0)
+
+    class FrozenClockFeed:
+        """New frames (seq, x advance) that all carry the same capture time."""
+
+        def latest(self) -> PositionSample | None:
+            sample = player.latest()
+            if sample is None:
+                return None
+            return PositionSample(sample.x, sample.y, sample.seq, 0.0)
+
+    with pytest.raises(CalibrationError, match="timestamps"):
+        measure_walk(FrozenClockFeed(), player, 1, clock=clock)
+    assert not player.held

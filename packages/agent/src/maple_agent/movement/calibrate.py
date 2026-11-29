@@ -78,6 +78,8 @@ def _steady_speed(samples: list[PositionSample]) -> float:
         raise CalibrationError(f"only {len(samples)} frames during the hold")
     half = samples[len(samples) // 2 :]
     dt = half[-1].captured_at - half[0].captured_at
+    if dt <= 0:
+        raise CalibrationError("frame timestamps do not advance")
     speed = (half[-1].x - half[0].x) / dt
     if abs(speed) < STILL_PX / dt:
         raise CalibrationError("the player did not move while the key was held")

@@ -7,6 +7,12 @@ repeated (up to ``Adjust.max_steps``) until the error is inside Adjust's dead ba
 reading ``config.player_pos`` and pressing keys through ``vkeys``; those module
 globals are redirected to the sim and a fake clock.
 
+Legacy's opt-in ``src/common/closed_loop`` trial is switched off on purpose: it is a
+vendored copy of this same walker (off by default), so the baseline that matters is
+``MicroWalker``, which is what the fleet runs. The ``ledge`` profile puts both ends of
+the walk within a few px of a platform edge: overshooting there means falling, which
+counts as not arrived. ``laggy`` adds frame jitter and a turnaround delay.
+
 Gate (docs/port-backlog.md, P5 movement): the new walker arrives at least as often,
 with a final error no worse than legacy, and never leaves a key held.
 """
@@ -28,7 +34,15 @@ MINIMAP_W = 238.0  # px; legacy PIXEL_QUANTUM is ~1/238
 START_X = 120.0
 DISTANCES = (-90.0, -40.0, -12.0, -5.0, -2.5, 3.0, 6.0, 15.0, 45.0, 95.0)
 SEEDS = range(4)
-PROFILES = {"default": SimProfile(), "fast": FAST, "slow": SLOW, "laggy": LAGGY_VM}
+PLATFORM = (START_X - 95.0, START_X + 98.0)  # the longest walks end 3-5 px from the edge
+PROFILES = {
+    "default": SimProfile(),
+    "fast": FAST,
+    "slow": SLOW,
+    "laggy": LAGGY_VM,
+    "ledge": SimProfile(speed_px_s=40.0, platform=PLATFORM),
+}
+FELL_PX = 3.0  # y gain that means the player dropped off the platform
 WARMUP_S = 0.2
 REST_S = 0.5
 ARRIVED_PX = 2.0  # "arrived": final true position within 2 minimap px of the target
@@ -39,6 +53,7 @@ LEGACY_MAX_STEPS = 8  # Adjust default
 @dataclass(frozen=True)
 class Result:
     error_px: float
+    fell: bool
     keys_left_held: bool
 
 
@@ -78,7 +93,7 @@ def _legacy_walk(monkeypatch: pytest.MonkeyPatch, profile: SimProfile, seed: int
         walker.release_direction()
     walker.reset()
     clock.advance(REST_S)
-    return Result(abs(player.true_x - (START_X + distance)), bool(player.held))
+    return _result(player, START_X + distance)
 
 
 def _new_walk(profile: SimProfile, seed: int, distance: float) -> Result:
@@ -88,17 +103,24 @@ def _new_walk(profile: SimProfile, seed: int, distance: float) -> Result:
     walker = HorizontalWalker(player, player, clock=clock)
     walker.walk(START_X + distance, deadline=Deadline.after(abs(distance) / profile.speed_px_s + 3.0, clock))
     clock.advance(REST_S)
-    return Result(abs(player.true_x - (START_X + distance)), bool(player.held))
+    return _result(player, START_X + distance)
+
+
+def _result(player: SimPlayer, target: float) -> Result:
+    fell = player.true_y - SimPlayer.START_Y > FELL_PX
+    return Result(abs(player.true_x - target), fell, bool(player.held))
 
 
 def _summary(results: list[Result]) -> tuple[float, float, float]:
     errors = [r.error_px for r in results]
-    arrived = sum(e <= ARRIVED_PX for e in errors) / len(errors)
+    arrived = sum(r.error_px <= ARRIVED_PX and not r.fell for r in results) / len(results)
     return arrived, statistics.mean(errors), max(errors)
 
 
 @pytest.mark.parametrize("name", list(PROFILES))
-def test_new_walker_matches_or_beats_legacy(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+def test_new_walker_matches_or_beats_legacy(
+    monkeypatch: pytest.MonkeyPatch, record_property: pytest.RecordProperty, name: str
+) -> None:
     profile = PROFILES[name]
     legacy, new = [], []
     for distance in DISTANCES:
@@ -113,7 +135,7 @@ def test_new_walker_matches_or_beats_legacy(monkeypatch: pytest.MonkeyPatch, nam
         f"{name}: legacy arrived {old_arrived:.0%} mean {old_mean:.2f}px max {old_max:.1f}px | "
         f"new arrived {new_arrived:.0%} mean {new_mean:.2f}px max {new_max:.1f}px"
     )
-    print(report)  # noqa: T201  (shown with -s; the numbers behind the gate)
+    record_property("parity", report)  # in the junit report; also the assertion message
 
     assert not any(r.keys_left_held for r in new), report
     assert new_arrived >= old_arrived, report

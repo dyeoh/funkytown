@@ -115,8 +115,9 @@ def test_feed_stall_mid_hold_releases_the_key_quickly() -> None:
 
     stalling = HorizontalWalker(StallAfter(), player, clock=clock)
     outcome = stalling.walk(START_X + 120.0, deadline=Deadline.after(3.0, clock))
-    assert outcome.result is WalkResult.TIMEOUT
-    assert outcome.stalls >= 1
+    assert outcome.result is WalkResult.NO_POSITION  # a dead feed ends the walk, no blind re-taps
+    assert outcome.stalls == walker.tuning.max_stalls
+    assert outcome.elapsed_s < 1.5
     assert not player.held
     assert walker.tuning.max_sample_age_s < 0.2
 
@@ -183,3 +184,78 @@ def test_log_line_per_walk() -> None:
 )
 def test_clamp_target(target: float, bounds: tuple[float, float] | None, expected: float) -> None:
     assert clamp_target(target, bounds, 2.0) == pytest.approx(expected)
+
+
+class _FiringKeys:
+    """Key actuator that fires the abort token on the Nth press or the Nth release."""
+
+    def __init__(self, player: SimPlayer, token: AbortToken, *, on_press: int = 0, on_release: int = 0) -> None:
+        self._player, self._token = player, token
+        self._on_press, self._on_release = on_press, on_release
+        self.presses = self.releases = 0
+
+    def press(self, key: str) -> None:
+        self._player.press(key)
+        self.presses += 1
+        if self.presses == self._on_press:
+            self._token.fire("lie detector")
+
+    def release(self, key: str) -> None:
+        self._player.release(key)
+        self.releases += 1
+        if self.releases == self._on_release:
+            self._token.fire("lie detector")
+
+
+def test_abort_during_a_pulse_releases_the_key() -> None:
+    clock, player, _walker = _setup(SimProfile())
+    token = AbortToken()
+    walker = HorizontalWalker(player, _FiringKeys(player, token, on_press=1), clock=clock)
+    with pytest.raises(AbortedError):
+        walker.walk(START_X + 4.0, abort=token)  # inside near_px: the first move is a PULSE
+    assert not player.held
+
+
+def test_abort_while_settling_raises_with_no_key_held() -> None:
+    clock, player, _walker = _setup(SimProfile())
+    token = AbortToken()
+    walker = HorizontalWalker(player, _FiringKeys(player, token, on_release=1), clock=clock)
+    with pytest.raises(AbortedError):
+        walker.walk(START_X + 60.0, abort=token)  # the HOLD releases, then _settle polls
+    assert not player.held
+
+
+def test_underestimated_stop_overshoots_then_recovers() -> None:
+    clock, player, _walker = _setup(FAST)
+    short_stop = HorizontalWalker(player, player, WalkTuning(stop_s=0.01), clock=clock)
+    outcome = short_stop.walk(START_X + 80.0, deadline=_deadline(clock, 80.0, FAST))
+    clock.advance(REST_S)
+    assert outcome.result is WalkResult.ARRIVED, outcome
+    assert abs(player.true_x - (START_X + 80.0)) <= short_stop.tuning.tol_px + 0.5
+    assert not player.held
+
+
+def test_rising_y_on_a_rope_or_slope_is_not_a_fall() -> None:
+    clock, player, _walker = _setup(SimProfile())
+
+    class Climbing:
+        """Positions whose y decreases (moving up the minimap) while walking."""
+
+        def latest(self) -> PositionSample | None:
+            sample = player.latest()
+            if sample is None:
+                return None
+            return PositionSample(sample.x, sample.y - sample.seq, sample.seq, sample.captured_at)
+
+    outcome = HorizontalWalker(Climbing(), player, clock=clock).walk(START_X + 40.0)
+    assert outcome.result is WalkResult.ARRIVED, outcome
+
+
+def test_a_shortest_tap_that_always_overshoots_gives_up_early() -> None:
+    twitchy = SimProfile(speed_px_s=300.0, accel_s=0.001, decel_s=0.02, input_latency_s=0.005, quantize=False)
+    clock, player, _walker = _setup(twitchy)
+    tuning = WalkTuning(tol_px=0.5, near_px=40.0, pulse_s=0.02, pulse_min_s=0.02, max_moves=20)
+    outcome = HorizontalWalker(player, player, tuning, clock=clock).walk(START_X + 2.0)
+    assert outcome.result is WalkResult.GAVE_UP, outcome
+    assert outcome.pulses < tuning.max_moves
+    assert not player.held

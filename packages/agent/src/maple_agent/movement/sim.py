@@ -38,20 +38,32 @@ class SimProfile:
     quantize: bool = True  # minimap positions are whole pixels
     platform: tuple[float, float] | None = None  # walking past either end falls
     walls: tuple[float, float] | None = None  # cannot walk past either end
+    frame_jitter_s: float = 0.0  # each frame lands up to this early or late (OS scheduling)
+    turnaround_s: float = 0.0  # facing the other way first: no acceleration for this long
 
 
 # Profiles used by the tests: a quick class on a smooth host, a slow class, and a laggy VM.
 FAST = SimProfile(speed_px_s=45.0, accel_s=0.03, decel_s=0.05)
 SLOW = SimProfile(speed_px_s=18.0, accel_s=0.05, decel_s=0.08)
 LAGGY_VM = SimProfile(
-    speed_px_s=30.0, input_latency_s=0.05, frame_interval_s=1 / 15, capture_latency_s=0.06, drop_rate=0.2
+    speed_px_s=30.0,
+    input_latency_s=0.05,
+    frame_interval_s=1 / 15,
+    capture_latency_s=0.06,
+    drop_rate=0.2,
+    frame_jitter_s=0.015,
+    turnaround_s=0.05,
 )
 
 
 class SimPlayer:
     """Simulated player: press/release keys, read minimap positions."""
 
-    def __init__(self, clock: FakeClock, x: float, y: float = 50.0, profile: SimProfile | None = None, seed: int = 0):
+    START_Y = 50.0  # default standing height (minimap px)
+
+    def __init__(
+        self, clock: FakeClock, x: float, y: float = START_Y, profile: SimProfile | None = None, seed: int = 0
+    ):
         self._clock = clock
         self.profile = profile or SimProfile()
         self._rng = random.Random(seed)
@@ -59,6 +71,8 @@ class SimPlayer:
         self._x = x
         self._y = y
         self._v = 0.0
+        self._facing = 0  # -1 left, +1 right, 0 not yet
+        self._turn_until = self._t
         self._held: set[str] = set()
         self._pending: list[tuple[float, str, bool]] = []  # (effective time, key, down)
         self._effective: set[str] = set()
@@ -144,6 +158,7 @@ class SimPlayer:
             self._y += FALL_PX_S * STEP_S
             return
         want = p.speed_px_s * ((RIGHT_KEY in self._effective) - (LEFT_KEY in self._effective))
+        want = self._after_turnaround(want)
         rate = p.speed_px_s / (p.accel_s if want != 0 else p.decel_s) * STEP_S
         if abs(want - self._v) <= rate:
             self._v = want
@@ -151,6 +166,17 @@ class SimPlayer:
             self._v += rate if want > self._v else -rate
         self._x += self._v * STEP_S
         self._hit_walls()
+
+    def _after_turnaround(self, want: float) -> float:
+        """Hold back acceleration while the character turns to face the other way."""
+        if want == 0:
+            return want
+        direction = 1 if want > 0 else -1
+        if direction != self._facing:
+            if self._facing != 0:
+                self._turn_until = self._t + self.profile.turnaround_s
+            self._facing = direction
+        return 0.0 if self._t < self._turn_until else want
 
     def _off_platform(self) -> bool:
         plat = self.profile.platform
@@ -167,7 +193,8 @@ class SimPlayer:
     def _maybe_capture(self) -> None:
         if self._t < self._next_frame_at:
             return
-        self._next_frame_at += self.profile.frame_interval_s
+        jitter = self.profile.frame_jitter_s
+        self._next_frame_at += self.profile.frame_interval_s + self._rng.uniform(-jitter, jitter)
         if not self.feed_alive or self._rng.random() < self.profile.drop_rate:
             return
         x, y = (round(self._x), round(self._y)) if self.profile.quantize else (self._x, self._y)
