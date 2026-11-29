@@ -1104,6 +1104,9 @@ class Adjust(Command):
         moved_correct = (intended_up and new_y < last_y) or \
                         (not intended_up and new_y > last_y)
         new_d_y = abs(self.target[1] - new_y)
+        if moved_correct:
+            # a rope/drop lands on a new spot: X gets a fresh closed-loop walk allowance
+            self._x_walks = 0
 
         return moved_correct, new_d_y
 

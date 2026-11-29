@@ -1,4 +1,4 @@
-# Vendored from packages/agent/src/maple_agent/movement/types.py (monorepo port/movement@2c740dbf).
+# Vendored from packages/agent/src/maple_agent/movement/types.py (monorepo port/movement@796c1944).
 # Do not edit here: change it in the monorepo and re-copy.
 """Ports the movement controllers talk through: where the player is, which keys are down.
 

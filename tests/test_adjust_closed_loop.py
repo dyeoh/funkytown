@@ -64,3 +64,19 @@ def test_no_extra_walk_for_a_pixel_of_noise(adjust):
     # arrived 2 px off: inside 1.5x dead band (2.2 px), so X is accepted as is
     walks = adjust([(TARGET[0] - 2 * PX, Adjust._WALK_OK), (TARGET[0], Adjust._WALK_OK)])
     assert walks.calls == 1
+
+
+def test_a_rope_or_drop_gives_x_a_fresh_walk_allowance(monkeypatch):
+    monkeypatch.setattr(components, 'rope_with_monitoring', lambda *a, **k: None, raising=False)
+    command = Adjust(*TARGET)
+    command._init_adjust_state()  # noqa: SLF001
+    command._x_walks = Adjust._CLOSED_LOOP_MAX_X_WALKS  # noqa: SLF001 - X budget spent before the climb
+    config.player_pos = (TARGET[0], TARGET[1] + 0.05)
+
+    def climb(*_a, **_k):
+        config.player_pos = (TARGET[0] - 4 * PX, TARGET[1])
+    monkeypatch.setattr(command, '_move_up', climb, raising=False)
+    monkeypatch.setattr(components.time, 'sleep', lambda s: None)
+    moved_correct, _ = command._do_vertical_move(-0.05)  # noqa: SLF001
+    assert moved_correct
+    assert command._x_walks == 0  # noqa: SLF001
