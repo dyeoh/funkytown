@@ -288,6 +288,8 @@ class Listener(Configurable):
         if Listener._wait_in_town(timeout, poll):
             print('[~] Character is in town, running travel and start...')
             time.sleep(1.5)  # Brief settle before starting
+            from src.modules import input_latency
+            input_latency.run_once_if_requested()  # FUNKYTOWN_INPUT_BENCH=1: Esc MENU timing, in town
             Listener.travel_and_start()
             return
 

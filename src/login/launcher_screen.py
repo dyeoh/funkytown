@@ -251,7 +251,7 @@ class LauncherScreen:
         """Bring the MapleStory client window to the foreground.
 
         Login-flow credential entry clicks at coordinates computed from the
-        captured frame (bettercam/WGC capture backends can read a
+        captured frame (WGC window capture can read a
         background window's pixels fine), but if the window isn't already
         foreground, Windows may route the click — and the keystrokes that
         follow it — to whatever window IS in front, or leave the game's
