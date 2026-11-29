@@ -1,4 +1,4 @@
-# Vendored from packages/agent/src/maple_agent/movement/walker.py (monorepo port/movement@5859f0f).
+# Vendored from packages/agent/src/maple_agent/movement/walker.py (monorepo port/movement@1356a6ae).
 # Do not edit here: change it in the monorepo and re-copy.
 """Closed-loop horizontal walking to a minimap x (replaces legacy ``MicroWalker``).
 
@@ -81,6 +81,8 @@ class WalkTuning:
     stuck_px: float = 1.0
     edge_drop_px: float = 5.0  # y increase from the start that means a fall
     max_moves: int = 6  # HOLD/PULSE budget per walk
+    max_stalls: int = 2  # holds in a row cut short by a stale feed, no fresh frame between: feed lost
+    max_crossings: int = 2  # shortest-tap pulses that jump across the target before giving up
     timeout_s: float = 6.0  # default walk deadline
     first_sample_s: float = 0.5  # wait this long for the first fresh frame
 
@@ -121,9 +123,12 @@ class _Run:
     held: str | None = None
     holds: int = 0
     pulses: int = 0
-    stalls: int = 0  # holds cut short by a stale feed (not counted against max_moves)
+    stalls: int = 0  # holds cut short by a stale feed (not counted against max_moves; see max_stalls)
+    stall_streak: int = 0  # stalls since the last fresh frame
+    crossings: int = 0  # pulses at pulse_min_s that landed across the target, outside tolerance
     pulse_s: float = 0.0
     pulse_from: float = 0.0
+    pulsed: bool = False  # the last move was a PULSE (judge it in _settle), not a HOLD
     speed: float | None = None
     release_x: float | None = None
     coast: float | None = None
@@ -234,6 +239,7 @@ class HorizontalWalker:
     def _hold(self, run: _Run, direction: int) -> WalkResult | None:
         """Hold toward the target; release so the coast ends on it."""
         run.holds += 1
+        run.pulsed = False
         run.track.clear()
         run.track.append(run.last)
         run.release_x = None
@@ -245,8 +251,12 @@ class HorizontalWalker:
             if sample is None:  # no fresh frame: never keep walking blind, settle instead
                 self._release(run)
                 run.stalls += 1
-                return WalkResult.TIMEOUT if run.deadline.expired else None
+                run.stall_streak += 1
+                if run.deadline.expired:
+                    return WalkResult.TIMEOUT
+                return WalkResult.NO_POSITION if run.stall_streak >= self._t.max_stalls else None
             run.last = sample
+            run.stall_streak = 0
             if self._fell(run):
                 return WalkResult.EDGE
             self._track(run, sample)
@@ -262,6 +272,7 @@ class HorizontalWalker:
     def _pulse(self, run: _Run, direction: int) -> WalkResult | None:
         """Tap toward the target for ``run.pulse_s`` (adapted per walk by ``_judge_pulse``)."""
         run.pulses += 1
+        run.pulsed = True
         run.release_x = None
         run.pulse_from = run.last.x
         self._press(run, direction)
@@ -282,11 +293,13 @@ class HorizontalWalker:
                 break
             still = still + 1 if abs(sample.x - run.last.x) < STILL_PX else 0
             run.last = sample
+            run.stall_streak = 0
             if self._fell(run):
                 return WalkResult.EDGE
-        if run.release_x is None:
+        if run.pulsed:
             return self._judge_pulse(run)
-        run.coast = abs(run.last.x - run.release_x)
+        if run.release_x is not None:  # a stalled HOLD has no release point to measure coast from
+            run.coast = abs(run.last.x - run.release_x)
         return None
 
     def _judge_pulse(self, run: _Run) -> WalkResult | None:
@@ -297,6 +310,10 @@ class HorizontalWalker:
         """
         need = run.target - run.pulse_from
         moved = (run.last.x - run.pulse_from) * (1 if need > 0 else -1)
+        if self._crossed_at_min_tap(run, need):
+            run.crossings += 1
+            if run.crossings >= self._t.max_crossings:
+                return WalkResult.GAVE_UP  # the shortest tap overshoots: no tap can land inside tol
         if abs(run.last.x - run.pulse_from) < STILL_PX:
             if run.pulse_s >= self._t.pulse_max_s:
                 return WalkResult.STUCK
@@ -309,6 +326,12 @@ class HorizontalWalker:
         return None
 
     # -- helpers ----------------------------------------------------------
+
+    def _crossed_at_min_tap(self, run: _Run, need: float) -> bool:
+        """The shortest tap carried the player past the target and out of tolerance."""
+        error = run.target - run.last.x
+        crossed = error * need < 0 and abs(error) > self._t.tol_px
+        return crossed and run.pulse_s <= self._t.pulse_min_s
 
     def _is_settled(self, still: int, released_at: float) -> bool:
         waited = self._clock.now() - released_at
