@@ -13,7 +13,7 @@ from src.common import config
 # switch from fixed-pixel corner templates to structural border detection —
 # old cache entries recorded whatever the buggy old detector found, which
 # would otherwise be silently treated as "valid" and skip fresh detection).
-DETECTOR_VERSION = 2
+DETECTOR_VERSION = 3  # 3: drop boxes cached from login screens (see capture.PRE_GAME_STATES)
 
 
 class MapCache:

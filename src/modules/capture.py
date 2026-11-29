@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from src.common import config, utils
+from src.common.bot_state import BotState
 from src.login.launcher_screen import launcher_screen
 from src.modules.map_cache import MapCache
 
@@ -251,6 +252,27 @@ PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
 # chrome measurement bug that caused the apparent "drift" this session.
 REFERENCE_WIDTH = 1366
 REFERENCE_HEIGHT = 768
+
+
+# Before the character is in game the top-left of the screen is a login,
+# channel or character-select panel, not the minimap: a box found there must
+# never be cached for the routine's map (Maple2 cached the login panel as
+# pathtocastlegate3's minimap, 2026-11-29).
+PRE_GAME_STATES = frozenset({
+    BotState.CLIENT_CLOSED,
+    BotState.CLIENT_PATCHING,
+    BotState.LAUNCHING,
+    BotState.CLIENT_LAUNCHED,
+    BotState.LOGIN,
+    BotState.LOGIN_CHANNEL_SELECT,
+    BotState.LOGIN_CHARACTER_SELECT,
+})
+
+
+def in_game():
+    """True once the character is in game (the minimap is on screen)."""
+    manager = config.state_manager
+    return manager is not None and manager.state not in PRE_GAME_STATES
 
 
 def _detect_minimap_bounds(search_area):
@@ -623,9 +645,13 @@ class Capture:
             if self.frame is None:
                 continue
 
+            # Not in game yet: calibrate provisionally (capture must run for
+            # login) without touching the map cache; redo it once in game.
+            provisional = not in_game()
+
             # Try loading cached minimap borders (skip if force recalibrating)
             cached = None
-            if not self.force_recalibrate:
+            if not self.force_recalibrate and not provisional:
                 cached = self.load_map_cache()
 
             if cached:
@@ -661,8 +687,8 @@ class Capture:
             if minimap_sample.size == 0:
                 continue
 
-            # Save to cache if freshly calibrated (not from cache)
-            if not cached:
+            # Save to cache if freshly calibrated in game (not from cache)
+            if not cached and not provisional:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
             self.mm_tl = mm_tl
@@ -671,10 +697,14 @@ class Capture:
             self.minimap_sample = minimap_sample
             self.calibrated = True
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
-                  f"{' (from cache)' if cached else ''}")
+                  f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}")
 
             while True:
                 if not self.calibrated:
+                    break
+                if provisional and in_game():
+                    print("[Capture] In game — recalibrating the minimap")
+                    self.calibrated = False
                     break
 
                 # Adaptive frame rate based on bot state (CPU optimization)
