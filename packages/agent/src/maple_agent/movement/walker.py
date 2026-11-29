@@ -50,6 +50,7 @@ PULSE_SPEED_RANGE = (5.0, 400.0)  # px per second of tap; fast classes reach sev
 STOP_ALPHA = 0.2
 STOP_RANGE_S = (0.02, 0.40)
 MIN_SPEED_TO_LEARN_STOP = 3.0  # px/s; a slower release says nothing about the coast
+MIN_FRAMES_TO_LEARN_STOP = 3  # a speed from 2 frames is one pixel of rounding away from double
 
 
 def _no_log(_msg: str) -> None:
@@ -402,8 +403,10 @@ class HorizontalWalker:
         """The coast actually observed, as walking time beyond the release frame's age."""
         if run.coast is None or run.speed is None or abs(run.speed) < MIN_SPEED_TO_LEARN_STOP:
             return
-        observed = run.coast / abs(run.speed) - run.release_age_s
-        self.model.stop_s = _clamp(_ema(self._stop_s(), observed, STOP_ALPHA), STOP_RANGE_S)
+        if len(run.track) < MIN_FRAMES_TO_LEARN_STOP:
+            return
+        observed = _clamp(run.coast / abs(run.speed) - run.release_age_s, STOP_RANGE_S)
+        self.model.stop_s = _ema(self._stop_s(), observed, STOP_ALPHA)
 
     def _stop_s(self) -> float:
         return self._t.stop_s if self.model.stop_s is None else self.model.stop_s

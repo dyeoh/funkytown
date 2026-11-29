@@ -108,3 +108,21 @@ def test_tap_jitter_is_deterministic_for_a_seeded_walker(seed: int) -> None:
         return _walk(clock, player, model, START_X + 3.0).elapsed_s
 
     assert run() == run()
+
+
+def test_a_noisy_speed_cannot_drag_stop_s_out_of_range() -> None:
+    """A 2-frame speed (one pixel of rounding) or a negative estimate never drives stop_s to the floor."""
+    walker = HorizontalWalker(None, None, clock=FakeClock(), model=WalkModel(stop_s=0.15))  # type: ignore[arg-type]
+    from maple_agent.movement.types import PositionSample
+    from maple_agent.movement.walker import _Run
+    from maple_core.timing import NEVER
+
+    s = PositionSample(100.0, 50.0, 1, 0.0)
+    run = _Run(110.0, s, s, Deadline.after(1.0, FakeClock()), NEVER, 0.0)
+    run.track.extend([s, s])  # only 2 frames: not learned
+    run.coast, run.speed, run.release_age_s = 1.0, 40.0, 0.08
+    walker._learn_stop(run)
+    assert walker.model.stop_s == 0.15
+    run.track.append(s)  # 3 frames: learned, but the negative observation is clamped first
+    walker._learn_stop(run)
+    assert walker.model.stop_s == pytest.approx(0.15 + 0.2 * (0.02 - 0.15))  # one EMA step toward the floor
