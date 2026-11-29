@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "funkytown",
+    "maple-agent",
     "maple-assettools",
     "maple-contracts",
     "maple-core",
@@ -981,6 +982,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d9/23/d2c8308466a6831043ac3518e480c2e1a06b21a13e0a8f6542ab29cf592a/lazy_importer-0.1.0.tar.gz", hash = "sha256:b2e296716ce015c0cd80e57b940e52727c5b934b34b8656d5ce06bdd0ee5fbdd", size = 84008, upload-time = "2026-10-20T00:36:58.369Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/28/7ded071d0975dcc6d5d106ffbf7b3ca420f7caa3b8a235fa604b6e37032a/lazy_importer-0.1.0-py3-none-any.whl", hash = "sha256:bd93fab7bef18e842eea02b839410954d37889140dc64ca4d9680aec6880c739", size = 12580, upload-time = "2026-10-20T00:36:57.176Z" },
+]
+
+[[package]]
+name = "maple-agent"
+version = "0.1.0"
+source = { editable = "packages/agent" }
+dependencies = [
+    { name = "maple-contracts" },
+    { name = "maple-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "maple-contracts", editable = "packages/contracts" },
+    { name = "maple-core", editable = "packages/core" },
 ]
 
 [[package]]
