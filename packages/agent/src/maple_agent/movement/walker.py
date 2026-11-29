@@ -1,29 +1,31 @@
 """Closed-loop horizontal walking to a minimap x (replaces legacy ``MicroWalker``).
 
-One small controller instead of probes, opposite-key brakes, cautious
-clamps, EMA velocity/latency/deceleration learning, re-taps and an 8-step
-loop. Each move is one of two primitives, always followed by a settle:
+Each move is one of two primitives, always followed by a settle:
 
 * **HOLD** (far from the target): hold the arrow key and release when the
   remaining distance is what the player still travels after release,
   ``speed * (frame age + stop_s)``. Speed is measured over this hold's own
-  frames, so it adapts to the map's minimap scale without any learned state.
-* **PULSE** (near the target): a timed tap. Its length adapts within the
-  walk from what the previous tap did: doubled if it moved nothing (the game
-  did not register it, common on VMs), halved if it overshot, grown if it
-  fell short. Waiting for a frame to show movement instead overshoots badly
-  on a laggy feed, where the first moving frame arrives 150 ms late.
-* **SETTLE**: keys up, wait for ``settle_frames`` new frames with no movement
-  (and ``settle_min_s``) before trusting the position.
+  frames; ``stop_s`` is learned from the coast actually observed.
+* **PULSE** (near the target): a tap sized from the distance left and the
+  learned tap speed (``WalkModel.pulse_px_per_s``), with a little human
+  variance. A tap that moved nothing is lengthened a step, never doubled.
+* **SETTLE**: keys up, then wait until the player has visibly stopped. On a
+  laggy client (a VM) a key change shows up 100-200 ms later, so only frames
+  *captured* after ``release + reaction_s + coast_max_s`` count as evidence,
+  and the unchanged frames must span ``settle_span_s`` of capture time. Judging
+  earlier reads the player before the last input took effect: zero coast,
+  taps that "moved nothing", and "arrived" while the input is still queued.
 
-Frame drops are handled by gating on ``PositionSample.seq`` (only a new frame
-counts) and on its age: when the feed goes stale while a key is held, the
-key is released and the walker settles, so a stall can never turn into a
-long blind run. Keys are always released on return, error or abort.
+``WalkModel`` is session state shared across walks: the reaction time
+(press -> first captured frame that shows movement, learned on holds), the
+tap speed and ``stop_s``. Frame drops are handled by ``PositionSample.seq``
+and sample age; a stale feed while a key is held releases the key. Keys are
+always released on return, error or abort.
 """
 
 from __future__ import annotations
 
+import random
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -31,14 +33,35 @@ from enum import Enum
 
 from maple_core.timing import NEVER, SYSTEM_CLOCK, AbortToken, Clock, Deadline, sleep
 
-from .types import KeyActuator, PositionSample, PositionSource, direction_key
+from .types import KeyActuator, PositionSample, PositionSource, WalkModel, direction_key
 
 STILL_PX = 0.5  # a frame-to-frame change below this counts as standing still
 SPEED_MIN_FRAMES = 2  # the speed window never drops below this many frames
+MOVED_PX = 1.0  # a whole minimap pixel: the first frame that proves movement
+
+# Learning (EMA weights). Underestimating the reaction time is what made the
+# first walker judge before its input landed, so it rises fast and falls slowly
+# (pixel rounding only ever makes it look later, which errs on the safe side).
+REACTION_ALPHA_UP = 0.4
+REACTION_ALPHA_DOWN = 0.15
+REACTION_RANGE_S = (0.04, 0.30)
+PULSE_SPEED_ALPHA = 0.3
+PULSE_SPEED_RANGE = (5.0, 400.0)  # px per second of tap; fast classes reach several hundred
+STOP_ALPHA = 0.2
+STOP_RANGE_S = (0.02, 0.40)
+MIN_SPEED_TO_LEARN_STOP = 3.0  # px/s; a slower release says nothing about the coast
 
 
 def _no_log(_msg: str) -> None:
     """Default logger: discard."""
+
+
+def _clamp(value: float, bounds: tuple[float, float]) -> float:
+    return min(max(value, bounds[0]), bounds[1])
+
+
+def _ema(old: float, new: float, alpha: float) -> float:
+    return old + alpha * (new - old)
 
 
 class WalkResult(Enum):
@@ -56,32 +79,40 @@ class WalkResult(Enum):
 class WalkTuning:
     """Per-class walking constants (minimap pixels and seconds).
 
-    ``stop_s`` is the one class-specific number: how far the player keeps
-    going after the release decision, expressed as time at walking speed
-    (input latency + coast). Being a time, it does not change with the map's
-    minimap scale. Measure it with ``calibrate.measure_walk``.
+    ``stop_s`` is the prior for how far the player keeps going after the
+    release decision, as time at walking speed; the walker refines it from
+    the coast it observes (``WalkModel.stop_s``). Measure a class's value
+    with ``calibrate.measure_walk``.
     """
 
     tol_px: float = 2.0  # arrive when within this of the target
     near_px: float = 6.0  # closer than this: PULSE instead of HOLD
-    stop_s: float = 0.08  # latency + coast after release, in seconds of walking
+    stop_s: float = 0.08  # prior: latency + coast after release, in seconds of walking
     expected_speed_px_s: float | None = None  # prior speed until this hold measures its own
     speed_window_s: float = 0.1  # speed = displacement over the newest frames within this window
     min_speed_dt_s: float = 0.03  # need at least this much frame time to trust a speed
     max_sample_age_s: float = 0.15  # an older frame is too stale to steer by
     poll_s: float = 0.004  # how often to look for a new frame
-    pulse_s: float = 0.04  # first tap length of a walk (adapted per walk from what taps move)
-    pulse_min_s: float = 0.02  # shortest tap the game registers
-    pulse_max_s: float = 0.25
+    pulse_min_s: float = 0.025  # shortest tap a VM reliably registers
+    pulse_plan_max_s: float = 0.09  # longest tap planned from distance (longer: HOLD territory)
+    pulse_max_s: float = 0.25  # a tap this long that still moves nothing = stuck
+    pulse_dead_s: float = 0.015  # tap time that moves nothing (acceleration)
+    pulse_step_s: float = 0.015  # added after a tap that moved nothing
+    pulse_jitter: float = 0.1  # +-10% tap length: human variance, << 1 px of movement
     settle_frames: int = 2  # unchanged new frames needed to call the player stopped
-    settle_min_s: float = 0.06
-    settle_max_s: float = 0.5  # stop waiting for stillness (slopes, mobs pushing)
-    stuck_s: float = 0.3  # holding this long without gaining stuck_px = stuck
+    settle_span_s: float = 0.06  # ...spanning at least this much capture time
+    coast_max_s: float = 0.09  # after the input lands, the player can still coast this long
+    settle_max_s: float = 0.6  # stop waiting for stillness (slopes, mobs pushing)
+    stuck_s: float = 0.3  # moving the key this long without gaining stuck_px = stuck
+    anim_grace_s: float = 0.45  # an attack animation can ignore a new press this long
     stuck_px: float = 1.0
+    hold_floor_speed_px_s: float = 12.0  # hold cap: never hold longer than this speed needs (+ margins)
+    hold_margin_s: float = 0.25
     edge_drop_px: float = 5.0  # y increase from the start that means a fall
     max_moves: int = 6  # HOLD/PULSE budget per walk
     max_stalls: int = 2  # holds in a row cut short by a stale feed, no fresh frame between: feed lost
-    max_crossings: int = 2  # shortest-tap pulses that jump across the target before giving up
+    max_crossings: int = 2  # taps that jump across the target (outside tol) before giving up
+    max_still_taps: int = 3  # taps in a row that move nothing = stuck (wall, stun)
     timeout_s: float = 6.0  # default walk deadline
     first_sample_s: float = 0.5  # wait this long for the first fresh frame
 
@@ -100,6 +131,7 @@ class WalkOutcome:
     elapsed_s: float
     speed_px_s: float | None  # last measured walking speed
     coast_px: float | None  # distance from the last HOLD release decision to standstill
+    reaction_s: float | None = None  # the model's reaction time after this walk
 
     @property
     def error_px(self) -> float | None:
@@ -124,12 +156,15 @@ class _Run:
     pulses: int = 0
     stalls: int = 0  # holds cut short by a stale feed (not counted against max_moves; see max_stalls)
     stall_streak: int = 0  # stalls since the last fresh frame
-    crossings: int = 0  # pulses at pulse_min_s that landed across the target, outside tolerance
-    pulse_s: float = 0.0
+    crossings: int = 0  # taps that landed across the target, outside tolerance
+    pulse_s: float = 0.0  # length of the last tap
+    pulse_boost_s: float = 0.0  # added to the next tap after taps that moved nothing
+    still_taps: int = 0  # taps in a row that moved nothing
     pulse_from: float = 0.0
     pulsed: bool = False  # the last move was a PULSE (judge it in _settle), not a HOLD
     speed: float | None = None
     release_x: float | None = None
+    release_age_s: float = 0.0  # age of the frame the release was decided on
     coast: float | None = None
     track: deque[PositionSample] = field(default_factory=lambda: deque[PositionSample]())
 
@@ -158,12 +193,16 @@ class HorizontalWalker:
         tuning: WalkTuning | None = None,
         clock: Clock = SYSTEM_CLOCK,
         log: Callable[[str], None] | None = None,
+        model: WalkModel | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self._source = source
         self._keys = keys
         self._t = tuning or WalkTuning()
         self._clock = clock
         self._log = log or _no_log
+        self.model = model or WalkModel()
+        self._rng = rng or random.Random(0)  # seeded: deterministic unless a caller passes its own
 
     @property
     def tuning(self) -> WalkTuning:
@@ -188,7 +227,7 @@ class HorizontalWalker:
         first = self._next_sample(None, budget.sub(self._t.first_sample_s), abort)
         if first is None:
             return WalkOutcome(WalkResult.NO_POSITION, target, None, None, 0, 0, 0, 0.0, None, None)
-        run = _Run(target, first, first, budget, abort, started, pulse_s=self._t.pulse_s)
+        run = _Run(target, first, first, budget, abort, started)
         try:
             result = self._control(run)
         finally:
@@ -213,6 +252,7 @@ class HorizontalWalker:
             elapsed,
             run.speed,
             run.coast,
+            self.model.reaction_s,
         )
 
     def _control(self, run: _Run) -> WalkResult:
@@ -242,38 +282,55 @@ class HorizontalWalker:
         run.track.clear()
         run.track.append(run.last)
         run.release_x = None
-        progress_at = self._clock.now()
-        progress_x = run.last.x
+        start_x = run.last.x
+        pressed_at = self._clock.now()
+        hold_cap = abs(run.target - start_x) / self._t.hold_floor_speed_px_s
+        release_by = pressed_at + hold_cap + self.model.reaction_s + self._t.hold_margin_s
+        # no progress is only "stuck" once the press could have landed and an attack animation ended
+        progress_at = pressed_at + self.model.reaction_s + self._t.anim_grace_s
+        progress_x = start_x
+        reacted = False
         self._press(run, direction)
         while True:
             sample = self._next_sample(run.last.seq, run.deadline.sub(self._t.max_sample_age_s), run.abort)
             if sample is None:  # no fresh frame: never keep walking blind, settle instead
-                self._release(run)
-                run.stalls += 1
-                run.stall_streak += 1
-                if run.deadline.expired:
-                    return WalkResult.TIMEOUT
-                return WalkResult.NO_POSITION if run.stall_streak >= self._t.max_stalls else None
+                return self._stall(run)
             run.last = sample
             run.stall_streak = 0
             if self._fell(run):
                 return WalkResult.EDGE
             self._track(run, sample)
-            if self._should_release(run, direction, sample):
+            if not reacted and abs(sample.x - start_x) >= MOVED_PX:
+                reacted = True
+                self._learn_reaction(sample.captured_at - pressed_at)
+            if self._clock.now() >= release_by and direction * (sample.x - start_x) < self._t.stuck_px:
+                return WalkResult.STUCK  # held past any plausible walk without moving: never run on blind
+            if self._should_release(run, direction, sample) or self._clock.now() >= release_by:
                 self._release(run)
                 run.release_x = sample.x
+                run.release_age_s = max(0.0, self._clock.now() - sample.captured_at)
                 return None
             if direction * (sample.x - progress_x) >= self._t.stuck_px:
                 progress_at, progress_x = self._clock.now(), sample.x
             elif self._clock.now() - progress_at >= self._t.stuck_s:
-                return WalkResult.STUCK  # no progress for stuck_s: wall, rope, stun
+                return WalkResult.STUCK  # no progress: wall, rope, stun
+
+    def _stall(self, run: _Run) -> WalkResult | None:
+        """The feed went stale mid-hold: release; a dead feed ends the walk."""
+        self._release(run)
+        run.stalls += 1
+        run.stall_streak += 1
+        if run.deadline.expired:
+            return WalkResult.TIMEOUT
+        return WalkResult.NO_POSITION if run.stall_streak >= self._t.max_stalls else None
 
     def _pulse(self, run: _Run, direction: int) -> WalkResult | None:
-        """Tap toward the target for ``run.pulse_s`` (adapted per walk by ``_judge_pulse``)."""
+        """Tap toward the target, sized from the distance left and the learned tap speed."""
         run.pulses += 1
         run.pulsed = True
         run.release_x = None
         run.pulse_from = run.last.x
+        run.pulse_s = self._plan_pulse(abs(run.target - run.last.x)) + run.pulse_boost_s
         self._press(run, direction)
         try:
             sleep(run.pulse_s, run.abort, self._clock)
@@ -282,15 +339,19 @@ class HorizontalWalker:
         return None
 
     def _settle(self, run: _Run) -> WalkResult | None:
-        """Keys up; wait until the player has stopped, then judge the move."""
-        released_at = self._clock.now()
-        still = 0
-        limit = run.deadline.sub(self._t.settle_max_s)
-        while not self._is_settled(still, released_at):
+        """Keys up; wait until frames captured after the input landed show the player stopped."""
+        fence = self._clock.now() + self.model.reaction_s + self._t.coast_max_s
+        still, still_since = 0, 0.0
+        limit = run.deadline.sub(self._t.settle_max_s + self.model.reaction_s)
+        while not (still >= self._t.settle_frames and run.last.captured_at - still_since >= self._t.settle_span_s):
             sample = self._next_sample(run.last.seq, limit, run.abort)
             if sample is None:
                 break
-            still = still + 1 if abs(sample.x - run.last.x) < STILL_PX else 0
+            if sample.captured_at >= fence and abs(sample.x - run.last.x) < STILL_PX:
+                still += 1
+                still_since = sample.captured_at if still == 1 else still_since
+            else:
+                still = 0
             run.last = sample
             run.stall_streak = 0
             if self._fell(run):
@@ -299,42 +360,67 @@ class HorizontalWalker:
             return self._judge_pulse(run)
         if run.release_x is not None:  # a stalled HOLD has no release point to measure coast from
             run.coast = abs(run.last.x - run.release_x)
+            self._learn_stop(run)
         return None
 
     def _judge_pulse(self, run: _Run) -> WalkResult | None:
-        """Adapt the next tap from what this one did; a full-length tap that moves nothing is stuck.
-
-        A tap that moved nothing doubles (the game did not register it); one
-        that overshot is halved; one that fell short grows in proportion.
-        """
-        need = run.target - run.pulse_from
-        moved = (run.last.x - run.pulse_from) * (1 if need > 0 else -1)
-        if self._crossed_at_min_tap(run, need):
+        """Learn the tap speed from a tap that moved; lengthen the next after one that did not."""
+        moved = abs(run.last.x - run.pulse_from)
+        if moved < STILL_PX:
+            run.still_taps += 1
+            if run.still_taps >= self._t.max_still_taps or run.pulse_s >= self._t.pulse_max_s:
+                return WalkResult.STUCK  # taps land (the settle waited for them) but move nothing
+            run.pulse_boost_s += self._t.pulse_step_s
+            return None
+        run.still_taps = 0
+        run.pulse_boost_s = 0.0
+        planned_from_prior = self.model.pulse_samples == 0
+        if moved >= MOVED_PX:
+            self._learn_pulse_speed(moved / max(run.pulse_s - self._t.pulse_dead_s, self._t.poll_s))
+        if self._crossed(run) and not planned_from_prior:
             run.crossings += 1
             if run.crossings >= self._t.max_crossings:
-                return WalkResult.GAVE_UP  # the shortest tap overshoots: no tap can land inside tol
-        if abs(run.last.x - run.pulse_from) < STILL_PX:
-            if run.pulse_s >= self._t.pulse_max_s:
-                return WalkResult.STUCK
-            run.pulse_s = min(run.pulse_s * 2, self._t.pulse_max_s)
-            return None
-        if moved > abs(need) + self._t.tol_px:
-            run.pulse_s = max(run.pulse_s / 2, self._t.pulse_min_s)
-        elif 0 < moved < abs(need) - self._t.tol_px:
-            run.pulse_s = min(run.pulse_s * min(2.0, abs(need) / moved), self._t.pulse_max_s)
+                return WalkResult.GAVE_UP  # taps keep jumping over the target: they cannot land inside tol
         return None
+
+    # -- learning ---------------------------------------------------------
+
+    def _learn_reaction(self, observed_s: float) -> None:
+        """Press -> first captured frame that moved; rises fast, falls slowly (see REACTION_ALPHA_*)."""
+        if observed_s <= 0:
+            return
+        alpha = REACTION_ALPHA_UP if observed_s > self.model.reaction_s else REACTION_ALPHA_DOWN
+        self.model.reaction_s = _clamp(_ema(self.model.reaction_s, observed_s, alpha), REACTION_RANGE_S)
+
+    def _learn_pulse_speed(self, observed: float) -> None:
+        """Tap speed: the first measurement replaces the prior, later ones are averaged in."""
+        alpha = 1.0 if self.model.pulse_samples == 0 else PULSE_SPEED_ALPHA
+        self.model.pulse_px_per_s = _clamp(_ema(self.model.pulse_px_per_s, observed, alpha), PULSE_SPEED_RANGE)
+        self.model.pulse_samples += 1
+
+    def _learn_stop(self, run: _Run) -> None:
+        """The coast actually observed, as walking time beyond the release frame's age."""
+        if run.coast is None or run.speed is None or abs(run.speed) < MIN_SPEED_TO_LEARN_STOP:
+            return
+        observed = run.coast / abs(run.speed) - run.release_age_s
+        self.model.stop_s = _clamp(_ema(self._stop_s(), observed, STOP_ALPHA), STOP_RANGE_S)
+
+    def _stop_s(self) -> float:
+        return self._t.stop_s if self.model.stop_s is None else self.model.stop_s
 
     # -- helpers ----------------------------------------------------------
 
-    def _crossed_at_min_tap(self, run: _Run, need: float) -> bool:
-        """The shortest tap carried the player past the target and out of tolerance."""
-        error = run.target - run.last.x
-        crossed = error * need < 0 and abs(error) > self._t.tol_px
-        return crossed and run.pulse_s <= self._t.pulse_min_s
+    def _plan_pulse(self, distance: float) -> float:
+        """Tap length for ``distance`` px, +-``pulse_jitter`` for a human rhythm."""
+        planned = distance / self.model.pulse_px_per_s + self._t.pulse_dead_s
+        planned = _clamp(planned, (self._t.pulse_min_s, self._t.pulse_plan_max_s))
+        return planned * (1 + self._rng.uniform(-self._t.pulse_jitter, self._t.pulse_jitter))
 
-    def _is_settled(self, still: int, released_at: float) -> bool:
-        waited = self._clock.now() - released_at
-        return still >= self._t.settle_frames and waited >= self._t.settle_min_s
+    def _crossed(self, run: _Run) -> bool:
+        """The tap carried the player past the target and out of tolerance."""
+        need = run.target - run.pulse_from
+        error = run.target - run.last.x
+        return error * need < 0 and abs(error) > self._t.tol_px
 
     def _should_release(self, run: _Run, direction: int, sample: PositionSample) -> bool:
         """Release once the remaining distance is what the player covers after release."""
@@ -347,7 +433,7 @@ class HorizontalWalker:
         if speed is None:
             return remaining <= self._t.tol_px
         age = max(0.0, self._clock.now() - sample.captured_at)
-        return remaining <= abs(speed) * (age + self._t.stop_s)
+        return remaining <= abs(speed) * (age + self._stop_s())
 
     def _track(self, run: _Run, sample: PositionSample) -> None:
         """Speed over the newest frames within ``speed_window_s`` (frame time, not read time)."""

@@ -6,7 +6,7 @@ fake both ports can be swapped for in tests; ``calibrate.measure_walk``
 measures a class's ``WalkTuning.stop_s`` in game.
 """
 
-from .types import KeyActuator, PositionSample, PositionSource, direction_key
+from .types import KeyActuator, PositionSample, PositionSource, WalkModel, direction_key
 from .walker import HorizontalWalker, WalkOutcome, WalkResult, WalkTuning, clamp_target
 
 __all__ = [
@@ -14,6 +14,7 @@ __all__ = [
     "KeyActuator",
     "PositionSample",
     "PositionSource",
+    "WalkModel",
     "WalkOutcome",
     "WalkResult",
     "WalkTuning",

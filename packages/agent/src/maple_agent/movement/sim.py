@@ -40,6 +40,9 @@ class SimProfile:
     walls: tuple[float, float] | None = None  # cannot walk past either end
     frame_jitter_s: float = 0.0  # each frame lands up to this early or late (OS scheduling)
     turnaround_s: float = 0.0  # facing the other way first: no acceleration for this long
+    input_jitter_s: float = 0.0  # each key change lands this much earlier or later (VM scheduling)
+    anim_lock_prob: float = 0.0  # a walk started after a pause hits an attack animation this often
+    anim_lock_s: float = 0.0  # ...which ignores movement for this long
 
 
 # Profiles used by the tests: a quick class on a smooth host, a slow class, and a laggy VM.
@@ -54,6 +57,25 @@ LAGGY_VM = SimProfile(
     frame_jitter_s=0.015,
     turnaround_s=0.05,
 )
+# Maple2 (Hyper-V VM, Hayato) as measured live on 2026-11-29: about 16 fps read
+# late, slow walk, input that lands 80-150 ms later, and attack animations that
+# lock movement at the start of some walks. Reproduces the live drift after
+# "arrived", coast=0 on holds and the pulse ping-pong of the first walker.
+HYPERV_HAYATO = SimProfile(
+    speed_px_s=20.0,
+    accel_s=0.04,
+    decel_s=0.075,
+    input_latency_s=0.115,
+    input_jitter_s=0.035,
+    frame_interval_s=1 / 16,
+    capture_latency_s=0.08,
+    frame_jitter_s=0.018,
+    drop_rate=0.08,
+    turnaround_s=0.05,
+    anim_lock_prob=0.14,
+    anim_lock_s=0.42,
+)
+ANIM_LOCK_AFTER_IDLE_S = 0.5  # only a press after this long without keys starts a "new walk"
 
 
 class SimPlayer:
@@ -73,6 +95,8 @@ class SimPlayer:
         self._v = 0.0
         self._facing = 0  # -1 left, +1 right, 0 not yet
         self._turn_until = self._t
+        self._lock_until = self._t
+        self._idle_since: float | None = self._t  # no key held since (None while one is)
         self._held: set[str] = set()
         self._pending: list[tuple[float, str, bool]] = []  # (effective time, key, down)
         self._effective: set[str] = set()
@@ -87,15 +111,34 @@ class SimPlayer:
     def press(self, key: str) -> None:
         """Key down; the game sees it after the input latency."""
         self._advance()
+        self._maybe_anim_lock()
         self._held.add(key)
+        self._idle_since = None
         self.presses += 1
-        self._pending.append((self._clock.now() + self.profile.input_latency_s, key, True))
+        self._queue(key, down=True)
 
     def release(self, key: str) -> None:
         """Key up; the game sees it after the input latency."""
         self._advance()
         self._held.discard(key)
-        self._pending.append((self._clock.now() + self.profile.input_latency_s, key, False))
+        if not self._held:
+            self._idle_since = self._clock.now()
+        self._queue(key, down=False)
+
+    def _queue(self, key: str, *, down: bool) -> None:
+        """Schedule a key change after a jittered latency, never ahead of an earlier change."""
+        jitter = self.profile.input_jitter_s
+        at = self._clock.now() + self.profile.input_latency_s + self._rng.uniform(-jitter, jitter)
+        if self._pending:
+            at = max(at, self._pending[-1][0])
+        self._pending.append((at, key, down))
+
+    def _maybe_anim_lock(self) -> None:
+        """A walk starting after a pause may land in an attack animation that ignores movement."""
+        p = self.profile
+        idle = self._idle_since is not None and self._clock.now() - self._idle_since >= ANIM_LOCK_AFTER_IDLE_S
+        if idle and p.anim_lock_prob > 0 and self._rng.random() < p.anim_lock_prob:
+            self._lock_until = self._clock.now() + p.input_latency_s + p.anim_lock_s
 
     @property
     def held(self) -> frozenset[str]:
@@ -159,6 +202,8 @@ class SimPlayer:
             return
         want = p.speed_px_s * ((RIGHT_KEY in self._effective) - (LEFT_KEY in self._effective))
         want = self._after_turnaround(want)
+        if self._t < self._lock_until:
+            want = 0.0
         rate = p.speed_px_s / (p.accel_s if want != 0 else p.decel_s) * STEP_S
         if abs(want - self._v) <= rate:
             self._v = want

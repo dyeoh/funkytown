@@ -254,7 +254,7 @@ def test_rising_y_on_a_rope_or_slope_is_not_a_fall() -> None:
 def test_a_shortest_tap_that_always_overshoots_gives_up_early() -> None:
     twitchy = SimProfile(speed_px_s=300.0, accel_s=0.001, decel_s=0.02, input_latency_s=0.005, quantize=False)
     clock, player, _walker = _setup(twitchy)
-    tuning = WalkTuning(tol_px=0.5, near_px=40.0, pulse_s=0.02, pulse_min_s=0.02, max_moves=20)
+    tuning = WalkTuning(tol_px=0.5, near_px=40.0, pulse_min_s=0.02, max_moves=20)
     outcome = HorizontalWalker(player, player, tuning, clock=clock).walk(START_X + 2.0)
     assert outcome.result is WalkResult.GAVE_UP, outcome
     assert outcome.pulses < tuning.max_moves

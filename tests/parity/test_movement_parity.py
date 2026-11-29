@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
-from maple_agent.movement import HorizontalWalker
-from maple_agent.movement.sim import FAST, LAGGY_VM, SLOW, SimPlayer, SimProfile
+from maple_agent.movement import HorizontalWalker, WalkTuning
+from maple_agent.movement.sim import FAST, HYPERV_HAYATO, LAGGY_VM, SLOW, SimPlayer, SimProfile
 from maple_core.timing import Deadline, FakeClock
 from src.common import movement as legacy_movement
 from src.routine.components import Adjust
@@ -41,6 +41,7 @@ PROFILES = {
     "slow": SLOW,
     "laggy": LAGGY_VM,
     "ledge": SimProfile(speed_px_s=40.0, platform=PLATFORM),
+    "vm": HYPERV_HAYATO,  # Maple2 as measured live: late input and frames, attack locks
 }
 FELL_PX = 3.0  # y gain that means the player dropped off the platform
 WARMUP_S = 0.2
@@ -48,6 +49,7 @@ REST_S = 0.5
 ARRIVED_PX = 2.0  # "arrived": final true position within 2 minimap px of the target
 LEGACY_DEAD_BAND = Adjust._DEAD_BAND
 LEGACY_MAX_STEPS = 8  # Adjust default
+LEGACY_TOL_PX = 0.006 * MINIMAP_W  # the tolerance the legacy adapter gives the walker (LEGACY_TOL_REL)
 
 
 @dataclass(frozen=True)
@@ -100,7 +102,7 @@ def _new_walk(profile: SimProfile, seed: int, distance: float) -> Result:
     clock = FakeClock()
     player = SimPlayer(clock, START_X, profile=profile, seed=seed)
     clock.advance(WARMUP_S)
-    walker = HorizontalWalker(player, player, clock=clock)
+    walker = HorizontalWalker(player, player, WalkTuning(tol_px=LEGACY_TOL_PX), clock=clock)
     walker.walk(START_X + distance, deadline=Deadline.after(abs(distance) / profile.speed_px_s + 3.0, clock))
     clock.advance(REST_S)
     return _result(player, START_X + distance)
