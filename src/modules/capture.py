@@ -269,6 +269,20 @@ PRE_GAME_STATES = frozenset({
 })
 
 
+# A minimap (inside its border) is never smaller than this; real ones measure
+# 166x71 px and up. A smaller box is an icon or a window covering the corner
+# (Maple2 cached a 30x30 box right after login, 2026-11-29).
+MINIMAP_MIN_W, MINIMAP_MIN_H = 120, 50
+# After reaching the game, let the map finish drawing before re-measuring.
+IN_GAME_SETTLE_S = 3.0
+CALIBRATION_RETRY_S = 1.0
+
+
+def plausible_minimap(mm_tl, mm_br):
+    """True if the box is big enough to be a minimap."""
+    return mm_br[0] - mm_tl[0] >= MINIMAP_MIN_W and mm_br[1] - mm_tl[1] >= MINIMAP_MIN_H
+
+
 def in_game():
     """True once the character is in game (the minimap is on screen)."""
     manager = config.state_manager
@@ -654,6 +668,10 @@ class Capture:
             if not self.force_recalibrate and not provisional:
                 cached = self.load_map_cache()
 
+            if cached and not plausible_minimap(*cached):
+                print(f"[Capture] Ignoring an implausible cached minimap {cached}")
+                cached = None
+
             if cached:
                 mm_tl, mm_br = cached
             else:
@@ -681,6 +699,13 @@ class Capture:
             # Validate coordinates create a valid rectangle
             if (mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]):
                 continue
+            # In game, a box too small to be a minimap is never used or cached:
+            # look again (a window or the loading screen may cover the corner).
+            if not provisional and not plausible_minimap(mm_tl, mm_br):
+                print(f"[Capture] Minimap box {tuple(mm_tl)}-{tuple(mm_br)} too small, retrying")
+                self.force_recalibrate = True
+                time.sleep(CALIBRATION_RETRY_S)
+                continue
 
             # Extract and validate minimap sample
             minimap_sample = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
@@ -699,13 +724,16 @@ class Capture:
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
                   f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}")
 
+            in_game_since = None
             while True:
                 if not self.calibrated:
                     break
                 if provisional and in_game():
-                    print("[Capture] In game — recalibrating the minimap")
-                    self.calibrated = False
-                    break
+                    in_game_since = in_game_since or time.perf_counter()
+                    if time.perf_counter() - in_game_since >= IN_GAME_SETTLE_S:
+                        print("[Capture] In game — recalibrating the minimap")
+                        self.calibrated = False
+                        break
 
                 # Adaptive frame rate based on bot state (CPU optimization)
                 # Use perf_counter (100ns resolution) instead of time.time

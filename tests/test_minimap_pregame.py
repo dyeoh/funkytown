@@ -35,3 +35,13 @@ def test_cache_from_the_previous_detector_is_ignored(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(map_cache.MapCache, 'get_map_name', staticmethod(lambda routine_path=None: 'pathtocastlegate3'))
     assert map_cache.MapCache().load({'width': 1366, 'height': 768}) is None
+
+
+@pytest.mark.parametrize(('tl', 'br', 'ok'), [
+    ((10, 71), (247, 143), True),     # Laboratory minimap
+    ((10, 71), (176, 145), True),     # royallib2, the smallest cached
+    ((10, 32), (40, 62), False),      # the 30x30 box Maple2 cached after login
+    ((3, 3), (338, 50), False),       # too short
+])
+def test_plausible_minimap(tl, br, ok):
+    assert capture.plausible_minimap(tl, br) is ok
