@@ -283,6 +283,16 @@ def plausible_minimap(mm_tl, mm_br):
     return mm_br[0] - mm_tl[0] >= MINIMAP_MIN_W and mm_br[1] - mm_tl[1] >= MINIMAP_MIN_H
 
 
+def farming():
+    """True while the bot runs its routine, so the character is on the routine's map.
+
+    The cache is keyed by the routine's map: a box measured anywhere else
+    (town, a window being moved) must not be saved under it.
+    """
+    manager = config.state_manager
+    return manager is not None and manager.state is BotState.ENABLED
+
+
 def in_game():
     """True once the character is in game (the minimap is on screen)."""
     manager = config.state_manager
@@ -682,6 +692,7 @@ class Capture:
                 bounds = _detect_minimap_bounds(search_area)
                 if bounds is None:
                     self.force_recalibrate = False
+                    time.sleep(CALIBRATION_RETRY_S)  # not a busy loop while the window is moved/covered
                     continue
                 border_tl, border_br = bounds
 
@@ -712,8 +723,10 @@ class Capture:
             if minimap_sample.size == 0:
                 continue
 
-            # Save to cache if freshly calibrated in game (not from cache)
-            if not cached and not provisional:
+            # Save to cache only if freshly measured while farming the routine's
+            # map; measured elsewhere it is used now and re-measured on start.
+            unsaved = not cached and not provisional and not farming()
+            if not cached and not provisional and not unsaved:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
             self.mm_tl = mm_tl
@@ -722,7 +735,8 @@ class Capture:
             self.minimap_sample = minimap_sample
             self.calibrated = True
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
-                  f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}")
+                  f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}"
+                  f"{' (not cached: not farming yet)' if unsaved else ''}")
 
             in_game_since = None
             while True:
@@ -734,6 +748,11 @@ class Capture:
                         print("[Capture] In game — recalibrating the minimap")
                         self.calibrated = False
                         break
+                if unsaved and farming():
+                    print("[Capture] Farming — measuring the minimap for the routine's map")
+                    self.force_recalibrate = True
+                    self.calibrated = False
+                    break
 
                 # Adaptive frame rate based on bot state (CPU optimization)
                 # Use perf_counter (100ns resolution) instead of time.time

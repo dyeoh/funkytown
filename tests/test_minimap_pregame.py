@@ -29,7 +29,7 @@ def test_cache_from_the_previous_detector_is_ignored(tmp_path, monkeypatch):
     maps = tmp_path / 'resources' / 'maps'
     maps.mkdir(parents=True)
     (maps / 'pathtocastlegate3.json').write_text(json.dumps({
-        'detector_version': 2, 'mm_tl': [3, 3], 'mm_br': [338, 189],
+        'detector_version': 3, 'mm_tl': [3, 3], 'mm_br': [338, 189],
         'window_width': 1366, 'window_height': 768,
     }))
     monkeypatch.chdir(tmp_path)
@@ -45,3 +45,11 @@ def test_cache_from_the_previous_detector_is_ignored(tmp_path, monkeypatch):
 ])
 def test_plausible_minimap(tl, br, ok):
     assert capture.plausible_minimap(tl, br) is ok
+
+
+@pytest.mark.parametrize(('state', 'expected'), [
+    (BotState.ENABLED, True), (BotState.IDLE, False), (BotState.IN_CASH_SHOP, False), (BotState.LOGIN, False),
+])
+def test_only_farming_may_cache_the_routines_minimap(state_manager, state, expected):
+    state_manager.set_state(state)
+    assert capture.farming() is expected
