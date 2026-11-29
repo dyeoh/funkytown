@@ -20,11 +20,14 @@ Each attempt:
 
 Everything is recorded to logs/captcha/<timestamp>/ for training data and
 debugging: a full screenshot every second, every strip crop (npz, with its
-attempt number), and session.json with the readings, clicks and outcome.
+attempt number), and session.json with the readings, clicks and outcome; a
+passed attempt logs ``passed_answer``, a verified label. When the solver
+fails, ``record_until_gone`` keeps recording while a human answers.
 """
 
 import json
 import os
+import threading
 import time
 
 import cv2
@@ -60,6 +63,7 @@ PASSED_OK_THRESHOLD = 0.80
 PASSED_OK_SCALES = (1.0, 1.05)
 FULL_SHOT_EVERY_S = 1.0
 RECORD_TAIL_S = 4.0
+HUMAN_RECORD_S = 180.0      # recording while a human answers after a failed solve
 RECORD_ROOT = os.path.join('logs', 'captcha')
 
 
@@ -148,6 +152,7 @@ class LieDetectorSolver:
             self._enter(answer, panel_loc, clear=attempt > 1)
             passed, panel_loc = self._outcome(recorder)
             if passed:
+                recorder.event('passed_answer', attempt=attempt, answer=answer)  # a verified training label
                 return True
             recorder.event('wrong', attempt=attempt, next_panel=panel_loc and list(panel_loc))
         return False
@@ -233,6 +238,38 @@ class LieDetectorSolver:
         window = config.capture.window
         operational_click((point[0] + window['left'], point[1] + window['top']), button='left')
         recorder.event('passed_notice_closed', at=list(point))
+
+    def record_until_gone(self, panel_loc):
+        """Keep recording a panel the solver could not pass while a human answers it.
+
+        Runs in the background (the Notifier's siren blocks); stops once no
+        panel has shown for GONE_FOR_S, or after HUMAN_RECORD_S."""
+        thread = threading.Thread(target=self._record_human, args=(panel_loc,), daemon=True)
+        thread.start()
+        return thread
+
+    def _record_human(self, panel_loc):
+        recorder = CaptchaRecorder()
+        recorder.event('human_answering', panel=panel_loc and list(panel_loc))
+        last_seen = time.perf_counter()
+        try:
+            for frame in self._frames(time.perf_counter() + HUMAN_RECORD_S):
+                recorder.frame(frame)
+                if panel_loc is None or layout_score(frame, panel_loc) < MATCH_THRESHOLD:
+                    panel_loc = self._panel_now(frame)
+                if panel_loc is not None:
+                    last_seen = time.perf_counter()
+                    recorder.strip(crop_strip(frame, strip_box(panel_loc)), 0)
+                elif time.perf_counter() - last_seen >= GONE_FOR_S:
+                    break
+        finally:
+            recorder.event('human_done')
+            recorder.close()
+
+    @staticmethod
+    def _panel_now(frame):
+        score, loc = find_panel(frame)
+        return loc if score >= MATCH_THRESHOLD else None
 
     def _record_tail(self, recorder):
         """A few more screenshots after the attempt: notices, the next panel, the map."""

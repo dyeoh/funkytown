@@ -71,6 +71,8 @@ def _notifier_with_panel(monkeypatch, calls, solved):
                         property(lambda _self: notifier_mod.BotState.ENABLED))
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'solve',
                         lambda frame, loc: calls.append(('solve', loc)) or solved)
+    monkeypatch.setattr(notifier_mod.lie_detector_solver, 'record_until_gone',
+                        lambda loc: calls.append('recording'))
     monkeypatch.setattr(fake, '_alert', lambda name, **k: calls.append(name), raising=False)
     monkeypatch.setattr(fake, '_ping', lambda name, **k: calls.append(name), raising=False)
     return fake, panel
@@ -89,4 +91,4 @@ def test_notifier_alerts_when_unsolved(monkeypatch):
     calls = []
     fake, panel = _notifier_with_panel(monkeypatch, calls, solved=False)
     assert fake._handle_lie_detector(panel) is True
-    assert calls[3:] == ['siren']
+    assert calls[3:] == ['recording', 'siren']
