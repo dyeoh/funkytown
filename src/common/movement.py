@@ -714,6 +714,7 @@ class MicroWalker:
     WALK_OK = 0
     WALK_EDGE = 1
     WALK_STUCK = 2
+    WALK_FAILED = 3  # closed-loop walker only: gave up / timed out / lost the position
 
     LONG_DISTANCE = 0.06           # Skip probes, walk fast
     SHORT_DISTANCE = 0.03          # Fine-tune with small steps
@@ -851,11 +852,12 @@ class MicroWalker:
         outcome = closed_loop.walk_relative(target_x, log=self._closed_loop_log)
         if outcome is None:
             return None
-        return closed_loop.to_legacy_result(outcome.result, self.WALK_OK, self.WALK_EDGE, self.WALK_STUCK)
+        return closed_loop.to_legacy_result(
+            outcome.result, self.WALK_OK, self.WALK_EDGE, self.WALK_STUCK, self.WALK_FAILED)
 
-    def _closed_loop_log(self, line):
-        self._log(line)
-        print(line)
+    @staticmethod
+    def _closed_loop_log(line):
+        print(line)  # once (Adjust's own debug log would print it a second time)
 
     def _start_walk(self, direction, target_x, start_x, start_y):
         """Decide the walk's starting position: skip straight to walking for

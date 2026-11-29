@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from src.common import config, utils
+from src.common.bot_state import BotState
 from src.login.launcher_screen import launcher_screen
 from src.modules.map_cache import MapCache
 
@@ -155,6 +156,8 @@ class _WGCCamera:
 
     def __init__(self):
         self._frame = None
+        self._frame_id = 0          # bumps once per image WGC delivers
+        self._frame_at = None       # perf_counter() when that image arrived
         self._lock = threading.Lock()
         self._control = None
 
@@ -168,8 +171,11 @@ class _WGCCamera:
         def on_frame_arrived(frame: Frame, capture_control: InternalCaptureControl):
             # frame.frame_buffer is a view onto a Rust-owned buffer that is
             # invalidated after this callback returns, so we must copy.
+            copied = frame.frame_buffer.copy()
             with self._lock:
-                self._frame = frame.frame_buffer.copy()
+                self._frame = copied
+                self._frame_id += 1
+                self._frame_at = time.perf_counter()
 
         @capture.event
         def on_closed():
@@ -181,6 +187,11 @@ class _WGCCamera:
         """Start the WGC capture on a background thread."""
         if self._control is None:
             self._control = self._capture.start_free_threaded()
+
+    def frame_info(self):
+        """(id, arrival perf_counter) of the latest image; the id changes only on a new image."""
+        with self._lock:
+            return self._frame_id, self._frame_at
 
     def grab(self, region=None):
         """Return the latest frame, optionally cropped to *region*.
@@ -251,6 +262,61 @@ PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
 # chrome measurement bug that caused the apparent "drift" this session.
 REFERENCE_WIDTH = 1366
 REFERENCE_HEIGHT = 768
+
+
+# Before the character is in game the top-left of the screen is a login,
+# channel or character-select panel, not the minimap: a box found there must
+# never be cached for the routine's map (Maple2 cached the login panel as
+# pathtocastlegate3's minimap, 2026-11-29).
+PRE_GAME_STATES = frozenset({
+    BotState.CLIENT_CLOSED,
+    BotState.CLIENT_PATCHING,
+    BotState.LAUNCHING,
+    BotState.CLIENT_LAUNCHED,
+    BotState.LOGIN,
+    BotState.LOGIN_CHANNEL_SELECT,
+    BotState.LOGIN_CHARACTER_SELECT,
+})
+
+
+# A minimap (inside its border) is never smaller than this; real ones measure
+# 166x71 px and up. A smaller box is an icon or a window covering the corner
+# (Maple2 cached a 30x30 box right after login, 2026-11-29).
+MINIMAP_MIN_W, MINIMAP_MIN_H = 120, 50
+# The minimap sits under the map-name header (its top is at y 68-71); a box
+# reaching the top of the screen is a login panel or another window.
+MINIMAP_MIN_TOP, MINIMAP_MAX_H = 40, 220
+# Search the top-left of the client: wide maps (Henesys, 368 px) do not fit
+# in a quarter of the width, and a cut-off border is never a closed box.
+MINIMAP_SEARCH_H_DIV, MINIMAP_SEARCH_W_DIV = 3, 2
+IMPLAUSIBLE_RETRY_S = 5.0  # keep frames flowing on a doubtful box; look again this often
+# After reaching the game, let the map finish drawing before re-measuring.
+IN_GAME_SETTLE_S = 3.0
+CALIBRATION_RETRY_S = 1.0
+
+
+def plausible_minimap(mm_tl, mm_br):
+    """True if the box has a minimap's size and place."""
+    width, height = mm_br[0] - mm_tl[0], mm_br[1] - mm_tl[1]
+    if width < MINIMAP_MIN_W or not MINIMAP_MIN_H <= height <= MINIMAP_MAX_H:
+        return False
+    return mm_tl[1] >= MINIMAP_MIN_TOP
+
+
+def farming():
+    """True while the bot runs its routine, so the character is on the routine's map.
+
+    The cache is keyed by the routine's map: a box measured anywhere else
+    (town, a window being moved) must not be saved under it.
+    """
+    manager = config.state_manager
+    return manager is not None and manager.state is BotState.ENABLED
+
+
+def in_game():
+    """True once the character is in game (the minimap is on screen)."""
+    manager = config.state_manager
+    return manager is not None and manager.state not in PRE_GAME_STATES
 
 
 def _detect_minimap_bounds(search_area):
@@ -349,6 +415,8 @@ class Capture:
         self._last_frame_time = 0
         self._frame_count = 0
         self._sample_seq = 0
+        self._last_image_id = None  # camera image id of the previous grab (WGC)
+        self.image_time = None      # arrival time of the current image (WGC), else None
         self._screenshot_failures = 0
 
         self.ready = False
@@ -623,21 +691,30 @@ class Capture:
             if self.frame is None:
                 continue
 
+            # Not in game yet: calibrate provisionally (capture must run for
+            # login) without touching the map cache; redo it once in game.
+            provisional = not in_game()
+
             # Try loading cached minimap borders (skip if force recalibrating)
             cached = None
-            if not self.force_recalibrate:
+            if not self.force_recalibrate and not provisional:
                 cached = self.load_map_cache()
+
+            if cached and not plausible_minimap(*cached):
+                print(f"[Capture] Ignoring an implausible cached minimap {cached}")
+                cached = None
 
             if cached:
                 mm_tl, mm_br = cached
             else:
                 # Detect the minimap panel's bordered rectangle structurally
                 frame_height, frame_width = self.frame.shape[:2]
-                search_area = self.frame[:frame_height//4, :frame_width//4]
+                search_area = self.frame[:frame_height // MINIMAP_SEARCH_H_DIV, :frame_width // MINIMAP_SEARCH_W_DIV]
 
                 bounds = _detect_minimap_bounds(search_area)
                 if bounds is None:
                     self.force_recalibrate = False
+                    time.sleep(CALIBRATION_RETRY_S)  # not a busy loop while the window is moved/covered
                     continue
                 border_tl, border_br = bounds
 
@@ -655,14 +732,23 @@ class Capture:
             # Validate coordinates create a valid rectangle
             if (mm_tl[0] >= mm_br[0] or mm_tl[1] >= mm_br[1]):
                 continue
+            # In game, a box that cannot be a minimap (a window or menu covers
+            # the corner) is used only so frames keep flowing: never cached,
+            # and measured again every IMPLAUSIBLE_RETRY_S.
+            doubtful = not provisional and not plausible_minimap(mm_tl, mm_br)
+            if doubtful:
+                print(f"[Capture] Minimap box {tuple(mm_tl)}-{tuple(mm_br)} implausible; "
+                      f"using it for now, measuring again in {IMPLAUSIBLE_RETRY_S:.0f} s")
 
             # Extract and validate minimap sample
             minimap_sample = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
             if minimap_sample.size == 0:
                 continue
 
-            # Save to cache if freshly calibrated (not from cache)
-            if not cached:
+            # Save to cache only if freshly measured while farming the routine's
+            # map; measured elsewhere it is used now and re-measured on start.
+            unsaved = not cached and not provisional and (doubtful or not farming())
+            if not cached and not provisional and not unsaved:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
             self.mm_tl = mm_tl
@@ -671,10 +757,28 @@ class Capture:
             self.minimap_sample = minimap_sample
             self.calibrated = True
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
-                  f"{' (from cache)' if cached else ''}")
+                  f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}"
+                  f"{' (not cached: not farming yet)' if unsaved else ''}")
 
+            in_game_since = None
+            calibrated_at = time.perf_counter()
             while True:
                 if not self.calibrated:
+                    break
+                if provisional and in_game():
+                    in_game_since = in_game_since or time.perf_counter()
+                    if time.perf_counter() - in_game_since >= IN_GAME_SETTLE_S:
+                        print("[Capture] In game — recalibrating the minimap")
+                        self.calibrated = False
+                        break
+                if doubtful and time.perf_counter() - calibrated_at >= IMPLAUSIBLE_RETRY_S:
+                    self.force_recalibrate = True
+                    self.calibrated = False
+                    break
+                if unsaved and not doubtful and farming():
+                    print("[Capture] Farming — measuring the minimap for the routine's map")
+                    self.force_recalibrate = True
+                    self.calibrated = False
                     break
 
                 # Adaptive frame rate based on bot state (CPU optimization)
@@ -710,6 +814,8 @@ class Capture:
                 previous_frame = self.frame
                 grabbed_at = time.perf_counter()
                 self.frame = self.screenshot()
+                if _CAPTURE_BACKEND == 'wgc' and self.image_time is not None:
+                    grabbed_at = self.image_time  # when the image arrived, not when we polled
                 if self.frame is None:
                     continue
                 new_frame = self.frame is not previous_frame
@@ -769,6 +875,13 @@ class Capture:
                             self._screenshot_failures = 0
                         return None
                     return self.frame
+                if self._same_image_as_last_grab():
+                    # WGC has not delivered a new image: hand back the frame
+                    # already converted, so "new frame" checks (identity) and
+                    # position timestamps stay honest. Converting again made
+                    # a new array every tick: ~60 "new" samples a second of a
+                    # ~16 fps image, and the walker read repeats as standstill.
+                    return self.frame
             else:
                 frame = np.asarray(self.camera.grab(self.window))
             # Convert BGRA→BGR for bettercam/wgc backends so all downstream
@@ -789,6 +902,18 @@ class Capture:
                   f'retrying in {delay} second' + ('s' if delay != 1 else ''))
             time.sleep(delay)
             return None
+
+    def _same_image_as_last_grab(self):
+        """True if the camera reports no new image since the previous grab (WGC only)."""
+        info = getattr(self.camera, 'frame_info', None)
+        if info is None:
+            return False
+        frame_id, arrived_at = info()
+        if frame_id == self._last_image_id and self.frame is not None:
+            return True
+        self._last_image_id = frame_id
+        self.image_time = arrived_at
+        return False
 
     def get_fresh_player_pos(self):
         """Detect the player's position against a brand-new frame.

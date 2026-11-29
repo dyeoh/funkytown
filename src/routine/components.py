@@ -8,6 +8,7 @@ from random import uniform
 from src.common import config, settings, utils
 from src.common.action_types import ACTION_TIMING, ActionType
 from src.common.bot_state import BotState
+from src.common.closed_loop import legacy as closed_loop
 from src.common.command_timing import t
 from src.common.movement import MicroWalker, do_flash_jump, rope_with_monitoring, wait_for_y_stable
 from src.common.movement_state import movement_state
@@ -890,6 +891,11 @@ class Adjust(Command):
     _MIN_Y_MOVEMENT = 0.015
     _RELAXED_Y_MULTIPLIER = 1.5       # Relaxed tolerance multiplier for Y oscillation acceptance
     _MAX_CONSECUTIVE_STUCK = 2        # Break out of X walk deadlocks after N stuck walks
+    # Closed-loop walker trial: the walker settles on frames captured after its
+    # last input, so its ARRIVED is trusted. One more walk at most, and only
+    # when X has been pushed well outside the dead band since (knockback, mobs).
+    _CLOSED_LOOP_MAX_X_WALKS = 2
+    _CLOSED_LOOP_RETRY_FACTOR = 1.5
 
     # Velocity prediction tuning — override in command book subclass for
     # classes with different walk speeds (e.g., faster classes need larger
@@ -916,6 +922,7 @@ class Adjust(Command):
     _WALK_OK = MicroWalker.WALK_OK
     _WALK_EDGE = MicroWalker.WALK_EDGE
     _WALK_STUCK = MicroWalker.WALK_STUCK
+    _WALK_FAILED = MicroWalker.WALK_FAILED
 
     def __init__(self, x, y, max_steps=8):
         super().__init__(locals())
@@ -1097,6 +1104,9 @@ class Adjust(Command):
         moved_correct = (intended_up and new_y < last_y) or \
                         (not intended_up and new_y > last_y)
         new_d_y = abs(self.target[1] - new_y)
+        if moved_correct:
+            # a rope/drop lands on a new spot: X gets a fresh closed-loop walk allowance
+            self._x_walks = 0
 
         return moved_correct, new_d_y
 
@@ -1186,6 +1196,7 @@ class Adjust(Command):
         self._did_post_rope_x = False
         self._rope_overshot = False
         self._y_drift_resets = 0
+        self._x_walks = 0  # closed-loop walker calls this adjust
 
     def _evaluate_x_needs_adjust(self, d_x):
         """Check if X needs adjustment, accounting for minimap quantization dead-band."""
@@ -1257,13 +1268,30 @@ class Adjust(Command):
         self._last_walk_direction = None
         return 'done'
 
+    def _closed_loop_x_done(self, d_x):
+        """With the closed-loop walker, X is settled after its ARRIVED: walk again only
+        once, and only if X has since been pushed beyond the retry band."""
+        if not closed_loop.enabled() or self._x_walks == 0:
+            return False
+        if self._x_walks >= self._CLOSED_LOOP_MAX_X_WALKS:
+            return True
+        return abs(d_x) <= self._DEAD_BAND * self._CLOSED_LOOP_RETRY_FACTOR
+
     def _handle_x_adjustment(self, d_x, d_y, direction, y_needs_adjust):
         """
         Priority 2: Adjust X (horizontal) position.
 
         Includes oscillation detection, edge fall handling, stuck detection
-        with vertical dismount fallback.
+        with vertical dismount fallback. With the closed-loop walker the walker
+        owns X convergence (no oscillation guard, no extra x-stable wait).
         """
+        if closed_loop.enabled():
+            walk_result = self._micro_walk(direction, self.target[0])
+            self._counter -= 1
+            self._x_walks += 1
+            self._last_walk_direction = direction
+            self._consecutive_rope_failures = 0
+            return self._after_x_walk(walk_result, direction, settle=False)
         # Oscillation detection: accept early when error is near dead-band
         if self._last_walk_direction is not None and direction != self._last_walk_direction:
             if abs(d_x) < settings.adjust_tolerance * 2:
@@ -1290,7 +1318,13 @@ class Adjust(Command):
         self._counter -= 1
         self._last_walk_direction = direction
         self._consecutive_rope_failures = 0
+        return self._after_x_walk(walk_result, direction, settle=True)
 
+    def _after_x_walk(self, walk_result, direction, settle):
+        """Edge / stuck / done handling after an X walk. SETTLE waits for X to stop
+        (the legacy walker releases mid-coast; the closed-loop walker already waited)."""
+        if walk_result == self._WALK_FAILED:
+            return 'done'  # not OK: no reset of the stuck/edge counters, X is re-checked next step
         if walk_result == self._WALK_EDGE:
             self._edge_hits += 1
             self._y_settled = False
@@ -1331,7 +1365,8 @@ class Adjust(Command):
             self._edge_fall_direction = None
             self._consecutive_stuck = 0
             self._y_recovery_attempts = 0
-            self._wait_for_x_stable(max_checks=4, required_stable=2)
+            if settle:
+                self._wait_for_x_stable(max_checks=4, required_stable=2)
 
         return 'done'
 
@@ -1488,14 +1523,16 @@ class Adjust(Command):
         self._wait_for_x_stable(max_checks=10, required_stable=3)
 
         final_error = utils.distance(config.player_pos, self.target)
-        # Use dead-band as success threshold — errors below it are sub-pixel
-        # noise that cannot be corrected, so they count as success.
-        success = final_error <= self._DEAD_BAND
+        # X within the dead band (sub-pixel noise below it cannot be corrected)
+        # and Y on the target platform; judged apart, as they are adjusted apart.
+        x_error = abs(self.target[0] - config.player_pos[0])
+        y_error = abs(self.target[1] - config.player_pos[1])
+        success = x_error <= self._DEAD_BAND and y_error <= self._PLATFORM_Y_TOLERANCE
         status = '✓' if success else '✗'
         final_str = f"({config.player_pos[0]:.3f}, {config.player_pos[1]:.3f})"
         steps_used = self.max_steps - self._counter
-        print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f}, "
-              f"Steps: {steps_used}/{self.max_steps}")
+        print(f"[Adjust] {status} Final: {final_str}, Error: {final_error:.4f} "
+              f"(x {x_error:.4f}, y {y_error:.4f}), Steps: {steps_used}/{self.max_steps}")
 
         # Movement telemetry — end
         movement_state.end(success, final_error)
@@ -1524,6 +1561,7 @@ class Adjust(Command):
             return 'y_recovery', 'y_recovery'
 
         x_ready = (self._evaluate_x_needs_adjust(d_x)
+                   and not self._closed_loop_x_done(d_x)
                    and not self._rope_search_pending
                    and not self._should_defer_x_for_rope(d_x, d_y)
                    and not self._did_post_rope_x
