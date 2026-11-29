@@ -1,4 +1,4 @@
-# Vendored from packages/agent/src/maple_agent/movement/types.py (monorepo port/movement@5859f0f).
+# Vendored from packages/agent/src/maple_agent/movement/types.py (monorepo port/movement@2c740dbf).
 # Do not edit here: change it in the monorepo and re-copy.
 """Ports the movement controllers talk through: where the player is, which keys are down.
 
@@ -29,6 +29,22 @@ class PositionSample:
     y: float
     seq: int
     captured_at: float
+
+
+@dataclass(slots=True)
+class WalkModel:
+    """What walking has learned about this client: shared across walks (one per session).
+
+    ``reaction_s``: a key change -> the first captured frame that shows it
+    (input latency + game reaction, measured on holds). ``pulse_px_per_s``:
+    how far a tap moves per second of tap beyond its dead time. ``stop_s``:
+    how long the player keeps going after a release decision, as walking time.
+    """
+
+    reaction_s: float = 0.12
+    pulse_px_per_s: float = 25.0
+    pulse_samples: int = 0  # taps measured so far (the first replaces the prior outright)
+    stop_s: float | None = None  # None until learned: the walker starts from WalkTuning.stop_s
 
 
 class PositionSource(Protocol):
