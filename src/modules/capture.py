@@ -13,6 +13,8 @@ import numpy as np
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.login.launcher_screen import launcher_screen
+from src.modules import capture_bench
+from src.modules.capture_stats import CaptureStats
 from src.modules.map_cache import MapCache
 
 # Capture backend priority: windows-capture (WGC) → bettercam (DXGI DD) → mss (GDI)
@@ -418,6 +420,7 @@ class Capture:
         self._last_image_id = None  # camera image id of the previous grab (WGC)
         self.image_time = None      # arrival time of the current image (WGC), else None
         self._screenshot_failures = 0
+        self.stats = CaptureStats()  # per-minute images/s and image age (logged, /status 'capture')
 
         self.ready = False
         self.calibrated = False
@@ -765,6 +768,10 @@ class Capture:
             while True:
                 if not self.calibrated:
                     break
+                self.stats.tick()
+                self.stats.maybe_report(_CAPTURE_BACKEND)
+                if not provisional:
+                    capture_bench.launch_once_if_requested()  # FUNKYTOWN_CAPTURE_BENCH=<seconds>
                 if provisional and in_game():
                     in_game_since = in_game_since or time.perf_counter()
                     if time.perf_counter() - in_game_since >= IN_GAME_SETTLE_S:
@@ -819,6 +826,8 @@ class Capture:
                 if self.frame is None:
                     continue
                 new_frame = self.frame is not previous_frame
+                if new_frame:
+                    self.stats.image(grabbed_at)
 
                 # Crop the frame to only show the minimap
                 minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
@@ -830,6 +839,7 @@ class Capture:
                 if player:
                     config.player_pos = utils.convert_to_relative(player[0], minimap)
                     if new_frame:
+                        self.stats.sample()
                         self._sample_seq += 1
                         config.player_sample = (float(player[0][0]), float(player[0][1]),
                                                 self._sample_seq, grabbed_at, minimap.shape[1])

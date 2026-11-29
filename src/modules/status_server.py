@@ -133,6 +133,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
                 'length': routine_length,
             },
             'capture_ready': config.capture.ready if config.capture else False,
+            'capture': dict(config.capture.stats.snapshot) if config.capture and hasattr(config.capture, 'stats') else {},
             'current_preset': config.current_preset,
             'daily_limit_reached': daily_limit_reached,
             'window': window,
