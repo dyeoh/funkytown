@@ -16,10 +16,12 @@ any context where the PIN dialog appears.
 
 
 
+import time
+
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.pin_keyboard import CASE_TEMPLATES, PIN_HEADER, pin_keyboard
-from src.common.templates import thresholds
+from src.common.templates import load_template, thresholds
 from src.common.timing import adaptive_sleep
 from src.common.ui_interfaces import DetectionResult, WindowInterface
 from src.common.vkeys import operational_press
@@ -34,6 +36,11 @@ _TH_CASE = thresholds.GAME_PIN_CASE
 # Timing
 # ---------------------------------------------------------------------------
 _DIALOG_TIMEOUT = 10.0
+_RESULT_TIMEOUT = 4.0   # submit -> PIN dialog gone or the rejection shown
+
+# "Please verify your 2nd password and try again." (v255, after a wrong PIN)
+PIN_REJECTED = load_template('ui/dialog/pin_rejected.png')
+_TH_REJECTED = 0.8
 
 
 class GamePin(WindowInterface):
@@ -53,6 +60,9 @@ class GamePin(WindowInterface):
 
     def __init__(self):
         super().__init__(name="GamePin")
+        # True after the game said the submitted 2nd password was wrong; callers
+        # must not retry then (cancelled entries leave it False and may retry)
+        self.last_rejected = False
 
     # ------------------------------------------------------------------
     # WindowInterface implementation
@@ -110,6 +120,7 @@ class GamePin(WindowInterface):
         Returns:
             True if PIN was entered and submitted successfully.
         """
+        self.last_rejected = False
         if pin is None:
             pin = self._get_pin()
 
@@ -131,18 +142,40 @@ class GamePin(WindowInterface):
             print(f"[{self.name}] Header not found, skipping input "
                   "verification (login context)")
 
-        # Delegate keyboard entry to the shared PinKeyboard
+        # Delegate keyboard entry to the shared PinKeyboard. If any key is in
+        # doubt, cancel instead of submitting: a cancelled dialog costs
+        # nothing, a wrong 2nd password counts toward the account lockout.
         if not pin_keyboard.enter_pin(pin, header_pos):
-            print(f"[{self.name}] Keyboard entry failed")
+            print(f"[{self.name}] Keyboard entry failed; cancelling without submitting")
+            self._do_close()
             return False
 
         # Submit by pressing Enter (OK button)
         adaptive_sleep(0.3)
         operational_press('enter', 1, down_time=0.5)
-        adaptive_sleep(1.0)
 
-        print(f"[{self.name}] PIN submitted successfully")
+        if self._wait_rejected(_RESULT_TIMEOUT):
+            print(f"[{self.name}] PIN REJECTED by the game; not retrying "
+                  "(wrong 2nd passwords count toward lockout)")
+            operational_press('enter', 1, down_time=0.3)  # dismiss the notice
+            self.last_rejected = True
+            return False
+
+        print(f"[{self.name}] PIN submitted (no rejection shown)")
         return True
+
+    def _wait_rejected(self, timeout: float) -> bool:
+        """True if the wrong-2nd-password notice appears within TIMEOUT."""
+        if PIN_REJECTED is None:
+            return False
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            frame = config.capture.frame
+            if frame is not None and utils.multi_match_scaled(frame, PIN_REJECTED,
+                                                              threshold=_TH_REJECTED):
+                return True
+            adaptive_sleep(0.2)
+        return False
 
     def wait_for_dialog(self, timeout: float = _DIALOG_TIMEOUT) -> bool:
         """

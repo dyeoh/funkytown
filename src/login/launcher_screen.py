@@ -16,7 +16,10 @@ EnumChildWindows) and control text rather than template matching.
 """
 
 import ctypes
+import subprocess
+import time
 from ctypes import wintypes
+from dataclasses import dataclass
 
 from src.common.bot_state import BotState
 
@@ -25,6 +28,16 @@ kernel32 = ctypes.windll.kernel32
 
 PATCHER_PROCESS_NAME = "Patcher.exe"
 PATCH_DONE_TEXT = "the patch is done"
+
+CLIENT_PROCESS_NAME = "MapleStory.exe"
+CLIENT_WINDOW_TITLE = "MapleStory"
+DIALOG_CLASS = "#32770"  # native Win32 dialog / MessageBox
+CLIENT_EXIT_TIMEOUT_SEC = 10
+CLIENT_EXIT_POLL_SEC = 0.5
+TASKKILL_TIMEOUT_SEC = 10
+
+WM_CLOSE = 0x0010
+BM_CLICK = 0x00F5
 
 TH32CS_SNAPPROCESS = 0x00000002
 MAX_PATH = 260
@@ -48,12 +61,104 @@ class _PROCESSENTRY32(ctypes.Structure):
     ]
 
 
+@dataclass(frozen=True)
+class ClientErrorDialog:
+    """A native error box the client shows before it exits (e.g. connection ended)."""
+
+    hwnd: int
+    text: str
+
+
+def _class_name(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, buf, 64)
+    return buf.value
+
+
+def _window_text(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buf, 512)
+    return buf.value
+
+
+def _child_windows(hwnd: int) -> list[int]:
+    children = []
+
+    def callback(child_hwnd, _lparam):
+        children.append(child_hwnd)
+        return True
+
+    user32.EnumChildWindows(hwnd, _EnumChildProc(callback), 0)
+    return children
+
+
 class LauncherScreen:
     """Detects and interacts with the pre-login launcher/patcher screens."""
 
+    def find_client_window(self) -> int | None:
+        """Return the game window, ignoring native dialogs that share its title.
+
+        The client's fatal error boxes ("The connection to the server has
+        ended.") are MessageBoxes titled "MapleStory" too, so a plain
+        FindWindowW would latch onto them as if they were the game.
+        """
+        hwnd = user32.FindWindowExW(None, None, None, CLIENT_WINDOW_TITLE)
+        while hwnd:
+            if _class_name(hwnd) != DIALOG_CLASS:
+                return hwnd
+            hwnd = user32.FindWindowExW(None, hwnd, None, CLIENT_WINDOW_TITLE)
+        return None
+
     def is_client_window_open(self) -> bool:
-        """Check if the MapleStory window currently exists."""
-        return bool(user32.FindWindowW(None, "MapleStory"))
+        """Check if the MapleStory game window currently exists."""
+        return self.find_client_window() is not None
+
+    def find_client_error_dialog(self) -> ClientErrorDialog | None:
+        """Return a native dialog owned by the client process, with its text.
+
+        Any #32770 window from MapleStory.exe counts; the wording varies
+        between disconnect variants, so it is reported rather than matched.
+        """
+        pid = self._find_process_pid(CLIENT_PROCESS_NAME)
+        if pid is None:
+            return None
+        for hwnd in self._find_top_windows(pid):
+            if _class_name(hwnd) != DIALOG_CLASS:
+                continue
+            texts = [_window_text(c) for c in _child_windows(hwnd) if _class_name(c) == "Static"]
+            text = " ".join(t.strip() for t in texts if t.strip())
+            return ClientErrorDialog(hwnd=hwnd, text=text)
+        return None
+
+    def close_client_error_dialog(self, dialog: ClientErrorDialog) -> bool:
+        """Press the dialog's button (or close it), then make sure the client exits.
+
+        Uses posted messages, so it works without focus or a mouse. Returns
+        True once MapleStory.exe is gone.
+        """
+        buttons = [c for c in _child_windows(dialog.hwnd) if _class_name(c) == "Button"]
+        if buttons:
+            user32.PostMessageW(buttons[0], BM_CLICK, 0, 0)
+        else:
+            user32.PostMessageW(dialog.hwnd, WM_CLOSE, 0, 0)
+        if self._wait_client_exit(CLIENT_EXIT_TIMEOUT_SEC):
+            return True
+        print(f"[LauncherScreen] {CLIENT_PROCESS_NAME} still running after the error "
+              f"dialog closed; ending it.")
+        try:
+            subprocess.run(['taskkill', '/IM', CLIENT_PROCESS_NAME, '/F'],
+                           capture_output=True, timeout=TASKKILL_TIMEOUT_SEC, check=False)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"[LauncherScreen] ERROR: could not end {CLIENT_PROCESS_NAME}: {e}")
+        return self._wait_client_exit(CLIENT_EXIT_TIMEOUT_SEC)
+
+    def _wait_client_exit(self, timeout_sec: float) -> bool:
+        deadline = time.perf_counter() + timeout_sec
+        while time.perf_counter() < deadline:
+            if self._find_process_pid(CLIENT_PROCESS_NAME) is None:
+                return True
+            time.sleep(CLIENT_EXIT_POLL_SEC)
+        return self._find_process_pid(CLIENT_PROCESS_NAME) is None
 
     def is_patching(self) -> bool:
         """Check if the Wizet patcher is currently running.
@@ -136,7 +241,6 @@ class LauncherScreen:
         patcher_hwnd = self._find_patcher_window()
         if patcher_hwnd:
             self._focus_window(patcher_hwnd)
-            import time
             time.sleep(0.2)  # Let the window redraw as foreground before clicking
 
         from src.common.vkeys import operational_click
@@ -156,7 +260,7 @@ class LauncherScreen:
         screens to make sure typed input actually reaches the intended
         field.
         """
-        hwnd = user32.FindWindowW(None, "MapleStory")
+        hwnd = self.find_client_window()
         if not hwnd:
             return False
         return self._focus_window(hwnd)
@@ -208,6 +312,21 @@ class LauncherScreen:
             return None
         finally:
             kernel32.CloseHandle(snapshot)
+
+    @staticmethod
+    def _find_top_windows(pid: int) -> list[int]:
+        """Every visible top-level window handle owned by pid."""
+        found = []
+
+        def callback(hwnd, _lparam):
+            window_pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+            if window_pid.value == pid and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(_EnumWindowsProc(callback), 0)
+        return found
 
     @staticmethod
     def _find_main_window(pid: int) -> int | None:

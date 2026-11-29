@@ -79,6 +79,9 @@ src = ["src"]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 ignore = ["SIM105"]  # try/except/pass kept explicit over contextlib.suppress, per house style
 
+[tool.ruff.lint.per-file-ignores]
+"src/common/closed_loop/*" = ["E501"]  # vendored from the monorepo (120 columns)
+
 [tool.pyright]
 include = ["src"]
 pythonVersion = "3.10"

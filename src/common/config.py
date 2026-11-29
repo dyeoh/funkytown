@@ -26,6 +26,9 @@ RESOURCES_DIR: str = 'resources'
 #################################
 # The player's position relative to the minimap
 player_pos: tuple[float, float] = (0, 0)
+# (x_px, y_px, frame_seq, captured_at, minimap_width) per new frame with a player
+# match; read by the closed-loop walker trial (src/common/closed_loop).
+player_sample: tuple[float, float, int, float, int] | None = None
 
 # Describes whether the main bot loop is currently running or not
 enabled: bool = False
@@ -56,22 +59,65 @@ def save_preset(preset_num: int | None) -> None:
         pickle.dump({'current_preset': preset_num}, f)
 
 
+MAX_PRESETS = 4
+
+
+def preset_is_usable(preset_num: int | None) -> bool:
+    """True if preset N exists with both a command book and a routine."""
+    if preset_num is None:
+        return False
+    from src.common.local_settings import local_settings
+    preset = local_settings.get_preset(preset_num)
+    return bool(preset and preset.get('command_book') and preset.get('routine'))
+
+
+def preset_paths(preset_num: int | None) -> tuple[str, str] | None:
+    """(command book path, routine path) of preset N, or None if either is missing."""
+    import os
+    if not preset_is_usable(preset_num):
+        return None
+    from src.common.local_settings import local_settings
+    preset = local_settings.get_preset(preset_num)
+    command_book = os.path.join(RESOURCES_DIR, 'command_books', f"{preset['command_book']}.py")
+    routine = os.path.join(RESOURCES_DIR, 'routines', preset['command_book'], f"{preset['routine']}.csv")
+    if not os.path.exists(command_book) or not os.path.exists(routine):
+        return None
+    return command_book, routine
+
+
+def first_available_preset() -> int | None:
+    """Lowest-numbered usable preset (1..MAX_PRESETS), or None if none is set up."""
+    for preset_num in range(1, MAX_PRESETS + 1):
+        if preset_is_usable(preset_num):
+            return preset_num
+    return None
+
+
+def startup_preset() -> int | None:
+    """Preset to load at startup: the restored one if still usable, else the first usable.
+
+    Keeping a still-valid restored preset means a restart mid-rotation (max-meso
+    swap) logs back in to the character it was on (preset N -> slot N-1).
+    """
+    if preset_is_usable(current_preset):
+        return current_preset
+    return first_available_preset()
+
+
 def ensure_current_preset() -> bool:
     """Guarantee `current_preset` is set before a start path relies on it.
 
-    If a preset is already active, this is a no-op. Otherwise, falls back
-    to preset 1 only if it's configured in local settings. Returns False
-    (and prints a warning) if there is nothing usable to fall back to —
-    callers must not proceed with the start sequence in that case.
+    If a preset is already active, this is a no-op. Otherwise falls back to
+    the first usable preset. Returns False (and prints a warning) if there is
+    nothing usable — callers must not proceed with the start sequence then.
     """
     if current_preset is not None:
         return True
 
-    from src.common.local_settings import local_settings
-
-    if local_settings.get_preset(1):
-        save_preset(1)
-        print("[~] No active preset — defaulting to preset 1")
+    preset_num = first_available_preset()
+    if preset_num is not None:
+        save_preset(preset_num)
+        print(f"[~] No active preset — defaulting to preset {preset_num}")
         return True
 
     print("[!] No preset configured — load/configure a preset before starting")

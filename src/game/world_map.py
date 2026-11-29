@@ -102,19 +102,23 @@ class WorldMap(WindowInterface):
     # Public API
     # ------------------------------------------------------------------
 
-    def travel_to_bookmark(self):
+    def travel_to_bookmark(self) -> bool:
         """
         Open the World Map, navigate to the Bookmark tab,
         click the first bookmark, and confirm travel.
 
         Ensures the World Map UI is fully closed after teleporting.
+
+        Returns:
+            False if the World Map / bookmark could not be reached (nothing was
+            clicked); True once the bookmark travel was confirmed.
         """
         print("Traveling to bookmark...")
 
         # Open World Map — first try to get the bookmark tab visible
         if not self._open_bookmark_tab():
             print("[!] Could not open World Map bookmark tab. Aborting travel.")
-            return
+            return False
 
         # Find the bookmark header and click the first bookmark slot
         # Use BOOKMARK_HEADER (not BOOKMARK_ICON) — the header sits directly
@@ -125,7 +129,7 @@ class WorldMap(WindowInterface):
         if not header_result.found or header_result.position is None:
             print("[!] Lost bookmark header. Aborting travel.")
             self.close()
-            return
+            return False
 
         window = config.capture.window
         _, slot_offset_y = utils.scale_offset(0, _BOOKMARK_SLOT_Y_OFFSET)
@@ -144,6 +148,7 @@ class WorldMap(WindowInterface):
 
         # Ensure the World Map UI is closed
         self._ensure_closed()
+        return True
 
     # ------------------------------------------------------------------
     # Internal

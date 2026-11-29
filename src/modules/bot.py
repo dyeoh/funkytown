@@ -1,6 +1,7 @@
 """An interpreter that reads and executes user-created routines."""
 
 import ctypes
+import os
 import threading
 import time
 import winsound
@@ -67,6 +68,7 @@ class Bot(Configurable):
         self.command_book = None            # CommandBook instance
         self.command_book_path = None       # Path of the loaded command book
         self.reload_requested = False       # Consumed by _main at loop boundary
+        self.pending_content = None         # (command book, routine) paths to load there
         self.consumables = ConsumableManager()
         config.consumables = self.consumables
 
@@ -101,6 +103,10 @@ class Bot(Configurable):
             if self.reload_requested:
                 self.reload_requested = False
                 self._reload_content()
+            if self.pending_content is not None:
+                command_book_path, routine_path = self.pending_content
+                self.pending_content = None
+                self._reload_content(command_book_path, routine_path)
 
             if config.state_manager.can_run_routine() and len(config.routine) > 0:
                 # Check if ardent should run before continuing routine
@@ -332,8 +338,22 @@ class Bot(Configurable):
     # bot thread forever.
     RELOAD_RECALIBRATE_TIMEOUT = 30
 
-    def _reload_content(self):
-        """Reload command book and routine on the bot thread."""
+    def request_preset(self, preset_num):
+        """Ask the bot thread to load preset N's command book and routine at the
+        next loop boundary, e.g. after a character swap. Safe to call from any
+        thread; a no-op when that routine is already loaded."""
+        paths = config.preset_paths(preset_num)
+        if paths is None:
+            print(f'[Bot] Preset {preset_num} has no command book/routine — not loading')
+            return
+        if config.routine is not None and config.routine.path                 and os.path.normcase(os.path.abspath(config.routine.path))                 == os.path.normcase(os.path.abspath(paths[1])):
+            return
+        self.pending_content = paths
+        print(f'[Bot] Preset {preset_num} load requested: {os.path.basename(paths[1])}')
+
+    def _reload_content(self, command_book_path=None, routine_path=None):
+        """(Re)load a command book and routine on the bot thread; the current
+        ones when no paths are given."""
         print('[Bot] Reloading content...')
         config.capture.force_recalibrate = True
         config.capture.calibrated = False
@@ -350,10 +370,11 @@ class Bot(Configurable):
         # CSV is command-book-specific, so switching/reloading the command
         # book invalidates whatever routine was loaded), which would wipe
         # config.routine.path out from under us before we get to reload it.
-        routine_path = config.routine.path
+        routine_path = routine_path or config.routine.path
+        command_book_path = command_book_path or self.command_book_path
 
-        if self.command_book_path:
-            self.load_commands(self.command_book_path)
+        if command_book_path:
+            self.load_commands(command_book_path)
         config.routine.load(routine_path)
 
         winsound.Beep(523, 200)     # C5
