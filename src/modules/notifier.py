@@ -634,7 +634,14 @@ class Notifier(Configurable):
         """
         try:
             print(f"[{label}] {desc}...")
-            fn()
+            if fn() is False:
+                # Steps such as store_pets/retrieve_pets report failure by
+                # returning False; carrying on swapped characters with the
+                # pets unequipped and unstored (Maple2, midnight 2026-11-30).
+                print(f"[{label}] FAILED at '{desc}'")
+                self._alert('siren', message=f"{label}: '{desc}' failed — swap stopped")
+                self._recover_to_game(label)
+                return False
             return True
         except Exception as e:
             print(f"[{label}] FAILED at '{desc}': {e}")

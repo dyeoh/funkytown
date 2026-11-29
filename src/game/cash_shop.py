@@ -20,7 +20,7 @@ Screenshots reference:
 
 import time
 
-from src.common import config, utils
+from src.common import config, debug_shots, utils
 from src.common.bot_state import BotState
 from src.common.click_verify import verified_interception_click
 from src.common.templates import load_game_asset, load_template, thresholds
@@ -65,6 +65,8 @@ CURSOR_PARK = 'bottom_left'
 # How long to wait between server-sided interactions (mouse move, click)
 # Cash Shop is entirely server-sided — generous delays prevent missed inputs
 _SERVER_DELAY = 1.5     # Base delay for server-registered interactions
+UI_APPEAR_MIN_S = 30.0  # after the loading screen, wait at least this long for the shop UI
+UI_WAIT_SHOT_S = 5.0    # debug screenshot interval while waiting for it
 _TRANSITION_DELAY = 4.0  # Delay for screen transitions (entering/exiting cash shop)
 _CLICK_MAX_WAIT = 4.0   # Max wait for click verification (server response can be slow)
 _CLICK_MOVE_DELAY = 0.8  # Delay between cursor move and click (ensures cursor arrives)
@@ -687,10 +689,12 @@ class CashShop(ScreenInterface):
             print(f"[{self.name}] Loading screen did not clear")
             return False
 
-        # Phase 3: Wait for cash shop elements to appear
-        remaining = max(timeout - (time.time() - start), 5)
-        if not self._wait_for_element(CASH_STORAGE_BUTTON, _TH_TAB,
-                                       timeout=remaining, label="Cash Shop UI"):
+        # Phase 3: Wait for cash shop elements to appear. Loading after the
+        # black screen can be slow (the midnight reset took longer than the
+        # old 5-10 s); screenshots while waiting show what is in the way.
+        remaining = max(timeout - (time.time() - start), UI_APPEAR_MIN_S)
+        if not self._wait_for_storage_button(remaining):
+            debug_shots.save('cashshop', 'enter_ui_missing')
             return False
 
         time.sleep(_SERVER_DELAY)  # Extra settle time for server-sided UI
@@ -783,6 +787,20 @@ class CashShop(ScreenInterface):
             print(f"[{self.name}] Could not find {label}")
         return False
 
+    def _wait_for_storage_button(self, timeout: float) -> bool:
+        """Wait for the Cash Storage button, saving a screenshot every UI_WAIT_SHOT_S."""
+        deadline = time.time() + timeout
+        next_shot = time.time() + UI_WAIT_SHOT_S
+        while time.time() < deadline:
+            if self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
+                return True
+            if time.time() >= next_shot:
+                debug_shots.save('cashshop', 'enter_waiting')
+                next_shot = time.time() + UI_WAIT_SHOT_S
+            time.sleep(_SERVER_DELAY)
+        print(f"[{self.name}] Timed out waiting for Cash Shop UI")
+        return False
+
     def _wait_for_element(self, template, threshold: float, timeout: float = 10,
                            label: str = "") -> bool:
         """Wait until a template is visible on screen."""
@@ -819,6 +837,7 @@ class CashShop(ScreenInterface):
     def _abort(self, reason: str):
         """Clean up after a failed operation with verified exit attempts."""
         print(f"[{self.name}] Aborting: {reason}")
+        debug_shots.save('cashshop', f'abort_{reason}')
         release_all_keys()
 
         # Try ESC+Enter up to 3 times, verifying we actually left
