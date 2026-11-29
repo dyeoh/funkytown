@@ -1,0 +1,274 @@
+"""
+Lie Detector Controller
+========================
+
+Answers the v255 text captcha. Called by the Notifier once the panel is
+confirmed, with the bot already IDLE and every key released.
+
+Observed flow (Maple, 2026-11-29): a wrong answer brings a new captcha in a
+new panel (new tint, new position, "Ntimes left"); the countdown carries on
+across attempts; a right answer closes the panel and shows "You have
+successfully passed the Lie Detector test." with an OK button.
+
+Each attempt:
+1. Read the strip of the panel over many frames; the strip is animated and
+   one frame never shows the whole answer.
+2. Click the answer box under the strip, type the answer (Shift for
+   capitals), press Enter.
+3. Pass notice -> click OK, passed. A panel again (anywhere) -> next
+   attempt on it. No panel for a while -> passed.
+
+Everything is recorded to logs/captcha/<timestamp>/ for training data and
+debugging: a full screenshot every second, every strip crop (npz, with its
+attempt number), and session.json with the readings, clicks and outcome.
+"""
+
+import json
+import os
+import time
+
+import cv2
+import numpy as np
+
+from src.common import config
+from src.common.templates import LIE_DETECTOR_PASSED_OK
+from src.common.vkeys import key_down, key_up, operational_click, operational_press
+from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, crop_strip, decode
+from src.detection.lie_detector import MATCH_THRESHOLD, find_panel, input_point, layout_score, strip_box
+
+TOTAL_DEADLINE_S = 150.0    # all attempts together
+POLL_S = 0.05
+# Real clips (2026-11-29): 120 frames read Maple2 right 17/19 times, 40 frames
+# 43/59. Confidence separates little (0.12-0.29 right and wrong), so answer
+# after MAX_FRAMES (~6-8 s) unless a clean strip is confident early; three
+# attempts must fit the shared 60 s countdown.
+MIN_FRAMES = 40             # ~2-3 s of strip animation before an early answer
+MAX_FRAMES = 120            # answer with what we have
+CONFIDENT = 0.26            # weakest glyph's mean evidence to answer early
+BATCH_FRAMES = 20           # model call size
+MAX_ATTEMPTS = 4
+PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
+FIND_PANEL_S = 3.0          # time to find the panel again before giving up
+SETTLE_S = 1.0              # after Enter: let the old panel close / the next one open
+OUTCOME_S = 4.0             # then watch this long for the pass notice or a panel
+GONE_FOR_S = 2.5            # no panel this long after an answer = passed
+CLEAR_BACKSPACES = 12
+TYPE_DOWN_S = 0.04
+TYPE_GAP_S = 0.06
+CLICK_SETTLE_S = 0.25
+PASSED_OK_THRESHOLD = 0.80
+PASSED_OK_SCALES = (1.0, 1.05)
+FULL_SHOT_EVERY_S = 1.0
+RECORD_TAIL_S = 4.0
+RECORD_ROOT = os.path.join('logs', 'captcha')
+
+
+class CaptchaRecorder:
+    """Screenshots and strip crops of one captcha appearance, for training and debugging."""
+
+    def __init__(self, root=RECORD_ROOT):
+        self.dir = os.path.join(root, time.strftime('%Y%m%d_%H%M%S'))
+        os.makedirs(self.dir, exist_ok=True)
+        self._strips = []
+        self._strip_attempt = []
+        self._last_full = 0.0
+        self._full_count = 0
+        self.events = []
+
+    def frame(self, frame, force=False):
+        """Save a full screenshot at most once per FULL_SHOT_EVERY_S (or now if forced)."""
+        now = time.perf_counter()
+        if not force and now - self._last_full < FULL_SHOT_EVERY_S:
+            return
+        self._last_full = now
+        self._full_count += 1
+        cv2.imwrite(os.path.join(self.dir, f'full_{self._full_count:03d}.png'), frame)
+
+    def strip(self, crop, attempt):
+        self._strips.append(crop)
+        self._strip_attempt.append(attempt)
+
+    def event(self, kind, **data):
+        self.events.append({'t': round(time.time(), 3), 'event': kind, **data})
+        print(f"[LieDetector] {kind} {data}")
+
+    def close(self):
+        if self._strips:
+            np.savez_compressed(os.path.join(self.dir, 'strips.npz'), strips=np.stack(self._strips),
+                                attempt=np.array(self._strip_attempt))
+        with open(os.path.join(self.dir, 'session.json'), 'w', encoding='utf-8') as f:
+            json.dump(self.events, f, indent=1)
+        print(f"[LieDetector] Recorded to '{self.dir}'")
+
+
+class LieDetectorSolver:
+    """Reads and answers the captcha panel. ``solve`` returns True once it is passed."""
+
+    def __init__(self, reader=None):
+        self._reader = reader or StripReader()
+
+    @property
+    def available(self):
+        return self._reader.available
+
+    def solve(self, first_frame, panel_loc):
+        """Answer the panel found at ``panel_loc``; True when the Lie Detector is passed."""
+        recorder = CaptchaRecorder()
+        recorder.frame(first_frame, force=True)
+        recorder.event('detected', panel=list(panel_loc), model=self.available)
+        passed = False
+        try:
+            passed = self._attempts(panel_loc, recorder)
+        finally:
+            self._record_tail(recorder)
+            recorder.event('outcome', passed=passed)
+            recorder.close()
+        return passed
+
+    # ------------------------------------------------------------------
+
+    def _attempts(self, panel_loc, recorder):
+        if not self.available:
+            recorder.event('no_model')
+            return False
+        deadline = time.perf_counter() + TOTAL_DEADLINE_S
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            if panel_loc is None or time.perf_counter() >= deadline:
+                recorder.event('gave_up', attempt=attempt)
+                return False
+            reading = self._read(panel_loc, attempt, deadline, recorder)
+            if reading is None:
+                panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
+                continue
+            answer, confidence = reading
+            recorder.event('reading', attempt=attempt, panel=list(panel_loc), answer=answer,
+                           confidence=round(confidence, 3))
+            if len(answer) < MIN_ANSWER_LEN:
+                continue
+            self._enter(answer, panel_loc, clear=attempt > 1)
+            passed, panel_loc = self._outcome(recorder)
+            if passed:
+                return True
+            recorder.event('wrong', attempt=attempt, next_panel=panel_loc and list(panel_loc))
+        return False
+
+    def _frames(self, deadline):
+        """New capture frames (copies) until ``deadline``."""
+        last = None
+        while time.perf_counter() < deadline:
+            frame = config.capture.frame
+            if frame is None or frame is last:
+                time.sleep(POLL_S)
+                continue
+            last = frame
+            yield frame.copy()
+
+    def _read(self, panel_loc, attempt, deadline, recorder):
+        """Collect strip frames and decode. None if the panel left ``panel_loc`` meanwhile."""
+        box = strip_box(panel_loc)
+        pending, probs = [], []
+        count = 0
+        for frame in self._frames(deadline):
+            count += 1
+            recorder.frame(frame)
+            if count % PANEL_CHECK_EVERY == 0 and layout_score(frame, panel_loc) < MATCH_THRESHOLD:
+                recorder.event('panel_moved_or_gone', attempt=attempt)
+                return None
+            crop = crop_strip(frame, box)
+            recorder.strip(crop, attempt)
+            pending.append(crop)
+            if len(pending) < BATCH_FRAMES:
+                continue
+            probs.append(self._reader.column_probs(pending))
+            pending = []
+            answer, confidence = decode(np.concatenate(probs))
+            n = sum(len(p) for p in probs)
+            if n >= MIN_FRAMES and (confidence >= CONFIDENT or n >= MAX_FRAMES):
+                return answer, confidence
+        if not probs:
+            return None
+        return decode(np.concatenate(probs))
+
+    def _find_panel(self, deadline, recorder):
+        """The panel's current top-left, or None if none shows before ``deadline``."""
+        for frame in self._frames(deadline):
+            score, loc = find_panel(frame)
+            if score >= MATCH_THRESHOLD:
+                recorder.event('panel', at=list(loc), score=round(score, 3))
+                return loc
+        return None
+
+    def _enter(self, answer, panel_loc, clear):
+        """Focus the answer box under the strip, type the answer, press Enter."""
+        window = config.capture.window
+        x, y = input_point(panel_loc)
+        operational_click((x + window['left'], y + window['top']), button='left')
+        time.sleep(CLICK_SETTLE_S)
+        if clear:
+            operational_press('backspace', CLEAR_BACKSPACES, down_time=TYPE_DOWN_S, up_time=TYPE_DOWN_S)
+        for ch in answer:
+            _type_char(ch)
+        operational_press('enter', 1, down_time=TYPE_DOWN_S)
+
+    def _outcome(self, recorder):
+        """(True, None) when passed, else (False, next panel's top-left or None)."""
+        time.sleep(SETTLE_S)
+        last_panel = time.perf_counter()
+        for frame in self._frames(time.perf_counter() + OUTCOME_S):
+            recorder.frame(frame)
+            ok_button = _find_passed_ok(frame)
+            if ok_button is not None:
+                self._click_ok(frame, ok_button, recorder)
+                return True, None
+            score, loc = find_panel(frame)
+            if score >= MATCH_THRESHOLD:
+                return False, loc
+            if time.perf_counter() - last_panel >= GONE_FOR_S:
+                recorder.event('panel_gone_no_notice')
+                return True, None
+        return False, None
+
+    def _click_ok(self, frame, point, recorder):
+        recorder.frame(frame, force=True)
+        window = config.capture.window
+        operational_click((point[0] + window['left'], point[1] + window['top']), button='left')
+        recorder.event('passed_notice_closed', at=list(point))
+
+    def _record_tail(self, recorder):
+        """A few more screenshots after the attempt: notices, the next panel, the map."""
+        for frame in self._frames(time.perf_counter() + RECORD_TAIL_S):
+            recorder.frame(frame)
+            time.sleep(POLL_S * 4)
+
+
+def _type_char(ch):
+    """One answer character; capitals with Shift held."""
+    if not ch.isupper():
+        operational_press(ch, 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
+        return
+    key_down('shift')
+    try:
+        operational_press(ch.lower(), 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
+    finally:
+        key_up('shift')
+
+
+def _find_passed_ok(frame):
+    """Centre of the green OK button of the pass notice, or None."""
+    if LIE_DETECTOR_PASSED_OK is None:
+        return None
+    best, best_point = 0.0, None
+    for scale in PASSED_OK_SCALES:
+        template = LIE_DETECTOR_PASSED_OK
+        if scale != 1.0:
+            template = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
+        result = cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(result)
+        if score > best:
+            best, best_point = score, (x + template.shape[1] // 2, y + template.shape[0] // 2)
+    if best < PASSED_OK_THRESHOLD:
+        return None
+    return best_point
+
+
+lie_detector_solver = LieDetectorSolver()

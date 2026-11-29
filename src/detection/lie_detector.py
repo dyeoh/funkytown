@@ -1,63 +1,186 @@
-"""Detect the v255 Lie Detector captcha panel.
+"""Detect the v255 Lie Detector captcha panel by its layout.
 
-The panel ("Type in what you see on the screen and press the Enter key.",
-a distorted-text strip, "Please click and enter.", 60 s countdown) is drawn
-over the map while the bot keeps farming. Unanswered, it moves the character
-to the Room of Truth for 3 hours and flags the account (Maple2, 2026-11-29).
+The panel ("Type in what you see ...", an animated distorted-text strip, a
+60 s countdown) is drawn over the map while the bot keeps farming.
+Unanswered, it moves the character to the Room of Truth for 3 hours and
+flags the account (Maple2, 2026-11-29).
 
-The instruction text is yellow on an almost opaque blue panel, so it is
-matched on a yellowness map ((R+G)/2 - B): the scene behind and the white /
-blue skill effects drop out. Measured on the recorded event: 0.95-1.00 on
-every panel frame, at most 0.37 on 100 ordinary frames (farming, menus, cash
-shop, Ardentmill, town).
+Its colours change on every appearance (blue panel + yellow text, green +
+red, tan + purple, red + blue; strips yellow-green, dark green, cyan, white)
+and so does its position (centre, top-right, right, bottom). The layout
+does not: a 240x220 panel with the 196x44 strip at (25, 132) (Maple and
+Maple2 recordings, 2026-11-29). So it is found by its two rectangles:
+
+1. Half-resolution edge map matched against the two outlines: the best spot.
+2. Full-resolution check of that spot. Borders: the strip's four sides and
+   three of the panel's four must be sharp edges along most of their length.
+   Margins: the panel bands beside the strip are flat tint (a wall of damage
+   numbers has sharp "borders" everywhere but no flat margins).
+   score = 0.7 * borders + 0.3 * flatness. Real panels >= 0.84 (borders
+   >= 0.94, flatness >= 0.48 with skill effects behind a translucent panel);
+   ordinary frames <= 0.69 (400 frames of the two recordings).
 """
 
 import cv2
 import numpy as np
 
-# Search band (fractions of the client); the panel sat at x 403-642, y 310-528
-ROI_X = (0.15, 0.85)
-ROI_Y = (0.20, 0.85)
-MATCH_THRESHOLD = 0.70
-CONFIRM_CHECKS = 2  # consecutive positive checks before acting
+PANEL_W, PANEL_H = 240, 220
+STRIP = (25, 132, 196, 44)          # x, y, w, h inside the panel
+INPUT_DY = 20                       # click/typing line under the strip ("Please click and enter.")
+
+SEARCH_SCALE = 0.5
+OUTLINE_PX = 2
+PANEL_OUTLINE_WEIGHT = 0.5          # the strip border is the more reliable of the two
+REFINE_PX = 2                       # full-res search around the half-res hit
+CANDIDATES = 3                      # half-res peaks verified at full res
+NMS_PX = 20                         # half-res px suppressed around a taken peak
+MARGIN = (5, 21)                    # px from the panel side: the flat band beside the strip
+MARGIN_ROWS_ABOVE = 40              # the band runs from 40 px above the strip to its bottom
+EDGE_THRESHOLD = 60                 # Sobel magnitude (max over channels) that counts as a border pixel
+BORDER_INSET = 3                    # skip rounded corners
+BORDER_WEIGHT = 0.7                 # score = 0.7 * borders + 0.3 * margin flatness
+MATCH_THRESHOLD = 0.78
+CONFIRM_CHECKS = 2                  # consecutive positive checks before acting
 
 
-def yellow_text(bgr):
-    """Yellowness map: (R+G)/2 - B, clipped to 0..255 (float32)."""
-    b, g, r = (bgr[:, :, i].astype(np.float32) for i in range(3))
-    return np.clip((r + g) / 2 - b, 0, 255)
+def _outline_template(scale):
+    """Blurred outlines of the panel and strip at ``scale`` (float32)."""
+    pad = 4
+    w, h = int(PANEL_W * scale), int(PANEL_H * scale)
+    sx, sy, sw, sh = (int(v * scale) for v in STRIP)
+    t = np.zeros((h + 2 * pad, w + 2 * pad), np.float32)
+    cv2.rectangle(t, (pad, pad), (pad + w - 1, pad + h - 1), PANEL_OUTLINE_WEIGHT, OUTLINE_PX)
+    cv2.rectangle(t, (pad + sx, pad + sy), (pad + sx + sw - 1, pad + sy + sh - 1), 1.0, OUTLINE_PX)
+    return cv2.GaussianBlur(t, (5, 5), 0), pad
 
 
-def panel_score(frame, template_yellow):
-    """Best match of the panel text in the search band: (score, (x, y) in frame) or (0.0, None)."""
+_TEMPLATE, _TEMPLATE_PAD = _outline_template(SEARCH_SCALE)
+
+
+def _edge_magnitude(bgr):
+    gx = cv2.convertScaleAbs(cv2.Sobel(bgr, cv2.CV_16S, 1, 0))
+    gy = cv2.convertScaleAbs(cv2.Sobel(bgr, cv2.CV_16S, 0, 1))
+    return cv2.max(gx, gy).max(axis=2).astype(np.float32)
+
+
+def _candidates(frame):
+    """Up to CANDIDATES panel top-lefts from the half-resolution outline match."""
+    small = cv2.resize(frame, None, fx=SEARCH_SCALE, fy=SEARCH_SCALE, interpolation=cv2.INTER_AREA)
+    edges = _edge_magnitude(small)
+    if edges.shape[0] < _TEMPLATE.shape[0] or edges.shape[1] < _TEMPLATE.shape[1] or not edges.any():
+        return []
+    result = cv2.matchTemplate(edges, _TEMPLATE, cv2.TM_CCOEFF_NORMED)
+    found = []
+    for _ in range(CANDIDATES):
+        _, _, _, (x, y) = cv2.minMaxLoc(result)
+        found.append((int((x + _TEMPLATE_PAD) / SEARCH_SCALE), int((y + _TEMPLATE_PAD) / SEARCH_SCALE)))
+        result[max(0, y - NMS_PX):y + NMS_PX + 1, max(0, x - NMS_PX):x + NMS_PX + 1] = -1.0
+    return found
+
+
+def _directional_edges(bgr):
+    blurred = cv2.GaussianBlur(bgr, (3, 3), 0).astype(np.float32)
+    gx = np.abs(cv2.Sobel(blurred, cv2.CV_32F, 1, 0, ksize=3)).max(axis=2)
+    gy = np.abs(cv2.Sobel(blurred, cv2.CV_32F, 0, 1, ksize=3)).max(axis=2)
+    return gx, gy
+
+
+def _sides(gx, gy, x, y, w, h):
+    """Fraction of each side (top, bottom, left, right) of a box that is a sharp edge."""
+    i = BORDER_INSET
+    top = gy[y - 1:y + 2, x + i:x + w - i].max(axis=0)
+    bottom = gy[y + h - 2:y + h + 1, x + i:x + w - i].max(axis=0)
+    left = gx[y + i:y + h - i, x - 1:x + 2].max(axis=1)
+    right = gx[y + i:y + h - i, x + w - 2:x + w + 1].max(axis=1)
+    return [float((side > EDGE_THRESHOLD).mean()) for side in (top, bottom, left, right)]
+
+
+def _margin_flatness(gx, gy, x, y):
+    """1 - edge density of the panel margins beside the strip (flat tint on a real panel)."""
+    sx, sy, _sw, sh = STRIP
+    m0, m1 = MARGIN
+    rows = slice(y + sy - MARGIN_ROWS_ABOVE, y + sy + sh)
+    bands = [np.maximum(gx[rows, x + m0:x + m1], gy[rows, x + m0:x + m1]),
+             np.maximum(gx[rows, x + PANEL_W - m1:x + PANEL_W - m0], gy[rows, x + PANEL_W - m1:x + PANEL_W - m0])]
+    busy = np.mean([float((band > EDGE_THRESHOLD).mean()) for band in bands])
+    return 1.0 - busy
+
+
+def _borders(gx, gy, x, y):
+    """The strip's weakest side and the panel's second weakest (one may sit on a same-colour scene)."""
+    sx, sy, sw, sh = STRIP
+    strip = _sides(gx, gy, x + sx, y + sy, sw, sh)
+    panel = _sides(gx, gy, x, y, PANEL_W, PANEL_H)
+    return min(min(strip), sorted(panel)[1])
+
+
+def layout_score(frame, panel_loc):
+    """How well the panel layout sits at ``panel_loc``: 0..1."""
+    return _best_near(frame, panel_loc, 0)[0]
+
+
+def _best_near(frame, panel_loc, radius):
+    """Best (score, loc) within ``radius`` px of ``panel_loc``; edges computed once."""
+    x, y = panel_loc
     height, width = frame.shape[:2]
-    x0, x1 = int(width * ROI_X[0]), int(width * ROI_X[1])
-    y0, y1 = int(height * ROI_Y[0]), int(height * ROI_Y[1])
-    roi = frame[y0:y1, x0:x1]
-    th, tw = template_yellow.shape[:2]
-    if roi.shape[0] < th or roi.shape[1] < tw:
+    pad = radius + 2
+    x0, y0 = x - pad, y - pad
+    if x0 < 0 or y0 < 0 or x + PANEL_W + pad > width or y + PANEL_H + pad > height:
         return 0.0, None
-    result = cv2.matchTemplate(yellow_text(roi), template_yellow, cv2.TM_CCOEFF_NORMED)
-    _, score, _, (x, y) = cv2.minMaxLoc(result)
-    return float(score), (x0 + x, y0 + y)
+    gx, gy = _directional_edges(frame[y0:y + PANEL_H + pad, x0:x + PANEL_W + pad])
+    best, best_at = -1.0, (pad, pad)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            border = _borders(gx, gy, pad + dx, pad + dy)
+            if border > best:
+                best, best_at = border, (pad + dx, pad + dy)
+    flat = _margin_flatness(gx, gy, *best_at)
+    score = BORDER_WEIGHT * best + (1 - BORDER_WEIGHT) * flat
+    return score, (x0 + best_at[0], y0 + best_at[1])
+
+
+def find_panel(frame):
+    """(score, panel top-left) of the most panel-like spot, or (0.0, None)."""
+    best, best_loc = 0.0, None
+    for candidate in _candidates(frame):
+        score, loc = _best_near(frame, candidate, REFINE_PX)
+        if score > best:
+            best, best_loc = score, loc
+    return best, best_loc
+
+
+def strip_box(panel_loc):
+    """(x, y, w, h) of the captcha strip for a panel at ``panel_loc``."""
+    sx, sy, sw, sh = STRIP
+    return panel_loc[0] + sx, panel_loc[1] + sy, sw, sh
+
+
+def input_point(panel_loc):
+    """Frame point to click to focus the answer box under the strip."""
+    x, y, w, h = strip_box(panel_loc)
+    return x + w // 2, y + h + INPUT_DY
 
 
 class CaptchaDetector:
     """Confirms the panel over CONFIRM_CHECKS consecutive checks; fires once per appearance."""
 
-    def __init__(self, template_yellow, threshold=MATCH_THRESHOLD, confirm=CONFIRM_CHECKS):
-        self._template = template_yellow
+    def __init__(self, threshold=MATCH_THRESHOLD, confirm=CONFIRM_CHECKS):
         self._threshold = threshold
         self._confirm = confirm
         self._hits = 0
         self._fired = False
         self.last_score = 0.0
+        self.last_loc = None
+
+    def present(self, frame, panel_loc=None):
+        """Single check: is a panel on this frame (at ``panel_loc`` if given)?"""
+        if panel_loc is not None:
+            return layout_score(frame, panel_loc) >= self._threshold
+        return find_panel(frame)[0] >= self._threshold
 
     def update(self, frame):
         """Feed one frame; True exactly once when the panel is confirmed."""
-        if self._template is None:
-            return False
-        self.last_score, _loc = panel_score(frame, self._template)
+        self.last_score, self.last_loc = find_panel(frame)
         if self.last_score < self._threshold:
             self._hits = 0
             self._fired = False  # panel gone: the next one fires again
