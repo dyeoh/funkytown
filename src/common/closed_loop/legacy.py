@@ -9,9 +9,10 @@ with that width.
 from __future__ import annotations
 
 import os
+import random
 
 from src.common import config
-from src.common.closed_loop.types import PositionSample
+from src.common.closed_loop.types import PositionSample, WalkModel
 from src.common.closed_loop.walker import HorizontalWalker, WalkOutcome, WalkResult, WalkTuning
 from src.common.local_settings import local_settings
 from src.common.vkeys import key_down, key_up
@@ -22,6 +23,13 @@ SETTING_STOP_S = 'movement.stop_s'
 # relative x, i.e. 1.2 px on a 188 px minimap): a looser walker stops where
 # Adjust refuses, and Adjust spends its steps on walks that do nothing.
 LEGACY_TOL_REL = 0.006
+
+# One per bot session: what walking has learned about this client (reaction
+# time, tap speed, stop time) carries over from walk to walk, as a new
+# HorizontalWalker is built for each one.
+SESSION_MODEL = WalkModel()
+_RNG = random.Random()  # human variance in tap lengths (unseeded on purpose)
+last_outcome = None  # the most recent WalkOutcome, for callers that need more than a WALK_* code
 ENV_WALKER = 'FUNKYTOWN_WALKER'
 ENV_CLOSED_LOOP = 'closed_loop'
 
@@ -71,8 +79,10 @@ def walk_relative(target_x: float, log=print) -> WalkOutcome | None:
     if sample is None:
         return None
     width = sample[4]
-    walker = HorizontalWalker(CaptureSource(), InterceptionKeys(), _tuning(width))
+    global last_outcome
+    walker = HorizontalWalker(CaptureSource(), InterceptionKeys(), _tuning(width), model=SESSION_MODEL, rng=_RNG)
     outcome = walker.walk(target_x * width)
+    last_outcome = outcome
     log(format_outcome(outcome, width))
     return outcome
 
@@ -83,15 +93,19 @@ def format_outcome(outcome: WalkOutcome, width: float) -> str:
     error_text = 'n/a' if error is None else f'{error:+.1f}px'
     speed = 'n/a' if outcome.speed_px_s is None else f'{outcome.speed_px_s:.0f}px/s'
     coast = 'n/a' if outcome.coast_px is None else f'{outcome.coast_px:.1f}px'
+    reaction = 'n/a' if outcome.reaction_s is None else f'{outcome.reaction_s * 1000:.0f}ms'
     return (f'[Walk2] {outcome.result.value} err={error_text} target={outcome.target_x:.1f}/{width:.0f} '
             f'holds={outcome.holds} pulses={outcome.pulses} stalls={outcome.stalls} '
-            f'{outcome.elapsed_s * 1000:.0f}ms speed={speed} coast={coast}')
+            f'{outcome.elapsed_s * 1000:.0f}ms speed={speed} coast={coast} reaction={reaction}')
 
 
-def to_legacy_result(result: WalkResult, ok: int, edge: int, stuck: int) -> int:
-    """Map onto MicroWalker's WALK_OK / WALK_EDGE / WALK_STUCK codes."""
+def to_legacy_result(result: WalkResult, ok: int, edge: int, stuck: int, failed: int) -> int:
+    """Map onto MicroWalker's WALK_* codes. Only ARRIVED is OK: GAVE_UP / TIMEOUT /
+    NO_POSITION are FAILED, so Adjust never mistakes a failed walk for a good one."""
+    if result is WalkResult.ARRIVED:
+        return ok
     if result is WalkResult.EDGE:
         return edge
     if result is WalkResult.STUCK:
         return stuck
-    return ok
+    return failed

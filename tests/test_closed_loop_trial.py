@@ -30,9 +30,18 @@ def test_no_sample_falls_back_to_legacy(monkeypatch):
 
 def test_result_mapping():
     w = MicroWalker
-    assert legacy.to_legacy_result(WalkResult.EDGE, w.WALK_OK, w.WALK_EDGE, w.WALK_STUCK) == w.WALK_EDGE
-    assert legacy.to_legacy_result(WalkResult.STUCK, w.WALK_OK, w.WALK_EDGE, w.WALK_STUCK) == w.WALK_STUCK
-    assert legacy.to_legacy_result(WalkResult.GAVE_UP, w.WALK_OK, w.WALK_EDGE, w.WALK_STUCK) == w.WALK_OK
+    codes = (w.WALK_OK, w.WALK_EDGE, w.WALK_STUCK, w.WALK_FAILED)
+    assert legacy.to_legacy_result(WalkResult.ARRIVED, *codes) == w.WALK_OK
+    assert legacy.to_legacy_result(WalkResult.EDGE, *codes) == w.WALK_EDGE
+    assert legacy.to_legacy_result(WalkResult.STUCK, *codes) == w.WALK_STUCK
+    # a walk that did not arrive is never reported as OK (Adjust used to trust it)
+    for result in (WalkResult.GAVE_UP, WalkResult.TIMEOUT, WalkResult.NO_POSITION):
+        assert legacy.to_legacy_result(result, *codes) == w.WALK_FAILED
+
+
+def test_walker_tolerance_is_inside_adjusts_dead_band():
+    from src.routine.components import Adjust
+    assert legacy.LEGACY_TOL_REL < Adjust._DEAD_BAND
 
 
 def test_microwalker_delegates_when_enabled(monkeypatch):
