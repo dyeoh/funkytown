@@ -276,6 +276,21 @@ class Listener(Configurable):
             winsound.Beep(392, 500)     # G4 (low tone for failure)
 
     @staticmethod
+    def travel_and_start():
+        """Run dailies, travel to the farming bookmark, then start the bot.
+
+        Refuses to start if no preset is configured (current_preset drives the
+        max-meso rotation and the login character slot).
+        """
+        if not config.ensure_current_preset():
+            return
+
+        dailies.start_dailies()
+        world_map.travel_to_bookmark()
+        time.sleep(1.5)
+        Listener.toggle_enabled()
+
+    @staticmethod
     def _post_login_start(timeout: float = 30.0, poll: float = 1.0):
         """Wait for character to load in-game, then travel and start.
 
