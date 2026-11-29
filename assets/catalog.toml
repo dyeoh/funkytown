@@ -596,3 +596,448 @@ alternates = [
     "UI/UIMapleUnion.img/mapleUnion/unionInfo/button_coin/pressed/0",
     "UI/UIMapleUnion.img/mapleUnion/unionInfo/button_coin/mouseOver/0",
 ]
+
+# --- Added 2026-11-29 for legacy-baseline 9c1f68ae (v255 consolidation, #22). Not yet
+#     reviewed on live frames: wz/review statuses are find-sources scores only.
+[[asset]]
+id = "pin.game.key_0"
+status = "wz"
+legacy = "assets/pin/game/key_0.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/0/pressed/0"
+score = 0.9925
+color_score = 0.9917
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/0/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_1"
+status = "wz"
+legacy = "assets/pin/game/key_1.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/1/pressed/0"
+score = 0.9892
+color_score = 0.9934
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/1/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_2"
+status = "wz"
+legacy = "assets/pin/game/key_2.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/2/pressed/0"
+score = 0.99
+color_score = 0.992
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/2/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/2/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_3"
+status = "wz"
+legacy = "assets/pin/game/key_3.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/3/pressed/0"
+score = 0.991
+color_score = 0.9918
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/3/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/3/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_4"
+status = "wz"
+legacy = "assets/pin/game/key_4.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/4/pressed/0"
+score = 0.9916
+color_score = 0.9922
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/4/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_5"
+status = "wz"
+legacy = "assets/pin/game/key_5.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/5/pressed/0"
+score = 0.9909
+color_score = 0.9926
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/5/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/5/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_6"
+status = "wz"
+legacy = "assets/pin/game/key_6.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/6/pressed/0"
+score = 0.9915
+color_score = 0.9919
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/6/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/6/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_7"
+status = "wz"
+legacy = "assets/pin/game/key_7.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/7/pressed/0"
+score = 0.9875
+color_score = 0.9918
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/7/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_8"
+status = "wz"
+legacy = "assets/pin/game/key_8.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/8/pressed/0"
+score = 0.9919
+color_score = 0.9918
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/8/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/8/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_9"
+status = "wz"
+legacy = "assets/pin/game/key_9.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtNum/9/pressed/0"
+score = 0.9927
+color_score = 0.9924
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtNum/9/normal/0",
+    "UI/Login.img/Common/SoftKey/BtNum/9/mouseOver/0",
+]
+
+[[asset]]
+id = "pin.game.key_a"
+status = "wz"
+legacy = "assets/pin/game/key_a.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/0/normal/0"
+score = 0.9908
+color_score = 0.9914
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/0/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_b"
+status = "wz"
+legacy = "assets/pin/game/key_b.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/1/normal/0"
+score = 0.9948
+color_score = 0.9928
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/1/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_backspace"
+status = "wz"
+legacy = "assets/pin/game/key_backspace.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtDel/normal/0"
+score = 0.9966
+color_score = 0.9938
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtDel/pressed/0",
+    "UI/Login.img/Common/SoftKey/BtDel/mouseOver/0",
+    "UI/Login.img/Common/SoftKey/BtDel/disabled/0",
+]
+
+[[asset]]
+id = "pin.game.key_c"
+status = "wz"
+legacy = "assets/pin/game/key_c.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/2/normal/0"
+score = 0.9919
+color_score = 0.992
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/2/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_d"
+status = "wz"
+legacy = "assets/pin/game/key_d.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/3/pressed/0"
+score = 0.9932
+color_score = 0.991
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/3/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_e"
+status = "wz"
+legacy = "assets/pin/game/key_e.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/4/normal/0"
+score = 0.9939
+color_score = 0.9928
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/4/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_f"
+status = "wz"
+legacy = "assets/pin/game/key_f.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/5/pressed/0"
+score = 0.9937
+color_score = 0.9931
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/5/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_g"
+status = "wz"
+legacy = "assets/pin/game/key_g.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/6/normal/0"
+score = 0.9931
+color_score = 0.9903
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/6/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_h"
+status = "wz"
+legacy = "assets/pin/game/key_h.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/7/pressed/0"
+score = 0.9927
+color_score = 0.9914
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/7/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_i"
+status = "wz"
+legacy = "assets/pin/game/key_i.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/8/normal/0"
+score = 0.9932
+color_score = 0.9933
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/8/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_j"
+status = "wz"
+legacy = "assets/pin/game/key_j.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/9/pressed/0"
+score = 0.9917
+color_score = 0.9917
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/9/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_k"
+status = "wz"
+legacy = "assets/pin/game/key_k.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/10/normal/0"
+score = 0.9923
+color_score = 0.9913
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/10/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_l"
+status = "wz"
+legacy = "assets/pin/game/key_l.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/11/normal/0"
+score = 0.9928
+color_score = 0.9934
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/11/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_m"
+status = "wz"
+legacy = "assets/pin/game/key_m.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/12/normal/0"
+score = 0.9935
+color_score = 0.9905
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/12/pressed/0",
+    "UI/Login.img/Common/SoftKey/BtLowCase/12/mouseOver/0",
+    "UI/Login.img/Common/SoftKey/BtLowCase/12/disabled/0",
+]
+
+[[asset]]
+id = "pin.game.key_n"
+status = "wz"
+legacy = "assets/pin/game/key_n.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/13/pressed/0"
+score = 0.9937
+color_score = 0.9932
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/13/normal/0",
+]
+
+[[asset]]
+id = "pin.game.key_o"
+status = "wz"
+legacy = "assets/pin/game/key_o.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/14/normal/0"
+score = 0.994
+color_score = 0.9929
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/14/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_p"
+status = "wz"
+legacy = "assets/pin/game/key_p.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/15/normal/0"
+score = 0.9949
+color_score = 0.9927
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/15/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_q"
+status = "wz"
+legacy = "assets/pin/game/key_q.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/16/normal/0"
+score = 0.9934
+color_score = 0.9912
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/16/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_r"
+status = "wz"
+legacy = "assets/pin/game/key_r.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/17/normal/0"
+score = 0.9947
+color_score = 0.9942
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/17/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_s"
+status = "wz"
+legacy = "assets/pin/game/key_s.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/18/normal/0"
+score = 0.9924
+color_score = 0.9924
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/18/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_t"
+status = "wz"
+legacy = "assets/pin/game/key_t.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/19/normal/0"
+score = 0.9933
+color_score = 0.9937
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/19/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_u"
+status = "wz"
+legacy = "assets/pin/game/key_u.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/20/normal/0"
+score = 0.9933
+color_score = 0.9925
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/20/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_v"
+status = "wz"
+legacy = "assets/pin/game/key_v.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/21/normal/0"
+score = 0.9908
+color_score = 0.9921
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/21/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_w"
+status = "wz"
+legacy = "assets/pin/game/key_w.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/22/normal/0"
+score = 0.9948
+color_score = 0.993
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/22/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_x"
+status = "wz"
+legacy = "assets/pin/game/key_x.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/23/normal/0"
+score = 0.9892
+color_score = 0.9912
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/23/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_y"
+status = "wz"
+legacy = "assets/pin/game/key_y.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/24/normal/0"
+score = 0.995
+color_score = 0.9933
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/24/pressed/0",
+]
+
+[[asset]]
+id = "pin.game.key_z"
+status = "wz"
+legacy = "assets/pin/game/key_z.png"
+wz_path = "UI/Login.img/Common/SoftKey/BtLowCase/25/normal/0"
+score = 0.9928
+color_score = 0.9922
+alternates = [
+    "UI/Login.img/Common/SoftKey/BtLowCase/25/pressed/0",
+]
+
+[[asset]]
+id = "ui.buttons.cancel"
+status = "wz"
+legacy = "assets/ui/buttons/cancel.png"
+wz_path = "UI/Basic.img/sysPop/button/BtCancel/normal/0"
+score = 0.9757
+color_score = 0.9894
+
+[[asset]]
+id = "ui.dialog.lie_detector_passed_ok"
+status = "legacy_screenshot"
+legacy = "assets/ui/dialog/lie_detector_passed_ok.png"
+note = "best WZ candidate too weak (UI/UIWindow4.img/HonorItem_Use/button_Confirm/normal/0 0.673)"
+
+[[asset]]
+id = "ui.dialog.pin_rejected"
+status = "legacy_screenshot"
+legacy = "assets/ui/dialog/pin_rejected.png"
+note = "best WZ candidate too weak (UI/StatusBar3.img/main/status/normal/gauge/df/layer_3 0.437)"
+
+[[asset]]
+id = "ui.dialog.website_header"
+status = "legacy_screenshot"
+legacy = "assets/ui/dialog/website_header.png"
+note = "best WZ candidate too weak (UI/UIWindow4.img/itemCollection/categoryButton/button_category00/checked/0 0.483)"

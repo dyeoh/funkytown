@@ -1,0 +1,21 @@
+# Port backlog: legacy hotfixes to carry over
+
+Every fix that lands on the legacy bot (`main`) after a phase's port started must be
+carried into the rewrite, with a parity test that runs legacy and new code on the same
+input (CONTRIBUTING: "each hotfix also gets a port-backlog issue and a parity test").
+
+Legacy reference: tag `legacy-baseline` = `main` @ `9c1f68ae` (2026-11-29, #22), the code
+both VMs run. Read legacy sources at that tag, not at a branch.
+
+| Hotfix (legacy commits) | Legacy code | Target | Parity test needed |
+|---|---|---|---|
+| Client error dialog: close it, relaunch (`824c4466`) | `src/login/launcher_screen.py` `find_client_error_dialog`, `src/modules/server_monitor.py` | P6 `watchdogs/disconnect` | a fake `#32770` owned by the client PID gives the same verdict and relaunch |
+| Login: OTP re-check after password nag, patcher hang, character-creation guide, v255 world/channel select, relaunch a client closed before login (`814f827e`, `0e70c4c7`, `7b34d466`, `7923ecee`, `3dfa1ee8`) | `src/login/*`, `src/modules/server_monitor.py` | P6 login controllers | replay of recorded login screens: same screen detections and clicks |
+| Auto-load the first usable preset at startup (`180f19c7`) | `src/common/config.py` `startup_preset`, `src/gui/view/status.py` | P5 settings / P7 | same preset chosen for the same `.settings` |
+| Max meso: windowed hits on recorded-like (JPEG grid-aligned) frames (`0f935aeb`, `1d4dbf84`, `e2dc8c66`) | `src/detection/meso_cap.py`, `Notifier._handle_max_meso` | P6 `watchdogs/meso_rotation` | `tests/fixtures/meso_cap/*` and live captures: same confirm/no-confirm per sequence |
+| Load the new preset's command book and routine after a swap (`6c823cc3`) | `Bot.request_preset`, `Notifier._resume_farming` | P6 `watchdogs/meso_rotation` (swap step) | after a swap the agent's routine and minimap calibration follow the new preset |
+| Closed-loop horizontal walker trial (`a03cb345`) | `src/common/closed_loop/*` | P5 movement (`port/movement`) | same `SimPlayer` profiles: arrival rate and final error no worse than legacy, no stuck keys |
+| Lie Detector: layout detection, false-alarm guard, recording (`0e518c5c`, `76c0958d`, `87a1b5fc`, `a449a8c1`) | `src/detection/lie_detector.py`, `src/game/lie_detector.py`, `Notifier._handle_lie_detector` | P8 | `tests/fixtures/lie_detector/*` plus the Laboratory false-positive frame: same detect / false-alarm verdicts |
+| Status reports `daily_limit_reached` (`d0b5ae07`) | `src/modules/status_server.py` | P7 `/v1/status` | contract field present with the same value |
+
+When an entry is ported, its parity test merged and green, delete the row in the same PR.
