@@ -40,7 +40,7 @@ from src.common.templates import (
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
 from src.detection.lie_detector import CaptchaDetector
-from src.detection.meso_cap import MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX, MesoCapDetector, match_banner
+from src.detection.meso_cap import MESO_CONFIRM_HITS, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
@@ -104,8 +104,7 @@ class Notifier(Configurable):
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
         self._captcha_detector = CaptchaDetector(LIE_DETECTOR_YELLOW)
-        self._meso_detector = MesoCapDetector(thresholds.MAX_MESO_SENTRY, thresholds.MAX_MESO_JUDGE,
-                                              MESO_CONFIRM_FRAMES, MESO_MAX_JITTER_PX)
+        self._meso_detector = MesoCapDetector()
 
     def start(self):
         """Starts this Notifier's thread."""
@@ -474,17 +473,16 @@ class Notifier(Configurable):
             return
 
         # The red v255 message, matched on a redness map in its right-aligned
-        # band (see meso_cap.match_banner). One matching frame is not enough —
-        # red skill effects can spike — so MesoCapDetector confirms only after
-        # several consecutive, position-stable, high-score frames.
+        # band (see meso_cap.match_banner). It is re-posted on every blocked
+        # pickup and scrolls with the message stack, so MesoCapDetector
+        # confirms on strong hits recurring within a window, not a still streak.
         scale_x = config.capture.window.get('scale_x', 1.0) if config.capture else 1.0
         score, loc = match_banner(frame, utils.scale_template(MAX_MESO_RED), scale_x)
         if not self._meso_detector.update(score, loc):
             self._log_meso_streak(score)
             return  # not yet confirmed across enough stable frames
 
-        print(f"[MaxMeso] Confirmed banner (peak={score:.3f}, frames={MESO_CONFIRM_FRAMES})")
-        self._meso_detector.reset()
+        print(f"[MaxMeso] Confirmed message ({MESO_CONFIRM_HITS} strong hits, last={score:.3f})")
 
         config.state_manager.set_state(BotState.IDLE)
         print("[MaxMeso] Max meso reached")
@@ -541,13 +539,13 @@ class Notifier(Configurable):
     _MESO_STREAK_LOG_INTERVAL = 20  # frames between "streak building" lines
 
     def _log_meso_streak(self, score):
-        """Throttled log of an in-progress (unconfirmed) max-meso streak."""
-        if self._meso_detector.streak_count == 0:
+        """Throttled debug log while strong hits are accumulating (silent otherwise)."""
+        if self._meso_detector.hit_count == 0:
             return
         if self._frame_counter % self._MESO_STREAK_LOG_INTERVAL != 0:
             return
-        print(f"[MaxMeso] Streak building: score={score:.3f}, "
-              f"frames={self._meso_detector.streak_count}/{MESO_CONFIRM_FRAMES}, "
+        print(f"[MaxMeso] Hits building: score={score:.3f}, "
+              f"hits={self._meso_detector.hit_count}/{MESO_CONFIRM_HITS}, "
               f"peak={self._meso_detector.peak_score:.3f}")
 
     def _complete_rotation(self, label: str):

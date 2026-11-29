@@ -3,9 +3,11 @@
 match_banner() scores the red v255 message ("You cannot earn more Meso
 today.") on a redness map, only where the right-aligned pickup-message stack
 can put it. A single frame can still spike on red skill effects, so
-MesoCapDetector requires several consecutive, position-stable, high-score
-frames; the real line stays put for seconds.
+MesoCapDetector requires strong hits to recur within a time window (the
+real line is re-posted on every blocked pickup and scrolls with the stack).
 """
+
+import time
 
 import cv2
 import numpy as np
@@ -56,84 +58,51 @@ def match_banner(frame, template_red, scale_x=1.0):
     return float(score), (left + x, top + y)
 
 
-# Consecutive stable-location sentry hits required before a candidate can be
-# confirmed. ~250 ms at the notifier's ~20 Hz loop (50 ms/iteration).
-MESO_CONFIRM_FRAMES = 5
-
-# Max pixel drift between consecutive frames' match locations to still count
-# as "the same" banner. A real banner doesn't move; scrolling chat or a
-# drifting damage number will jump past this and restart the streak.
-MESO_MAX_JITTER_PX = 2
+# The red line is not a fixed banner: it is re-posted to the pickup-message
+# stack every time the character walks over a meso bag it cannot pick up, then
+# scrolls up with the stack and fades (Maple VM, 2026-11-29). A fresh copy
+# scores 0.88-0.99 but is usually moving; one that sits still has faded to
+# ~0.7. So the cap is confirmed by strong, right-aligned hits recurring within
+# a time window, wherever the stack has carried them. Over 1.5 h of farming
+# before the cap (26k frames) no frame scored above 0.72.
+MESO_HIT_SCORE = 0.85        # a strong, fresh copy of the red line
+MESO_CONFIRM_HITS = 3        # strong hits needed ...
+MESO_WINDOW_S = 10.0         # ... within this many seconds
 
 
 class MesoCapDetector:
-    """Stateful gate that confirms the max-meso banner across several frames.
+    """Confirms the max-meso message by strong hits recurring within a time window.
 
-    Feed it the per-frame masked-match (score, location) from
-    utils.match_masked_loc(). It reports True exactly once — on the frame
-    that completes a stable, high-confidence streak — so callers can fire the
-    swap chain on confirmation only, instead of on any single matching frame.
+    Feed it each checked frame's match_banner() result. It reports True exactly
+    once, on the hit that completes MESO_CONFIRM_HITS within MESO_WINDOW_S,
+    then starts counting afresh.
     """
 
-    def __init__(self, sentry, judge, required_frames=MESO_CONFIRM_FRAMES,
-                 max_jitter_px=MESO_MAX_JITTER_PX):
-        """
-        :param sentry:         Per-frame score gate a candidate must clear (cheap, loose).
-        :param judge:          Stricter peak score the streak must reach to confirm (strict).
-        :param required_frames: Consecutive stable sentry hits needed before confirming.
-        :param max_jitter_px:  Max allowed drift between consecutive match locations.
-        """
-        self._sentry = sentry
-        self._judge = judge
-        self._required_frames = required_frames
-        self._max_jitter_px = max_jitter_px
-        self._count = 0
-        self._last_loc = None
-        self._peak_score = 0.0
+    def __init__(self, hit_score=MESO_HIT_SCORE, required_hits=MESO_CONFIRM_HITS, window_s=MESO_WINDOW_S):
+        self._hit_score = hit_score
+        self._required_hits = required_hits
+        self._window_s = window_s
+        self._hits = []
+        self.peak_score = 0.0
 
-    def update(self, score, loc):
-        """Feed one frame's masked-match result into the streak.
-
-        :param score: Masked TM_CCORR_NORMED score for this frame.
-        :param loc:   (x, y) top-left of the best match, or None if unmatchable.
-        :return:      True exactly on the frame that newly confirms the banner.
-        """
-        if loc is None or score < self._sentry:
-            self.reset()
+    def update(self, score, loc, now=None):
+        """Feed one frame's (score, loc); True exactly on the confirming hit."""
+        now = time.perf_counter() if now is None else now
+        self._hits = [t for t in self._hits if now - t <= self._window_s]
+        if loc is None or score < self._hit_score:
             return False
-
-        if self._is_jump(loc):
-            # Not the same overlay as the last frame — restart the streak at
-            # the new location instead of discarding this frame outright.
-            self._count = 0
-            self._peak_score = 0.0
-
-        self._count += 1
-        self._last_loc = loc
-        self._peak_score = max(self._peak_score, score)
-
-        return self._count >= self._required_frames and self._peak_score >= self._judge
+        self._hits.append(now)
+        self.peak_score = max(self.peak_score, score)
+        if len(self._hits) < self._required_hits:
+            return False
+        self.reset()
+        return True
 
     @property
-    def streak_count(self):
-        """Consecutive stable sentry hits seen so far (0 when idle/reset)."""
-        return self._count
-
-    @property
-    def peak_score(self):
-        """Best score seen in the current streak (0.0 when idle/reset)."""
-        return self._peak_score
-
-    def _is_jump(self, loc):
-        """True if LOC has drifted more than max_jitter_px from the last frame."""
-        if self._last_loc is None:
-            return False
-        dx = abs(loc[0] - self._last_loc[0])
-        dy = abs(loc[1] - self._last_loc[1])
-        return max(dx, dy) > self._max_jitter_px
+    def hit_count(self):
+        """Strong hits inside the current window."""
+        return len(self._hits)
 
     def reset(self):
-        """Clear the streak — call on a miss or once a confirmation has fired."""
-        self._count = 0
-        self._peak_score = 0.0
-        self._last_loc = None
+        self._hits = []
+        self.peak_score = 0.0

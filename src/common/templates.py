@@ -26,10 +26,7 @@ class Thresholds:
     MENU_ICON: float = 0.90
     END_CHAT: float = 0.75
     UNABLE_CC: float = 0.50
-    # v255 red message on a redness map (meso_cap.match_banner): live hits 0.86-1.00,
-    # partly covered 0.71-0.75, best non-message 0.69 (Maple, 2026-11-29)
-    MAX_MESO_SENTRY: float = 0.70  # per-frame candidate gate, feeds MesoCapDetector
-    MAX_MESO_JUDGE: float = 0.85   # peak score required across the streak to confirm
+    # Max-meso red message: see meso_cap.MESO_HIT_SCORE / MESO_CONFIRM_HITS
 
     # Minimap Elements
     RUNE: float = 0.90
