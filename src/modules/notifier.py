@@ -39,7 +39,7 @@ from src.common.templates import (
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
 from src.detection.lie_detector import CaptchaDetector
-from src.detection.meso_cap import MESO_CONFIRM_HITS, MesoCapDetector, match_banner
+from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
 from src.game.character_swap import character_swap
@@ -481,6 +481,7 @@ class Notifier(Configurable):
         score, loc = match_banner(frame, utils.scale_template(MAX_MESO_RED), scale_x)
         if not self._meso_detector.update(score, loc):
             self._log_meso_streak(score)
+            self._log_meso_best()
             return  # not yet confirmed across enough stable frames
 
         print(f"[MaxMeso] Confirmed message ({MESO_CONFIRM_HITS} strong hits, last={score:.3f})")
@@ -538,6 +539,18 @@ class Notifier(Configurable):
         self._resume_farming('MaxMeso')
 
     _MESO_STREAK_LOG_INTERVAL = 20  # frames between "streak building" lines
+
+    _MESO_BEST_LOG_EVERY = 100   # frames (~5 s): live score visibility when nothing confirms
+    _MESO_BEST_LOG_MIN = 0.5     # below this the red line is simply not on screen
+
+    def _log_meso_best(self):
+        """Every ~5 s, the best right-aligned score seen (diagnostics for misses)."""
+        if self._frame_counter % self._MESO_BEST_LOG_EVERY != 0:
+            return
+        best = self._meso_detector.recent_best
+        self._meso_detector.recent_best = 0.0
+        if best >= self._MESO_BEST_LOG_MIN:
+            print(f"[MaxMeso] best score last ~5 s: {best:.3f} (hit >= {MESO_HIT_SCORE})")
 
     def _log_meso_streak(self, score):
         """Throttled debug log while strong hits are accumulating (silent otherwise)."""

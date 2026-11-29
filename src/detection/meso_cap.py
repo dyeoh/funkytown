@@ -84,10 +84,13 @@ class MesoCapDetector:
         self._window_s = window_s
         self._hits = []
         self.peak_score = 0.0
+        self.recent_best = 0.0   # best right-aligned score since the caller last read it (diagnostics)
 
     def update(self, score, loc, now=None):
         """Feed one frame's (score, loc); True exactly on the confirming hit."""
         now = time.perf_counter() if now is None else now
+        if loc is not None:
+            self.recent_best = max(self.recent_best, score)
         self._hits = [t for t in self._hits if now - t <= self._window_s]
         if loc is None or score < self._hit_score:
             return False
