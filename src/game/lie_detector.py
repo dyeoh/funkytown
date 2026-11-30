@@ -167,17 +167,18 @@ class LieDetectorSolver:
                 continue
             read_any = True
             answer, confidence = reading
-            recorder.event('reading', attempt=attempt, panel=list(panel_loc), answer=answer,
-                           confidence=round(confidence, 3))
+            this_attempt = attempt  # the strips of this reading are recorded under it
             attempt += 1
+            recorder.event('reading', attempt=this_attempt, panel=list(panel_loc), answer=answer,
+                           confidence=round(confidence, 3))
             if len(answer) < MIN_ANSWER_LEN:
                 continue
-            self._enter(answer, panel_loc, clear=attempt > 2)
+            self._enter(answer, panel_loc, clear=this_attempt > 1)
             passed, panel_loc = self._outcome(recorder)
             if passed:
-                recorder.event('passed_answer', attempt=attempt, answer=answer)  # a verified training label
+                recorder.event('passed_answer', attempt=this_attempt, answer=answer)  # a verified training label
                 return PASSED
-            recorder.event('wrong', attempt=attempt - 1, next_panel=panel_loc and list(panel_loc))
+            recorder.event('wrong', attempt=this_attempt, next_panel=panel_loc and list(panel_loc))
         return FAILED
 
     def _frames(self, deadline):
@@ -200,9 +201,13 @@ class LieDetectorSolver:
             count += 1
             recorder.frame(frame)
             if count % PANEL_CHECK_EVERY == 0:
-                low_checks = _next_low_checks(low_checks, layout_score(frame, panel_loc))
+                score = layout_score(frame, panel_loc)
+                low_checks = _next_low_checks(low_checks, score)
+                if low_checks:
+                    # Recorded with the frame number, to match against the screenshots.
+                    recorder.event('panel_dip', attempt=attempt, frame=count, score=round(float(score), 3))
             if low_checks >= PANEL_GONE_CHECKS:
-                recorder.event('panel_moved_or_gone', attempt=attempt)
+                recorder.event('panel_moved_or_gone', attempt=attempt, frame=count, score=round(float(score), 3))
                 return None
             if low_checks:
                 continue  # covered for the moment: keep these frames out of the reading

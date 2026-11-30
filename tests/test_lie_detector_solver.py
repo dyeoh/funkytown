@@ -60,7 +60,7 @@ def test_a_lasting_drop_means_gone(monkeypatch):
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(60)])
     rec = _Recorder()
     assert solver._read((10, 10), 1, deadline=None, recorder=rec) is None
-    assert rec.events == ['panel_moved_or_gone']
+    assert rec.events[-1] == 'panel_moved_or_gone' and rec.events.count('panel_dip') == ld.PANEL_GONE_CHECKS
 
 
 def test_refinding_the_panel_costs_no_attempt(monkeypatch):
@@ -98,3 +98,37 @@ def test_human_pass_resumes_only_when_the_notice_shows(monkeypatch, ok_seen):
     resumed = []
     solver._record_human((10, 10), lambda: resumed.append(True))
     assert resumed == ([True] if ok_seen else [])
+
+
+def test_dips_are_logged_with_their_score(monkeypatch):
+    scores = iter([0.9, 0.5] + [0.9] * 100)
+    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: next(scores))
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(30)])
+    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
+    monkeypatch.setattr(ld, 'decode', lambda probs: ('abcd', 0.1))
+    logged = []
+    rec = _Recorder()
+    rec.event = lambda kind, **data: logged.append((kind, data))
+    solver._read((10, 10), 1, deadline=None, recorder=rec)
+    assert logged == [('panel_dip', {'attempt': 1, 'frame': 10, 'score': 0.5})]
+
+
+def test_passed_answer_names_the_attempt_its_strips_were_recorded_under(monkeypatch):
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    read_attempts = []
+    answers = iter([('wrng', 0.2), ('rght', 0.3)])
+
+    def read(panel_loc, attempt, deadline, recorder):
+        read_attempts.append(attempt)
+        return next(answers)
+    monkeypatch.setattr(solver, '_read', read)
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: None)
+    outcomes = iter([(False, (10, 10)), (True, None)])
+    monkeypatch.setattr(solver, '_outcome', lambda rec: next(outcomes))
+    logged = []
+    rec = _Recorder()
+    rec.event = lambda kind, **data: logged.append((kind, data))
+    assert solver._attempts((10, 10), rec) == ld.PASSED
+    assert ('passed_answer', {'attempt': read_attempts[-1], 'answer': 'rght'}) in logged
+    assert read_attempts == [1, 2]
