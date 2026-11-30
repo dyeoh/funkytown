@@ -46,3 +46,20 @@ def test_a_step_returning_false_stops_the_swap(monkeypatch):
     assert notifier._safe_step(lambda: None, 'Swap to preset 1', 'MidnightSwap') is True
     assert notifier._safe_step(lambda: True, 'Retrieve pets', 'MidnightSwap') is True
     assert not events
+
+
+def test_previous_session_log_is_archived_not_truncated(tmp_path, monkeypatch):
+    from src.common import debug_shots
+    monkeypatch.setattr(debug_shots, 'DEBUG_ROOT', str(tmp_path / 'debug'))
+    monkeypatch.setattr(debug_shots, 'SESSIONS_DIR', str(tmp_path / 'debug' / 'sessions'))
+    monkeypatch.setattr(debug_shots, 'KEEP_SESSIONS', 2)
+    log = tmp_path / 'session.log'
+    kept = []
+    for run in range(3):
+        log.write_text(f'run {run}\n', encoding='utf-8')
+        kept.append(debug_shots.archive_session_log(str(log)))
+        assert not log.exists()
+    names = sorted((tmp_path / 'debug' / 'sessions').iterdir())
+    assert [p.read_text(encoding='utf-8') for p in names] == ['run 1\n', 'run 2\n']  # newest 2 kept
+    assert debug_shots.resolve('debug/sessions/' + names[-1].name) is not None
+    assert debug_shots.archive_session_log(str(log)) is None  # nothing to archive

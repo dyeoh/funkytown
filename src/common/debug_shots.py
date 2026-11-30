@@ -18,7 +18,9 @@ from src.common import config
 DEBUG_ROOT = os.path.join('logs', 'debug')
 CAPTCHA_ROOT = os.path.join('logs', 'captcha')
 KEEP = 60
-SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.npz')
+SESSIONS_DIR = os.path.join(DEBUG_ROOT, 'sessions')
+KEEP_SESSIONS = 10
+SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.npz', '.log')
 _SAFE = re.compile(r'[^A-Za-z0-9_.-]+')
 
 
@@ -47,6 +49,36 @@ def _prune(folder):
     for name in names[:-KEEP]:
         try:
             os.remove(os.path.join(folder, name))
+        except OSError:
+            pass
+
+
+def archive_session_log(path):
+    """Move the previous run's session log to logs/debug/sessions/<its start time>_<nn>_session.log.
+
+    Called before a new run opens ``path`` for writing, so a restart (or a
+    crash loop) no longer erases what happened before it. The newest
+    KEEP_SESSIONS are kept and served by the status server like debug shots.
+    """
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    os.makedirs(SESSIONS_DIR, exist_ok=True)
+    started = time.strftime('%Y%m%d_%H%M%S', time.localtime(os.path.getctime(path)))
+    seq = 0  # zero-padded so names sort in archive order within the same second
+    target = os.path.join(SESSIONS_DIR, f'{started}_{seq:02d}_session.log')
+    while os.path.exists(target):
+        seq += 1
+        target = os.path.join(SESSIONS_DIR, f'{started}_{seq:02d}_session.log')
+    os.replace(path, target)
+    _prune_sessions()
+    return target
+
+
+def _prune_sessions():
+    names = sorted(n for n in os.listdir(SESSIONS_DIR) if n.endswith('.log'))
+    for name in names[:-KEEP_SESSIONS]:
+        try:
+            os.remove(os.path.join(SESSIONS_DIR, name))
         except OSError:
             pass
 

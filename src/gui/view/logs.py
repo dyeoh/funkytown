@@ -49,6 +49,7 @@ def _open_log_file():
     try:
         log_dir = os.path.join(os.getcwd(), 'logs')
         os.makedirs(log_dir, exist_ok=True)
+        _archive_previous_log(os.path.join(log_dir, 'session.log'))
         # Long-lived handle written to from other functions across the module's
         # lifetime — not scoped to a `with` block. Never explicitly closed today.
         _log_file = open(  # noqa: SIM115
@@ -57,6 +58,15 @@ def _open_log_file():
         )
     except Exception:
         _log_file = None
+
+
+def _archive_previous_log(path):
+    """Keep the previous run's log (logs/debug/sessions/) instead of truncating it."""
+    try:
+        from src.common import debug_shots
+        debug_shots.archive_session_log(path)
+    except Exception as e:
+        print(f'[Logs] could not archive the previous session log: {e}')
 
 
 def _write_to_log_file(text):
