@@ -12,7 +12,8 @@ Every one of their windows has a "LIE DETECTOR" title drawn into the sprite
 (yellow, on an opaque or near-opaque bar), one style per family. The titles
 are matched on a yellow-text mask, so what is behind the window does not
 matter. Offline (2026-11-30): the game's sprites pasted over 30 farming frames
-each scored >= 0.917; 269 ordinary frames scored <= 0.51.
+each scored >= 0.917; a user's screenshot of the figure standby window (slightly
+scaled and soft) 0.66-0.74; 269 ordinary frames <= 0.51.
 
 Pure CV: the Notifier decides what to do (stop, siren, record).
 """
@@ -24,7 +25,7 @@ import numpy as np
 
 ASSET_DIR = os.path.join(os.path.dirname(__file__), '../../assets/detection/lie_detector')
 TITLE_FILES = {'violetta': 'title_violetta.png', 'figure': 'title_figure.png'}
-THRESHOLD = 0.75
+THRESHOLD = 0.62
 CONFIRM_CHECKS = 2
 # yellow title text (HSV, OpenCV ranges)
 HUE_MIN, HUE_MAX = 18, 40

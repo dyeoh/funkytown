@@ -40,6 +40,7 @@ from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
+from src.detection.room_of_truth import RoomOfTruthDetector
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -106,6 +107,7 @@ class Notifier(Configurable):
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
         self._captcha_detector = CaptchaDetector()
         self._variant_detector = VariantDetector()
+        self._jail_detector = RoomOfTruthDetector()
         self._meso_detector = MesoCapDetector()
 
     def start(self):
@@ -121,6 +123,7 @@ class Notifier(Configurable):
         self.ready = True
         self._rune_start_time = time.time()
         self._rolled_at = 0.0
+        self._jail_checked_at = 0.0
 
         while True:
             if config.state_manager.is_active():
@@ -137,6 +140,8 @@ class Notifier(Configurable):
                     time.sleep(0.05)
                     continue
                 self._roll_evidence(frame)
+                if self._handle_room_of_truth(frame):
+                    continue  # stopped: is_active() is now False
 
                 minimap = config.capture.minimap.get('minimap')
                 if minimap is None:
@@ -199,6 +204,24 @@ class Notifier(Configurable):
             debug_shots.save(debug_shots.ROLLING, 'frame', frame, keep=self.ROLLING_KEEP)
         except Exception as e:
             print(f'[Notifier] Rolling evidence frame not saved: {e}')
+
+    JAIL_CHECK_EVERY_S = 0.5  # by time: runs before the minimap guard, where the frame counter stops
+
+    def _handle_room_of_truth(self, frame):
+        """In the Room of Truth: stop all input, alert once, keep the frames that led here."""
+        now = time.perf_counter()
+        if now - self._jail_checked_at < self.JAIL_CHECK_EVERY_S:
+            return False
+        self._jail_checked_at = now
+        if not self._jail_detector.update(frame):
+            return False
+        print("[RoomOfTruth] Jailed (Time Remaining board on a dark map) — bot stopped, no more input")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        debug_shots.save('room_of_truth', 'jailed', frame)
+        _freeze_evidence('room_of_truth')
+        self._alert('siren', message='Sent to the ROOM OF TRUTH - the bot has stopped')
+        return True
 
     # ==================================================================
     #  Lie Detector captcha

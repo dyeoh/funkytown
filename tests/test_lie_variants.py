@@ -61,3 +61,11 @@ def test_minigame_stops_the_bot_alerts_and_records(monkeypatch):
     monkeypatch.setattr(fake, '_alert', lambda kind, message=None: calls.append(kind))
     assert fake._handle_lie_variant(_with_title('violetta')) is True
     assert calls == ['Idle', 'release', 'violetta_detected', 'lie_violetta', 'record', 'siren']
+
+
+def test_a_real_screenshot_of_the_figure_standby_window_is_found():
+    shot = cv2.imread(str(FIX / 'figure_standby_user.png'))      # user's screenshot, 2026-11-30
+    frame = _scene()
+    frame[100:100 + shot.shape[0], 300:300 + shot.shape[1]] = shot
+    score, family, _loc = lv.find_variant(frame)
+    assert family == 'figure' and score >= lv.THRESHOLD
