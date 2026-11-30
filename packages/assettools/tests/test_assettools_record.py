@@ -25,7 +25,8 @@ def test_private_states_and_pin_dialog_are_blanked() -> None:
     for state in ("Client Closed", "Patching", "Login", "CharacterSelect", "Client Launched"):
         assert safe_frame(state, game, guard).mean() < 30, state
     with_dialog = game.copy()
-    title = cv2.cvtColor(cv2.imread(str(PIN_TITLE)), cv2.COLOR_BGR2RGB)[:, :, ::-1]
+    title = cv2.imread(str(PIN_TITLE))  # BGR, like the frames
+    assert title is not None
     with_dialog[207 : 207 + title.shape[0], 397 : 397 + title.shape[1]] = title
     assert safe_frame("Idle", with_dialog, guard).mean() < 30
     assert safe_frame("Enabled", None, guard).mean() < 30  # OFFLINE
