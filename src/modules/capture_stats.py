@@ -7,7 +7,7 @@ Once a minute the capture loop logs a ``[Capture] stats`` line and refreshes
 * images/s   new images from the backend (a repeated image is not counted)
 * samples/s  player positions published (a new image with the player found)
 * age p50/p95  ms from the image's capture (WGC arrival time) to our processing
-* torn       images with unwritten tiles (dropped) / pure-black blocks (kept), this window
+* torn       images dropped this window: zero-alpha pixels / tiles gone black
 """
 
 import time
@@ -97,4 +97,4 @@ class CaptureStats:
 def _torn_text(torn):
     if not torn:
         return ''
-    return f", torn: {torn.get('alpha', 0)} dropped / {torn.get('black', 0)} black-block kept"
+    return f", torn dropped: {torn.get('alpha', 0)} zero-alpha / {torn.get('tiles', 0)} black-tile"

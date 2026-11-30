@@ -7,6 +7,7 @@ import time
 from ctypes import wintypes
 
 import cv2
+import numpy as np
 
 from src.common import config, utils
 from src.common.bot_state import BotState
@@ -36,29 +37,58 @@ user32.SetProcessDPIAware()
 dwmapi = ctypes.windll.dwmapi
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
 
-# Torn images: on GPU-PV (Maple, Maple2) ~15% of WGC images arrive with blocks
-# of all-zero pixels (black tiles) — the buffer is read before the cross-adapter
-# copy filled it. They broke the menu icon match (stray-window ESC presses) and
-# the Lie Detector panel score. A composed window is opaque, so zero alpha means
-# unwritten memory: such images are dropped. Images with pure-black blocks but
-# full alpha are only counted (dark maps are legitimately black).
-TORN_STRIDE = 4          # check every 4th pixel in x and y
-BLACK_BLOCK_MIN = 0.005  # share of checked pixels that are pure black to count it
-TORN_MAX_STREAK = 10     # this many torn images in a row: alpha isn't telling us anything, stop dropping
+# Torn images: on GPU-PV (Maple, Maple2) ~15% of WGC images arrive with 16x8
+# tiles of black (on the window image's own grid) — the buffer is read before
+# the cross-adapter copy filled it. They broke the menu icon match (stray-window
+# ESC presses) and the Lie Detector panel score. Two kinds were seen on Maple
+# (2026-11-30): tiles with zero alpha (unwritten memory; a composed window is
+# opaque) and opaque (0,0,0) tiles. A tile is torn when it is exactly black now
+# but had content in the last accepted image: dark maps stay black in both. If
+# most of the image went black at once it is a fade, not a torn copy.
+TORN_STRIDE = 4          # alpha check: every 4th pixel in x and y
+TILE_W, TILE_H = 16, 8   # GPU tile, aligned to the window image's top-left
+TILE_CONTENT_MIN = 16    # brightest channel in a tile that counts as content
+FADE_SHARE = 0.5         # more than this share of content tiles black at once: a fade, keep it
+TORN_MAX_STREAK = 10     # this many dropped in a row: let one through (never starve the bot)
 
 
-def torn_kind(client):
-    """'alpha' if the BGRA image has unwritten (zero-alpha) pixels, 'black' if pure-black ones, else None."""
+def has_unwritten_pixels(client):
+    """True if some, not all, pixels of the BGRA image have zero alpha."""
     grid = client[::TORN_STRIDE, ::TORN_STRIDE]
     if grid.size == 0:
-        return None
+        return False
     unwritten = (grid[..., 3] == 0).mean()
-    if 0 < unwritten < 1:  # all-zero alpha is the window's own convention, not a torn copy
-        return 'alpha'
-    black = (grid[..., :3].max(axis=2) == 0).mean()
-    if black >= BLACK_BLOCK_MIN:
-        return 'black'
-    return None
+    return 0 < unwritten < 1  # all-zero alpha is the window's own convention, not a torn copy
+
+
+def tile_centres(client, x, y):
+    """Brightest channel at the centre pixel of each whole TILE_W x TILE_H tile (rows x cols).
+
+    The tiles sit on the window image's grid; the client starts at (x, y) in it.
+    A torn tile is black all over, so its centre is too: only those are checked in full.
+    """
+    ox, oy = (-x) % TILE_W, (-y) % TILE_H
+    rows = (client.shape[0] - oy) // TILE_H
+    cols = (client.shape[1] - ox) // TILE_W
+    centres = client[oy + TILE_H // 2:oy + rows * TILE_H:TILE_H, ox + TILE_W // 2:ox + cols * TILE_W:TILE_W, :3]
+    return centres.max(axis=2)
+
+
+def torn_tiles(client, x, y, centres, previous):
+    """Number of tiles exactly black now that had content in ``previous`` (0 for a fade or no history)."""
+    if previous is None or previous.shape != centres.shape:
+        return 0
+    had_content = previous > TILE_CONTENT_MIN
+    candidates = np.argwhere((centres == 0) & had_content)
+    if len(candidates) > FADE_SHARE * max(1, int(had_content.sum())):
+        return 0
+    ox, oy = (-x) % TILE_W, (-y) % TILE_H
+    went_black = 0
+    for row, col in candidates:
+        top, left = oy + row * TILE_H, ox + col * TILE_W
+        if not client[top:top + TILE_H, left:left + TILE_W, :3].any():
+            went_black += 1
+    return went_black
 
 
 class _WGCWindowCamera:
@@ -81,9 +111,9 @@ class _WGCWindowCamera:
         self._frame_at = None
         self._client = (0, 0, 0, 0)  # x, y, width, height of the client inside the window image
         self._control = None
-        self.torn = {'alpha': 0, 'black': 0}  # images dropped (alpha) / kept but pure-black (black)
+        self.torn = {'alpha': 0, 'tiles': 0}  # images dropped: zero-alpha pixels / tiles gone black
         self._torn_streak = 0
-        self._drop_torn = True
+        self._tiles = None  # tile_centres of the last accepted image
 
         capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
 
@@ -95,7 +125,7 @@ class _WGCWindowCamera:
                 return  # window mid-resize/move: wait for geometry and the next image
             # the buffer is only valid during this callback: copy the client area only
             client = buf[y:y + h, x:x + w].copy()
-            if self._skip_torn(client):
+            if self._skip_torn(client, x, y):
                 return  # unwritten tiles: keep the previous image, wait for the next one
             with self._lock:
                 self._frame = client
@@ -108,19 +138,21 @@ class _WGCWindowCamera:
 
         self._capture = capture
 
-    def _skip_torn(self, client):
-        """Count a torn image; True if it should be dropped."""
-        kind = torn_kind(client)
-        if kind is not None:
+    def _skip_torn(self, client, x, y):
+        """True if the image is torn and should be dropped (counted in ``torn``)."""
+        tiles = tile_centres(client, x, y)
+        kind = None
+        if has_unwritten_pixels(client):
+            kind = 'alpha'
+        elif torn_tiles(client, x, y, tiles, self._tiles):
+            kind = 'tiles'
+        if kind is not None and self._torn_streak < TORN_MAX_STREAK:
             self.torn[kind] += 1
-        if kind != 'alpha':
-            self._torn_streak = 0
-            return False
-        self._torn_streak += 1
-        if self._drop_torn and self._torn_streak >= TORN_MAX_STREAK:
-            self._drop_torn = False
-            print(f'[Capture] {TORN_MAX_STREAK} torn images in a row: alpha is unreliable here, no longer dropping')
-        return self._drop_torn
+            self._torn_streak += 1
+            return True
+        self._torn_streak = 0
+        self._tiles = tiles
+        return False
 
     def set_client(self, x, y, width, height):
         """Where the client area sits inside the window image (set from the window geometry)."""

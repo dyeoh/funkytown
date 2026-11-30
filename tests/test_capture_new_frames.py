@@ -93,28 +93,48 @@ def _bgra(alpha=255, value=90):
     return img
 
 
-def test_torn_kind_flags_unwritten_tiles_only():
-    assert capture.torn_kind(_bgra()) is None
+def test_zero_alpha_in_part_of_the_image_is_unwritten():
+    assert not capture.has_unwritten_pixels(_bgra())
     torn = _bgra()
-    torn[16:32, 32:64] = 0                      # an all-zero tile (alpha too)
-    assert capture.torn_kind(torn) == 'alpha'
-    dark = _bgra()
-    dark[16:32, 32:64, :3] = 0                  # pure black but opaque: a dark map, kept
-    assert capture.torn_kind(dark) == 'black'
-    assert capture.torn_kind(_bgra(alpha=0)) is None  # all-zero alpha is the window's convention
+    torn[16:32, 32:64] = 0                          # an all-zero tile (alpha too)
+    assert capture.has_unwritten_pixels(torn)
+    assert not capture.has_unwritten_pixels(_bgra(alpha=0))  # all-zero alpha is the window's convention
 
 
-def test_torn_images_dropped_until_a_streak_says_alpha_is_unreliable():
+def test_tiles_sit_on_the_window_image_grid():
+    img = _bgra()
+    img[8:16, 16:32, :3] = 0                        # tile (1, 1) of a client at the window's origin
+    assert capture.tile_centres(img, 0, 0)[1, 1] == 0
+    shifted = capture.tile_centres(img[3:, 5:], 5, 3)   # same image, client at (5, 3) in the window
+    assert shifted[0, 0] == 0                           # the grid still starts at the window's (16, 8)
+
+
+def _torn(img, previous_img, x=0, y=0):
+    return capture.torn_tiles(img, x, y, capture.tile_centres(img, x, y), capture.tile_centres(previous_img, x, y))
+
+
+def test_a_tile_gone_black_is_torn_but_a_dark_area_or_a_fade_is_not():
+    torn = _bgra()
+    torn[8:16, 16:32, :3] = 0
+    assert _torn(torn, _bgra()) == 1
+    assert _torn(torn, torn) == 0                   # black in both: a dark area
+    assert _torn(_bgra(value=0), _bgra()) == 0      # the whole image at once: a fade
+    centre_only = _bgra()
+    centre_only[12, 24, :3] = 0                     # a black pixel at the centre is not a black tile
+    assert _torn(centre_only, _bgra()) == 0
+    assert capture.torn_tiles(torn, 0, 0, capture.tile_centres(torn, 0, 0), None) == 0  # no history yet
+
+
+def test_torn_images_dropped_but_never_more_than_a_streak():
     cam = object.__new__(capture._WGCWindowCamera)
-    cam.torn, cam._torn_streak, cam._drop_torn = {'alpha': 0, 'black': 0}, 0, True
+    cam.torn, cam._torn_streak, cam._tiles = {'alpha': 0, 'tiles': 0}, 0, None
+    assert cam._skip_torn(_bgra(), 0, 0) is False   # clean: accepted, becomes the reference
     torn = _bgra()
-    torn[:16, :16] = 0
-    assert cam._skip_torn(torn) is True
-    assert cam._skip_torn(_bgra()) is False     # a clean image resets the streak
-    results = [cam._skip_torn(torn) for _ in range(capture.TORN_MAX_STREAK + 2)]
-    assert results[:capture.TORN_MAX_STREAK - 1] == [True] * (capture.TORN_MAX_STREAK - 1)
-    assert results[-1] is False                 # gave up dropping
-    assert cam.torn['alpha'] == capture.TORN_MAX_STREAK + 3
+    torn[8:16, 16:32, :3] = 0
+    results = [cam._skip_torn(torn, 0, 0) for _ in range(capture.TORN_MAX_STREAK + 1)]
+    assert results == [True] * capture.TORN_MAX_STREAK + [False]   # one let through after the streak
+    assert cam.torn['tiles'] == capture.TORN_MAX_STREAK
+    assert cam._skip_torn(torn, 0, 0) is False      # the let-through image is now the reference
 
 
 def test_stats_report_torn_counts_per_window():
@@ -122,10 +142,10 @@ def test_stats_report_torn_counts_per_window():
     now = [0.0]
     lines = []
     stats = CaptureStats(report_every_s=60, clock=lambda: now[0], log=lines.append)
-    torn = {'alpha': 5, 'black': 1}
+    torn = {'alpha': 5, 'tiles': 1}
     stats.maybe_report('wgc_window', torn=torn)
     torn['alpha'] = 12
     now[0] = 61.0
     assert stats.maybe_report('wgc_window', torn=torn)
-    assert stats.snapshot['torn'] == {'alpha': 7, 'black': 0}
-    assert 'torn: 7 dropped / 0 black-block kept' in lines[-1]
+    assert stats.snapshot['torn'] == {'alpha': 7, 'tiles': 0}
+    assert 'torn dropped: 7 zero-alpha / 0 black-tile' in lines[-1]
