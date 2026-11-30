@@ -82,6 +82,7 @@ _TYPE_CHAR_DELAY = 0.05        # Delay between typed characters
 _TRANSITION_TIMEOUT = 15.0     # Max wait for screen transition after login
 _ROUTE_TIMEOUT = 30.0          # Login click -> past every post-login dialog (OTP entry included)
 _ROUTE_POLL_S = 0.1
+_GONE_CONFIRM_S = 0.3          # the login screen must stay gone this long, no dialog seen
 _WEAK_SECURITY_DISMISS_DELAY = 1.0  # Max wait for the dismissed nag to go
 
 
@@ -417,9 +418,12 @@ class LoginScreen(ScreenInterface):
         One poll over every outcome instead of a fixed order: waiting out the
         OTP timeout while the first-password nag hid the OTP prompt cost
         ~13 s per login on the VMs. The login screen only counts as gone on
-        a pass that saw no dialog (the OTP prompt hides it too).
+        a pass that saw no dialog (the OTP prompt hides it too), and only
+        once it has stayed gone for _GONE_CONFIRM_S: a fade or black frame
+        between the click and a dialog must not end the routing early.
         """
         deadline = time.perf_counter() + _ROUTE_TIMEOUT
+        gone_since = None
         while time.perf_counter() < deadline:
             if self.detect_wrong_password():
                 self.dismiss_wrong_password()
@@ -428,13 +432,19 @@ class LoginScreen(ScreenInterface):
                 raise LoginFatalError("Wrong password")
             if self.detect_weak_security_first_password():
                 self.dismiss_weak_security_first_password()
+                gone_since = None
                 continue
             if login_otp.is_open(use_cache=False):
                 if not login_otp.handle_otp(otp_secret):
                     print(f"[{self.name}] OTP failed")
                     return False
+                gone_since = None
                 continue
-            if not self.is_active(use_cache=False):
+            if self.is_active(use_cache=False):
+                gone_since = None
+            elif gone_since is None:
+                gone_since = time.perf_counter()
+            elif time.perf_counter() - gone_since >= _GONE_CONFIRM_S:
                 return True
             time.sleep(_ROUTE_POLL_S)
         return False

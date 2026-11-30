@@ -139,26 +139,35 @@ class CursorSafety:
         pos = CursorSafety.get_safe_position(corner)
         if cursor_position() == tuple(pos):
             return False
+        capture = config.capture
+        before = capture.frame if capture is not None else None   # snapshot BEFORE the move
         mouse_move_to(pos[0], pos[1])
         CursorSafety._last_move_time = time.time()
         if delay is not None:
-            time.sleep(delay)
+            if delay > 0:
+                time.sleep(delay)
         else:
-            wait_fresh_frame()
+            time.sleep(MOVE_SETTLE_S)   # let the guest apply the move before its next image
+            wait_fresh_frame(before=before)
         return True
 
 
+MOVE_SETTLE_S = 0.02         # cursor move -> the guest has applied it
 FRESH_FRAME_MAX_S = 0.15     # the old fixed settle (50 ms + frame_stabilize), now only the cap
 FRESH_FRAME_POLL_S = 0.005
 SLOW_DETECTION_S = 0.3       # log a single template detection slower than this
 
 
-def wait_fresh_frame(max_s: float = FRESH_FRAME_MAX_S) -> bool:
-    """Wait until the capture holds a newer image than now (capped); True if one came."""
+def wait_fresh_frame(max_s: float = FRESH_FRAME_MAX_S, before=None) -> bool:
+    """Wait until the capture holds a newer image than ``before`` (default: now), capped.
+
+    Pass the frame read before an action, so an image captured between the
+    action and this call does not count as new by mistake. True if one came.
+    """
     capture = config.capture
     if capture is None:
         return False
-    current = capture.frame
+    current = before if before is not None else capture.frame
     deadline = time.perf_counter() + max_s
     while time.perf_counter() < deadline:
         if capture.frame is not current:

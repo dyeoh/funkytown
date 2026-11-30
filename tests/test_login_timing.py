@@ -122,3 +122,31 @@ def test_ardent_never_presses_again_once_the_window_is_up(monkeypatch):
     monkeypatch.setattr(ardent, 'is_open', lambda use_cache=True: True)
     monkeypatch.setattr(ardent_module, 'operational_press', lambda *a, **k: pytest.fail('toggled it closed'))
     assert ardent._do_open() is True
+
+
+def test_route_does_not_end_on_a_one_poll_fade_before_the_otp(monkeypatch):
+    screen_module = sys.modules['src.login.login_screen']
+    polls = {'n': 0}
+    calls = []
+
+    def login_active(use_cache=True):
+        polls['n'] += 1
+        if polls['n'] == 1:
+            return False                             # a fade: the login screen hidden for one poll
+        return not calls                             # gone for good once the OTP was handled
+
+    def otp_open(use_cache=True):
+        return polls['n'] >= 1 and not calls          # the OTP prompt renders after the fade
+
+    def handle_otp(secret=None):
+        calls.append('otp')
+        return True
+
+    monkeypatch.setattr(login_screen, 'detect_wrong_password', lambda: False)
+    monkeypatch.setattr(login_screen, 'detect_weak_security_first_password', lambda: False)
+    monkeypatch.setattr(login_screen, 'is_active', login_active)
+    monkeypatch.setattr(screen_module.login_otp, 'is_open', otp_open)
+    monkeypatch.setattr(screen_module.login_otp, 'handle_otp', handle_otp)
+
+    assert login_screen._route_after_login('secret') is True
+    assert calls == ['otp']
