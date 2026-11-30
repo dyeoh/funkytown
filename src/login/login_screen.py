@@ -25,7 +25,8 @@ import numpy as np
 from src.common import config
 from src.common.bot_state import BotState
 from src.common.templates import load_template
-from src.common.timing import adaptive_sleep, timing
+from src.common.step_timer import timed
+from src.common.timing import adaptive_sleep, timing, wait_with_timeout
 from src.common.ui_interfaces import DetectionResult, ScreenInterface
 from src.common.vkeys import key_down, key_up, operational_click, operational_press
 from src.login.login_otp import login_otp
@@ -78,9 +79,10 @@ _TH_POPUP = 0.80
 # Delays
 _FIELD_CLICK_DELAY = 0.3       # Wait after clicking a field before typing
 _TYPE_CHAR_DELAY = 0.05        # Delay between typed characters
-_POST_LOGIN_DELAY = 2.0        # Wait after clicking login before checking popups
 _TRANSITION_TIMEOUT = 15.0     # Max wait for screen transition after login
-_WEAK_SECURITY_DISMISS_DELAY = 1.0  # Wait after dismissing weak security dialog
+_ROUTE_TIMEOUT = 30.0          # Login click -> past every post-login dialog (OTP entry included)
+_ROUTE_POLL_S = 0.1
+_WEAK_SECURITY_DISMISS_DELAY = 1.0  # Max wait for the dismissed nag to go
 
 
 class LoginScreen(ScreenInterface):
@@ -133,10 +135,9 @@ class LoginScreen(ScreenInterface):
 
         Flow:
             1. Enter credentials → click login
-            2. Check for wrong password dialog (dismiss + abort if found)
-            3. Handle OTP prompt (if it appears, via LoginOtp)
-            4. Check for weak security first password dialog (dismiss if found)
-            5. Wait for transition to channel select screen
+            2. Until the login screen is gone, handle what shows, in any
+               order: wrong password (abort), the weak security first
+               password nag (dismiss), the OTP prompt (via LoginOtp)
 
         Args:
             username: Account username. From config/env if None.
@@ -167,47 +168,22 @@ class LoginScreen(ScreenInterface):
 
         # Step 1: Enter credentials and click login
         skip_username = not username or getattr(config, 'login_username_saved', False)
-        if not self._enter_credentials(username, password, skip_username=skip_username):
-            print(f"[{self.name}] Failed to enter credentials")
-            return False
-
-        if not self._click_login():
-            print(f"[{self.name}] Failed to click login button")
-            return False
-
-        adaptive_sleep(_POST_LOGIN_DELAY)
-
-        # Step 2: Check for wrong password error
-        if self.detect_wrong_password():
-            self.dismiss_wrong_password()
-            self._send_wrong_password_alert()
-            from src.login.login_flow import LoginFatalError
-            raise LoginFatalError("Wrong password")
-
-        # Step 3: Handle OTP (non-blocking if not prompted)
-        if not login_otp.handle_otp(otp_secret):
-            print(f"[{self.name}] OTP failed")
-            return False
-
-        # Step 4: Check for weak security first password dialog — the game
-        # only shows this after full authentication (password + OTP, when
-        # configured) succeeds, so it must be checked after handle_otp(),
-        # not right after submitting the password.
-        if self.detect_weak_security_first_password():
-            self.dismiss_weak_security_first_password()
-            adaptive_sleep(_WEAK_SECURITY_DISMISS_DELAY)
-            # MapleSEA can show this nag BEFORE the OTP prompt; the OTP
-            # dialog then hides the login screen and the transition check
-            # below would falsely pass. Re-check OTP once the nag is gone.
-            if not login_otp.handle_otp(otp_secret):
-                print(f"[{self.name}] OTP failed")
+        with timed('Login: credentials'):
+            if not self._enter_credentials(username, password, skip_username=skip_username):
+                print(f"[{self.name}] Failed to enter credentials")
                 return False
 
-        # Step 5: Wait for transition to channel select
-        print(f"[{self.name}] Waiting for channel select screen...")
-        if not self._wait_for_login_transition(timeout=_TRANSITION_TIMEOUT):
-            print(f"[{self.name}] Did not transition to channel select")
-            return False
+            if not self._click_login():
+                print(f"[{self.name}] Failed to click login button")
+                return False
+
+        # Steps 2-5: whichever comes first, in any order — wrong password
+        # (fatal), the first-password nag (MapleSEA shows it before or after
+        # the OTP prompt), the OTP prompt, or the login screen gone.
+        with timed('Login: after the Login click'):
+            if not self._route_after_login(otp_secret):
+                print(f"[{self.name}] Did not transition to channel select")
+                return False
 
         config.state_manager.set_state(BotState.LOGIN_CHANNEL_SELECT)
         print(f"[{self.name}] Login successful, transitioned to channel select")
@@ -313,7 +289,8 @@ class LoginScreen(ScreenInterface):
         """
         print(f"[{self.name}] ⚠ Weak security first password dialog detected, dismissing...")
         operational_press('esc', 1, down_time=0.3)
-        adaptive_sleep(1.0)
+        wait_with_timeout(lambda: not self.detect_weak_security_first_password(),
+                          _WEAK_SECURITY_DISMISS_DELAY, _ROUTE_POLL_S)
         return True
 
     # ------------------------------------------------------------------
@@ -433,6 +410,34 @@ class LoginScreen(ScreenInterface):
     # ------------------------------------------------------------------
     # Internal — Popup & MFA Handling
     # ------------------------------------------------------------------
+
+    def _route_after_login(self, otp_secret: str = None) -> bool:
+        """Handle the post-Login dialogs as they show; True once the login screen is gone.
+
+        One poll over every outcome instead of a fixed order: waiting out the
+        OTP timeout while the first-password nag hid the OTP prompt cost
+        ~13 s per login on the VMs. The login screen only counts as gone on
+        a pass that saw no dialog (the OTP prompt hides it too).
+        """
+        deadline = time.perf_counter() + _ROUTE_TIMEOUT
+        while time.perf_counter() < deadline:
+            if self.detect_wrong_password():
+                self.dismiss_wrong_password()
+                self._send_wrong_password_alert()
+                from src.login.login_flow import LoginFatalError
+                raise LoginFatalError("Wrong password")
+            if self.detect_weak_security_first_password():
+                self.dismiss_weak_security_first_password()
+                continue
+            if login_otp.is_open(use_cache=False):
+                if not login_otp.handle_otp(otp_secret):
+                    print(f"[{self.name}] OTP failed")
+                    return False
+                continue
+            if not self.is_active(use_cache=False):
+                return True
+            time.sleep(_ROUTE_POLL_S)
+        return False
 
     def _wait_for_login_transition(self, timeout: float = _TRANSITION_TIMEOUT) -> bool:
         """
