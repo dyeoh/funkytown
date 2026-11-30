@@ -8,7 +8,8 @@ import interception
 
 from src.common import key_state, utils
 from src.common.timing import timing
-from src.common.vm_detect import is_vm_environment
+from src.common.vm_detect import describe as vm_describe
+from src.common.vm_detect import detected_vm, is_vm_environment
 
 # Win32 mouse event constants for Hyper-V VM fallback
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -50,7 +51,8 @@ def mouse_selftest(log=print):
     mouse_move_to uses SetCursorPos on Hyper-V (commit 7ee59538, reason not recorded)
     while the keyboard already goes through Interception there. This measures it.
     """
-    if not _is_hyperv_vm:
+    log(vm_describe())
+    if not detected_vm():   # real VMs only, whatever the behaviour switch says; never on the host
         return None
     start = _cursor()
     results = []
@@ -67,7 +69,7 @@ def mouse_selftest(log=print):
         ctypes.windll.user32.SetCursorPos(*start)
     works = all(abs(got[0] - want[0]) <= MOUSE_SELFTEST_TOLERANCE and abs(got[1] - want[1]) <= MOUSE_SELFTEST_TOLERANCE
                 for want, got in results)
-    log(f"[Input] interception mouse on Hyper-V: {'moves the cursor' if works else 'does NOT move it'} "
+    log(f"[Input] interception mouse on this VM: {'moves the cursor' if works else 'does NOT move it'} "
         f"(asked/got {results})")
     return works
 
