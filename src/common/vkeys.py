@@ -29,6 +29,49 @@ def mouse_move_to(x, y):
         interception.move_to(x, y)
 
 
+class _Point(ctypes.Structure):
+    _fields_ = [('x', ctypes.c_long), ('y', ctypes.c_long)]
+
+
+MOUSE_SELFTEST_POINTS = ((300, 300), (420, 360))
+MOUSE_SELFTEST_TOLERANCE = 3
+MOUSE_SELFTEST_SETTLE_S = 0.1
+
+
+def _cursor():
+    point = _Point()
+    ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
+    return point.x, point.y
+
+
+def mouse_selftest(log=print):
+    """On Hyper-V: does the Interception driver move the cursor? Logs the answer; changes nothing.
+
+    mouse_move_to uses SetCursorPos on Hyper-V (commit 7ee59538, reason not recorded)
+    while the keyboard already goes through Interception there. This measures it.
+    """
+    if not _is_hyperv_vm:
+        return None
+    start = _cursor()
+    results = []
+    try:
+        for x, y in MOUSE_SELFTEST_POINTS:
+            try:
+                interception.move_to(x, y)
+            except Exception as e:
+                log(f'[Input] interception mouse on Hyper-V: move_to raised {e!r}')
+                return False
+            time.sleep(MOUSE_SELFTEST_SETTLE_S)
+            results.append(((x, y), _cursor()))
+    finally:
+        ctypes.windll.user32.SetCursorPos(*start)
+    works = all(abs(got[0] - want[0]) <= MOUSE_SELFTEST_TOLERANCE and abs(got[1] - want[1]) <= MOUSE_SELFTEST_TOLERANCE
+                for want, got in results)
+    log(f"[Input] interception mouse on Hyper-V: {'moves the cursor' if works else 'does NOT move it'} "
+        f"(asked/got {results})")
+    return works
+
+
 def mouse_left_click(count=1):
     """Left click with Hyper-V VM fallback."""
     if _is_hyperv_vm:

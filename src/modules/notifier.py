@@ -37,7 +37,8 @@ from src.common.templates import (
     thresholds,
 )
 from src.common.timing import timing
-from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
+from src.common.vkeys import (click, key_down, key_up, mouse_selftest, operational_press, press,
+                              release_all_keys)
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
@@ -52,6 +53,7 @@ from src.game.scheduler import dailies
 from src.game.storage import storage
 from src.game.world_map import world_map
 from src.modules.burst_recorder import BurstRecorder
+from src.modules.figure_solver import FigureSolver
 from src.modules.listener import Listener
 from src.modules.twilio import notify_number
 from src.routine.components import Point
@@ -123,6 +125,7 @@ class Notifier(Configurable):
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
+        mouse_selftest()
         self._rolled_at = 0.0
         self._jail_checked_at = 0.0
 
@@ -259,6 +262,9 @@ class Notifier(Configurable):
         debug_shots.save(self.VARIANT_CATEGORY, f'{family}_detected', frame, keep=self.VARIANT_KEEP)
         _freeze_evidence(f'lie_{family}')
         threading.Thread(target=self._record_variant, args=(family,), daemon=True).start()
+        if family == FIGURE_FAMILY:
+            # best effort while real rounds are logged to improve it (logs/debug/figure_solver)
+            threading.Thread(target=lambda: FigureSolver().run(), daemon=True).start()
         self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
         return True
 
@@ -1040,6 +1046,9 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
     if not require_flat:
         return is_dark
     return is_dark and float(np.std(gray)) < _BLACK_SCREEN_STD_DEV_THRESHOLD
+
+
+FIGURE_FAMILY = 'figure'
 
 
 def _freeze_evidence(reason):
