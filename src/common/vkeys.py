@@ -7,7 +7,7 @@ from random import random
 
 import interception
 
-from src.common import key_state, utils
+from src.common import config, key_state, utils
 from src.common.timing import timing
 from src.common.vm_detect import describe as vm_describe
 from src.common.vm_detect import detected_vm
@@ -21,8 +21,16 @@ DEVICES_WAIT_S = 30.0
 MOUSE_SLOTS = range(10, 20)         # Interception mouse device indexes
 
 
+def mouse_blocked():
+    """True while another thread owns the mouse (config.cursor_owner): drop this call."""
+    owner = config.cursor_owner
+    return owner is not None and owner != threading.get_ident()
+
+
 def mouse_move_to(x, y):
     """Move cursor to (x, y) through the Interception driver."""
+    if mouse_blocked():
+        return
     interception.move_to(x, y)
 
 
@@ -132,11 +140,15 @@ def mouse_selftest(log=print):
 
 def mouse_left_click(count=1):
     """Left click through the Interception driver."""
+    if mouse_blocked():
+        return
     interception.left_click(count)
 
 
 def mouse_right_click(count=1):
     """Right click through the Interception driver."""
+    if mouse_blocked():
+        return
     interception.right_click(count)
 
 
@@ -435,6 +447,8 @@ def smooth_click(position, button='left', speed='fast', duration=None):
     """
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
+        return
+    if mouse_blocked():
         return
 
     from src.common.smooth_cursor import DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG, smooth_move_to

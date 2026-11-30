@@ -42,6 +42,7 @@ from src.common.vkeys import (click, key_down, key_up, mouse_selftest, operation
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
+from src.detection.starburst import StarburstDetector
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -55,6 +56,7 @@ from src.game.world_map import world_map
 from src.modules.burst_recorder import BurstRecorder
 from src.modules.figure_solver import FigureSolver
 from src.modules.listener import Listener
+from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
 from src.routine.components import Point
 
@@ -111,6 +113,7 @@ class Notifier(Configurable):
         self._captcha_detector = CaptchaDetector()
         self._variant_detector = VariantDetector()
         self._jail_detector = RoomOfTruthDetector()
+        self._starburst_detector = StarburstDetector()
         self._meso_detector = MesoCapDetector()
 
     def start(self):
@@ -219,13 +222,17 @@ class Notifier(Configurable):
         self._jail_checked_at = now
         if not self._jail_detector.update(frame):
             return False
+        self._stop_jailed(frame)
+        return True
+
+    def _stop_jailed(self, frame):
+        """In the Room of Truth: stop all input, save the evidence, sound the siren."""
         print("[RoomOfTruth] Jailed (Time Remaining board on a dark map) — bot stopped, no more input")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         debug_shots.save('room_of_truth', 'jailed', frame)
         _freeze_evidence('room_of_truth')
         self._alert('siren', message='Sent to the ROOM OF TRUTH - the bot has stopped')
-        return True
 
     # ==================================================================
     #  Lie Detector captcha
@@ -254,6 +261,11 @@ class Notifier(Configurable):
         family = self._variant_detector.update(frame)
         if family is None:
             return False
+        self._on_variant(family, frame)
+        return True
+
+    def _on_variant(self, family, frame):
+        """A minigame window is up: stop, record, start the figure solver, alert."""
         score = self._variant_detector.last[0]
         print(f"[LieDetector] {family} minigame window (score={score:.2f}) — the bot cannot answer it: "
               "stopping and recording the screen")
@@ -266,7 +278,6 @@ class Notifier(Configurable):
             # best effort while real rounds are logged to improve it (logs/debug/figure_solver)
             threading.Thread(target=lambda: FigureSolver().run(), daemon=True).start()
         self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
-        return True
 
     VARIANT_CATEGORY = 'lie_variant'
 
@@ -305,11 +316,17 @@ class Notifier(Configurable):
             return True
         if self._frame_counter % self._LIE_DETECTOR_CHECK_EVERY != 0:
             return False
+        if self._handle_starburst(frame):
+            return True
         if not self._captcha_detector.update(frame):
             return False
         print(f"[LieDetector] Captcha detected (score={self._captcha_detector.last_score:.2f}) "
               "— stopping the bot and solving")
-        resume = config.state_manager.state == BotState.ENABLED
+        self._answer_captcha(frame, resume=config.state_manager.state == BotState.ENABLED)
+        return True
+
+    def _answer_captcha(self, frame, resume):
+        """Stop, solve the captcha (or record for a human); farm again afterwards if RESUME."""
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
@@ -320,14 +337,84 @@ class Notifier(Configurable):
             on_passed = self._resume_after_human_answer if resume else None
             lie_detector_solver.record_until_gone(self._captcha_detector.last_loc, on_passed=on_passed)
             self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
-            return True
+            return
         if outcome == FALSE_ALARM:
             print("[LieDetector] False alarm (gone before a reading) — resuming")
         else:
             self._ping('ding')
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
+
+    # ------------------------------------------------------------------
+    #  The "Click N times" starburst notice (before the Lie Detector itself)
+    # ------------------------------------------------------------------
+
+    STARBURST_CATEGORY = 'starburst'
+    STARBURST_RECORD_S = 75.0      # the notice's 60 s and what opens after it
+    STARBURST_RECORD_EVERY_S = 0.1
+    STARBURST_FOLLOW_S = 15.0      # after it goes: watch this long for what comes next
+    STARBURST_FOLLOW_POLL_S = 0.05
+
+    def _handle_starburst(self, frame):
+        """The moving "Click N times" notice: stop, own the mouse, click it, then hand over.
+
+        Runs on this thread like the captcha solver: the notifier only checks
+        while the bot runs, so it also watches for what the clicks open.
+        """
+        if not self._starburst_detector.update(frame):
+            return False
+        found = self._starburst_detector.last
+        resume = config.state_manager.state == BotState.ENABLED
+        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}) at {found.centre} — "
+              "stopping the bot and clicking it")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        config.cursor_owner = threading.get_ident()   # nothing else moves the mouse meanwhile
+        debug_shots.save(self.STARBURST_CATEGORY, 'detected', frame)
+        _freeze_evidence('lie_starburst')
+        self._alert('siren', message='LIE DETECTOR notice: click the moving blob until it goes!')
+        self._record_starburst()
+        try:
+            summary = StarburstClicker().run()
+        finally:
+            config.cursor_owner = None
+        print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
+        self._after_starburst(resume)
         return True
+
+    def _record_starburst(self):
+        """The whole screen at 10 fps (JPEG) while the notice and what follows play out."""
+        until = time.perf_counter() + self.STARBURST_RECORD_S
+        recorder = BurstRecorder(root=os.path.join('logs', 'debug', 'starburst_burst'))
+        threading.Thread(target=recorder.run, args=('starburst', until),
+                         kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S},
+                         daemon=True).start()
+
+    def _after_starburst(self, resume):
+        """Hand over to whatever the clicks opened: captcha, minigame, jail; else farm again."""
+        deadline = time.perf_counter() + self.STARBURST_FOLLOW_S
+        last = None
+        while time.perf_counter() < deadline:
+            frame = config.capture.frame if config.capture is not None else None
+            if frame is None or frame is last:
+                time.sleep(self.STARBURST_FOLLOW_POLL_S)
+                continue
+            last = frame
+            if self._captcha_detector.update(frame):
+                print("[Starburst] the captcha opened — answering it")
+                self._answer_captcha(frame, resume)
+                return
+            family = self._variant_detector.update(frame)
+            if family is not None:
+                self._on_variant(family, frame)
+                return
+            if self._jail_detector.update(frame):
+                self._stop_jailed(frame)
+                return
+        print(f"[Starburst] nothing opened within {self.STARBURST_FOLLOW_S:.0f} s"
+              + (" — farming again" if resume else ""))
+        if resume:
+            config.state_manager.set_state(BotState.ENABLED)
 
     @staticmethod
     def _resume_after_human_answer():
@@ -401,7 +488,19 @@ class Notifier(Configurable):
             return False
 
         print("[BlackScreen] Detected.")
-        if not wait_black_screen(timeout=30):
+        jailed = []
+
+        def in_jail():
+            current = config.capture.frame
+            if current is not None and self._jail_detector.update(current):
+                jailed.append(current)
+                return True
+            return False
+
+        if not wait_black_screen(timeout=30, abort=in_jail):
+            if jailed:
+                self._stop_jailed(jailed[0])
+                return True
             print("[BlackScreen] Wait timed out, resuming anyway")
             return True
         print("[BlackScreen] Ended.")
@@ -1072,7 +1171,7 @@ def _save_debug_frame(frame, reason):
     print(f"[Debug] Saved frame to '{path}'")
 
 
-def wait_black_screen(timeout=None, confirm_frames=3):
+def wait_black_screen(timeout=None, confirm_frames=3, abort=None):
     """
     Waits for the black screen to clear.
     Uses adaptive timing based on system performance.
@@ -1081,7 +1180,8 @@ def wait_black_screen(timeout=None, confirm_frames=3):
 
     :param timeout:         Maximum seconds to wait before giving up. Uses adaptive default if None.
     :param confirm_frames:  Number of consecutive non-black frames required to confirm clear.
-    :return:                True if map loaded, False if timed out.
+    :param abort:           Called each poll; True stops the wait at once (returns False).
+    :return:                True if map loaded, False if timed out or aborted.
     """
     if timeout is None:
         # Adaptive timeout based on system performance
@@ -1104,6 +1204,10 @@ def wait_black_screen(timeout=None, confirm_frames=3):
             print(f"[!] Black screen timeout after {timeout}s")
             _save_debug_frame(last_frame, 'black_screen_timeout')
             _freeze_evidence('black_screen_timeout')
+            return False
+
+        if abort is not None and abort():
+            print("[BlackScreen] wait aborted")
             return False
 
         frame = config.capture.frame

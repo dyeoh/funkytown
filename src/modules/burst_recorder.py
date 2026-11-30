@@ -33,6 +33,7 @@ WINDOW_W, WINDOW_H = 768, 599        # UIWindow8.img/figureTrackingLieDetector/g
 TITLE_OFFSET = (8, 9)                # the title's top-left inside the window sprite
 TRACK_PAD = 80                       # px searched around the last title position
 PNG_COMPRESSION = 1
+FULL_JPEG_QUALITY = 90               # full-screen mode: ~150 KB a frame
 WRITERS = 2
 QUEUE_MAX = 90                       # ~3 s of images waiting to be written
 POLL_S = 0.003
@@ -85,14 +86,18 @@ class BurstRecorder:
         self.saved = 0
         self.dropped = 0
 
-    def run(self, family, until):
-        """Record until the perf_counter time ``until``; returns the number of images saved."""
+    def run(self, family, until, full_frame=False, every_s=0.0):
+        """Record until the perf_counter time ``until``; returns the number of images saved.
+
+        ``full_frame``: the whole screen as JPEG (FULL_JPEG_QUALITY) instead of the
+        minigame window as PNG; ``every_s``: at most one image this often (0: all).
+        """
         shutil.rmtree(self._root, ignore_errors=True)
         os.makedirs(self._root, exist_ok=True)
         threads = [threading.Thread(target=self._write, daemon=True) for _ in range(self._writers)]
         for thread in threads:
             thread.start()
-        lines, last_frame, rect, seq = [], None, None, 0
+        lines, last_frame, rect, seq, last_saved = [], None, None, 0, 0.0
         try:
             while time.perf_counter() < until:
                 frame = config.capture.frame if config.capture is not None else None
@@ -102,11 +107,17 @@ class BurstRecorder:
                 last_frame = frame
                 seq += 1
                 captured_at = getattr(config.capture, 'image_time', None)
-                rect = window_rect(frame, family, rect)
+                if every_s and time.perf_counter() - last_saved < every_s:
+                    continue
+                if full_frame:
+                    rect = (0, 0, frame.shape[1], frame.shape[0])
+                else:
+                    rect = window_rect(frame, family, rect)
                 if rect is None:
                     continue
                 x, y, w, h = rect
-                name = f'{seq:05d}.png'
+                name = f'{seq:05d}.jpg' if full_frame else f'{seq:05d}.png'
+                last_saved = time.perf_counter()
                 try:
                     self._queue.put_nowait((name, frame[y:y + h, x:x + w].copy()))
                 except queue.Full:
@@ -134,7 +145,11 @@ class BurstRecorder:
             if item is None:
                 return
             name, crop = item
-            cv2.imwrite(os.path.join(self._root, name), crop, [cv2.IMWRITE_PNG_COMPRESSION, PNG_COMPRESSION])
+            if name.endswith('.jpg'):
+                params = [cv2.IMWRITE_JPEG_QUALITY, FULL_JPEG_QUALITY]
+            else:
+                params = [cv2.IMWRITE_PNG_COMPRESSION, PNG_COMPRESSION]
+            cv2.imwrite(os.path.join(self._root, name), crop, params)
 
 
 def _client_origin():

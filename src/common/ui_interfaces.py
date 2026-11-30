@@ -135,7 +135,9 @@ class CursorSafety:
         if now - CursorSafety._last_move_time < CursorSafety._MIN_INTERVAL:
             return False
 
-        from src.common.vkeys import cursor_position, mouse_move_to
+        from src.common.vkeys import cursor_position, mouse_blocked, mouse_move_to
+        if mouse_blocked():   # another thread owns the mouse (Lie Detector starburst)
+            return False
         pos = CursorSafety.get_safe_position(corner)
         if cursor_position() == tuple(pos):
             return False
