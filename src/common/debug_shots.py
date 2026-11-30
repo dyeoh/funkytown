@@ -54,7 +54,7 @@ def _prune(folder):
 
 
 def archive_session_log(path):
-    """Move the previous run's session log to logs/debug/sessions/<its start time>_<nn>_session.log.
+    """Move the previous run's session log to logs/debug/sessions/<its last write time>_<nn>_session.log.
 
     Called before a new run opens ``path`` for writing, so a restart (or a
     crash loop) no longer erases what happened before it. The newest
@@ -63,12 +63,13 @@ def archive_session_log(path):
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         return None
     os.makedirs(SESSIONS_DIR, exist_ok=True)
-    started = time.strftime('%Y%m%d_%H%M%S', time.localtime(os.path.getctime(path)))
+    # Last write = when that run ended (creation time can be inherited on Windows: file tunnelling)
+    ended = time.strftime('%Y%m%d_%H%M%S', time.localtime(os.path.getmtime(path)))
     seq = 0  # zero-padded so names sort in archive order within the same second
-    target = os.path.join(SESSIONS_DIR, f'{started}_{seq:02d}_session.log')
+    target = os.path.join(SESSIONS_DIR, f'{ended}_{seq:02d}_session.log')
     while os.path.exists(target):
         seq += 1
-        target = os.path.join(SESSIONS_DIR, f'{started}_{seq:02d}_session.log')
+        target = os.path.join(SESSIONS_DIR, f'{ended}_{seq:02d}_session.log')
     os.replace(path, target)
     _prune_sessions()
     return target

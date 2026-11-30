@@ -176,8 +176,8 @@ def test_each_attempt_gets_its_share_of_the_time_left(monkeypatch):
     (40, 'abcd', 0.2, 'abcd', None),          # stable only from STABLE_FRAMES
     (60, 'abcd', 0.2, 'abcd', 'stable'),
     (60, 'abcd', 0.2, 'abce', None),          # still changing
-    (120, 'abcd', 0.1, 'abce', 'max_frames'),
-    (120, 'ab', 0.9, 'ab', None),             # too short to be an answer
+    (80, 'abcd', 0.1, 'abce', 'max_frames'),
+    (80, 'ab', 0.9, 'ab', None),              # too short to be an answer
 ])
 def test_answer_when_ready(frames, answer, confidence, previous, why):
     assert ld._ready(frames, answer, confidence, previous) == why
@@ -190,3 +190,20 @@ def test_reading_answers_once_two_checks_agree(monkeypatch):
     answers = iter(['gan', 'duan', 'duan', 'duan'])
     monkeypatch.setattr(ld, '_decode_reading', lambda probs: (next(answers), 0.2))
     assert solver._read((10, 10), 1, deadline=None, recorder=_Recorder()) == ('duan', 0.2, 60, 'stable')
+
+
+def test_a_too_short_reading_does_not_use_up_a_try(monkeypatch):
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    reads = iter([('ab', 0.1, 20, 'time'), ('abcd', 0.3, 60, 'stable')])
+    attempts_read = []
+
+    def read(panel_loc, attempt, deadline, recorder):
+        attempts_read.append(attempt)
+        return next(reads)
+    monkeypatch.setattr(solver, '_read', read)
+    entered = []
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append((answer, clear)))
+    monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
+    assert solver._attempts((10, 10), _Recorder()) == ld.PASSED
+    assert attempts_read == [1, 1] and entered == [('abcd', False)]

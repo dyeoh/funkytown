@@ -164,3 +164,11 @@ def test_aligned_mean_reads_recorded_maple2_strip_too():
     data = np.load(FIX / 'maple2_ingMark_strips.npz')
     probs = cs.StripReader().column_probs(list(data['strips']))
     assert cs.decode(cs.align(probs))[0] == 'ingMark'
+
+
+def test_align_does_not_wrap_an_edge_glyph_round():
+    probs = np.zeros((3, len(cs.CHARSET) + 1, 48), np.float32)
+    probs[:, 0, :] = 1.0
+    for col in (0, 1, 46, 47):                       # glyphs at both edges, in every frame
+        probs[:, 0, col], probs[:, 1, col] = 0.0, 1.0
+    assert np.allclose(cs.align(probs), probs)       # nothing to undo: no frame moves

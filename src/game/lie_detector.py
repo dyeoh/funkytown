@@ -44,6 +44,7 @@ from src.detection.lie_detector import MATCH_THRESHOLD, find_panel, input_point,
 # Room of Truth. Detection, typing and the outcome wait come out of the margin.
 ANSWER_BUDGET_S = 55.0      # from the solver's start, all attempts together
 POLL_S = 0.05
+FRAME_POLL_S = 0.005        # new-frame wait while reading: 0.05 s missed ~1/3 of the 30 fps images
 # Offline (tools/captcha_eval.py, 2026-11-30, 5 held-out real captchas): mean
 # fusion of jitter-aligned frames reads all 5 right by 60 frames (plain mean
 # missed urwh: 'urWh'), and a reading that is still the same 20 frames later
@@ -53,7 +54,7 @@ POLL_S = 0.05
 MIN_FRAMES = 40             # ~1.5 s of strip animation before any answer
 STABLE_FRAMES = 60          # answer once two checks in a row agree from here on
 CONFIDENT = 0.40            # ...or at once from MIN_FRAMES on (clean strips: 0.45-0.72)
-MAX_FRAMES = 120            # answer with what we have
+MAX_FRAMES = 80             # answer with what we have (offline: no gain past 60; a multiple of BATCH_FRAMES)
 BATCH_FRAMES = 20           # model call size (and the stability check interval)
 MAX_ATTEMPTS = 4
 PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
@@ -176,12 +177,12 @@ class LieDetectorSolver:
             read_any = True
             answer, confidence, frames, why = reading
             this_attempt = attempt  # the strips of this reading are recorded under it
-            attempt += 1
             recorder.event('reading', attempt=this_attempt, panel=list(panel_loc), answer=answer,
                            confidence=round(confidence, 3), frames=frames, why=why,
                            left_s=round(deadline - time.perf_counter(), 1))
             if len(answer) < MIN_ANSWER_LEN:
-                continue
+                continue  # nothing typed: the game has not counted a try, read the same captcha again
+            attempt += 1
             self._enter(answer, panel_loc, clear=this_attempt > 1)
             passed, panel_loc = self._outcome(recorder)
             if passed:
@@ -196,7 +197,7 @@ class LieDetectorSolver:
         while time.perf_counter() < deadline:
             frame = config.capture.frame
             if frame is None or frame is last:
-                time.sleep(POLL_S)
+                time.sleep(FRAME_POLL_S)
                 continue
             last = frame
             yield frame.copy()
@@ -401,12 +402,15 @@ def _find_pass_notice(frame):
     return x + w // 2, y + h // 2
 
 
+# (BGR, 3-channel alpha mask) of each OK sprite, built once
+_OK_SPRITES = [(np.ascontiguousarray(sprite[..., :3]), cv2.merge([sprite[..., 3]] * 3))
+               for sprite in LIE_DETECTOR_OK_SPRITES]
+
+
 def _find_ok_sprite(frame):
     """((x, y) top-left, (w, h)) of the best OK sprite match above PASSED_OK_THRESHOLD, or None."""
     best, found = 0.0, None
-    for sprite in LIE_DETECTOR_OK_SPRITES:
-        bgr = np.ascontiguousarray(sprite[..., :3])
-        mask = cv2.merge([sprite[..., 3]] * 3)
+    for bgr, mask in _OK_SPRITES:
         result = cv2.matchTemplate(frame, bgr, cv2.TM_CCORR_NORMED, mask=mask)
         result[~np.isfinite(result)] = 0
         _, score, _, loc = cv2.minMaxLoc(result)

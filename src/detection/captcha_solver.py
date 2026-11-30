@@ -81,9 +81,18 @@ def align(probs, shift=ALIGN_SHIFT):
     out = np.empty_like(probs)
     for t, frame in enumerate(probs):
         evidence = 1.0 - frame[0]
-        best = max(range(-shift, shift + 1), key=lambda s: float(np.dot(np.roll(evidence, s), reference)))
+        best = max(range(-shift, shift + 1), key=lambda s: _overlap(evidence, reference, s))
         out[t] = _shifted(frame, best)
     return out
+
+
+def _overlap(evidence, reference, s):
+    """Dot product of ``evidence`` moved ``s`` columns with ``reference``, without wrapping round."""
+    if s > 0:
+        return float(np.dot(evidence[:-s], reference[s:]))
+    if s < 0:
+        return float(np.dot(evidence[-s:], reference[:s]))
+    return float(np.dot(evidence, reference))
 
 
 def _shifted(frame, s):
