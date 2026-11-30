@@ -171,6 +171,12 @@ MINIMAP_MIN_W, MINIMAP_MIN_H = 120, 50
 # The minimap sits under the map-name header (its top is at y 68-71); a box
 # reaching the top of the screen is a login panel or another window.
 MINIMAP_MIN_TOP, MINIMAP_MAX_H = 40, 220
+# It is docked at the left edge (outer border x ~7). Maple 2026-11-30 cached a
+# 130x133 box of scenery at x 478 while the real border was covered.
+MINIMAP_MAX_LEFT = 40
+# A fresh box is cached only when a second measurement this much later agrees
+# (within MINIMAP_SAME_PX): one covered or torn frame must not be saved.
+MINIMAP_CONFIRM_S, MINIMAP_SAME_PX = 1.0, 3
 # Search the top-left of the client: wide maps (Henesys, 368 px) do not fit
 # in a quarter of the width, and a cut-off border is never a closed box.
 MINIMAP_SEARCH_H_DIV, MINIMAP_SEARCH_W_DIV = 3, 2
@@ -185,7 +191,14 @@ def plausible_minimap(mm_tl, mm_br):
     width, height = mm_br[0] - mm_tl[0], mm_br[1] - mm_tl[1]
     if width < MINIMAP_MIN_W or not MINIMAP_MIN_H <= height <= MINIMAP_MAX_H:
         return False
-    return mm_tl[1] >= MINIMAP_MIN_TOP
+    return mm_tl[1] >= MINIMAP_MIN_TOP and mm_tl[0] <= MINIMAP_MAX_LEFT
+
+
+def same_box(a, b):
+    """True if two (top_left, bottom_right) boxes agree within MINIMAP_SAME_PX."""
+    if a is None or b is None:
+        return False
+    return all(abs(p - q) <= MINIMAP_SAME_PX for pa, pb in zip(a, b) for p, q in zip(pa, pb))
 
 
 def farming():
@@ -204,7 +217,7 @@ def in_game():
     return manager is not None and manager.state not in PRE_GAME_STATES
 
 
-def _detect_minimap_bounds(search_area):
+def _detect_minimap_bounds(search_area, accept=None):
     """Locate the minimap panel's border within SEARCH_AREA.
 
     The minimap is a rounded-rectangle border (light gray/white stroke)
@@ -220,6 +233,10 @@ def _detect_minimap_bounds(search_area):
                           minimap's bordered panel (outer edge, not yet
                           inset for border thickness), or None if no
                           plausible candidate is found.
+    :param accept:       optional ``accept(top_left, bottom_right)`` filter;
+                         in game only plausible minimap boxes are taken, so
+                         the map emblem or scenery never wins when the real
+                         border is covered for a frame.
     """
     gray = cv2.cvtColor(search_area, cv2.COLOR_BGR2GRAY)
     mask = cv2.inRange(gray, _MINIMAP_BORDER_BRIGHTNESS_MIN, 255)
@@ -251,6 +268,8 @@ def _detect_minimap_bounds(search_area):
         extent = cv2.contourArea(contour) / bbox_area if bbox_area > 0 else 0
         if extent < _MINIMAP_BORDER_MIN_EXTENT:
             continue
+        if accept is not None and not accept((x, y), (x + w, y + h)):
+            continue
 
         if bbox_area > best_area:
             best_area = bbox_area
@@ -261,6 +280,16 @@ def _detect_minimap_bounds(search_area):
 
     x, y, w, h = best
     return (x, y), (x + w, y + h)
+
+
+def _unsaved_reason(unsaved, doubtful, fresh):
+    if not unsaved:
+        return ''
+    if doubtful:
+        return ' (not cached: implausible)'
+    if fresh:
+        return ' (not cached yet: confirming)'
+    return ' (not cached: not farming yet)'
 
 
 class Capture:
@@ -284,6 +313,7 @@ class Capture:
         self.minimap = {}
         self.minimap_ratio = 1
         self.minimap_sample = None
+        self._fresh_box = None  # last fresh in-game measurement, cached once a second one agrees
         self.camera = None
         self.window = {
             'left': 0,
@@ -490,7 +520,13 @@ class Capture:
                 frame_height, frame_width = self.frame.shape[:2]
                 search_area = self.frame[:frame_height // MINIMAP_SEARCH_H_DIV, :frame_width // MINIMAP_SEARCH_W_DIV]
 
-                bounds = _detect_minimap_bounds(search_area)
+                bounds = None
+                if not provisional:
+                    bounds = _detect_minimap_bounds(search_area, accept=plausible_minimap)
+                if bounds is None:
+                    # Nothing plausible (covered, or not in game): any box keeps
+                    # frames flowing; in game it is doubtful (never cached).
+                    bounds = _detect_minimap_bounds(search_area)
                 if bounds is None:
                     self.force_recalibrate = False
                     time.sleep(CALIBRATION_RETRY_S)  # not a busy loop while the window is moved/covered
@@ -525,9 +561,13 @@ class Capture:
                 continue
 
             # Save to cache only if freshly measured while farming the routine's
-            # map; measured elsewhere it is used now and re-measured on start.
-            unsaved = not cached and not provisional and (doubtful or not farming())
-            if not cached and not provisional and not unsaved:
+            # map and a second measurement agrees; measured elsewhere it is
+            # used now and re-measured on start.
+            fresh = not cached and not provisional and not doubtful and farming()
+            confirmed = fresh and same_box(self._fresh_box, (mm_tl, mm_br))
+            self._fresh_box = (tuple(mm_tl), tuple(mm_br)) if fresh else None
+            unsaved = not cached and not provisional and not confirmed
+            if confirmed:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
             self.mm_tl = mm_tl
@@ -537,7 +577,7 @@ class Capture:
             self.calibrated = True
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
                   f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}"
-                  f"{' (not cached: not farming yet)' if unsaved else ''}")
+                  f"{_unsaved_reason(unsaved, doubtful, fresh)}")
 
             in_game_since = None
             calibrated_at = time.perf_counter()
@@ -558,7 +598,7 @@ class Capture:
                     self.force_recalibrate = True
                     self.calibrated = False
                     break
-                if unsaved and not doubtful and farming():
+                if unsaved and not doubtful and farming() and time.perf_counter() - calibrated_at >= MINIMAP_CONFIRM_S:
                     print("[Capture] Farming — measuring the minimap for the routine's map")
                     self.force_recalibrate = True
                     self.calibrated = False
