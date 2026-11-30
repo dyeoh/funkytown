@@ -1,6 +1,7 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
 import ctypes
+import threading
 import time
 from random import random
 
@@ -17,11 +18,16 @@ MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
 
-# The mouse path follows what the machine really is (BIOS strings): the
-# Interception driver does not move the Hyper-V cursor (self-test on Maple,
-# 2026-12-01), and wmic, behind is_vm_environment(), is gone on current
-# Windows 11. Timing still follows is_vm_environment() (see vm_detect).
+# Mouse path. Interception everywhere it moves the cursor; on a VM (BIOS
+# strings, see vm_detect) SetCursorPos/mouse_event until the start-up
+# self-test has seen the configured Interception mouse move the Hyper-V
+# cursor, then Interception there too. (The first self-test on Maple ran
+# before the saved devices were applied, on the wrong device, so it proved
+# nothing.) Timing still follows is_vm_environment().
 _is_hyperv_vm = detected_vm()
+DEVICES_READY = threading.Event()   # set once the Interception devices are applied (devices.py)
+DEVICES_WAIT_S = 30.0
+MOUSE_SLOTS = range(10, 20)         # Interception mouse device indexes
 
 
 def mouse_move_to(x, y):
@@ -48,46 +54,87 @@ def _cursor():
 
 
 def _lands(move):
-    """[(asked, got)] for each self-test point after ``move``; raises what ``move`` raises."""
-    results = []
+    """True when ``move`` puts the cursor on every self-test point; raises what ``move`` raises."""
     for x, y in MOUSE_SELFTEST_POINTS:
         move(x, y)
         time.sleep(MOUSE_SELFTEST_SETTLE_S)
-        results.append(((x, y), _cursor()))
-    return results
+        got = _cursor()
+        if abs(got[0] - x) > MOUSE_SELFTEST_TOLERANCE or abs(got[1] - y) > MOUSE_SELFTEST_TOLERANCE:
+            return False
+    return True
 
 
-def _all_land(results):
-    return all(abs(got[0] - want[0]) <= MOUSE_SELFTEST_TOLERANCE and abs(got[1] - want[1]) <= MOUSE_SELFTEST_TOLERANCE
-               for want, got in results)
+def _mouse_hwid(slot):
+    """Hardware ID of an Interception device slot, or None (empty slot / older package)."""
+    context = getattr(interception.inputs, '_g_context', None) or getattr(interception.inputs, 'interception', None)
+    try:
+        hwid = context.devices[slot].get_HWID()
+    except Exception:
+        return None
+    return (hwid or '').strip('\x00').strip() or None
+
+
+def _get_mouse():
+    getter = getattr(interception.inputs, 'get_mouse', None)
+    return getter() if getter else interception.inputs.mouse
+
+
+def _set_mouse(slot):
+    setter = getattr(interception.inputs, 'set_devices', None)
+    if setter:
+        setter(mouse=slot)
+    else:
+        interception.inputs.mouse = slot
+
+
+def _probe_slots(configured, log):
+    """{slot: moves?} for every Interception mouse slot with hardware; the configured one is restored."""
+    verdicts = {}
+    try:
+        for slot in MOUSE_SLOTS:
+            hwid = _mouse_hwid(slot)
+            if hwid is None and slot != configured:   # the configured one is always tested
+                continue
+            hwid = hwid or 'no HWID'
+            _set_mouse(slot)
+            try:
+                verdicts[slot] = _lands(interception.move_to)
+            except Exception as e:
+                log(f'[Input] interception mouse {slot} raised {e!r}')
+                verdicts[slot] = False
+            mark = ' (configured)' if slot == configured else ''
+            log(f"[Input] interception mouse {slot}{mark} {hwid[:60]}: "
+                f"{'moves the cursor' if verdicts[slot] else 'does NOT move it'}")
+    finally:
+        _set_mouse(configured)
+    return verdicts
 
 
 def mouse_selftest(log=print):
-    """On a VM: does each mouse path (Interception, the one in use) move the cursor? Logs only.
-
-    Returns True when the path mouse_move_to uses lands on every point; None
-    off a VM (never moves the host's cursor).
+    """On a VM: which Interception mouse moves the cursor? Switches the mouse to Interception when
+    the configured device does. Returns True when the mouse now goes through Interception, False
+    when it stays on SetCursorPos, None off a VM (never moves the host's cursor).
     """
+    global _is_hyperv_vm
     log(vm_describe())
     if not detected_vm():
         return None
+    if not DEVICES_READY.wait(DEVICES_WAIT_S):
+        log(f'[Input] Interception devices not applied after {DEVICES_WAIT_S:.0f} s; testing the current ones')
+    configured = _get_mouse()
     start = _cursor()
-    paths = {'interception': interception.move_to, 'in use (mouse_move_to)': mouse_move_to}
-    verdicts = {}
     try:
-        for name, move in paths.items():
-            try:
-                results = _lands(move)
-            except Exception as e:
-                log(f'[Input] mouse path {name} on this VM: raised {e!r}')
-                verdicts[name] = False
-                continue
-            verdicts[name] = _all_land(results)
-            log(f"[Input] mouse path {name} on this VM: "
-                f"{'moves the cursor' if verdicts[name] else 'does NOT move it'} (asked/got {results})")
+        verdicts = _probe_slots(configured, log)
     finally:
         ctypes.windll.user32.SetCursorPos(*start)
-    return verdicts['in use (mouse_move_to)']
+    if verdicts.get(configured):
+        _is_hyperv_vm = False
+        log(f'[Input] mouse: Interception (device {configured})')
+        return True
+    working = [slot for slot, ok in verdicts.items() if ok]
+    hint = f'; device(s) {working} do move it: recalibrate the mouse' if working else ''
+    log(f'[Input] mouse: SetCursorPos/mouse_event (Interception device {configured} does not move the cursor{hint})')
+    return False
 
 
 def mouse_left_click(count=1):

@@ -125,7 +125,7 @@ class Notifier(Configurable):
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
-        mouse_selftest()
+        threading.Thread(target=mouse_selftest, daemon=True).start()   # waits for the devices
         self._rolled_at = 0.0
         self._jail_checked_at = 0.0
 
