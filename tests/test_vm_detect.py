@@ -25,7 +25,6 @@ def fake_vm(monkeypatch):
     """A VM with mice in slots 10 and 11; only ``state['works']`` slots move the cursor."""
     state = {'mouse': 10, 'cursor': (960, 540), 'works': set(), 'configured': 10}
     monkeypatch.setattr(vkeys, 'detected_vm', lambda: True)
-    monkeypatch.setattr(vkeys, '_is_hyperv_vm', True)
     monkeypatch.setattr(vkeys, 'MOUSE_SELFTEST_SETTLE_S', 0)
     monkeypatch.setattr(vkeys.DEVICES_READY, 'wait', lambda timeout=None: True)
     monkeypatch.setattr(vkeys, '_mouse_hwid', lambda slot: f'HID\VMBUS{slot}' if slot in (10, 11) else None)
@@ -42,16 +41,22 @@ def fake_vm(monkeypatch):
     return state
 
 
-def test_configured_interception_mouse_that_moves_is_used(fake_vm):
+def test_configured_mouse_that_moves_passes_and_is_restored(fake_vm):
     fake_vm['works'] = {10}
     assert vkeys.mouse_selftest(log=lambda line: None) is True
-    assert vkeys._is_hyperv_vm is False
-    assert fake_vm['mouse'] == 10 and fake_vm['cursor'] == (960, 540)   # device and cursor restored
+    assert fake_vm['mouse'] == 10 and fake_vm['cursor'] == (960, 540)
 
 
-def test_falls_back_and_names_the_device_that_works(fake_vm):
+def test_warns_and_names_the_device_that_works(fake_vm):
     fake_vm['works'] = {11}
     lines = []
     assert vkeys.mouse_selftest(log=lines.append) is False
-    assert vkeys._is_hyperv_vm is True and fake_vm['mouse'] == 10
-    assert '[11]' in lines[-1] and 'recalibrate' in lines[-1]
+    assert fake_vm['mouse'] == 10
+    assert lines[-1].startswith('[!]') and '[11]' in lines[-1] and 'recalibrate' in lines[-1]
+
+
+def test_mouse_always_goes_through_interception(monkeypatch):
+    moves = []
+    monkeypatch.setattr(vkeys.interception, 'move_to', lambda x, y: moves.append((x, y)))
+    vkeys.mouse_move_to(5, 6)
+    assert moves == [(5, 6)]

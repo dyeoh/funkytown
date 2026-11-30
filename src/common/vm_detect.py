@@ -1,7 +1,7 @@
 """Single source of truth for "are we running in a VM" detection.
 
 Used by both src/common/timing.py (performance-profile selection) and
-src/common/vkeys.py (mouse-input backend selection) — previously each did
+src/common/vkeys.py (the mouse self-test) — previously each did
 its own separate WMI subprocess check at import time; consolidated here so
 there's exactly one query instead of two.
 
@@ -12,8 +12,8 @@ Two answers, kept apart on purpose:
   where it says "not a VM" even inside Hyper-V; the bots have farmed at
   bare-metal timing that way, so it is left as is.
 * ``detected_vm()`` — what the machine really is, from the BIOS strings in the
-  registry (no subprocess). Gates the mouse self-test in vkeys, which picks
-  Interception or SetCursorPos on a VM; logged at start-up.
+  registry (no subprocess). Gates the Interception mouse self-test in vkeys;
+  logged at start-up.
 """
 
 import subprocess
@@ -72,7 +72,6 @@ def detected_vm() -> bool:
 def describe() -> str:
     """One log line: what the machine is, and which behaviour the bot chose."""
     wmic = 'unavailable' if _WMIC is None else ' '.join(_WMIC.split()[1:]) or 'empty'
-    mouse = 'self-test decides' if _DETECTED_VM else 'Interception'
     timing = 'VM' if _IS_VM else 'bare-metal'
-    return (f"[VM] BIOS: {_BIOS or 'unreadable'} -> {'VM' if _DETECTED_VM else 'not a VM'} "
-            f"(mouse: {mouse}); wmic: {wmic} -> {timing} timing")
+    return (f"[VM] BIOS: {_BIOS or 'unreadable'} -> {'VM' if _DETECTED_VM else 'not a VM'}; "
+            f"wmic: {wmic} -> {timing} timing")

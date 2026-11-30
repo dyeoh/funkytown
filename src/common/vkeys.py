@@ -12,30 +12,18 @@ from src.common.timing import timing
 from src.common.vm_detect import describe as vm_describe
 from src.common.vm_detect import detected_vm
 
-# Win32 mouse event constants for Hyper-V VM fallback
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-
-# Mouse path. Interception everywhere it moves the cursor; on a VM (BIOS
-# strings, see vm_detect) SetCursorPos/mouse_event until the start-up
-# self-test has seen the configured Interception mouse move the Hyper-V
-# cursor, then Interception there too. (The first self-test on Maple ran
-# before the saved devices were applied, on the wrong device, so it proved
-# nothing.) Timing still follows is_vm_environment().
-_is_hyperv_vm = detected_vm()
+# Mouse: always the Interception driver (it moves the Hyper-V cursor too: Maple
+# self-test, 2026-12-01). On a VM (BIOS strings, see vm_detect) the start-up
+# self-test checks that the configured Interception mouse really moves the
+# cursor and warns, naming the device that does, when it doesn't.
 DEVICES_READY = threading.Event()   # set once the Interception devices are applied (devices.py)
 DEVICES_WAIT_S = 30.0
 MOUSE_SLOTS = range(10, 20)         # Interception mouse device indexes
 
 
 def mouse_move_to(x, y):
-    """Move cursor to (x, y) with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        ctypes.windll.user32.SetCursorPos(int(x), int(y))
-    else:
-        interception.move_to(x, y)
+    """Move cursor to (x, y) through the Interception driver."""
+    interception.move_to(x, y)
 
 
 class _Point(ctypes.Structure):
@@ -111,11 +99,12 @@ def _probe_slots(configured, log):
 
 
 def mouse_selftest(log=print):
-    """On a VM: which Interception mouse moves the cursor? Switches the mouse to Interception when
-    the configured device does. Returns True when the mouse now goes through Interception, False
-    when it stays on SetCursorPos, None off a VM (never moves the host's cursor).
+    """On a VM: does the configured Interception mouse move the cursor? Logs only.
+
+    Waits for the saved devices, tries every Interception mouse slot, puts the
+    device and cursor back. Returns True/False for the configured mouse, None
+    off a VM (never moves the host's cursor).
     """
-    global _is_hyperv_vm
     log(vm_describe())
     if not detected_vm():
         return None
@@ -128,37 +117,21 @@ def mouse_selftest(log=print):
     finally:
         ctypes.windll.user32.SetCursorPos(*start)
     if verdicts.get(configured):
-        _is_hyperv_vm = False
-        log(f'[Input] mouse: Interception (device {configured})')
         return True
     working = [slot for slot, ok in verdicts.items() if ok]
-    hint = f'; device(s) {working} do move it: recalibrate the mouse' if working else ''
-    log(f'[Input] mouse: SetCursorPos/mouse_event (Interception device {configured} does not move the cursor{hint})')
+    hint = f'; device(s) {working} do: recalibrate the mouse' if working else ''
+    log(f'[!] Interception mouse {configured} does not move the cursor: mouse input will not work{hint}')
     return False
 
 
 def mouse_left_click(count=1):
-    """Left click with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        for _ in range(count):
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            time.sleep(0.03)
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            time.sleep(0.05)
-    else:
-        interception.left_click(count)
+    """Left click through the Interception driver."""
+    interception.left_click(count)
 
 
 def mouse_right_click(count=1):
-    """Right click with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        for _ in range(count):
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-            time.sleep(0.03)
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-            time.sleep(0.05)
-    else:
-        interception.right_click(count)
+    """Right click through the Interception driver."""
+    interception.right_click(count)
 
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
