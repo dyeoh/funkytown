@@ -120,7 +120,7 @@ class _WGCWindowCamera:
         self._torn_streak = 0
         self._tiles = None  # tile_centres of the last accepted image
         self._last_client = None
-        self._last_torn_sample = 0.0
+        self._last_torn_sample = {}
 
         capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
 
@@ -151,6 +151,7 @@ class _WGCWindowCamera:
         kind = None
         if has_unwritten_pixels(client):
             kind = 'alpha'
+            self._sample_torn(client, 'torn_alpha')
         elif torn_tiles(client, x, y, tiles, self._tiles):
             kind = 'tiles'
         if kind == 'tiles' and not DROP_BLACK_TILES:
@@ -166,16 +167,20 @@ class _WGCWindowCamera:
         self._last_client = client
         return False
 
-    def _sample_torn(self, client):
-        """Save a flagged image and the accepted one before it, at most every TORN_SAMPLE_EVERY_S."""
+    def _sample_torn(self, client, category='torn'):
+        """Save a flagged image and the accepted one before it, at most every TORN_SAMPLE_EVERY_S per category.
+
+        'torn': black tiles (count-only rule); 'torn_alpha': zero-alpha images, certainly
+        torn, to compare the black-tile geometry of real tears against the flags.
+        """
         now = time.perf_counter()
-        if now - self._last_torn_sample < TORN_SAMPLE_EVERY_S or self._last_client is None:
+        if now - self._last_torn_sample.get(category, 0.0) < TORN_SAMPLE_EVERY_S or self._last_client is None:
             return
-        self._last_torn_sample = now
+        self._last_torn_sample[category] = now
         from src.common import debug_shots
         stamp = int(now * 1000) % 100000
-        debug_shots.save('torn', f'{stamp}_b_flagged', np.ascontiguousarray(client[..., :3]))
-        debug_shots.save('torn', f'{stamp}_a_before', np.ascontiguousarray(self._last_client[..., :3]))
+        debug_shots.save(category, f'{stamp}_b_flagged', np.ascontiguousarray(client[..., :3]), quiet=True)
+        debug_shots.save(category, f'{stamp}_a_before', np.ascontiguousarray(self._last_client[..., :3]), quiet=True)
 
     def set_client(self, x, y, width, height):
         """Where the client area sits inside the window image (set from the window geometry)."""
@@ -233,6 +238,46 @@ _MINIMAP_BORDER_ASPECT_RANGE = (0.1, 10.0)  # reject only degenerate matches;
 # The player's symbol on the minimap
 PLAYER_TEMPLATE = cv2.imread('assets/detection/minimap/player.png', 0)
 PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
+
+# The player's minimap marker, the game's own sprite (Map/MapHelper.img/minimap/user,
+# BGRA). It is drawn on top of every other marker, but Kanna's summon diamonds next
+# to it spoil the 10x10 grey template (which includes the pixels around the dot):
+# Maple2 lost ~23% of position samples. Matching only the sprite's own pixels (its
+# alpha as the mask) finds it in all 600 recorded minimaps (2026-11-30): true dot
+# correlation >= 0.98 and error <= 6.8e7; anything else <= 0.865 and >= 4.5e8.
+PLAYER_SPRITE = cv2.imread('assets/game/map.minimap.user.png', cv2.IMREAD_UNCHANGED)
+PLAYER_MATCH_MIN = 0.93
+PLAYER_ERROR_MAX = 1.7e8     # masked squared difference per masked value
+
+
+def _player_sprite():
+    """(BGR float32, 3-channel mask float32) of the marker at the client's scale."""
+    sprite = utils.scale_template(PLAYER_SPRITE)
+    bgr = np.ascontiguousarray(sprite[..., :3]).astype(np.float32)
+    mask = cv2.merge([sprite[..., 3]] * 3).astype(np.float32)
+    return bgr, mask
+
+
+def find_player(minimap):
+    """(x, y) centre of the player's marker in the minimap image, or None."""
+    if PLAYER_SPRITE is None:
+        found = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
+        return found[0] if found else None
+    bgr, mask = _player_sprite()
+    h, w = bgr.shape[:2]
+    if minimap.shape[0] < h or minimap.shape[1] < w:
+        return None
+    image = minimap.astype(np.float32)
+    corr = cv2.matchTemplate(image, bgr, cv2.TM_CCORR_NORMED, mask=mask)
+    corr[~np.isfinite(corr)] = 0
+    _, score, _, (x, y) = cv2.minMaxLoc(corr)
+    if score < PLAYER_MATCH_MIN:
+        return None
+    error = cv2.matchTemplate(image[y:y + h, x:x + w], bgr, cv2.TM_SQDIFF, mask=mask)[0, 0]
+    if not np.isfinite(error) or error / np.count_nonzero(mask) > PLAYER_ERROR_MAX:
+        return None
+    sub_x, sub_y = utils._subpixel_refine(corr, y, x)
+    return sub_x + w // 2, sub_y + h // 2
 
 # Resolution the login/UI template set (login_button.png, fixed-pixel field
 # offsets in login_screen.py, etc.) is captured/measured against — and, per
@@ -750,13 +795,13 @@ class Capture:
                     continue
 
                 # Determine the player's position
-                player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
-                if player:
-                    config.player_pos = utils.convert_to_relative(player[0], minimap)
+                player = find_player(minimap)
+                if player is not None:
+                    config.player_pos = utils.convert_to_relative(player, minimap)
                     if new_frame:
                         self.stats.sample()
                         self._sample_seq += 1
-                        config.player_sample = (float(player[0][0]), float(player[0][1]),
+                        config.player_sample = (float(player[0]), float(player[1]),
                                                 self._sample_seq, grabbed_at, minimap.shape[1])
 
                 # Package display information to be polled by GUI
@@ -817,8 +862,8 @@ class Capture:
         if minimap.size == 0:
             return None
 
-        player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
-        if not player:
+        player = find_player(minimap)
+        if player is None:
             return None
 
-        return utils.convert_to_relative(player[0], minimap)
+        return utils.convert_to_relative(player, minimap)

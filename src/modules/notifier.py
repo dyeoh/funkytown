@@ -232,6 +232,15 @@ class Notifier(Configurable):
     VARIANT_RECORD_S = 70.0        # record the screen this long after a minigame window shows
     VARIANT_RECORD_EVERY_S = 1.0
     VARIANT_KEEP = 200
+    # Figure tracking: every captured image of the game phase (standby ~8 s, then the
+    # countdown, START at ~10 s, the round to ~20 s; Maple/Maple2 2026-11-30), to build
+    # and test a tracker offline. ~700 JPEGs (~85 MB); only the latest event is kept.
+    BURST_FAMILY = 'figure'
+    BURST_FROM_S, BURST_TO_S = 6.0, 30.0
+    BURST_CATEGORY = 'lie_burst'
+    BURST_KEEP = 1000
+    BURST_JPEG_QUALITY = 90
+    BURST_POLL_S = 0.005
 
     def _handle_lie_variant(self, frame):
         """Violetta / figure-tracking minigame: the bot cannot answer it, so stop, alert and record.
@@ -259,16 +268,31 @@ class Notifier(Configurable):
     VARIANT_CATEGORY = 'lie_variant'
 
     def _record_variant(self, family):
-        """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped)."""
-        deadline = time.perf_counter() + self.VARIANT_RECORD_S
-        n = 0
+        """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped).
+
+        For BURST_FAMILY, every new image between BURST_FROM_S and BURST_TO_S goes
+        to logs/debug/lie_burst as well (the game phase at the full capture rate).
+        """
+        started = time.perf_counter()
+        deadline = started + self.VARIANT_RECORD_S
+        next_shot, n, burst, last = started, 0, 0, None
         while time.perf_counter() < deadline:
+            now = time.perf_counter()
             frame = config.capture.frame
-            if frame is not None:
+            in_burst = family == self.BURST_FAMILY and self.BURST_FROM_S <= now - started <= self.BURST_TO_S
+            if frame is not None and in_burst and frame is not last:
+                burst += 1
+                ms = int((now - started) * 1000)
+                debug_shots.save(self.BURST_CATEGORY, f'{family}_{burst:04d}_t{ms:06d}', frame,
+                                 keep=self.BURST_KEEP, jpeg_quality=self.BURST_JPEG_QUALITY, quiet=True)
+                last = frame
+            if frame is not None and now >= next_shot:
                 n += 1
                 debug_shots.save(self.VARIANT_CATEGORY, f'{family}_{n:03d}', frame, keep=self.VARIANT_KEEP)
-            time.sleep(self.VARIANT_RECORD_EVERY_S)
-        print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}")
+                next_shot = now + self.VARIANT_RECORD_EVERY_S
+            time.sleep(self.BURST_POLL_S if in_burst else 0.05)
+        print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}"
+              f"{f' and {burst} to logs/debug/{self.BURST_CATEGORY}' if burst else ''}")
 
     def _handle_lie_detector(self, frame):
         """Stop everything and answer the Lie Detector captcha when it appears.

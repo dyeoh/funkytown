@@ -67,7 +67,7 @@ def test_fresh_player_pos_waits_for_a_newer_image_without_grabbing(monkeypatch):
     cap.frame = np.zeros((768, 1366, 3), np.uint8)
     grabs = []
     monkeypatch.setattr(cap, 'screenshot', lambda: grabs.append(1))  # must not be called
-    monkeypatch.setattr(capture.utils, 'multi_match', lambda minimap, template, threshold: [(50, 30)])
+    monkeypatch.setattr(capture, 'find_player', lambda minimap: (50, 30))
     monkeypatch.setattr(capture.utils, 'convert_to_relative', lambda point, minimap: (0.2, 0.4))
 
     def publish_later():
@@ -129,7 +129,7 @@ def test_torn_images_dropped_but_never_more_than_a_streak(monkeypatch):
     monkeypatch.setattr(capture, 'DROP_BLACK_TILES', True)
     cam = object.__new__(capture._WGCWindowCamera)
     cam.torn, cam._torn_streak, cam._tiles = {'alpha': 0, 'tiles': 0}, 0, None
-    cam._last_client, cam._last_torn_sample = None, 0.0
+    cam._last_client, cam._last_torn_sample = None, {}
     assert cam._skip_torn(_bgra(), 0, 0) is False   # clean: accepted, becomes the reference
     torn = _bgra()
     torn[8:16, 16:32, :3] = 0
@@ -157,11 +157,35 @@ def test_black_tiles_only_counted_while_the_rule_is_off(monkeypatch):
     monkeypatch.setattr(capture, 'DROP_BLACK_TILES', False)
     cam = object.__new__(capture._WGCWindowCamera)
     cam.torn, cam._torn_streak, cam._tiles = {'alpha': 0, 'tiles': 0}, 0, None
-    cam._last_client, cam._last_torn_sample = None, 0.0
+    cam._last_client, cam._last_torn_sample = None, {}
     saved = []
-    monkeypatch.setattr(cam, '_sample_torn', lambda client: saved.append(1))
+    monkeypatch.setattr(cam, '_sample_torn', lambda client, category='torn': saved.append(category))
     assert cam._skip_torn(_bgra(), 0, 0) is False
     torn = _bgra()
     torn[8:16, 16:32, :3] = 0
     assert cam._skip_torn(torn, 0, 0) is False
-    assert cam.torn == {'alpha': 0, 'tiles': 1} and saved == [1]
+    assert cam.torn == {'alpha': 0, 'tiles': 1} and saved == ['torn']
+
+
+def _minimap_with_marker(at=(60, 30), neighbour=None):
+    import cv2
+    mm = np.full((71, 182, 3), 40, np.uint8)
+    sprite = capture.PLAYER_SPRITE
+    h, w = sprite.shape[:2]
+    if neighbour is not None:                       # something drawn next to the dot (a summon diamond)
+        nx, ny = neighbour
+        cv2.fillConvexPoly(mm, np.array([[nx, ny - 6], [nx + 6, ny], [nx, ny + 6], [nx - 6, ny]]), (60, 60, 230))
+    x, y = at
+    alpha = sprite[..., 3:4].astype(np.float32) / 255
+    mm[y:y + h, x:x + w] = (sprite[..., :3] * alpha + mm[y:y + h, x:x + w] * (1 - alpha)).astype(np.uint8)
+    return mm
+
+
+def test_player_marker_found_by_the_games_sprite_even_next_to_a_summon():
+    for neighbour in (None, (73, 35)):
+        pos = capture.find_player(_minimap_with_marker((60, 30), neighbour))
+        assert pos is not None and abs(pos[0] - 65) < 0.5 and abs(pos[1] - 35) < 0.5
+
+
+def test_no_player_marker_no_position():
+    assert capture.find_player(np.full((71, 182, 3), 40, np.uint8)) is None

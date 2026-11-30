@@ -32,8 +32,11 @@ def _clean(text):
     return _SAFE.sub('_', str(text))[:60] or 'shot'
 
 
-def save(category, label, frame=None, keep=None):
-    """Save ``frame`` (default: the current capture frame), keeping the newest ``keep`` (KEEP); returns the path."""
+def save(category, label, frame=None, keep=None, jpeg_quality=None, quiet=False):
+    """Save ``frame`` (default: the current capture frame), keeping the newest ``keep`` (KEEP); returns the path.
+
+    ``jpeg_quality`` writes a .jpg instead of a .png (for high-rate bursts).
+    """
     if frame is None:
         frame = config.capture.frame if config.capture is not None else None
     if frame is None:
@@ -41,10 +44,14 @@ def save(category, label, frame=None, keep=None):
     folder = os.path.join(DEBUG_ROOT, _clean(category))
     os.makedirs(folder, exist_ok=True)
     millis = int(time.time() * 1000) % 1000
-    path = os.path.join(folder, f"{time.strftime('%Y%m%d_%H%M%S')}{millis:03d}_{_clean(label)}.png")
-    cv2.imwrite(path, frame)
+    ext = '.png' if jpeg_quality is None else '.jpg'
+    path = os.path.join(folder, f"{time.strftime('%Y%m%d_%H%M%S')}{millis:03d}_{_clean(label)}{ext}")
+    if jpeg_quality is None:
+        cv2.imwrite(path, frame)
+    else:
+        cv2.imwrite(path, frame, [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])
     _prune(folder, keep)
-    if category != ROLLING:
+    if category != ROLLING and not quiet:
         print(f'[Debug] saved {path}')
     return path
 
@@ -72,7 +79,7 @@ def freeze(reason, category=ROLLING):
 
 def _prune(folder, keep=None):
     keep = KEEP if keep is None else keep
-    names = sorted(n for n in os.listdir(folder) if n.endswith('.png'))
+    names = sorted(n for n in os.listdir(folder) if n.endswith(('.png', '.jpg')))
     for name in names[:-keep]:
         try:
             os.remove(os.path.join(folder, name))
