@@ -51,6 +51,11 @@ CONFIDENT = 0.26            # weakest glyph's mean evidence to answer early
 BATCH_FRAMES = 20           # model call size
 MAX_ATTEMPTS = 4
 PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
+# Mobs and effects passing over the panel dip its layout score for a moment;
+# on Maple2 (2026-11-30, panel bottom-left under the mobs) every dip restarted
+# the reading and cost an attempt, so all four went in 5 s without an answer.
+PANEL_GONE_CHECKS = 3       # consecutive low checks (~0.5 s) before the panel counts as gone
+MAX_RELOCATIONS = 8         # re-finds of the panel (which cost no attempt) per solve
 FIND_PANEL_S = 3.0          # time to find the panel again before giving up
 SETTLE_S = 1.0              # after Enter: let the old panel close / the next one open
 OUTCOME_S = 4.0             # then watch this long for the pass notice or a panel
@@ -146,29 +151,33 @@ class LieDetectorSolver:
             return FAILED
         deadline = time.perf_counter() + TOTAL_DEADLINE_S
         read_any = False
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        attempt, relocations = 1, 0
+        while attempt <= MAX_ATTEMPTS:
             if panel_loc is None and not read_any:
                 recorder.event('false_alarm', attempt=attempt)
                 return FALSE_ALARM
-            if panel_loc is None or time.perf_counter() >= deadline:
-                recorder.event('gave_up', attempt=attempt)
+            if panel_loc is None or time.perf_counter() >= deadline or relocations > MAX_RELOCATIONS:
+                recorder.event('gave_up', attempt=attempt, relocations=relocations)
                 return FAILED
             reading = self._read(panel_loc, attempt, deadline, recorder)
             if reading is None:
+                # Lost the panel mid-reading: find it again; only answers use up attempts.
+                relocations += 1
                 panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
                 continue
             read_any = True
             answer, confidence = reading
             recorder.event('reading', attempt=attempt, panel=list(panel_loc), answer=answer,
                            confidence=round(confidence, 3))
+            attempt += 1
             if len(answer) < MIN_ANSWER_LEN:
                 continue
-            self._enter(answer, panel_loc, clear=attempt > 1)
+            self._enter(answer, panel_loc, clear=attempt > 2)
             passed, panel_loc = self._outcome(recorder)
             if passed:
                 recorder.event('passed_answer', attempt=attempt, answer=answer)  # a verified training label
                 return PASSED
-            recorder.event('wrong', attempt=attempt, next_panel=panel_loc and list(panel_loc))
+            recorder.event('wrong', attempt=attempt - 1, next_panel=panel_loc and list(panel_loc))
         return FAILED
 
     def _frames(self, deadline):
@@ -186,13 +195,17 @@ class LieDetectorSolver:
         """Collect strip frames and decode. None if the panel left ``panel_loc`` meanwhile."""
         box = strip_box(panel_loc)
         pending, probs = [], []
-        count = 0
+        count, low_checks = 0, 0
         for frame in self._frames(deadline):
             count += 1
             recorder.frame(frame)
-            if count % PANEL_CHECK_EVERY == 0 and layout_score(frame, panel_loc) < MATCH_THRESHOLD:
+            if count % PANEL_CHECK_EVERY == 0:
+                low_checks = _next_low_checks(low_checks, layout_score(frame, panel_loc))
+            if low_checks >= PANEL_GONE_CHECKS:
                 recorder.event('panel_moved_or_gone', attempt=attempt)
                 return None
+            if low_checks:
+                continue  # covered for the moment: keep these frames out of the reading
             crop = crop_strip(frame, box)
             recorder.strip(crop, attempt)
             pending.append(crop)
@@ -253,19 +266,22 @@ class LieDetectorSolver:
         operational_click((point[0] + window['left'], point[1] + window['top']), button='left')
         recorder.event('passed_notice_closed', at=list(point))
 
-    def record_until_gone(self, panel_loc):
+    def record_until_gone(self, panel_loc, on_passed=None):
         """Keep recording a panel the solver could not pass while a human answers it.
 
         Runs in the background (the Notifier's siren blocks); stops once no
-        panel has shown for GONE_FOR_S, or after HUMAN_RECORD_S."""
-        thread = threading.Thread(target=self._record_human, args=(panel_loc,), daemon=True)
+        panel has shown for GONE_FOR_S, or after HUMAN_RECORD_S. If the pass
+        notice shows, it is closed and ``on_passed`` is called (the Notifier
+        resumes farming); a wrong or missed answer leaves the bot stopped."""
+        thread = threading.Thread(target=self._record_human, args=(panel_loc, on_passed), daemon=True)
         thread.start()
         return thread
 
-    def _record_human(self, panel_loc):
+    def _record_human(self, panel_loc, on_passed):
         recorder = CaptchaRecorder()
         recorder.event('human_answering', panel=panel_loc and list(panel_loc))
         last_seen = time.perf_counter()
+        passed = False
         try:
             for frame in self._frames(time.perf_counter() + HUMAN_RECORD_S):
                 recorder.frame(frame)
@@ -274,11 +290,23 @@ class LieDetectorSolver:
                 if panel_loc is not None:
                     last_seen = time.perf_counter()
                     recorder.strip(crop_strip(frame, strip_box(panel_loc)), 0)
-                elif time.perf_counter() - last_seen >= GONE_FOR_S:
+                    continue
+                passed = self._closed_pass_notice(frame, recorder)
+                if passed or time.perf_counter() - last_seen >= GONE_FOR_S:
                     break
         finally:
-            recorder.event('human_done')
+            recorder.event('human_done', passed=passed)
             recorder.close()
+        if passed and on_passed is not None:
+            on_passed()
+
+    def _closed_pass_notice(self, frame, recorder):
+        """Close the pass notice if it shows; True when it did."""
+        ok_button = _find_passed_ok(frame)
+        if ok_button is None:
+            return False
+        self._click_ok(frame, ok_button, recorder)
+        return True
 
     @staticmethod
     def _panel_now(frame):
@@ -290,6 +318,13 @@ class LieDetectorSolver:
         for frame in self._frames(time.perf_counter() + RECORD_TAIL_S):
             recorder.frame(frame)
             time.sleep(POLL_S * 4)
+
+
+def _next_low_checks(low_checks, score):
+    """Consecutive panel checks below MATCH_THRESHOLD, counting this one (0 once it scores again)."""
+    if score >= MATCH_THRESHOLD:
+        return 0
+    return low_checks + 1
 
 
 def _type_char(ch):

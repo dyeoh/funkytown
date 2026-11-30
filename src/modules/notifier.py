@@ -204,7 +204,10 @@ class Notifier(Configurable):
         release_all_keys()
         outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
         if outcome == FAILED:
-            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc)  # samples while a human answers
+            # Records while a human answers; farming resumes if they pass it
+            # (Maple2 2026-11-30 sat idle for 5 h after a human answer).
+            on_passed = self._resume_after_human_answer if resume else None
+            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc, on_passed=on_passed)
             self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
             return True
         if outcome == FALSE_ALARM:
@@ -214,6 +217,14 @@ class Notifier(Configurable):
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
         return True
+
+    @staticmethod
+    def _resume_after_human_answer():
+        """A human passed the Lie Detector: resume farming unless someone changed the state meanwhile."""
+        if config.state_manager.state != BotState.IDLE:
+            return
+        print("[LieDetector] Passed by a human — resuming")
+        config.state_manager.set_state(BotState.ENABLED)
 
     # ==================================================================
     #  Death & revival

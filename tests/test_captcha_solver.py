@@ -73,7 +73,7 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'solve',
                         lambda frame, loc: calls.append(('solve', loc)) or outcome)
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'record_until_gone',
-                        lambda loc: calls.append('recording'))
+                        lambda loc, on_passed=None: calls.append('recording'))
     monkeypatch.setattr(fake, '_alert', lambda name, **k: calls.append(name), raising=False)
     monkeypatch.setattr(fake, '_ping', lambda name, **k: calls.append(name), raising=False)
     return fake, panel

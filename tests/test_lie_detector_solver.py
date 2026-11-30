@@ -1,0 +1,100 @@
+"""Solver flow (Maple2 2026-11-30): momentary panel dips neither restart the reading nor use up
+attempts, and a human pass resumes farming."""
+
+import numpy as np
+import pytest
+from src.game import lie_detector as ld
+
+
+class _Recorder:
+    def __init__(self):
+        self.events, self.strips = [], 0
+
+    def frame(self, frame, force=False):
+        pass
+
+    def strip(self, crop, attempt):
+        self.strips += 1
+
+    def event(self, kind, **data):
+        self.events.append(kind)
+
+    def close(self):
+        pass
+
+
+def _solver(monkeypatch, frames):
+    solver = object.__new__(ld.LieDetectorSolver)
+    monkeypatch.setattr(solver, '_frames', lambda deadline: iter(frames))
+    monkeypatch.setattr(ld, 'crop_strip', lambda frame, box: frame)
+    return solver
+
+
+def test_low_checks_count_up_and_reset():
+    assert ld._next_low_checks(0, 0.5) == 1
+    assert ld._next_low_checks(2, 0.5) == 3
+    assert ld._next_low_checks(2, ld.MATCH_THRESHOLD) == 0
+
+
+def test_a_short_dip_keeps_reading(monkeypatch):
+    scores = iter([0.9, 0.5, 0.6, 0.9] + [0.9] * 100)  # two low checks, then back
+    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: next(scores))
+    frames = [np.zeros((2, 2), np.uint8) for _ in range(60)]
+    solver = _solver(monkeypatch, frames)
+    batches = []
+
+    class Reader:
+        def column_probs(self, pending):
+            batches.append(len(pending))
+            return np.zeros((len(pending), 1))
+    solver._reader = Reader()
+    monkeypatch.setattr(ld, 'decode', lambda probs: ('abcd', 0.1))
+    rec = _Recorder()
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 0.1)
+    assert 'panel_moved_or_gone' not in rec.events
+    assert rec.strips < 60  # frames while covered stay out of the reading
+
+
+def test_a_lasting_drop_means_gone(monkeypatch):
+    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.3)
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(60)])
+    rec = _Recorder()
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) is None
+    assert rec.events == ['panel_moved_or_gone']
+
+
+def test_refinding_the_panel_costs_no_attempt(monkeypatch):
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    reads = iter([None] * 5 + [('abcd', 0.3)])
+    monkeypatch.setattr(solver, '_read', lambda *a: next(reads))
+    monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: (10, 10))
+    entered = []
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append(clear))
+    monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
+    assert solver._attempts((10, 10), _Recorder()) == ld.PASSED
+    assert entered == [False]  # first answer: nothing to clear
+
+
+def test_endless_relocations_give_up(monkeypatch):
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    monkeypatch.setattr(solver, '_read', lambda *a: None)
+    monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: (10, 10))
+    rec = _Recorder()
+    assert solver._attempts((10, 10), rec) == ld.FAILED
+    assert rec.events[-1] == 'gave_up'
+
+
+@pytest.mark.parametrize('ok_seen', [True, False])
+def test_human_pass_resumes_only_when_the_notice_shows(monkeypatch, ok_seen):
+    frames = [np.zeros((2, 2), np.uint8) for _ in range(5)]
+    solver = _solver(monkeypatch, frames)
+    monkeypatch.setattr(ld, 'CaptchaRecorder', _Recorder)
+    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.0)
+    monkeypatch.setattr(solver, '_panel_now', lambda frame: None)
+    monkeypatch.setattr(ld, '_find_passed_ok', lambda frame: (5, 5) if ok_seen else None)
+    monkeypatch.setattr(solver, '_click_ok', lambda frame, point, rec: None)
+    resumed = []
+    solver._record_human((10, 10), lambda: resumed.append(True))
+    assert resumed == ([True] if ok_seen else [])
