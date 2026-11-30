@@ -41,6 +41,11 @@ def _cursor():
     return point.x, point.y
 
 
+def cursor_position():
+    """Screen cursor position (x, y)."""
+    return _cursor()
+
+
 def _lands(move):
     """True when ``move`` puts the cursor on every self-test point; raises what ``move`` raises."""
     for x, y in MOUSE_SELFTEST_POINTS:
