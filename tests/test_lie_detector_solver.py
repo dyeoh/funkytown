@@ -48,9 +48,9 @@ def test_a_short_dip_keeps_reading(monkeypatch):
             batches.append(len(pending))
             return np.zeros((len(pending), 1))
     solver._reader = Reader()
-    monkeypatch.setattr(ld, 'decode', lambda probs: ('abcd', 0.1))
+    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
     rec = _Recorder()
-    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 0.1)
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 0.1, 50, 'time')  # all 50 uncovered frames
     assert 'panel_moved_or_gone' not in rec.events
     assert rec.strips < 60  # frames while covered stay out of the reading
 
@@ -66,7 +66,7 @@ def test_a_lasting_drop_means_gone(monkeypatch):
 def test_refinding_the_panel_costs_no_attempt(monkeypatch):
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
-    reads = iter([None] * 5 + [('abcd', 0.3)])
+    reads = iter([None] * 5 + [('abcd', 0.3, 60, 'stable')])
     monkeypatch.setattr(solver, '_read', lambda *a: next(reads))
     monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: (10, 10))
     entered = []
@@ -105,7 +105,7 @@ def test_dips_are_logged_with_their_score(monkeypatch):
     monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: next(scores))
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(30)])
     solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
-    monkeypatch.setattr(ld, 'decode', lambda probs: ('abcd', 0.1))
+    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
     logged = []
     rec = _Recorder()
     rec.event = lambda kind, **data: logged.append((kind, data))
@@ -117,7 +117,7 @@ def test_passed_answer_names_the_attempt_its_strips_were_recorded_under(monkeypa
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
     read_attempts = []
-    answers = iter([('wrng', 0.2), ('rght', 0.3)])
+    answers = iter([('wrng', 0.2, 60, 'stable'), ('rght', 0.3, 60, 'stable')])
 
     def read(panel_loc, attempt, deadline, recorder):
         read_attempts.append(attempt)
@@ -159,3 +159,34 @@ def test_pass_notice_is_the_pass_and_gets_closed(monkeypatch):
     solver, clicks = _outcome_solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(6)], notice_at=3)
     assert solver._outcome(_Recorder()) == (True, None)
     assert clicks == [(5, 5)]
+
+
+def test_each_attempt_gets_its_share_of_the_time_left(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(ld.time, 'perf_counter', lambda: now[0])
+    assert ld._slice_deadline(140.0, 1) == 110.0      # 40 s left over 4 tries
+    assert ld._slice_deadline(140.0, 3) == 120.0      # over the last 2
+    assert ld._slice_deadline(140.0, 4) == 140.0      # the last try gets all of it
+    assert ld._slice_deadline(90.0, 2) == 100.0       # past the deadline: no time
+
+
+@pytest.mark.parametrize('frames, answer, confidence, previous, why', [
+    (20, 'abcd', 0.9, None, None),            # too early, however confident
+    (40, 'abcd', 0.45, None, 'confident'),
+    (40, 'abcd', 0.2, 'abcd', None),          # stable only from STABLE_FRAMES
+    (60, 'abcd', 0.2, 'abcd', 'stable'),
+    (60, 'abcd', 0.2, 'abce', None),          # still changing
+    (120, 'abcd', 0.1, 'abce', 'max_frames'),
+    (120, 'ab', 0.9, 'ab', None),             # too short to be an answer
+])
+def test_answer_when_ready(frames, answer, confidence, previous, why):
+    assert ld._ready(frames, answer, confidence, previous) == why
+
+
+def test_reading_answers_once_two_checks_agree(monkeypatch):
+    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.9)
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(200)])
+    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
+    answers = iter(['gan', 'duan', 'duan', 'duan'])
+    monkeypatch.setattr(ld, '_decode_reading', lambda probs: (next(answers), 0.2))
+    assert solver._read((10, 10), 1, deadline=None, recorder=_Recorder()) == ('duan', 0.2, 60, 'stable')

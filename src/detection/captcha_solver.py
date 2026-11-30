@@ -25,6 +25,15 @@ EVIDENCE_THRESHOLD = 0.12   # mean P(char) at a column over frames to call it a 
 NEW_GLYPH_RATIO = 0.5       # a changed best char starts a new glyph once the old one drops below this share
 MIN_ANSWER_LEN = 3
 
+# Fusing the per-frame column probabilities (T x C x W) into one C x W map.
+# Answer glyphs fade in and out: a mean over all frames dilutes a glyph that is
+# vivid in only 15-20 % of them, so the top-k mean keeps each column's strongest frames.
+FUSE_MEAN, FUSE_TOPK = 'mean', 'topk'
+TOPK_SHARE = 0.2            # topk: share of frames kept per column and class
+TOPK_MIN = 3
+ALIGN_SHIFT = 1             # columns (4 px) a frame may be shifted to undo jitter
+CONSENSUS_CHUNK = 10        # frames per chunk for the consensus ratio
+
 
 def crop_strip(frame, strip_box):
     """The strip resized to the model input (BGR uint8)."""
@@ -55,15 +64,59 @@ def softmax(logits, axis=1):
     return e / e.sum(axis=axis, keepdims=True)
 
 
-def decode(probs, threshold=EVIDENCE_THRESHOLD):
+def fuse(probs, method=FUSE_MEAN):
+    """T x C x W per-frame softmax -> C x W evidence map."""
+    if method == FUSE_TOPK:
+        k = max(TOPK_MIN, int(round(TOPK_SHARE * len(probs))))
+        k = min(k, len(probs))
+        return np.sort(probs, axis=0)[-k:].mean(axis=0)
+    return probs.mean(axis=0)
+
+
+def align(probs, shift=ALIGN_SHIFT):
+    """Shift each frame by up to ``shift`` columns to best match the mean glyph evidence (undo jitter)."""
+    if len(probs) < 2 or shift <= 0:
+        return probs
+    reference = 1.0 - probs[:, 0, :].mean(axis=0)
+    out = np.empty_like(probs)
+    for t, frame in enumerate(probs):
+        evidence = 1.0 - frame[0]
+        best = max(range(-shift, shift + 1), key=lambda s: float(np.dot(np.roll(evidence, s), reference)))
+        out[t] = _shifted(frame, best)
+    return out
+
+
+def _shifted(frame, s):
+    """C x W frame moved ``s`` columns; uncovered columns are background."""
+    if s == 0:
+        return frame
+    out = np.zeros_like(frame)
+    out[0] = 1.0
+    if s > 0:
+        out[:, s:] = frame[:, :-s]
+    else:
+        out[:, :s] = frame[:, -s:]
+    return out
+
+
+def consensus(probs, answer, method=FUSE_MEAN, threshold=EVIDENCE_THRESHOLD, chunk=CONSENSUS_CHUNK):
+    """Share of ``chunk``-frame slices that decode to ``answer`` on their own (1.0 if too few frames)."""
+    chunks = [probs[i:i + chunk] for i in range(0, len(probs) - chunk + 1, chunk)]
+    if len(chunks) < 2:
+        return 1.0
+    agree = sum(decode(c, threshold, method)[0] == answer for c in chunks)
+    return agree / len(chunks)
+
+
+def decode(probs, threshold=EVIDENCE_THRESHOLD, method=FUSE_MEAN):
     """probs: T x C x W per-frame softmax -> (answer, confidence 0..1).
 
-    Columns whose best mean char probability clears the threshold are glyph
+    Columns whose best fused char probability clears the threshold are glyph
     columns; a run of them is one glyph unless its best char changes after
     the old char has faded. Confidence = the weakest glyph's peak evidence."""
     if len(probs) == 0:
         return '', 0.0
-    mean = probs.mean(axis=0)[1:]          # chars only
+    mean = fuse(probs, method)[1:]         # chars only
     best = mean.argmax(axis=0)
     score = mean.max(axis=0)
     glyphs = []                            # [class, peak]

@@ -36,19 +36,25 @@ import numpy as np
 from src.common import config
 from src.common.templates import LIE_DETECTOR_OK_SPRITES, LIE_DETECTOR_PASSED_TEXT
 from src.common.vkeys import key_down, key_up, operational_click, operational_press
-from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, crop_strip, decode
+from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, align, crop_strip, decode
 from src.detection.lie_detector import MATCH_THRESHOLD, find_panel, input_point, layout_score, strip_box
 
-TOTAL_DEADLINE_S = 150.0    # all attempts together
+# The game gives ONE 60 s countdown for all four tries (a wrong answer shows a new
+# captcha, the clock keeps running); timeout and a 4th wrong answer both mean the
+# Room of Truth. Detection, typing and the outcome wait come out of the margin.
+ANSWER_BUDGET_S = 55.0      # from the solver's start, all attempts together
 POLL_S = 0.05
-# Real clips (2026-11-29): 120 frames read Maple2 right 17/19 times, 40 frames
-# 43/59. Confidence separates little (0.12-0.29 right and wrong), so answer
-# after MAX_FRAMES (~6-8 s) unless a clean strip is confident early; three
-# attempts must fit the shared 60 s countdown.
-MIN_FRAMES = 40             # ~2-3 s of strip animation before an early answer
+# Offline (tools/captcha_eval.py, 2026-11-30, 5 held-out real captchas): mean
+# fusion of jitter-aligned frames reads all 5 right by 60 frames (plain mean
+# missed urwh: 'urWh'), and a reading that is still the same 20 frames later
+# does not change with more frames. Confidence does NOT separate right from
+# wrong (right 0.16, misread hard styles 0.22), so waiting buys nothing: answer
+# once the reading is stable and keep the time for the next tries.
+MIN_FRAMES = 40             # ~1.5 s of strip animation before any answer
+STABLE_FRAMES = 60          # answer once two checks in a row agree from here on
+CONFIDENT = 0.40            # ...or at once from MIN_FRAMES on (clean strips: 0.45-0.72)
 MAX_FRAMES = 120            # answer with what we have
-CONFIDENT = 0.26            # weakest glyph's mean evidence to answer early
-BATCH_FRAMES = 20           # model call size
+BATCH_FRAMES = 20           # model call size (and the stability check interval)
 MAX_ATTEMPTS = 4
 PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
 # Mobs and effects passing over the panel dip its layout score for a moment;
@@ -151,7 +157,7 @@ class LieDetectorSolver:
         if not self.available:
             recorder.event('no_model')
             return FAILED
-        deadline = time.perf_counter() + TOTAL_DEADLINE_S
+        deadline = time.perf_counter() + ANSWER_BUDGET_S
         read_any = False
         attempt, relocations = 1, 0
         while attempt <= MAX_ATTEMPTS:
@@ -161,18 +167,19 @@ class LieDetectorSolver:
             if panel_loc is None or time.perf_counter() >= deadline or relocations > MAX_RELOCATIONS:
                 recorder.event('gave_up', attempt=attempt, relocations=relocations)
                 return FAILED
-            reading = self._read(panel_loc, attempt, deadline, recorder)
+            reading = self._read(panel_loc, attempt, _slice_deadline(deadline, attempt), recorder)
             if reading is None:
                 # Lost the panel mid-reading: find it again; only answers use up attempts.
                 relocations += 1
                 panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
                 continue
             read_any = True
-            answer, confidence = reading
+            answer, confidence, frames, why = reading
             this_attempt = attempt  # the strips of this reading are recorded under it
             attempt += 1
             recorder.event('reading', attempt=this_attempt, panel=list(panel_loc), answer=answer,
-                           confidence=round(confidence, 3))
+                           confidence=round(confidence, 3), frames=frames, why=why,
+                           left_s=round(deadline - time.perf_counter(), 1))
             if len(answer) < MIN_ANSWER_LEN:
                 continue
             self._enter(answer, panel_loc, clear=this_attempt > 1)
@@ -195,10 +202,13 @@ class LieDetectorSolver:
             yield frame.copy()
 
     def _read(self, panel_loc, attempt, deadline, recorder):
-        """Collect strip frames and decode. None if the panel left ``panel_loc`` meanwhile."""
+        """Collect strip frames until the reading is ready: (answer, confidence, frames, why).
+
+        None if the panel left ``panel_loc`` meanwhile (or no strip frame came before ``deadline``).
+        """
         box = strip_box(panel_loc)
         pending, probs = [], []
-        count, low_checks = 0, 0
+        count, low_checks, previous = 0, 0, None
         for frame in self._frames(deadline):
             count += 1
             recorder.frame(frame)
@@ -220,13 +230,18 @@ class LieDetectorSolver:
                 continue
             probs.append(self._reader.column_probs(pending))
             pending = []
-            answer, confidence = decode(np.concatenate(probs))
+            answer, confidence = _decode_reading(probs)
             n = sum(len(p) for p in probs)
-            if n >= MIN_FRAMES and (confidence >= CONFIDENT or n >= MAX_FRAMES):
-                return answer, confidence
+            why = _ready(n, answer, confidence, previous)
+            if why is not None:
+                return answer, confidence, n, why
+            previous = answer
+        if pending:
+            probs.append(self._reader.column_probs(pending))
         if not probs:
             return None
-        return decode(np.concatenate(probs))
+        answer, confidence = _decode_reading(probs)
+        return answer, confidence, sum(len(p) for p in probs), 'time'
 
     def _find_panel(self, deadline, recorder):
         """The panel's current top-left, or None if none shows before ``deadline``."""
@@ -324,6 +339,31 @@ class LieDetectorSolver:
         for frame in self._frames(time.perf_counter() + RECORD_TAIL_S):
             recorder.frame(frame)
             time.sleep(POLL_S * 4)
+
+
+def _slice_deadline(deadline, attempt):
+    """This attempt's share of the time left: the rest split over the attempts still to come."""
+    now = time.perf_counter()
+    attempts_left = MAX_ATTEMPTS - attempt + 1
+    return now + max(0.0, deadline - now) / max(1, attempts_left)
+
+
+def _decode_reading(probs):
+    """Mean fusion of the jitter-aligned frames read so far: (answer, confidence)."""
+    return decode(align(np.concatenate(probs)))
+
+
+def _ready(frames, answer, confidence, previous):
+    """Why to answer now ('confident', 'stable', 'max_frames'), or None to keep reading."""
+    if frames < MIN_FRAMES or len(answer) < MIN_ANSWER_LEN:
+        return None
+    if confidence >= CONFIDENT:
+        return 'confident'
+    if frames >= STABLE_FRAMES and answer == previous:
+        return 'stable'
+    if frames >= MAX_FRAMES:
+        return 'max_frames'
+    return None
 
 
 def _next_low_checks(low_checks, score):

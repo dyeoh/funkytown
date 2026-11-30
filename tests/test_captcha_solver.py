@@ -140,8 +140,27 @@ def test_solver_calls_a_vanished_panel_a_false_alarm(monkeypatch):
 
 def test_solver_fails_when_a_read_panel_then_vanishes(monkeypatch):
     solver = ld.LieDetectorSolver(reader=type('R', (), {'available': True})())
-    reads = iter([('abc', 0.3)])
+    reads = iter([('abc', 0.3, 60, 'stable')])
     monkeypatch.setattr(solver, '_read', lambda *a: next(reads, None))
     monkeypatch.setattr(solver, '_enter', lambda *a, **k: None)
     monkeypatch.setattr(solver, '_outcome', lambda rec: (False, None))  # wrong, no panel after
     assert solver._attempts((900, 120), _Recorder()) == ld.FAILED
+
+
+def test_align_undoes_a_one_column_jitter():
+    probs = np.zeros((4, len(cs.CHARSET) + 1, 48), np.float32)
+    probs[:, 0, :] = 1.0
+    for col, cls in ((10, 1), (11, 1), (20, 2), (30, 3)):     # glyphs vivid in every frame
+        probs[:, 0, col], probs[:, cls, col] = 0.0, 1.0
+    jittered = probs.copy()
+    jittered[1] = cs._shifted(probs[1], 1)
+    aligned = cs.align(jittered)
+    assert np.allclose(aligned[1][:, 5:40], probs[1][:, 5:40])
+
+
+def test_aligned_mean_reads_recorded_maple2_strip_too():
+    if not cs.StripReader().available:
+        return
+    data = np.load(FIX / 'maple2_ingMark_strips.npz')
+    probs = cs.StripReader().column_probs(list(data['strips']))
+    assert cs.decode(cs.align(probs))[0] == 'ingMark'
