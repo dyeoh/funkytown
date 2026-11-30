@@ -9,7 +9,7 @@ import pytest
 from src.detection import captcha_solver as cs
 from src.detection.lie_detector import CaptchaDetector
 from src.game import lie_detector as ld
-from src.game.lie_detector import _find_passed_ok
+from src.game.lie_detector import _find_pass_notice
 
 FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
 
@@ -49,13 +49,32 @@ def test_model_reads_recorded_maple2_strip():
     assert text.lower() == 'ingmark'
 
 
-def test_pass_notice_ok_button_is_found():
+def _scene(rng=0):
+    return np.random.default_rng(rng).integers(0, 120, (768, 1366, 3), dtype=np.uint8)
+
+
+def test_pass_notice_found_on_the_real_notice():
+    frame = _scene()
+    notice = cv2.imread(str(FIX / 'passed_notice_real.png'))   # Maple 03:27, crop at (470, 290)
+    frame[290:290 + notice.shape[0], 470:470 + notice.shape[1]] = notice
+    point = _find_pass_notice(frame)
+    assert point is not None and abs(point[0] - 683) <= 2 and abs(point[1] - 427) <= 2
+
+
+def test_pass_notice_needs_the_passed_text():
+    frame = _scene()
+    notice = cv2.imread(str(FIX / 'passed_notice_real.png')).copy()
+    notice[20:75, :] = notice[20:21, :]   # same popup and OK, the message rows blanked to the header colour
+    frame[290:290 + notice.shape[0], 470:470 + notice.shape[1]] = notice
+    assert _find_pass_notice(frame) is None
+
+
+def test_room_of_truth_is_not_a_pass():
     frame = np.zeros((768, 1366, 3), np.uint8)
-    notice = cv2.imread(str(FIX / 'passed_notice.jpg'))
-    frame[330:330 + notice.shape[0], 430:430 + notice.shape[1]] = notice
-    point = _find_passed_ok(frame)
-    assert point is not None and abs(point[0] - 683) <= 3 and abs(point[1] - 426) <= 3
-    assert _find_passed_ok(np.zeros((768, 1366, 3), np.uint8)) is None
+    jail = cv2.imread(str(FIX / 'room_of_truth.jpg'))
+    frame[80:80 + jail.shape[0], 380:380 + jail.shape[1]] = jail
+    assert _find_pass_notice(frame) is None
+    assert _find_pass_notice(_scene(1)) is None
 
 
 def _notifier_with_panel(monkeypatch, calls, outcome):

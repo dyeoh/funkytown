@@ -114,8 +114,13 @@ END_CHAT_TEMPLATE = load_template('ui/dialog/end_chat.png')
 _MAX_MESO_BGR = load_template('ui/storage/max_meso.png', grayscale=False, quiet=True)
 MAX_MESO_RED = None if _MAX_MESO_BGR is None else red_text(_MAX_MESO_BGR)
 
-# Green OK button of the "successfully passed the Lie Detector test" notice (MSEA capture)
-LIE_DETECTOR_PASSED_OK = load_template('ui/dialog/lie_detector_passed_ok.png', grayscale=False, quiet=True)
+# The "You have successfully passed the Lie Detector test" notice: the game's own OK
+# button sprite (UI/UIWindow2.img/Macro/btOK, BGRA, normal + mouseOver) and the first
+# text line, captured at client pixels (Maple 2026-11-30 03:27; the text is drawn at
+# run time, so it is not in the WZ data).
+LIE_DETECTOR_OK_SPRITES = [t for t in (load_game_asset('ui.macro.btok_normal', quiet=True),
+                                       load_game_asset('ui.macro.btok_mouseover', quiet=True)) if t is not None]
+LIE_DETECTOR_PASSED_TEXT = load_template('ui/dialog/lie_detector_passed_text.png', grayscale=False, quiet=True)
 UNABLE_CC_TEMPLATE = load_template('ui/dialog/unable_cc.png')
 MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 

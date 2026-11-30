@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 
 from src.common import config
-from src.common.templates import LIE_DETECTOR_PASSED_OK
+from src.common.templates import LIE_DETECTOR_OK_SPRITES, LIE_DETECTOR_PASSED_TEXT
 from src.common.vkeys import key_down, key_up, operational_click, operational_press
 from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, crop_strip, decode
 from src.detection.lie_detector import MATCH_THRESHOLD, find_panel, input_point, layout_score, strip_box
@@ -58,14 +58,16 @@ PANEL_GONE_CHECKS = 3       # consecutive low checks (~0.5 s) before the panel c
 MAX_RELOCATIONS = 8         # re-finds of the panel (which cost no attempt) per solve
 FIND_PANEL_S = 3.0          # time to find the panel again before giving up
 SETTLE_S = 1.0              # after Enter: let the old panel close / the next one open
-OUTCOME_S = 4.0             # then watch this long for the pass notice or a panel
-GONE_FOR_S = 2.5            # no panel this long after an answer = passed
+OUTCOME_S = 8.0             # then watch this long for the pass notice or a new panel (a wrong answer shows one at once)
+GONE_FOR_S = 2.5            # no panel this long: the human-answer recording stops
 CLEAR_BACKSPACES = 12
 TYPE_DOWN_S = 0.04
 TYPE_GAP_S = 0.06
 CLICK_SETTLE_S = 0.25
-PASSED_OK_THRESHOLD = 0.80
-PASSED_OK_SCALES = (1.0, 1.05)
+PASSED_OK_THRESHOLD = 0.98    # masked match of the game's OK sprite (0.998 on the real notice, <= 0.95 elsewhere)
+PASSED_TEXT_THRESHOLD = 0.85  # the "successfully passed" line above it
+PASSED_TEXT_OFFSET = (-121, -91)  # text line top-left from the OK button's top-left (real notice)
+PASSED_TEXT_SLACK = 30            # px around that offset: the box is sized to its text
 FULL_SHOT_EVERY_S = 1.0
 RECORD_TAIL_S = 4.0
 HUMAN_RECORD_S = 180.0      # recording while a human answers after a failed solve
@@ -253,16 +255,15 @@ class LieDetectorSolver:
         last_panel = time.perf_counter()
         for frame in self._frames(time.perf_counter() + OUTCOME_S):
             recorder.frame(frame)
-            ok_button = _find_passed_ok(frame)
+            ok_button = _find_pass_notice(frame)
             if ok_button is not None:
                 self._click_ok(frame, ok_button, recorder)
                 return True, None
             score, loc = find_panel(frame)
             if score >= MATCH_THRESHOLD:
                 return False, loc
-            if time.perf_counter() - last_panel >= GONE_FOR_S:
-                recorder.event('panel_gone_no_notice')
-                return True, None
+        # No pass notice and no new panel: not a pass (e.g. 4 wrong answers -> Room of Truth).
+        recorder.event('gone_no_notice', waited_s=round(time.perf_counter() - last_panel, 1))
         return False, None
 
     def _click_ok(self, frame, point, recorder):
@@ -307,7 +308,7 @@ class LieDetectorSolver:
 
     def _closed_pass_notice(self, frame, recorder):
         """Close the pass notice if it shows; True when it did."""
-        ok_button = _find_passed_ok(frame)
+        ok_button = _find_pass_notice(frame)
         if ok_button is None:
             return False
         self._click_ok(frame, ok_button, recorder)
@@ -344,22 +345,51 @@ def _type_char(ch):
         key_up('shift')
 
 
-def _find_passed_ok(frame):
-    """Centre of the green OK button of the pass notice, or None."""
-    if LIE_DETECTOR_PASSED_OK is None:
+def _find_pass_notice(frame):
+    """Centre of the OK button of the "successfully passed" notice, or None.
+
+    Only that notice is a pass: the game's own OK sprite (masked by its alpha)
+    with the "You have successfully passed the Lie Detector test" line above it.
+    The same popup and button carry other messages, which are not a pass.
+    """
+    ok = _find_ok_sprite(frame)
+    if ok is None:
         return None
-    best, best_point = 0.0, None
-    for scale in PASSED_OK_SCALES:
-        template = LIE_DETECTOR_PASSED_OK
-        if scale != 1.0:
-            template = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
-        result = cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED)
-        _, score, _, (x, y) = cv2.minMaxLoc(result)
+    (x, y), (w, h) = ok
+    if not _passed_text_above(frame, x, y):
+        return None
+    return x + w // 2, y + h // 2
+
+
+def _find_ok_sprite(frame):
+    """((x, y) top-left, (w, h)) of the best OK sprite match above PASSED_OK_THRESHOLD, or None."""
+    best, found = 0.0, None
+    for sprite in LIE_DETECTOR_OK_SPRITES:
+        bgr = np.ascontiguousarray(sprite[..., :3])
+        mask = cv2.merge([sprite[..., 3]] * 3)
+        result = cv2.matchTemplate(frame, bgr, cv2.TM_CCORR_NORMED, mask=mask)
+        result[~np.isfinite(result)] = 0
+        _, score, _, loc = cv2.minMaxLoc(result)
         if score > best:
-            best, best_point = score, (x + template.shape[1] // 2, y + template.shape[0] // 2)
+            best, found = score, (loc, (bgr.shape[1], bgr.shape[0]))
     if best < PASSED_OK_THRESHOLD:
         return None
-    return best_point
+    return found
+
+
+def _passed_text_above(frame, ok_x, ok_y):
+    """True if the "successfully passed" line sits where the notice puts it above the OK button."""
+    if LIE_DETECTOR_PASSED_TEXT is None:
+        return False
+    th, tw = LIE_DETECTOR_PASSED_TEXT.shape[:2]
+    x0 = max(0, ok_x + PASSED_TEXT_OFFSET[0] - PASSED_TEXT_SLACK)
+    y0 = max(0, ok_y + PASSED_TEXT_OFFSET[1] - PASSED_TEXT_SLACK)
+    region = frame[y0:ok_y + PASSED_TEXT_OFFSET[1] + th + PASSED_TEXT_SLACK,
+                   x0:ok_x + PASSED_TEXT_OFFSET[0] + tw + PASSED_TEXT_SLACK]
+    if region.shape[0] < th or region.shape[1] < tw:
+        return False
+    result = cv2.matchTemplate(region, LIE_DETECTOR_PASSED_TEXT, cv2.TM_CCOEFF_NORMED)
+    return float(result.max()) >= PASSED_TEXT_THRESHOLD
 
 
 lie_detector_solver = LieDetectorSolver()

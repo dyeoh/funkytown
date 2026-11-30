@@ -93,7 +93,7 @@ def test_human_pass_resumes_only_when_the_notice_shows(monkeypatch, ok_seen):
     monkeypatch.setattr(ld, 'CaptchaRecorder', _Recorder)
     monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.0)
     monkeypatch.setattr(solver, '_panel_now', lambda frame: None)
-    monkeypatch.setattr(ld, '_find_passed_ok', lambda frame: (5, 5) if ok_seen else None)
+    monkeypatch.setattr(ld, '_find_pass_notice', lambda frame: (5, 5) if ok_seen else None)
     monkeypatch.setattr(solver, '_click_ok', lambda frame, point, rec: None)
     resumed = []
     solver._record_human((10, 10), lambda: resumed.append(True))
@@ -132,3 +132,30 @@ def test_passed_answer_names_the_attempt_its_strips_were_recorded_under(monkeypa
     assert solver._attempts((10, 10), rec) == ld.PASSED
     assert ('passed_answer', {'attempt': read_attempts[-1], 'answer': 'rght'}) in logged
     assert read_attempts == [1, 2]
+
+
+def _outcome_solver(monkeypatch, frames, notice_at=None):
+    solver = _solver(monkeypatch, frames)
+    monkeypatch.setattr(ld, 'SETTLE_S', 0)
+    monkeypatch.setattr(ld, 'find_panel', lambda frame: (0.0, None))
+    seen = iter(range(len(frames)))
+    monkeypatch.setattr(ld, '_find_pass_notice', lambda frame: (5, 5) if next(seen) == notice_at else None)
+    clicks = []
+    monkeypatch.setattr(solver, '_click_ok', lambda frame, point, rec: clicks.append(point))
+    return solver, clicks
+
+
+def test_panel_gone_without_the_pass_notice_is_not_a_pass(monkeypatch):
+    """4 wrong answers: the game removes the panel and jails the character (Room of Truth)."""
+    solver, clicks = _outcome_solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(6)])
+    logged = []
+    rec = _Recorder()
+    rec.event = lambda kind, **data: logged.append(kind)
+    assert solver._outcome(rec) == (False, None)
+    assert logged == ['gone_no_notice'] and not clicks
+
+
+def test_pass_notice_is_the_pass_and_gets_closed(monkeypatch):
+    solver, clicks = _outcome_solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(6)], notice_at=3)
+    assert solver._outcome(_Recorder()) == (True, None)
+    assert clicks == [(5, 5)]
