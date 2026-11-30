@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from src.detection import captcha_solver as cs
 from src.detection.lie_detector import CaptchaDetector
+from src.detection.lie_detector_variants import VariantDetector
 from src.game import lie_detector as ld
 from src.game.lie_detector import _find_pass_notice
 
@@ -82,6 +83,7 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
     fake._frame_counter = 3
     fake._captcha_detector = CaptchaDetector(confirm=1)
+    fake._variant_detector = VariantDetector()
     panel = np.random.default_rng(0).integers(0, 120, (768, 1366, 3), dtype=np.uint8)
     crop = cv2.imread(str(FIX / 'panel_58s.jpg'))
     panel[290:290 + crop.shape[0], 380:380 + crop.shape[1]] = crop

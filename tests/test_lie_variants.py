@@ -1,0 +1,63 @@
+"""Violetta / figure-tracking minigame windows: found by their "LIE DETECTOR" title, and the bot stops and records."""
+
+import importlib
+import os
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from src.detection import lie_detector_variants as lv
+
+FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
+ASSETS = Path(lv.ASSET_DIR)
+
+
+def _scene():
+    wall = cv2.imread(str(FIX / 'damage_wall.jpg'))
+    frame = np.random.default_rng(0).integers(0, 120, (768, 1366, 3), dtype=np.uint8)
+    frame[:wall.shape[0], :wall.shape[1]] = wall[:768, :1366]
+    return frame
+
+
+def _with_title(family, at=(500, 300)):
+    frame = _scene()
+    sprite = cv2.imread(str(ASSETS / lv.TITLE_FILES[family]), cv2.IMREAD_UNCHANGED)
+    h, w = sprite.shape[:2]
+    alpha = sprite[..., 3:4].astype(np.float32) / 255
+    x, y = at
+    frame[y:y + h, x:x + w] = (sprite[..., :3] * alpha + frame[y:y + h, x:x + w] * (1 - alpha)).astype(np.uint8)
+    return frame
+
+
+def test_each_minigame_title_is_found_over_a_busy_scene():
+    for family in lv.TITLE_FILES:
+        score, found, loc = lv.find_variant(_with_title(family))
+        assert found == family and score >= lv.THRESHOLD and abs(loc[0] - 500) <= 1 and abs(loc[1] - 300) <= 1
+
+
+def test_no_title_no_variant():
+    assert lv.find_variant(_scene())[0] < lv.THRESHOLD
+
+
+def test_detector_fires_once_per_appearance():
+    det = lv.VariantDetector(confirm=2)
+    window, scene = _with_title('figure'), _scene()
+    assert [det.update(f) for f in (window, window, window, scene, window, window)] == \
+        [None, 'figure', None, None, None, 'figure']
+
+
+def test_minigame_stops_the_bot_alerts_and_records(monkeypatch):
+    nm = importlib.import_module('src.modules.notifier')
+    fake = nm.Notifier.__new__(nm.Notifier)
+    fake._frame_counter = nm.Notifier._VARIANT_CHECK_EVERY
+    fake._variant_detector = lv.VariantDetector(confirm=1)
+    calls = []
+    monkeypatch.setattr(nm.config.state_manager, 'set_state', lambda s: calls.append(s.value))
+    monkeypatch.setattr(nm, 'release_all_keys', lambda: calls.append('release'))
+    monkeypatch.setattr(nm.debug_shots, 'save', lambda cat, label, frame=None, keep=None: calls.append(label))
+    monkeypatch.setattr(nm, '_freeze_evidence', lambda reason: calls.append(reason))
+    monkeypatch.setattr(nm.threading, 'Thread', lambda target, args, daemon: type('T', (), {'start': lambda self: calls.append('record')})())
+    monkeypatch.setattr(fake, '_alert', lambda kind, message=None: calls.append(kind))
+    assert fake._handle_lie_variant(_with_title('violetta')) is True
+    assert calls == ['Idle', 'release', 'violetta_detected', 'lie_violetta', 'record', 'siren']

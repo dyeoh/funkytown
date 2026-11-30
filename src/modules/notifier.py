@@ -39,6 +39,7 @@ from src.common.templates import (
 from src.common.timing import timing
 from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
 from src.detection.lie_detector import CaptchaDetector
+from src.detection.lie_detector_variants import VariantDetector
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -104,6 +105,7 @@ class Notifier(Configurable):
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
         self._captcha_detector = CaptchaDetector()
+        self._variant_detector = VariantDetector()
         self._meso_detector = MesoCapDetector()
 
     def start(self):
@@ -203,6 +205,47 @@ class Notifier(Configurable):
     # ==================================================================
 
     _LIE_DETECTOR_CHECK_EVERY = 3  # frames (~150 ms): a 60 s countdown, act within ~0.5 s
+    _VARIANT_CHECK_EVERY = 20      # frames (~1 s): the minigame windows (~30 ms per check)
+    VARIANT_RECORD_S = 70.0        # record the screen this long after a minigame window shows
+    VARIANT_RECORD_EVERY_S = 1.0
+    VARIANT_KEEP = 200
+
+    def _handle_lie_variant(self, frame):
+        """Violetta / figure-tracking minigame: the bot cannot answer it, so stop, alert and record.
+
+        The frame, the rolling buffer before it (logs/debug/incident) and one frame
+        a second for VARIANT_RECORD_S (logs/debug/lie_variant) show which minigame
+        it was and how it went.
+        """
+        if self._frame_counter % self._VARIANT_CHECK_EVERY != 0:
+            return False
+        family = self._variant_detector.update(frame)
+        if family is None:
+            return False
+        score = self._variant_detector.last[0]
+        print(f"[LieDetector] {family} minigame window (score={score:.2f}) — the bot cannot answer it: "
+              "stopping and recording the screen")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        debug_shots.save(self.VARIANT_CATEGORY, f'{family}_detected', frame, keep=self.VARIANT_KEEP)
+        _freeze_evidence(f'lie_{family}')
+        threading.Thread(target=self._record_variant, args=(family,), daemon=True).start()
+        self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
+        return True
+
+    VARIANT_CATEGORY = 'lie_variant'
+
+    def _record_variant(self, family):
+        """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped)."""
+        deadline = time.perf_counter() + self.VARIANT_RECORD_S
+        n = 0
+        while time.perf_counter() < deadline:
+            frame = config.capture.frame
+            if frame is not None:
+                n += 1
+                debug_shots.save(self.VARIANT_CATEGORY, f'{family}_{n:03d}', frame, keep=self.VARIANT_KEEP)
+            time.sleep(self.VARIANT_RECORD_EVERY_S)
+        print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}")
 
     def _handle_lie_detector(self, frame):
         """Stop everything and answer the Lie Detector captcha when it appears.
@@ -213,6 +256,8 @@ class Notifier(Configurable):
         whole appearance to logs/captcha/. Passed: farming resumes. Otherwise
         the siren + SMS give a human the remaining time.
         """
+        if self._handle_lie_variant(frame):
+            return True
         if self._frame_counter % self._LIE_DETECTOR_CHECK_EVERY != 0:
             return False
         if not self._captcha_detector.update(frame):
