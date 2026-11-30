@@ -125,9 +125,11 @@ def test_a_tile_gone_black_is_torn_but_a_dark_area_or_a_fade_is_not():
     assert capture.torn_tiles(torn, 0, 0, capture.tile_centres(torn, 0, 0), None) == 0  # no history yet
 
 
-def test_torn_images_dropped_but_never_more_than_a_streak():
+def test_torn_images_dropped_but_never_more_than_a_streak(monkeypatch):
+    monkeypatch.setattr(capture, 'DROP_BLACK_TILES', True)
     cam = object.__new__(capture._WGCWindowCamera)
     cam.torn, cam._torn_streak, cam._tiles = {'alpha': 0, 'tiles': 0}, 0, None
+    cam._last_client, cam._last_torn_sample = None, 0.0
     assert cam._skip_torn(_bgra(), 0, 0) is False   # clean: accepted, becomes the reference
     torn = _bgra()
     torn[8:16, 16:32, :3] = 0
@@ -148,4 +150,18 @@ def test_stats_report_torn_counts_per_window():
     now[0] = 61.0
     assert stats.maybe_report('wgc_window', torn=torn)
     assert stats.snapshot['torn'] == {'alpha': 7, 'tiles': 0}
-    assert 'torn dropped: 7 zero-alpha / 0 black-tile' in lines[-1]
+    assert 'torn: 7 zero-alpha dropped / 0 black-tile seen' in lines[-1]
+
+
+def test_black_tiles_only_counted_while_the_rule_is_off(monkeypatch):
+    monkeypatch.setattr(capture, 'DROP_BLACK_TILES', False)
+    cam = object.__new__(capture._WGCWindowCamera)
+    cam.torn, cam._torn_streak, cam._tiles = {'alpha': 0, 'tiles': 0}, 0, None
+    cam._last_client, cam._last_torn_sample = None, 0.0
+    saved = []
+    monkeypatch.setattr(cam, '_sample_torn', lambda client: saved.append(1))
+    assert cam._skip_torn(_bgra(), 0, 0) is False
+    torn = _bgra()
+    torn[8:16, 16:32, :3] = 0
+    assert cam._skip_torn(torn, 0, 0) is False
+    assert cam.torn == {'alpha': 0, 'tiles': 1} and saved == [1]

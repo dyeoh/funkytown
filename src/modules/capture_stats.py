@@ -97,4 +97,4 @@ class CaptureStats:
 def _torn_text(torn):
     if not torn:
         return ''
-    return f", torn dropped: {torn.get('alpha', 0)} zero-alpha / {torn.get('tiles', 0)} black-tile"
+    return f", torn: {torn.get('alpha', 0)} zero-alpha dropped / {torn.get('tiles', 0)} black-tile seen"

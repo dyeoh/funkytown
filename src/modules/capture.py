@@ -50,6 +50,11 @@ TILE_W, TILE_H = 16, 8   # GPU tile, aligned to the window image's top-left
 TILE_CONTENT_MIN = 16    # brightest channel in a tile that counts as content
 FADE_SHARE = 0.5         # more than this share of content tiles black at once: a fade, keep it
 TORN_MAX_STREAK = 10     # this many dropped in a row: let one through (never starve the bot)
+# The black-tile rule also fired on ~45% of normal farming images on Maple
+# (2026-11-30, 15 images/s left): count only, and save samples to logs/debug/torn
+# (the flagged image and the one before it) until the rule is narrowed down.
+DROP_BLACK_TILES = False
+TORN_SAMPLE_EVERY_S = 20.0
 
 
 def has_unwritten_pixels(client):
@@ -111,9 +116,11 @@ class _WGCWindowCamera:
         self._frame_at = None
         self._client = (0, 0, 0, 0)  # x, y, width, height of the client inside the window image
         self._control = None
-        self.torn = {'alpha': 0, 'tiles': 0}  # images dropped: zero-alpha pixels / tiles gone black
+        self.torn = {'alpha': 0, 'tiles': 0}  # zero-alpha images (dropped) / tiles gone black (counted)
         self._torn_streak = 0
         self._tiles = None  # tile_centres of the last accepted image
+        self._last_client = None
+        self._last_torn_sample = 0.0
 
         capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
 
@@ -146,13 +153,29 @@ class _WGCWindowCamera:
             kind = 'alpha'
         elif torn_tiles(client, x, y, tiles, self._tiles):
             kind = 'tiles'
+        if kind == 'tiles' and not DROP_BLACK_TILES:
+            self.torn['tiles'] += 1
+            self._sample_torn(client)
+            kind = None
         if kind is not None and self._torn_streak < TORN_MAX_STREAK:
             self.torn[kind] += 1
             self._torn_streak += 1
             return True
         self._torn_streak = 0
         self._tiles = tiles
+        self._last_client = client
         return False
+
+    def _sample_torn(self, client):
+        """Save a flagged image and the accepted one before it, at most every TORN_SAMPLE_EVERY_S."""
+        now = time.perf_counter()
+        if now - self._last_torn_sample < TORN_SAMPLE_EVERY_S or self._last_client is None:
+            return
+        self._last_torn_sample = now
+        from src.common import debug_shots
+        stamp = int(now * 1000) % 100000
+        debug_shots.save('torn', f'{stamp}_b_flagged', np.ascontiguousarray(client[..., :3]))
+        debug_shots.save('torn', f'{stamp}_a_before', np.ascontiguousarray(self._last_client[..., :3]))
 
     def set_client(self, x, y, width, height):
         """Where the client area sits inside the window image (set from the window geometry)."""
