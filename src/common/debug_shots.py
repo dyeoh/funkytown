@@ -9,6 +9,7 @@ without RDP or shutting it down.
 
 import os
 import re
+import shutil
 import time
 
 import cv2
@@ -18,6 +19,9 @@ from src.common import config
 DEBUG_ROOT = os.path.join('logs', 'debug')
 CAPTCHA_ROOT = os.path.join('logs', 'captcha')
 KEEP = 60
+ROLLING = 'rolling'          # one frame every few seconds, the newest ROLLING_KEEP kept
+INCIDENT = 'incident'        # rolling frames copied when something went wrong
+INCIDENT_KEEP = 150          # ~10 incidents of 15 frames
 SESSIONS_DIR = os.path.join(DEBUG_ROOT, 'sessions')
 KEEP_SESSIONS = 10
 SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.npz', '.log')
@@ -28,8 +32,8 @@ def _clean(text):
     return _SAFE.sub('_', str(text))[:60] or 'shot'
 
 
-def save(category, label, frame=None):
-    """Save ``frame`` (default: the current capture frame); returns the path, or None."""
+def save(category, label, frame=None, keep=None):
+    """Save ``frame`` (default: the current capture frame), keeping the newest ``keep`` (KEEP); returns the path."""
     if frame is None:
         frame = config.capture.frame if config.capture is not None else None
     if frame is None:
@@ -39,14 +43,37 @@ def save(category, label, frame=None):
     millis = int(time.time() * 1000) % 1000
     path = os.path.join(folder, f"{time.strftime('%Y%m%d_%H%M%S')}{millis:03d}_{_clean(label)}.png")
     cv2.imwrite(path, frame)
-    _prune(folder)
-    print(f'[Debug] saved {path}')
+    _prune(folder, keep)
+    if category != ROLLING:
+        print(f'[Debug] saved {path}')
     return path
 
 
-def _prune(folder):
+def freeze(reason, category=ROLLING):
+    """Copy ``category``'s frames to logs/debug/incident/<ts>_<reason>_<name> (kept: the newest INCIDENT_KEEP).
+
+    The rolling buffer holds the last ~75 s, so an incident (jail, black-screen
+    timeout, failed solve) always keeps frames of what led up to it, e.g. a
+    Lie Detector panel the detector missed (it stays up for 60 s).
+    """
+    source = os.path.join(DEBUG_ROOT, _clean(category))
+    if not os.path.isdir(source):
+        return 0
+    target = os.path.join(DEBUG_ROOT, INCIDENT)
+    os.makedirs(target, exist_ok=True)
+    prefix = f"{time.strftime('%Y%m%d_%H%M%S')}_{_clean(reason)}"
+    names = sorted(n for n in os.listdir(source) if n.endswith('.png'))
+    for name in names:
+        shutil.copyfile(os.path.join(source, name), os.path.join(target, f'{prefix}_{name}'))
+    _prune(target, INCIDENT_KEEP)
+    print(f'[Debug] incident {reason!r}: kept {len(names)} {category} frames in {target}')
+    return len(names)
+
+
+def _prune(folder, keep=None):
+    keep = KEEP if keep is None else keep
     names = sorted(n for n in os.listdir(folder) if n.endswith('.png'))
-    for name in names[:-KEEP]:
+    for name in names[:-keep]:
         try:
             os.remove(os.path.join(folder, name))
         except OSError:

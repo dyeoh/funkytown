@@ -19,7 +19,7 @@ import time
 import cv2
 import numpy as np
 
-from src.common import config, key_state, utils
+from src.common import config, debug_shots, key_state, utils
 from src.common.audio_alert import AudioPlayer
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -118,6 +118,7 @@ class Notifier(Configurable):
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
+        self._rolled_at = 0.0
 
         while True:
             if config.state_manager.is_active():
@@ -133,6 +134,7 @@ class Notifier(Configurable):
                 except Exception:
                     time.sleep(0.05)
                     continue
+                self._roll_evidence(frame)
 
                 minimap = config.capture.minimap.get('minimap')
                 if minimap is None:
@@ -179,6 +181,24 @@ class Notifier(Configurable):
             time.sleep(0.05)
 
     # ==================================================================
+    #  Evidence
+    # ==================================================================
+
+    ROLLING_EVERY_S = 5.0
+    ROLLING_KEEP = 15   # ~75 s: a missed Lie Detector (60 s on screen) is always in it
+
+    def _roll_evidence(self, frame):
+        """Keep one frame every ROLLING_EVERY_S in logs/debug/rolling (frozen on an incident)."""
+        now = time.perf_counter()
+        if now - self._rolled_at < self.ROLLING_EVERY_S:
+            return
+        self._rolled_at = now
+        try:
+            debug_shots.save(debug_shots.ROLLING, 'frame', frame, keep=self.ROLLING_KEEP)
+        except Exception as e:
+            print(f'[Notifier] Rolling evidence frame not saved: {e}')
+
+    # ==================================================================
     #  Lie Detector captcha
     # ==================================================================
 
@@ -204,6 +224,7 @@ class Notifier(Configurable):
         release_all_keys()
         outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
         if outcome == FAILED:
+            _freeze_evidence('lie_detector_failed')
             # Records while a human answers; farming resumes if they pass it
             # (Maple2 2026-11-30 sat idle for 5 h after a human answer).
             on_passed = self._resume_after_human_answer if resume else None
@@ -937,6 +958,14 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
     return is_dark and float(np.std(gray)) < _BLACK_SCREEN_STD_DEV_THRESHOLD
 
 
+def _freeze_evidence(reason):
+    """Keep the rolling frames that led up to an incident (logs/debug/incident)."""
+    try:
+        debug_shots.freeze(reason)
+    except Exception as e:
+        print(f'[Notifier] Incident frames not kept: {e}')
+
+
 def _save_debug_frame(frame, reason):
     """Save FRAME to logs/debug_frames/ for post-mortem inspection of a detection failure."""
     if frame is None:
@@ -981,6 +1010,7 @@ def wait_black_screen(timeout=None, confirm_frames=3):
         if now - start_time > timeout:
             print(f"[!] Black screen timeout after {timeout}s")
             _save_debug_frame(last_frame, 'black_screen_timeout')
+            _freeze_evidence('black_screen_timeout')
             return False
 
         frame = config.capture.frame
