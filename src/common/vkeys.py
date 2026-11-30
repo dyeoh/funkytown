@@ -9,7 +9,7 @@ import interception
 from src.common import key_state, utils
 from src.common.timing import timing
 from src.common.vm_detect import describe as vm_describe
-from src.common.vm_detect import detected_vm, is_vm_environment
+from src.common.vm_detect import detected_vm
 
 # Win32 mouse event constants for Hyper-V VM fallback
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -17,9 +17,11 @@ MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
 
-# Shared with src.common.timing's performance-profile detection — a single
-# WMI query at startup instead of two separate ones.
-_is_hyperv_vm = is_vm_environment()
+# The mouse path follows what the machine really is (BIOS strings): the
+# Interception driver does not move the Hyper-V cursor (self-test on Maple,
+# 2026-12-01), and wmic, behind is_vm_environment(), is gone on current
+# Windows 11. Timing still follows is_vm_environment() (see vm_detect).
+_is_hyperv_vm = detected_vm()
 
 
 def mouse_move_to(x, y):
@@ -45,33 +47,47 @@ def _cursor():
     return point.x, point.y
 
 
-def mouse_selftest(log=print):
-    """On Hyper-V: does the Interception driver move the cursor? Logs the answer; changes nothing.
+def _lands(move):
+    """[(asked, got)] for each self-test point after ``move``; raises what ``move`` raises."""
+    results = []
+    for x, y in MOUSE_SELFTEST_POINTS:
+        move(x, y)
+        time.sleep(MOUSE_SELFTEST_SETTLE_S)
+        results.append(((x, y), _cursor()))
+    return results
 
-    mouse_move_to uses SetCursorPos on Hyper-V (commit 7ee59538, reason not recorded)
-    while the keyboard already goes through Interception there. This measures it.
+
+def _all_land(results):
+    return all(abs(got[0] - want[0]) <= MOUSE_SELFTEST_TOLERANCE and abs(got[1] - want[1]) <= MOUSE_SELFTEST_TOLERANCE
+               for want, got in results)
+
+
+def mouse_selftest(log=print):
+    """On a VM: does each mouse path (Interception, the one in use) move the cursor? Logs only.
+
+    Returns True when the path mouse_move_to uses lands on every point; None
+    off a VM (never moves the host's cursor).
     """
     log(vm_describe())
-    if not detected_vm():   # real VMs only, whatever the behaviour switch says; never on the host
+    if not detected_vm():
         return None
     start = _cursor()
-    results = []
+    paths = {'interception': interception.move_to, 'in use (mouse_move_to)': mouse_move_to}
+    verdicts = {}
     try:
-        for x, y in MOUSE_SELFTEST_POINTS:
+        for name, move in paths.items():
             try:
-                interception.move_to(x, y)
+                results = _lands(move)
             except Exception as e:
-                log(f'[Input] interception mouse on Hyper-V: move_to raised {e!r}')
-                return False
-            time.sleep(MOUSE_SELFTEST_SETTLE_S)
-            results.append(((x, y), _cursor()))
+                log(f'[Input] mouse path {name} on this VM: raised {e!r}')
+                verdicts[name] = False
+                continue
+            verdicts[name] = _all_land(results)
+            log(f"[Input] mouse path {name} on this VM: "
+                f"{'moves the cursor' if verdicts[name] else 'does NOT move it'} (asked/got {results})")
     finally:
         ctypes.windll.user32.SetCursorPos(*start)
-    works = all(abs(got[0] - want[0]) <= MOUSE_SELFTEST_TOLERANCE and abs(got[1] - want[1]) <= MOUSE_SELFTEST_TOLERANCE
-                for want, got in results)
-    log(f"[Input] interception mouse on this VM: {'moves the cursor' if works else 'does NOT move it'} "
-        f"(asked/got {results})")
-    return works
+    return verdicts['in use (mouse_move_to)']
 
 
 def mouse_left_click(count=1):

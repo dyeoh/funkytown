@@ -12,7 +12,7 @@ def test_hyperv_bios_strings_read_as_a_vm():
 def test_selftest_logs_the_detection_and_skips_bare_metal(monkeypatch):
     lines = []
     monkeypatch.setattr(vkeys, 'detected_vm', lambda: False)
-    monkeypatch.setattr(vkeys.interception, 'move_to',
+    monkeypatch.setattr(vkeys.interception, "move_to",
                         lambda *a: (_ for _ in ()).throw(AssertionError('moved on bare metal')))
     assert vkeys.mouse_selftest(log=lines.append) is None
     assert lines and lines[0].startswith('[VM] BIOS:')

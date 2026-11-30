@@ -7,13 +7,13 @@ there's exactly one query instead of two.
 
 Two answers, kept apart on purpose:
 
-* ``is_vm_environment()`` — the behaviour switch (VM input path and the 3.5x
-  timing profile). Still the original ``wmic`` check. ``wmic`` is missing on
-  recent Windows 11 builds, where it says "not a VM" even inside Hyper-V; the
-  bots have farmed that way, so it is left as is until the Interception mouse
-  self-test shows which input path a VM needs.
+* ``is_vm_environment()`` — the timing switch (the 3.5x VM profile). Still the
+  original ``wmic`` check. ``wmic`` is missing on recent Windows 11 builds,
+  where it says "not a VM" even inside Hyper-V; the bots have farmed at
+  bare-metal timing that way, so it is left as is.
 * ``detected_vm()`` — what the machine really is, from the BIOS strings in the
-  registry (no subprocess). Logged at start-up, and gates the self-test.
+  registry (no subprocess). Picks the mouse path in vkeys (Interception does
+  not move the Hyper-V cursor), gates the mouse self-test, logged at start-up.
 """
 
 import subprocess
@@ -60,7 +60,7 @@ _DETECTED_VM = _looks_virtual(_BIOS)
 
 
 def is_vm_environment() -> bool:
-    """The behaviour switch: True when the (legacy) wmic check says this is a VM."""
+    """The timing switch: True when the (legacy) wmic check says this is a VM."""
     return _IS_VM
 
 
@@ -72,6 +72,7 @@ def detected_vm() -> bool:
 def describe() -> str:
     """One log line: what the machine is, and which behaviour the bot chose."""
     wmic = 'unavailable' if _WMIC is None else ' '.join(_WMIC.split()[1:]) or 'empty'
-    behaviour = 'VM input path + VM timing' if _IS_VM else 'bare-metal input path + timing'
-    return (f"[VM] BIOS: {_BIOS or 'unreadable'} -> {'VM' if _DETECTED_VM else 'not a VM'}; "
-            f"wmic: {wmic} -> using {behaviour}")
+    mouse = 'SetCursorPos/mouse_event' if _DETECTED_VM else 'Interception'
+    timing = 'VM' if _IS_VM else 'bare-metal'
+    return (f"[VM] BIOS: {_BIOS or 'unreadable'} -> {'VM' if _DETECTED_VM else 'not a VM'} "
+            f"(mouse: {mouse}); wmic: {wmic} -> {timing} timing")
