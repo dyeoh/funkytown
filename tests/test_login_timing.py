@@ -150,3 +150,23 @@ def test_route_does_not_end_on_a_one_poll_fade_before_the_otp(monkeypatch):
 
     assert login_screen._route_after_login('secret') is True
     assert calls == ['otp']
+
+
+def test_ui_speed_overrides_this_thread_only_and_restores():
+    import threading
+
+    from src.common import timing as timing_module
+    t = timing_module.timing
+    monkey = t._multiplier
+    t._multiplier = 3.5
+    try:
+        seen = {}
+        with timing_module.ui_speed(1.0):
+            assert t.multiplier == 1.0 and abs(t.get('ui_transition') - 0.4) < 1e-9
+            other = threading.Thread(target=lambda: seen.update(m=t.multiplier))
+            other.start()
+            other.join()
+        assert seen['m'] == 3.5                       # the routine's thread keeps the profile
+        assert t.multiplier == 3.5
+    finally:
+        t._multiplier = monkey

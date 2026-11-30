@@ -33,7 +33,7 @@ from functools import wraps
 from src.common import config
 from src.common.bot_state import LOGIN_STATES, BotState
 from src.common.step_timer import timed
-from src.common.timing import adaptive_sleep
+from src.common.timing import adaptive_sleep, ui_speed
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +270,13 @@ class LoginFlow:
         return True
 
     def full_login(self, username: str = None, password: str = None,
+                   otp_secret: str = None,
+                   max_attempts: int = _MAX_LOGIN_ATTEMPTS) -> bool:
+        """Full login with retry logic, its input waits at the UI multiplier (see ui_speed)."""
+        with ui_speed():
+            return self._full_login(username, password, otp_secret, max_attempts)
+
+    def _full_login(self, username: str = None, password: str = None,
                    otp_secret: str = None,
                    max_attempts: int = _MAX_LOGIN_ATTEMPTS) -> bool:
         """

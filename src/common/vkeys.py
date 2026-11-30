@@ -111,6 +111,7 @@ def mouse_selftest(log=print):
     off a VM (never moves the host's cursor).
     """
     log(vm_describe())
+    log(timing.describe())
     if not detected_vm():
         return None
     if not DEVICES_READY.wait(DEVICES_WAIT_S):

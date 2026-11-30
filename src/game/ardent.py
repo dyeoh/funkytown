@@ -18,7 +18,7 @@ from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
 from src.common.templates import load_template, thresholds
 from src.common.step_timer import timed
-from src.common.timing import adaptive_sleep, timing, wait_with_timeout
+from src.common.timing import adaptive_sleep, timing, ui_speed, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
 from src.common.vkeys import operational_click, operational_press, release_all_keys
 
@@ -407,6 +407,15 @@ class Ardent(WindowInterface, Configurable):
 
     @utils.run_if_enabled
     def visit_ardent(self) -> bool:
+        """Full Ardentmill visit (see _visit_ardent), its input waits at the UI multiplier.
+
+        The bot stands still on the farming map while it opens the window, so
+        the profile's slack (3.5x on the VMs) was time to die in.
+        """
+        with ui_speed():
+            return self._visit_ardent()
+
+    def _visit_ardent(self) -> bool:
         """
         Execute full Ardentmill visit sequence.
 
