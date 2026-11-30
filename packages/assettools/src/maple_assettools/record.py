@@ -36,6 +36,8 @@ FFMPEG_EXT = ".mkv"
 # x264: quality (lower = better/bigger) and speed; text in the game UI stays legible at 28
 FFMPEG_CRF = 28
 FFMPEG_PRESET = "veryfast"
+FFMPEG_KEYFRAME_SEC = 2.0  # a keyframe this often: seekable, and a killed file keeps all but ~2 s
+FFMPEG_CLOSE_TIMEOUT_SEC = 10
 VIDEO_EXTS = (EXT, FFMPEG_EXT)
 DEFAULT_FPS = 10.0
 # After a long stall (VM reboot) don't write minutes of copies; skip ahead instead
@@ -63,8 +65,18 @@ def placeholder(label: str) -> np.ndarray:
     return frame
 
 
+def _bgr(frame: np.ndarray) -> np.ndarray:
+    """3-channel BGR (the video sinks take bgr24): grey expanded, alpha dropped."""
+    if frame.ndim == 2:  # noqa: PLR2004
+        return cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+    if frame.shape[2] == 4:  # noqa: PLR2004
+        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+    return frame
+
+
 def stamp(frame: np.ndarray, when: datetime, state: str) -> np.ndarray:
     """Frame at FRAME_SIZE with '<time>  <state>' in the top-left corner."""
+    frame = _bgr(frame)
     if (frame.shape[1], frame.shape[0]) != FRAME_SIZE:
         frame = cv2.resize(frame, FRAME_SIZE, interpolation=cv2.INTER_AREA)
     else:
@@ -97,7 +109,7 @@ def prune(out_dir: Path, tag: str, now: datetime, keep_hours: float) -> list[Pat
 
 
 def _segment_start(path: Path, tag: str) -> datetime | None:
-    stem = path.stem.removeprefix(f"{tag}_")[: len("YYYYmmdd_HHMM")]  # also "..._MMSS" restarts
+    stem = path.stem.removeprefix(f"{tag}_")[: len("YYYYmmdd_HHMM")]  # also "..._partN" restarts
     try:
         return datetime.strptime(stem, "%Y%m%d_%H%M")
     except ValueError:
@@ -109,6 +121,8 @@ class _CvSink:
 
     def __init__(self, path: Path, fps: float) -> None:
         self._writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*FOURCC), fps, FRAME_SIZE)
+        if not self._writer.isOpened():
+            raise RuntimeError(f"OpenCV could not open {path} for {FOURCC}")
 
     def write(self, frame: np.ndarray) -> None:
         self._writer.write(frame)
@@ -126,6 +140,7 @@ class _FfmpegSink:
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{FRAME_SIZE[0]}x{FRAME_SIZE[1]}",
             "-r", f"{fps:g}", "-i", "-",
             "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", str(FFMPEG_CRF), "-pix_fmt", "yuv420p",
+            "-g", str(max(1, round(fps * FFMPEG_KEYFRAME_SEC))),
             str(path),
         ]  # fmt: skip
         self._proc = subprocess.Popen(args, stdin=subprocess.PIPE)
@@ -135,9 +150,15 @@ class _FfmpegSink:
         self._proc.stdin.write(np.ascontiguousarray(frame).tobytes())
 
     def close(self) -> None:
-        if self._proc.stdin is not None:
-            self._proc.stdin.close()
-        self._proc.wait(timeout=30)
+        """Finish the file; never leaves ffmpeg running (killed if it won't exit)."""
+        try:
+            if self._proc.stdin is not None:
+                self._proc.stdin.close()
+            self._proc.wait(timeout=FFMPEG_CLOSE_TIMEOUT_SEC)
+        except BaseException:
+            self._proc.kill()
+            self._proc.wait()
+            raise
 
 
 @dataclass
@@ -168,18 +189,18 @@ class SegmentWriter:
 
     def _open(self, segment: Path) -> None:
         segment.parent.mkdir(parents=True, exist_ok=True)
-        target = segment
-        if target.exists():  # restarted within the hour: keep the earlier part
-            target = segment.with_name(f"{segment.stem}_{datetime.now():%M%S}{self.ext}")
+        target, part = segment, 1
+        while target.exists():  # restarted within the hour: keep the earlier parts
+            part += 1
+            target = segment.with_name(f"{segment.stem}_part{part}{self.ext}")
         self._sink = _FfmpegSink(target, self.fps, self.ffmpeg) if self.ffmpeg else _CvSink(target, self.fps)
         self._path = segment  # the hour this writer serves, whatever the file is called
 
     def close(self) -> None:
-        """Finish the open file."""
-        if self._sink is not None:
-            self._sink.close()
-        self._sink = None
-        self._path = None
+        """Finish the open file (the writer is reset even if closing it fails)."""
+        sink, self._sink, self._path = self._sink, None, None
+        if sink is not None:
+            sink.close()
 
 
 def record(
@@ -228,20 +249,17 @@ def record(
     return written
 
 
-# Bot state changes rarely; fetching it once a second halves the requests. Safe
-# for privacy: login/character-select states are set seconds before anything is
-# typed, and every frame is still checked for the 2nd-password dialog itself.
-STATE_REFRESH_SEC = 1.0
-_state_cache: dict[str, tuple[float, str]] = {}
-
-
 def _fetch_live(base_url: str) -> tuple[str, np.ndarray | None]:
-    now = time.monotonic()
-    cached = _state_cache.get(base_url)
-    if cached is None or now - cached[0] >= STATE_REFRESH_SEC:
-        cached = (now, fetch_state(base_url))
-        _state_cache[base_url] = cached
-    return cached[1], fetch_frame(base_url)
+    """State and frame; the state is read before AND after the frame.
+
+    /status and /screenshot are separate requests, so the state can change
+    between them (Idle -> Login on a disconnect). The frame counts as private
+    if either read is.
+    """
+    before = fetch_state(base_url)
+    frame = fetch_frame(base_url)
+    after = fetch_state(base_url)
+    return (before if state_is_private(before) else after), frame
 
 
 def _poll(base_url: str, fetch: Fetch) -> tuple[str, np.ndarray | None]:

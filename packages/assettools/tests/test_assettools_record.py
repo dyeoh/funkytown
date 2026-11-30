@@ -7,6 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from maple_assettools.privacy import PinDialogGuard
 from maple_assettools.record import FRAME_SIZE, SegmentWriter, prune, record, safe_frame, segment_path
 
@@ -124,3 +125,32 @@ def test_slow_polling_repeats_frames_to_stay_real_time(tmp_path: Path) -> None:
         ffmpeg="",
     )
     assert 29 <= n <= 33  # ~3 s of video at 10 fps despite only ~12 polls
+
+
+def test_unknown_states_fail_closed() -> None:
+    guard = PinDialogGuard(None)
+    game = _game()
+    for state in ("unknown", "", "Some New State", "offline"):
+        assert safe_frame(state, game, guard).mean() < 30, state
+    for state in ("Idle", "Enabled", "Ardent", "In Cash Shop", "Reviving", "Changing Channels"):
+        assert safe_frame(state, game, guard) is game, state
+
+
+def test_pin_dialog_is_found_on_a_scaled_frame() -> None:
+    guard = PinDialogGuard.load(PIN_TITLE)
+    with_dialog = _game()
+    title = cv2.imread(str(PIN_TITLE))
+    assert title is not None
+    with_dialog[207 : 207 + title.shape[0], 397 : 397 + title.shape[1]] = title
+    bigger = cv2.resize(with_dialog, (1920, 1080), interpolation=cv2.INTER_LINEAR)
+    assert guard.shows_pin_dialog(bigger)
+
+
+def test_a_state_change_during_the_poll_counts_as_private(monkeypatch: pytest.MonkeyPatch) -> None:
+    from maple_assettools import record as record_module
+
+    states = iter(["Idle", "Login"])  # disconnected between the frame and the second read
+    monkeypatch.setattr(record_module, "fetch_state", lambda _url: next(states))
+    monkeypatch.setattr(record_module, "fetch_frame", lambda _url: _game())
+    state, _frame = record_module._fetch_live("http://vm")
+    assert state == "Login"
