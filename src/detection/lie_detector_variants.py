@@ -51,6 +51,17 @@ def _load_titles():
 _TITLES = _load_titles()
 
 
+def title_match(image, family):
+    """(score, top-left) of ``family``'s "LIE DETECTOR" title in ``image`` (0.0, None if it cannot fit)."""
+    title = _TITLES.get(family)
+    if title is None or image.shape[0] < title.shape[0] or image.shape[1] < title.shape[1]:
+        return 0.0, None
+    result = cv2.matchTemplate(yellow_mask(image).astype(np.float32), title, cv2.TM_CCOEFF_NORMED)
+    result[~np.isfinite(result)] = 0
+    _, score, _, loc = cv2.minMaxLoc(result)
+    return float(score), loc
+
+
 def find_variant(frame):
     """(score, family or None, title top-left or None) of the best "LIE DETECTOR" title on ``frame``."""
     mask = yellow_mask(frame).astype(np.float32)

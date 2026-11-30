@@ -24,7 +24,7 @@ INCIDENT = 'incident'        # rolling frames copied when something went wrong
 INCIDENT_KEEP = 150          # ~10 incidents of 15 frames
 SESSIONS_DIR = os.path.join(DEBUG_ROOT, 'sessions')
 KEEP_SESSIONS = 10
-SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.npz', '.log')
+SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.jsonl', '.npz', '.log')
 _SAFE = re.compile(r'[^A-Za-z0-9_.-]+')
 
 

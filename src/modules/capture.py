@@ -250,12 +250,19 @@ PLAYER_MATCH_MIN = 0.93
 PLAYER_ERROR_MAX = 1.7e8     # masked squared difference per masked value
 
 
+_PLAYER_SPRITE_CACHE = {}
+
+
 def _player_sprite():
-    """(BGR float32, 3-channel mask float32) of the marker at the client's scale."""
+    """(BGR float32, 3-channel mask float32) of the marker at the client's scale (built once per scale)."""
     sprite = utils.scale_template(PLAYER_SPRITE)
-    bgr = np.ascontiguousarray(sprite[..., :3]).astype(np.float32)
-    mask = cv2.merge([sprite[..., 3]] * 3).astype(np.float32)
-    return bgr, mask
+    key = (id(sprite), sprite.shape)
+    if key not in _PLAYER_SPRITE_CACHE:
+        bgr = np.ascontiguousarray(sprite[..., :3]).astype(np.float32)
+        mask = cv2.merge([sprite[..., 3]] * 3).astype(np.float32)
+        _PLAYER_SPRITE_CACHE.clear()
+        _PLAYER_SPRITE_CACHE[key] = (bgr, mask, sprite)   # keep the sprite: its id stays valid
+    return _PLAYER_SPRITE_CACHE[key][:2]
 
 
 def find_player(minimap):

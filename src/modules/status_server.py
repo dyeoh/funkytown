@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 DEBUG_CONTENT_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json',
+                       '.jsonl': 'application/x-ndjson',
                        '.log': 'text/plain; charset=utf-8'}
 
 import cv2

@@ -71,31 +71,64 @@ def test_a_real_screenshot_of_the_figure_standby_window_is_found():
     assert family == 'figure' and score >= lv.THRESHOLD
 
 
-def test_figure_game_phase_is_recorded_at_full_rate(monkeypatch):
+def test_figure_game_phase_goes_to_the_burst_recorder(monkeypatch):
     nm = importlib.import_module('src.modules.notifier')
     fake = nm.Notifier.__new__(nm.Notifier)
     clock = [0.0]
 
     def perf_counter():
-        clock[0] += 0.1
+        clock[0] += 0.5
         return clock[0]
     monkeypatch.setattr(nm.time, 'perf_counter', perf_counter)
     monkeypatch.setattr(nm.time, 'sleep', lambda s: None)
-    monkeypatch.setattr(nm.Notifier, 'VARIANT_RECORD_S', 6.0)
-    monkeypatch.setattr(nm.Notifier, 'BURST_FROM_S', 2.0)
-    monkeypatch.setattr(nm.Notifier, 'BURST_TO_S', 4.0)
-    capture = type('C', (), {})()
-    monkeypatch.setattr(nm.config, 'capture', capture, raising=False)
-    type(capture).frame = property(lambda self: np.zeros((2, 2, 3), np.uint8))   # a new image every read
-    saved = []
-    monkeypatch.setattr(nm.debug_shots, 'save',
-                        lambda cat, label, frame=None, keep=None, jpeg_quality=None, quiet=False:
-                        saved.append((cat, jpeg_quality)))
+    monkeypatch.setattr(nm.Notifier, 'VARIANT_RECORD_S', 10.0)
+    monkeypatch.setattr(nm.Notifier, 'BURST_FROM_S', 3.0)
+    monkeypatch.setattr(nm.Notifier, 'BURST_TO_S', 6.0)
+    monkeypatch.setattr(nm.config, 'capture', type('C', (), {'frame': np.zeros((2, 2, 3), np.uint8)})(),
+                        raising=False)
+    shots, bursts = [], []
+
+    class Burst:
+        saved, dropped = 5, 0
+
+        def run(self, family, until):
+            bursts.append((family, until))
+            clock[0] = until
+    monkeypatch.setattr(nm, 'BurstRecorder', Burst)
+    monkeypatch.setattr(nm.debug_shots, 'save', lambda cat, label, frame=None, keep=None: shots.append(label))
     fake._record_variant('figure')
-    burst = [s for s in saved if s[0] == nm.Notifier.BURST_CATEGORY]
-    shots = [s for s in saved if s[0] == nm.Notifier.VARIANT_CATEGORY]
-    assert 8 <= len(burst) <= 12 and all(q == nm.Notifier.BURST_JPEG_QUALITY for _c, q in burst)  # ~2 s of reads
-    assert 4 <= len(shots) <= 7                                                                    # ~1 per second
-    saved.clear()
+    assert len(bursts) == 1 and bursts[0][0] == 'figure'
+    assert shots and all(label.startswith('figure_') for label in shots)
+    bursts.clear()
     fake._record_variant('violetta')
-    assert not [s for s in saved if s[0] == nm.Notifier.BURST_CATEGORY]
+    assert not bursts
+
+
+def test_burst_recorder_saves_the_window_crop_and_metadata(tmp_path, monkeypatch):
+    import json
+    from src.modules import burst_recorder as br
+    frame = _with_title('figure', at=(208, 109))            # window top-left (200, 100)
+    frames = iter([frame.copy() for _ in range(5)])
+    current = {'f': None}
+
+    class Capture:
+        image_time = 1.0
+        window = {'left': 10, 'top': 20}
+
+        @property
+        def frame(self):
+            current['f'] = next(frames, current['f'])
+            return current['f']
+    monkeypatch.setattr(br.config, 'capture', Capture(), raising=False)
+    clock = [0.0]
+
+    def perf_counter():
+        clock[0] += 0.01
+        return clock[0]
+    monkeypatch.setattr(br.time, 'perf_counter', perf_counter)
+    rec = br.BurstRecorder(root=str(tmp_path / 'burst'))
+    assert rec.run('figure', until=0.2) == 5
+    lines = [json.loads(l) for l in (tmp_path / 'burst' / 'frames.jsonl').read_text().splitlines()]
+    assert [l['window'][:2] for l in lines] == [[200, 100]] * 5
+    crop = cv2.imread(str(tmp_path / 'burst' / lines[0]['file']))
+    assert crop.shape[:2] == (br.WINDOW_H, br.WINDOW_W)
