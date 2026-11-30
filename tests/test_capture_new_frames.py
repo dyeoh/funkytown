@@ -85,3 +85,47 @@ def test_fresh_player_pos_gives_up_without_a_newer_image():
     cap.mm_tl, cap.mm_br = (10, 71), (247, 143)
     cap.frame = np.zeros((768, 1366, 3), np.uint8)
     assert cap.get_fresh_player_pos(timeout_s=0.05) is None
+
+
+def _bgra(alpha=255, value=90):
+    img = np.full((96, 128, 4), value, np.uint8)
+    img[..., 3] = alpha
+    return img
+
+
+def test_torn_kind_flags_unwritten_tiles_only():
+    assert capture.torn_kind(_bgra()) is None
+    torn = _bgra()
+    torn[16:32, 32:64] = 0                      # an all-zero tile (alpha too)
+    assert capture.torn_kind(torn) == 'alpha'
+    dark = _bgra()
+    dark[16:32, 32:64, :3] = 0                  # pure black but opaque: a dark map, kept
+    assert capture.torn_kind(dark) == 'black'
+    assert capture.torn_kind(_bgra(alpha=0)) is None  # all-zero alpha is the window's convention
+
+
+def test_torn_images_dropped_until_a_streak_says_alpha_is_unreliable():
+    cam = object.__new__(capture._WGCWindowCamera)
+    cam.torn, cam._torn_streak, cam._drop_torn = {'alpha': 0, 'black': 0}, 0, True
+    torn = _bgra()
+    torn[:16, :16] = 0
+    assert cam._skip_torn(torn) is True
+    assert cam._skip_torn(_bgra()) is False     # a clean image resets the streak
+    results = [cam._skip_torn(torn) for _ in range(capture.TORN_MAX_STREAK + 2)]
+    assert results[:capture.TORN_MAX_STREAK - 1] == [True] * (capture.TORN_MAX_STREAK - 1)
+    assert results[-1] is False                 # gave up dropping
+    assert cam.torn['alpha'] == capture.TORN_MAX_STREAK + 3
+
+
+def test_stats_report_torn_counts_per_window():
+    from src.modules.capture_stats import CaptureStats
+    now = [0.0]
+    lines = []
+    stats = CaptureStats(report_every_s=60, clock=lambda: now[0], log=lines.append)
+    torn = {'alpha': 5, 'black': 1}
+    stats.maybe_report('wgc_window', torn=torn)
+    torn['alpha'] = 12
+    now[0] = 61.0
+    assert stats.maybe_report('wgc_window', torn=torn)
+    assert stats.snapshot['torn'] == {'alpha': 7, 'black': 0}
+    assert 'torn: 7 dropped / 0 black-block kept' in lines[-1]

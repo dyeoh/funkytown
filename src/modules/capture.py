@@ -36,6 +36,30 @@ user32.SetProcessDPIAware()
 dwmapi = ctypes.windll.dwmapi
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
 
+# Torn images: on GPU-PV (Maple, Maple2) ~15% of WGC images arrive with blocks
+# of all-zero pixels (black tiles) — the buffer is read before the cross-adapter
+# copy filled it. They broke the menu icon match (stray-window ESC presses) and
+# the Lie Detector panel score. A composed window is opaque, so zero alpha means
+# unwritten memory: such images are dropped. Images with pure-black blocks but
+# full alpha are only counted (dark maps are legitimately black).
+TORN_STRIDE = 4          # check every 4th pixel in x and y
+BLACK_BLOCK_MIN = 0.005  # share of checked pixels that are pure black to count it
+TORN_MAX_STREAK = 10     # this many torn images in a row: alpha isn't telling us anything, stop dropping
+
+
+def torn_kind(client):
+    """'alpha' if the BGRA image has unwritten (zero-alpha) pixels, 'black' if pure-black ones, else None."""
+    grid = client[::TORN_STRIDE, ::TORN_STRIDE]
+    if grid.size == 0:
+        return None
+    unwritten = (grid[..., 3] == 0).mean()
+    if 0 < unwritten < 1:  # all-zero alpha is the window's own convention, not a torn copy
+        return 'alpha'
+    black = (grid[..., :3].max(axis=2) == 0).mean()
+    if black >= BLACK_BLOCK_MIN:
+        return 'black'
+    return None
+
 
 class _WGCWindowCamera:
     """WGC capture of one game window (CreateForWindow).
@@ -57,6 +81,9 @@ class _WGCWindowCamera:
         self._frame_at = None
         self._client = (0, 0, 0, 0)  # x, y, width, height of the client inside the window image
         self._control = None
+        self.torn = {'alpha': 0, 'black': 0}  # images dropped (alpha) / kept but pure-black (black)
+        self._torn_streak = 0
+        self._drop_torn = True
 
         capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
 
@@ -68,6 +95,8 @@ class _WGCWindowCamera:
                 return  # window mid-resize/move: wait for geometry and the next image
             # the buffer is only valid during this callback: copy the client area only
             client = buf[y:y + h, x:x + w].copy()
+            if self._skip_torn(client):
+                return  # unwritten tiles: keep the previous image, wait for the next one
             with self._lock:
                 self._frame = client
                 self._frame_id += 1
@@ -78,6 +107,20 @@ class _WGCWindowCamera:
             self.closed = True
 
         self._capture = capture
+
+    def _skip_torn(self, client):
+        """Count a torn image; True if it should be dropped."""
+        kind = torn_kind(client)
+        if kind is not None:
+            self.torn[kind] += 1
+        if kind != 'alpha':
+            self._torn_streak = 0
+            return False
+        self._torn_streak += 1
+        if self._drop_torn and self._torn_streak >= TORN_MAX_STREAK:
+            self._drop_torn = False
+            print(f'[Capture] {TORN_MAX_STREAK} torn images in a row: alpha is unreliable here, no longer dropping')
+        return self._drop_torn
 
     def set_client(self, x, y, width, height):
         """Where the client area sits inside the window image (set from the window geometry)."""
@@ -585,7 +628,7 @@ class Capture:
                 if not self.calibrated:
                     break
                 self.stats.tick()
-                self.stats.maybe_report(_CAPTURE_BACKEND)
+                self.stats.maybe_report(_CAPTURE_BACKEND, torn=getattr(self.camera, 'torn', None))
                 if not provisional:
                     capture_bench.launch_once_if_requested()  # FUNKYTOWN_CAPTURE_BENCH=<seconds>
                 if provisional and in_game():
