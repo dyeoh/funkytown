@@ -61,7 +61,7 @@ def test_a_reshuffle_is_recovered(perm):
 def test_the_tracker_answers_when_the_buttons_turn_cyan():
     perm = (2, 0, 3, 1)
     times, frames, _ = _scripted(perm)
-    script = iter(frames + [frames[-1]])
+    script = iter(frames + [frames[-1]] * 2)
 
     class Finder:
         def xs(self, window):
@@ -70,7 +70,8 @@ def test_the_tracker_answers_when_the_buttons_turn_cyan():
     grey, cyan = _frame('reveal'), _frame('answer')
     for t in times:
         assert tracker.update(grey, t) is None
-    result = tracker.update(cyan, times[-1] + 0.04)
+    assert tracker.update(cyan, times[-1] + 0.04) is None       # one cyan frame could be a particle
+    result = tracker.update(cyan, times[-1] + 0.08)
     assert result is not None and result.slot == perm[1]
 
 
@@ -138,3 +139,28 @@ def test_no_click_without_a_start_slot(monkeypatch, tmp_path):
     summary, clicks = _solve(monkeypatch, tmp_path, slot=None, after_click=lambda window: window)
     assert clicks == [] and summary['clicks'] == 0
     assert config.cursor_owner is None                       # the mouse is handed back
+
+
+def test_only_one_solver_runs_at_a_time(monkeypatch, tmp_path):
+    assert vs._running.acquire(blocking=False)              # another solver is mid-round
+    try:
+        assert vs.ViolettaSolver(log_dir=str(tmp_path), click=lambda xy: None, tracker=_Tracker(1)).run() is None
+    finally:
+        vs._running.release()
+
+
+def test_it_lets_go_when_the_window_never_shows(monkeypatch, tmp_path):
+    frames = iter(range(10 ** 6))
+
+    class Empty:
+        window = {'left': 0, 'top': 0}
+        image_time = None
+
+        @property
+        def frame(self):
+            next(frames)
+            return np.zeros((10, 10, 3), np.uint8)             # a new image each time, no window in it
+    monkeypatch.setattr(config, 'capture', Empty(), raising=False)
+    monkeypatch.setattr(vs, 'window_rect', lambda frame, family, last=None: None)
+    summary = vs.ViolettaSolver(log_dir=str(tmp_path), click=lambda xy: None, tracker=_Tracker(1)).run()
+    assert summary['stopped'] == 'no window' and config.cursor_owner is None

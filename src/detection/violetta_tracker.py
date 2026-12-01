@@ -69,6 +69,8 @@ RESHUFFLE_LEN_S = (1.6, 2.8)    # one continuous reshuffle (client shuffleAnimDe
 RESHUFFLE_STEP_S = 0.05
 START_STEP_S = 0.025
 LONGER_BY_S = 0.6           # motion seen this much earlier than SHUFFLE_S: search longer shuffles
+CYAN_FRAMES = 2             # cyan buttons this many frames in a row: the answer window
+REST_SAMPLES = 5            # still frames whose median is the first rest positions
 FIT_WINDOW_S = 4.5          # frames fitted before the buttons turn cyan (shuffle <= 2.8 s + rest <= 1.5 s)
 
 
@@ -155,7 +157,7 @@ class ShuffleFit:
     reshuffle: bool = False  # True: moves == [perm], slot s goes to perm[s]
 
 
-def fit_shuffle(times, dets, rest, end_from, end_to, shuffle_s=SHUFFLE_S, first_motion=None):
+def fit_shuffle(times, dets, rest, end_from, end_to, shuffle_s=SHUFFLE_S, first_motion=None, swap_rounds=False):
     """Best (number of rounds, moves) for the shuffle that ended between END_FROM and END_TO.
 
     The game opens the answer window (buttons cyan) the moment the shuffle ends,
@@ -168,6 +170,9 @@ def fit_shuffle(times, dets, rest, end_from, end_to, shuffle_s=SHUFFLE_S, first_
     best = None
     times = np.asarray(times, np.float64)
     dets = _pad(dets)
+    reshuffle = _fit_reshuffle(times, dets, rest, end_from, end_to)
+    if not swap_rounds:              # the real game: one reshuffle per turn (the swap search is ~10x slower)
+        return reshuffle
     ends = np.linspace(end_from, end_to, END_STEPS)
     lengths = [shuffle_s]
     if first_motion is not None and end_to - first_motion > shuffle_s + LONGER_BY_S:
@@ -178,7 +183,6 @@ def fit_shuffle(times, dets, rest, end_from, end_to, shuffle_s=SHUFFLE_S, first_
                 fit = _fit_n(times, dets, rest, t1 - length, t1, n)
                 if fit is not None and (best is None or fit.cost < best.cost - 1e-6):
                     best = fit
-    reshuffle = _fit_reshuffle(times, dets, rest, end_from, end_to)
     if reshuffle is not None and (best is None or reshuffle.cost < best.cost - 1e-6):
         best = reshuffle
     return best
@@ -362,13 +366,18 @@ class ViolettaTracker:
         self._answer_xs = []       # xs seen in the current answer window
         self._active = False
         self._last_grey_t = None
+        self._cyan_streak = 0
+        self._moving_streak = 0
+        self._reveal_open = True          # read the reveal until the figures start moving
+        self._rest_samples = []
 
     def update(self, window_bgr, t):
         """One frame; returns a TurnResult when an answer window opens, else None."""
         if self.frame_sprite is not None and not window_present(window_bgr, self.frame_sprite):
             return None                     # the window has gone (e.g. the "passed" dialog's cyan OK)
         xs = self.finder.xs(window_bgr)
-        active = buttons_active(window_bgr)
+        self._cyan_streak = self._cyan_streak + 1 if buttons_active(window_bgr) else 0
+        active = self._cyan_streak >= CYAN_FRAMES        # one cyan frame (a particle) is not the answer
         if active and not self._active:
             self._active = True
             return self._close_shuffle(t)
@@ -380,9 +389,15 @@ class ViolettaTracker:
             self._active = False
             self._refresh_rest()
         if self.rest is None and len(xs) == SLOTS:
-            self.rest = list(xs)
-        if self.turn == 0 and self.slot is None and self.reveal is not None:
-            self.reveal.update(window_bgr, SLOT_CENTRES)   # before the first answer: read the reveal
+            self._rest_samples.append(xs)
+            if len(self._rest_samples) >= REST_SAMPLES:
+                self.rest = [float(v) for v in np.median(np.array(self._rest_samples), axis=0)]
+        if self.rest is not None:
+            self._moving_streak = 0 if _still(xs, self.rest) else self._moving_streak + 1
+            if self._moving_streak >= MOTION_RUN:
+                self._reveal_open = False                    # the first shuffle has started
+        if self.turn == 0 and self.slot is None and self.reveal is not None and self._reveal_open:
+            self.reveal.update(window_bgr, SLOT_CENTRES)   # before the first shuffle: read the reveal
         self._frames.append((t, xs))
         self._last_grey_t = t
         return None

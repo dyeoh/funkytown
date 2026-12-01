@@ -33,12 +33,16 @@ FAMILY = 'violetta'
 TURNS = 4
 MAX_RUN_S = 75.0              # standby 15 s + reveal 4 s + 4 turns of ~9 s, with slack
 GONE_FRAMES = 15
+NO_WINDOW_FACTOR = 4          # gone this many times GONE_FRAMES before any turn: leave (~2.5 s)
 CONFIRM_S = 0.8               # buttons turn grey this soon after an answer registers
 RETRY_S = 0.3
 MAX_CLICKS_PER_TURN = 2
 POLL_S = 0.005
 # Select button centres in the window (UIWindow7.img/lieDetector/button:select1..4, 102 px wide)
 BUTTON_CENTRES = tuple((65 + 104 * i, 280) for i in range(vt.SLOTS))
+
+
+_running = threading.Lock()            # one solver at a time (the title can be detected twice)
 
 
 class ViolettaSolver:
@@ -51,19 +55,26 @@ class ViolettaSolver:
             vt.NetFinder(),
             reveal=vt.RevealReader(vt.load_sprite(vt.SPECIAL_PATH), vt.load_sprite(vt.PLAIN_PATH)),
             frame_sprite=vt.load_sprite(vt.FRAME_PATH))
+        self._frame_sprite = vt.load_sprite(vt.FRAME_PATH)
         self.lines = []
         self.summary = {'turns': 0, 'clicks': 0, 'start_slot': None, 'stopped': None}
 
     def run(self):
-        """Answer turns until the window goes; returns the summary."""
-        config.cursor_owner = threading.get_ident()
+        """Answer turns until the window goes; returns the summary (None if one is already running)."""
+        if not _running.acquire(blocking=False):
+            print('[Violetta] a solver is already running')
+            return None
+        me = threading.get_ident()
+        config.cursor_owner = me
         try:
             self._loop()
         except Exception as e:  # never leave the mouse owned on an error
             print(f'[Violetta] stopped on error: {e}')
             self.summary['stopped'] = f'error: {e}'
         finally:
-            config.cursor_owner = None
+            if config.cursor_owner == me:
+                config.cursor_owner = None
+            _running.release()
             self._write_logs()
         return self.summary
 
@@ -81,6 +92,9 @@ class ViolettaSolver:
                 gone += 1
                 if gone >= GONE_FRAMES and self.summary['turns'] > 0:
                     self.summary['stopped'] = 'window gone'
+                    return
+                if gone >= GONE_FRAMES * NO_WINDOW_FACTOR:       # never there / closed before turn 1
+                    self.summary['stopped'] = 'no window'
                     return
                 continue
             gone = 0
@@ -105,6 +119,11 @@ class ViolettaSolver:
                 'registered': False}
         if result.slot is None:
             print(f'[Violetta] turn {result.turn}: start slot unknown - not clicking (siren is on)')
+            self.lines.append(line)
+            return
+        rect = self._fresh_rect(rect)        # the fit took a while: where is the window now
+        if rect is None:
+            print(f'[Violetta] turn {result.turn}: the window is gone - not clicking')
             self.lines.append(line)
             return
         client = _client_origin()
@@ -133,9 +152,18 @@ class ViolettaSolver:
                 continue
             last = frame
             window = _crop(frame, rect)
-            if window is not None and not vt.buttons_active(window):
+            if window is None or not vt.window_present(window, self._frame_sprite):
+                return False                # the window closed: not a confirmation
+            if not vt.buttons_active(window):
                 return True
         return False
+
+    def _fresh_rect(self, last):
+        """The window rect in the latest frame (searched near LAST), or None."""
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is None:
+            return None
+        return window_rect(frame, FAMILY, last)
 
     def _write_logs(self):
         try:
