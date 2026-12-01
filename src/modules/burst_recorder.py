@@ -29,8 +29,14 @@ from src.common import config
 from src.detection.lie_detector_variants import THRESHOLD, title_match
 
 ROOT = os.path.join('logs', 'debug', 'lie_burst')
-WINDOW_W, WINDOW_H = 768, 599        # UIWindow8.img/figureTrackingLieDetector/game/backgrnd
-TITLE_OFFSET = (8, 9)                # the title's top-left inside the window sprite
+# Per minigame: the "LIE DETECTOR" title's top-left inside the window, and the window size
+GEOMETRY = {
+    'figure': ((8, 9), (768, 599)),       # UIWindow8.img/figureTrackingLieDetector/game/backgrnd
+    'violetta': ((182, 5), (441, 318)),   # UIWindow7.img/lieDetector (back1)
+}
+WINDOW_W, WINDOW_H = GEOMETRY['figure'][1]
+TITLE_OFFSET = GEOMETRY['figure'][0]
+NO_WINDOW_EVERY_S = 0.1              # window not found (result screen, standby moved): full screen, 10 fps
 TRACK_PAD = 80                       # px searched around the last title position
 PNG_COMPRESSION = 1
 FULL_JPEG_QUALITY = 90               # full-screen mode: ~150 KB a frame
@@ -56,9 +62,10 @@ def cursor_pos():
 
 def window_rect(frame, family, last=None):
     """(x, y, w, h) of the minigame window in the frame, or None (title near ``last`` first)."""
+    (off_x, off_y), (win_w, win_h) = GEOMETRY.get(family, GEOMETRY['figure'])
     found = None
     if last is not None:
-        x, y = last[0] + TITLE_OFFSET[0], last[1] + TITLE_OFFSET[1]
+        x, y = last[0] + off_x, last[1] + off_y
         x0, y0 = max(0, x - TRACK_PAD), max(0, y - TRACK_PAD)
         roi = frame[y0:y + 40 + TRACK_PAD, x0:x + 140 + TRACK_PAD]
         score, loc = title_match(roi, family)
@@ -69,10 +76,10 @@ def window_rect(frame, family, last=None):
         if score < THRESHOLD:
             return None
         found = loc
-    left, top = found[0] - TITLE_OFFSET[0], found[1] - TITLE_OFFSET[1]
+    left, top = found[0] - off_x, found[1] - off_y
     left, top = max(0, left), max(0, top)
-    width = min(WINDOW_W, frame.shape[1] - left)
-    height = min(WINDOW_H, frame.shape[0] - top)
+    width = min(win_w, frame.shape[1] - left)
+    height = min(win_h, frame.shape[0] - top)
     return left, top, width, height
 
 
@@ -109,14 +116,19 @@ class BurstRecorder:
                 captured_at = getattr(config.capture, 'image_time', None)
                 if every_s and time.perf_counter() - last_saved < every_s:
                     continue
-                if full_frame:
-                    rect = (0, 0, frame.shape[1], frame.shape[0])
-                else:
+                whole = full_frame
+                if not full_frame:
                     rect = window_rect(frame, family, rect)
-                if rect is None:
-                    continue
-                x, y, w, h = rect
-                name = f'{seq:05d}.jpg' if full_frame else f'{seq:05d}.png'
+                    if rect is None:   # result screen / window moved: the whole screen, at 10 fps
+                        if time.perf_counter() - last_saved < NO_WINDOW_EVERY_S:
+                            continue
+                        whole = True
+                if whole:
+                    region = (0, 0, frame.shape[1], frame.shape[0])
+                else:
+                    region = rect
+                x, y, w, h = region
+                name = f'{seq:05d}.jpg' if whole else f'{seq:05d}.png'
                 last_saved = time.perf_counter()
                 try:
                     self._queue.put_nowait((name, frame[y:y + h, x:x + w].copy()))
@@ -126,7 +138,8 @@ class BurstRecorder:
                 self.saved += 1
                 camera = getattr(config.capture, 'camera', None)
                 lines.append({'file': name, 'seq': seq, 'captured_at': captured_at,
-                              'queued_at': time.perf_counter(), 'window': list(rect),
+                              'queued_at': time.perf_counter(), 'window': list(region),
+                              'whole_screen': whole,
                               'client': _client_origin(), 'cursor': cursor_pos(),
                               'torn': dict(getattr(camera, 'torn', {}))})
         finally:

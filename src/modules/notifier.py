@@ -246,8 +246,10 @@ class Notifier(Configurable):
     # Figure tracking: every captured image of the game window, losslessly (burst_recorder),
     # from just before the countdown to after the round: standby ~8 s, START at ~10 s,
     # the round to ~20 s (Maple/Maple2 2026-11-30). Only the latest event is kept.
-    BURST_FAMILY = 'figure'
-    BURST_FROM_S, BURST_TO_S = 5.0, 28.0
+    # Violetta: standby ~15 s, reveal ~4 s, 4 turns of ~8.5 s: ~55 s (bubut specs/violetta.yaml).
+    # Every image of the window (lossless), full screen at 10 fps while the window is not found
+    # (result screens), for (from, to) seconds after the window first shows.
+    BURSTS = {'figure': (5.0, 28.0), 'violetta': (0.0, 60.0)}
 
     def _handle_lie_variant(self, frame):
         """Violetta / figure-tracking minigame: the bot cannot answer it, so stop, alert and record.
@@ -284,16 +286,18 @@ class Notifier(Configurable):
     def _record_variant(self, family):
         """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped).
 
-        For BURST_FAMILY the game phase (BURST_FROM_S..BURST_TO_S) is recorded at the
-        full capture rate instead (logs/debug/lie_burst, lossless crops + frames.jsonl).
+        For the families in BURSTS the game is recorded at the full capture rate as
+        well (logs/debug/lie_burst: lossless window crops, the whole screen at 10 fps
+        while the window is not found, frames.jsonl).
         """
         started = time.perf_counter()
         n, burst = 0, None
         while time.perf_counter() < started + self.VARIANT_RECORD_S:
             elapsed = time.perf_counter() - started
-            if family == self.BURST_FAMILY and burst is None and elapsed >= self.BURST_FROM_S:
+            window = self.BURSTS.get(family)
+            if window is not None and burst is None and elapsed >= window[0]:
                 burst = BurstRecorder()
-                burst.run(family, until=started + self.BURST_TO_S)
+                burst.run(family, until=started + window[1])
                 continue
             frame = config.capture.frame
             if frame is not None:

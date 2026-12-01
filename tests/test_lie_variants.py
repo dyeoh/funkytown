@@ -71,7 +71,7 @@ def test_a_real_screenshot_of_the_figure_standby_window_is_found():
     assert family == 'figure' and score >= lv.THRESHOLD
 
 
-def test_figure_game_phase_goes_to_the_burst_recorder(monkeypatch):
+def test_minigames_go_to_the_burst_recorder(monkeypatch):
     nm = importlib.import_module('src.modules.notifier')
     fake = nm.Notifier.__new__(nm.Notifier)
     clock = [0.0]
@@ -82,8 +82,7 @@ def test_figure_game_phase_goes_to_the_burst_recorder(monkeypatch):
     monkeypatch.setattr(nm.time, 'perf_counter', perf_counter)
     monkeypatch.setattr(nm.time, 'sleep', lambda s: None)
     monkeypatch.setattr(nm.Notifier, 'VARIANT_RECORD_S', 10.0)
-    monkeypatch.setattr(nm.Notifier, 'BURST_FROM_S', 3.0)
-    monkeypatch.setattr(nm.Notifier, 'BURST_TO_S', 6.0)
+    monkeypatch.setattr(nm.Notifier, 'BURSTS', {'figure': (3.0, 6.0), 'violetta': (0.0, 6.0)})
     monkeypatch.setattr(nm.config, 'capture', type('C', (), {'frame': np.zeros((2, 2, 3), np.uint8)})(),
                         raising=False)
     shots, bursts = [], []
@@ -101,6 +100,9 @@ def test_figure_game_phase_goes_to_the_burst_recorder(monkeypatch):
     assert shots and all(label.startswith('figure_') for label in shots)
     bursts.clear()
     fake._record_variant('violetta')
+    assert len(bursts) == 1 and bursts[0][0] == 'violetta'
+    bursts.clear()
+    fake._record_variant('unknown')
     assert not bursts
 
 
@@ -132,3 +134,35 @@ def test_burst_recorder_saves_the_window_crop_and_metadata(tmp_path, monkeypatch
     assert [l['window'][:2] for l in lines] == [[200, 100]] * 5
     crop = cv2.imread(str(tmp_path / 'burst' / lines[0]['file']))
     assert crop.shape[:2] == (br.WINDOW_H, br.WINDOW_W)
+
+
+def test_burst_recorder_crops_violetta_and_falls_back_to_the_whole_screen(tmp_path, monkeypatch):
+    """The Violetta window (title at 182, 5 in a 441x318 window); the whole screen once it goes."""
+    import json
+    from src.modules import burst_recorder as br
+    with_window = _with_title('violetta', at=(482, 205))   # window top-left (300, 200)
+    without = np.zeros((768, 1366, 3), np.uint8)
+    reads = {'n': 0}
+
+    class Capture:
+        image_time = 1.0
+        window = {'left': 0, 'top': 0}
+
+        @property
+        def frame(self):                                   # a new image on every read
+            reads['n'] += 1
+            return (with_window if reads['n'] <= 3 else without).copy()
+    monkeypatch.setattr(br.config, 'capture', Capture(), raising=False)
+    clock = [0.0]
+
+    def perf_counter():
+        clock[0] += 0.05
+        return clock[0]
+    monkeypatch.setattr(br.time, 'perf_counter', perf_counter)
+    monkeypatch.setattr(br.time, 'sleep', lambda s: None)
+    br.BurstRecorder(root=str(tmp_path)).run('violetta', until=1.0)
+    lines = [json.loads(line) for line in (tmp_path / 'frames.jsonl').read_text().splitlines()]
+    crops = [line for line in lines if not line['whole_screen']]
+    wholes = [line for line in lines if line['whole_screen']]
+    assert crops and crops[0]['window'] == [300, 200, 441, 318]
+    assert wholes and wholes[0]['file'].endswith('.jpg') and wholes[0]['window'] == [0, 0, 1366, 768]
