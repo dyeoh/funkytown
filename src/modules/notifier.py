@@ -276,23 +276,26 @@ class Notifier(Configurable):
         release_all_keys()
         debug_shots.save(self.VARIANT_CATEGORY, f'{family}_detected', frame, keep=self.VARIANT_KEEP)
         _freeze_evidence(f'lie_{family}')
-        threading.Thread(target=self._record_variant, args=(family,), daemon=True).start()
+        session = debug_shots.new_minigame_session(family)     # this round's frames and solver logs
+        cv2.imwrite(os.path.join(session, 'detected.png'), frame)
+        threading.Thread(target=self._record_variant, args=(family, session), daemon=True).start()
         if family == FIGURE_FAMILY:
-            # best effort while real rounds are logged to improve it (logs/debug/figure_solver)
-            threading.Thread(target=lambda: FigureSolver().run(), daemon=True).start()
+            # best effort while real rounds are logged to improve it
+            threading.Thread(target=lambda: FigureSolver(log_dir=session).run(), daemon=True).start()
         if family == VIOLETTA_FAMILY:
-            # answers each turn from the tracker (logs/debug/violetta); never clicks without a start slot
-            threading.Thread(target=lambda: ViolettaSolver().run(), daemon=True).start()
+            # answers each turn from the tracker; never clicks without a start slot
+            threading.Thread(target=lambda: ViolettaSolver(log_dir=session).run(), daemon=True).start()
         self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
 
     VARIANT_CATEGORY = 'lie_variant'
 
-    def _record_variant(self, family):
+    def _record_variant(self, family, session):
         """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped).
 
         For the families in BURSTS the game is recorded at the full capture rate as
-        well (logs/debug/lie_burst: lossless window crops, the whole screen at 10 fps
-        while the window is not found, frames.jsonl).
+        well, into this round's SESSION folder (logs/minigames/<time>_<family>:
+        lossless window crops, the whole screen at 10 fps while the window is not
+        found, frames.jsonl).
         """
         started = time.perf_counter()
         n, burst = 0, None
@@ -300,7 +303,7 @@ class Notifier(Configurable):
             elapsed = time.perf_counter() - started
             window = self.BURSTS.get(family)
             if window is not None and burst is None and elapsed >= window[0]:
-                burst = BurstRecorder()
+                burst = BurstRecorder(root=session)
                 burst.run(family, until=started + window[1])
                 continue
             frame = config.capture.frame
@@ -308,7 +311,7 @@ class Notifier(Configurable):
                 n += 1
                 debug_shots.save(self.VARIANT_CATEGORY, f'{family}_{n:03d}', frame, keep=self.VARIANT_KEEP)
             time.sleep(self.VARIANT_RECORD_EVERY_S)
-        detail = f' and {burst.saved} full-rate ({burst.dropped} dropped) to logs/debug/lie_burst' if burst else ''
+        detail = f' and {burst.saved} full-rate ({burst.dropped} dropped) to {session}' if burst else ''
         print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}{detail}")
 
     def _handle_lie_detector(self, frame):
@@ -393,7 +396,7 @@ class Notifier(Configurable):
     def _record_starburst(self):
         """The whole screen at 10 fps (JPEG) while the notice and what follows play out."""
         until = time.perf_counter() + self.STARBURST_RECORD_S
-        recorder = BurstRecorder(root=os.path.join('logs', 'debug', 'starburst_burst'))
+        recorder = BurstRecorder(root=debug_shots.new_minigame_session('starburst'))
         threading.Thread(target=recorder.run, args=('starburst', until),
                          kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S},
                          daemon=True).start()

@@ -93,19 +93,22 @@ def test_minigames_go_to_the_burst_recorder(monkeypatch):
     class Burst:
         saved, dropped = 5, 0
 
+        def __init__(self, root):
+            self.root = root
+
         def run(self, family, until):
-            bursts.append((family, until))
+            bursts.append((family, until, self.root))
             clock[0] = until
     monkeypatch.setattr(nm, 'BurstRecorder', Burst)
     monkeypatch.setattr(nm.debug_shots, 'save', lambda cat, label, frame=None, keep=None: shots.append(label))
-    fake._record_variant('figure')
-    assert len(bursts) == 1 and bursts[0][0] == 'figure'
+    fake._record_variant('figure', 'round-a')
+    assert len(bursts) == 1 and bursts[0][0] == 'figure' and bursts[0][2] == 'round-a'
     assert shots and all(label.startswith('figure_') for label in shots)
     bursts.clear()
-    fake._record_variant('violetta')
+    fake._record_variant('violetta', 'round-b')
     assert len(bursts) == 1 and bursts[0][0] == 'violetta'
     bursts.clear()
-    fake._record_variant('unknown')
+    fake._record_variant('unknown', 'round-c')
     assert not bursts
 
 
@@ -169,3 +172,28 @@ def test_burst_recorder_crops_violetta_and_falls_back_to_the_whole_screen(tmp_pa
     wholes = [line for line in lines if line['whole_screen']]
     assert crops and crops[0]['window'] == [300, 200, 441, 318]
     assert wholes and wholes[0]['file'].endswith('.jpg') and wholes[0]['window'] == [0, 0, 1366, 768]
+
+
+def test_each_minigame_round_gets_its_own_folder(tmp_path, monkeypatch):
+    from src.common import debug_shots as ds
+    monkeypatch.setattr(ds, 'MINIGAME_ROOT', str(tmp_path))
+    monkeypatch.setattr(ds, 'KEEP_MINIGAMES', 3)
+    first = ds.new_minigame_session('violetta')
+    (Path(first) / '00001.png').write_bytes(b'x' * 10)
+    second = ds.new_minigame_session('violetta')                # same second: a new folder, not the same
+    assert first != second and Path(first, '00001.png').exists()
+    assert ds.resolve(f'minigame/{Path(first).name}/00001.png') is not None
+    assert f'minigame/{Path(first).name}' in ds.listing()
+    ds.new_minigame_session('figure')
+    ds.new_minigame_session('figure')                           # past KEEP_MINIGAMES: the oldest goes
+    assert not Path(first).exists() and len(list(tmp_path.iterdir())) == 3
+
+
+def test_old_rounds_go_when_the_space_cap_is_reached(tmp_path, monkeypatch):
+    from src.common import debug_shots as ds
+    monkeypatch.setattr(ds, 'MINIGAME_ROOT', str(tmp_path))
+    monkeypatch.setattr(ds, 'MINIGAME_MAX_BYTES', 100)
+    old = ds.new_minigame_session('violetta')
+    (Path(old) / 'big.png').write_bytes(b'x' * 150)
+    new = ds.new_minigame_session('figure')
+    assert not Path(old).exists() and Path(new).exists()

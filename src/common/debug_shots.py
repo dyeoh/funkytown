@@ -18,6 +18,9 @@ from src.common import config
 
 DEBUG_ROOT = os.path.join('logs', 'debug')
 CAPTCHA_ROOT = os.path.join('logs', 'captcha')
+MINIGAME_ROOT = os.path.join('logs', 'minigames')   # one folder per Lie Detector minigame round
+KEEP_MINIGAMES = 30
+MINIGAME_MAX_BYTES = 4 * 1024 ** 3                    # the oldest rounds go first past this
 KEEP = 60
 ROLLING = 'rolling'          # one frame every few seconds, the newest ROLLING_KEEP kept
 INCIDENT = 'incident'        # rolling frames copied when something went wrong
@@ -26,6 +29,11 @@ SESSIONS_DIR = os.path.join(DEBUG_ROOT, 'sessions')
 KEEP_SESSIONS = 10
 SERVED_SUFFIXES = ('.png', '.jpg', '.json', '.jsonl', '.npz', '.log')
 _SAFE = re.compile(r'[^A-Za-z0-9_.-]+')
+
+
+def _served_roots():
+    """URL prefix -> folder, read at call time (tests point the roots elsewhere)."""
+    return {'debug': DEBUG_ROOT, 'captcha': CAPTCHA_ROOT, 'minigame': MINIGAME_ROOT}
 
 
 def _clean(text):
@@ -87,6 +95,43 @@ def _prune(folder, keep=None):
             pass
 
 
+def new_minigame_session(family):
+    """A new folder logs/minigames/<YYYYmmdd_HHMMSS>_<family>/ for one round's recording and solver logs.
+
+    Rounds are never overwritten: the oldest are removed past KEEP_MINIGAMES
+    rounds or MINIGAME_MAX_BYTES in all (the newest always stays).
+    """
+    os.makedirs(MINIGAME_ROOT, exist_ok=True)
+    _prune_minigames()
+    base = f"{time.strftime('%Y%m%d_%H%M%S')}_{_clean(family)}"
+    path, seq = os.path.join(MINIGAME_ROOT, base), 0
+    while os.path.exists(path):
+        seq += 1
+        path = os.path.join(MINIGAME_ROOT, f'{base}_{seq:02d}')
+    os.makedirs(path)
+    return path
+
+
+def _folder_bytes(folder):
+    total = 0
+    for name in os.listdir(folder):
+        try:
+            total += os.path.getsize(os.path.join(folder, name))
+        except OSError:
+            pass
+    return total
+
+
+def _prune_minigames():
+    """Room for one more round: keep KEEP_MINIGAMES - 1 rounds, within MINIGAME_MAX_BYTES."""
+    rounds = [n for n in os.listdir(MINIGAME_ROOT) if os.path.isdir(os.path.join(MINIGAME_ROOT, n))]
+    rounds.sort(key=lambda n: (os.path.getctime(os.path.join(MINIGAME_ROOT, n)), n))   # oldest first
+    sizes = {n: _folder_bytes(os.path.join(MINIGAME_ROOT, n)) for n in rounds}
+    while rounds and (len(rounds) >= KEEP_MINIGAMES or sum(sizes[n] for n in rounds) > MINIGAME_MAX_BYTES):
+        oldest = rounds.pop(0)
+        shutil.rmtree(os.path.join(MINIGAME_ROOT, oldest), ignore_errors=True)
+
+
 def archive_session_log(path):
     """Move the previous run's session log to logs/debug/sessions/<its last write time>_<nn>_session.log.
 
@@ -119,9 +164,9 @@ def _prune_sessions():
 
 
 def listing():
-    """{'debug/<category>': [files], 'captcha/<session>': [files]} for the status server."""
+    """{'debug/<category>' | 'captcha/<session>' | 'minigame/<round>': [files]} for the status server."""
     out = {}
-    for root, prefix in ((DEBUG_ROOT, 'debug'), (CAPTCHA_ROOT, 'captcha')):
+    for prefix, root in _served_roots().items():
         if not os.path.isdir(root):
             continue
         for sub in sorted(os.listdir(root)):
@@ -134,12 +179,11 @@ def listing():
 def resolve(rel_path):
     """Filesystem path for a served file ('debug/<cat>/<name>' or 'captcha/<session>/<name>'), or None."""
     parts = str(rel_path).replace('\\', '/').split('/')
-    if len(parts) != 3 or parts[0] not in ('debug', 'captcha'):
+    if len(parts) != 3 or parts[0] not in _served_roots():
         return None
     if any(p in ('', '.', '..') or _SAFE.search(p) for p in parts[1:]):
         return None
     if not parts[2].endswith(SERVED_SUFFIXES):
         return None
-    root = DEBUG_ROOT if parts[0] == 'debug' else CAPTCHA_ROOT
-    path = os.path.join(root, parts[1], parts[2])
+    path = os.path.join(_served_roots()[parts[0]], parts[1], parts[2])
     return path if os.path.isfile(path) else None

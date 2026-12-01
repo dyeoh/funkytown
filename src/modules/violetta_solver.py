@@ -15,7 +15,8 @@ meanwhile (config.cursor_owner): nothing else moves or clicks it.
   already called a human.
 * Stops when the window has been gone for GONE_FRAMES frames, after TURNS
   answers, or after MAX_RUN_S.
-* Log: logs/debug/violetta/turns.jsonl (one line per turn) and summary.json.
+* Log: turns.jsonl (one line per turn) and summary.json in the round's folder
+  (logs/minigames/<time>_violetta, next to its full-rate recording).
 """
 
 import json

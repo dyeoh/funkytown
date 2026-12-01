@@ -12,14 +12,14 @@ and ~180 KB per 770x600 crop) instead of the whole screen as JPEG.
   counts it.
 * frames.jsonl, one line per saved image: capture sequence and time, when it
   was saved, the window rect, the cursor position, the capture's torn counts.
-* Only the latest burst is kept: the folder is cleared when a burst starts.
+* Each burst goes to its own folder (debug_shots.new_minigame_session): nothing
+  is overwritten; old rounds are pruned there.
 """
 
 import ctypes
 import json
 import os
 import queue
-import shutil
 import threading
 import time
 
@@ -28,7 +28,6 @@ import cv2
 from src.common import config
 from src.detection.lie_detector_variants import THRESHOLD, title_match
 
-ROOT = os.path.join('logs', 'debug', 'lie_burst')
 # Per minigame: the "LIE DETECTOR" title's top-left inside the window, and the window size
 GEOMETRY = {
     'figure': ((8, 9), (768, 599)),       # UIWindow8.img/figureTrackingLieDetector/game/backgrnd
@@ -86,7 +85,7 @@ def window_rect(frame, family, last=None):
 class BurstRecorder:
     """Saves every new image of the minigame window between two times, then writes frames.jsonl."""
 
-    def __init__(self, root=ROOT, writers=WRITERS, queue_max=QUEUE_MAX):
+    def __init__(self, root, writers=WRITERS, queue_max=QUEUE_MAX):
         self._root = root
         self._writers = writers
         self._queue = queue.Queue(maxsize=queue_max)
@@ -99,7 +98,6 @@ class BurstRecorder:
         ``full_frame``: the whole screen as JPEG (FULL_JPEG_QUALITY) instead of the
         minigame window as PNG; ``every_s``: at most one image this often (0: all).
         """
-        shutil.rmtree(self._root, ignore_errors=True)
         os.makedirs(self._root, exist_ok=True)
         threads = [threading.Thread(target=self._write, daemon=True) for _ in range(self._writers)]
         for thread in threads:
