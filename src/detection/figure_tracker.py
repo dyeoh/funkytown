@@ -40,7 +40,14 @@ PLAY_RECT = (5, 25, 763, 533)
 # and START are white too, but inside a cyan glow. Real V (Maple 2026-11-30): 1183 px,
 # thin (solidity ~0.27, so no solidity test).
 LOCK_V_MIN, LOCK_S_MAX = 230, 35
-LOCK_AREA = (800, 6000)              # px at 1:1
+LOCK_AREA = (800, 25000)             # px at 1:1 (Maple 2026-12-01 20:19: an 11.6k px shape)
+# The countdown digits and START are drawn in this band (play-area px, x0, y0, x1, y1;
+# both recorded rounds): never the target, however white.
+COUNTDOWN_BAND = (250, 70, 510, 180)
+LOCK_STILL_PX = 6                    # a candidate counts as the same blob within this
+LOCK_STILL_S = 0.8                   # and must stay put this long (the digit changes meanwhile)
+LOCK_STILL_FRAMES = 3
+LOCK_FORGET_S = 0.4                  # a candidate unseen this long is dropped
 GLOW_RING_PX = 6
 GLOW_S_MAX = 60                      # mean saturation around a blob above this: a glowing digit
 # The standby window ("will start in N sec", UIWindow8 .../stanby/backgrnd) carries the same
@@ -80,23 +87,75 @@ class _Snap:
     world: np.ndarray
 
 
-def find_lock(play_bgr):
-    """Centre (x, y) of the solid-white target in a countdown play-area crop, or None."""
+def lock_candidates(play_bgr):
+    """[(x, y, area)] of solid-white blobs that could be the target, largest first.
+
+    Not a glowing countdown digit / START (cyan ring), not inside COUNTDOWN_BAND.
+    """
     hsv = cv2.cvtColor(play_bgr, cv2.COLOR_BGR2HSV)
     white = ((hsv[..., 2] >= LOCK_V_MIN) & (hsv[..., 1] <= LOCK_S_MAX)).astype(np.uint8)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(white, connectivity=8)
     ring_kernel = np.ones((GLOW_RING_PX * 2 + 1,) * 2, np.uint8)
-    best, best_area = None, 0
+    found = []
     for i in range(1, count):
         area = int(stats[i, cv2.CC_STAT_AREA])
-        if not LOCK_AREA[0] <= area <= LOCK_AREA[1] or area <= best_area:
+        if not LOCK_AREA[0] <= area <= LOCK_AREA[1]:
+            continue
+        x, y = float(centroids[i][0]), float(centroids[i][1])
+        if _in_countdown_band(x, y):
             continue
         blob = (labels == i).astype(np.uint8)
         ring = cv2.dilate(blob, ring_kernel) & (white == 0)
         if ring.any() and float(hsv[..., 1][ring.astype(bool)].mean()) > GLOW_S_MAX:
             continue  # a countdown digit / START in its cyan glow
-        best, best_area = (float(centroids[i][0]), float(centroids[i][1])), area
-    return best
+        found.append((x, y, area))
+    return sorted(found, key=lambda c: -c[2])
+
+
+def find_lock(play_bgr):
+    """Centre (x, y) of the most likely target in one countdown frame, or None (see LockFinder)."""
+    found = lock_candidates(play_bgr)
+    return (found[0][0], found[0][1]) if found else None
+
+
+def _in_countdown_band(x, y):
+    x0, y0, x1, y1 = COUNTDOWN_BAND
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+class LockFinder:
+    """The target: a white blob that stays put through the countdown (the digit changes meanwhile).
+
+    Feed countdown play-area crops in time order; ``update`` returns the
+    lock (x, y) once one candidate has stayed within LOCK_STILL_PX for
+    LOCK_STILL_S over LOCK_STILL_FRAMES frames (the largest such), else None.
+    """
+
+    def __init__(self):
+        self._tracks = []   # dicts: x, y, area, first, last, frames
+
+    def update(self, play_bgr, t):
+        """The lock once a candidate has stayed still long enough, else None."""
+        for x, y, area in lock_candidates(play_bgr):
+            track = self._match(x, y, area)
+            if track is None:
+                self._tracks.append({'x': x, 'y': y, 'area': area, 'first': t, 'last': t, 'frames': 1})
+            else:
+                track.update(x=x, y=y, area=area, last=t, frames=track['frames'] + 1)
+        self._tracks = [tr for tr in self._tracks if t - tr['last'] <= LOCK_FORGET_S]
+        still = [tr for tr in self._tracks
+                 if tr['frames'] >= LOCK_STILL_FRAMES and tr['last'] - tr['first'] >= LOCK_STILL_S]
+        if not still:
+            return None
+        best = max(still, key=lambda tr: tr['area'])
+        return best['x'], best['y']
+
+    def _match(self, x, y, area):
+        for track in self._tracks:
+            near = abs(track['x'] - x) <= LOCK_STILL_PX and abs(track['y'] - y) <= LOCK_STILL_PX
+            if near and 0.7 <= area / max(track['area'], 1) <= 1.4:
+                return track
+        return None
 
 
 def is_standby(frame, rect):

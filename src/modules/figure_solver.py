@@ -30,7 +30,7 @@ import numpy as np
 
 from src.common import config
 from src.common.vkeys import mouse_move_to
-from src.detection.figure_tracker import PLAY_RECT, FigureTracker, find_lock, is_standby
+from src.detection.figure_tracker import PLAY_RECT, FigureTracker, LockFinder, is_standby
 from src.modules.burst_recorder import cursor_pos, window_rect
 
 LOG_DIR = os.path.join('logs', 'debug', 'figure_solver')
@@ -43,7 +43,7 @@ HOLD_AFTER_S = 0.25         # weak evidence this long: hold the last confident p
 GONE_FRAMES = 3
 ROUND_S = 25.0              # after the lock
 MAX_RUN_S = 60.0            # from start, whatever happens
-NO_LOCK_AFTER_S = 3.0       # game window up this long without a lock: start at the known spawn
+NO_LOCK_AFTER_S = 4.0       # game window up this long without a still white blob: start at the known spawn
 DEFAULT_SPAWN = (515.0, 196.0)   # play-area px; both VMs' first rounds (2026-11-30)
 RESULT_WATCH_S = 4.0
 RESULT_MIN = 0.9
@@ -84,6 +84,7 @@ class FigureSolver:
     def _solve_loop(self):
         started = time.perf_counter()
         tracker, rect, last, gone, locked_at, game_since = FigureTracker(), None, None, 0, None, None
+        lock_finder = LockFinder()
         while time.perf_counter() - started < MAX_RUN_S:
             if locked_at is not None and time.perf_counter() - locked_at > ROUND_S:
                 return
@@ -107,7 +108,7 @@ class FigureSolver:
             t = getattr(config.capture, 'image_time', None) or time.perf_counter()
             game_since = game_since or time.perf_counter()
             if locked_at is None:
-                lock = find_lock(play)
+                lock = lock_finder.update(play, t)
                 if lock is None and time.perf_counter() - game_since >= NO_LOCK_AFTER_S:
                     lock = DEFAULT_SPAWN
                     self.summary['lock_fallback'] = True

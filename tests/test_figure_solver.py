@@ -82,9 +82,12 @@ def test_solver_never_clicks_and_stops_when_the_window_goes(monkeypatch, tmp_pat
     moves = []
 
     class Capture:
-        image_time = None
         window = {'left': 0, 'top': 0}
         calls = 0
+
+        @property
+        def image_time(self):
+            return Capture.calls * 0.04          # 25 fps: the still V is seen for > 0.8 s
 
         @property
         def frame(self):
@@ -116,3 +119,19 @@ def test_fast_nan_median_matches_numpy():
     got = ft.nan_median(stack)
     assert np.array_equal(np.isnan(got), np.isnan(expected))
     assert np.allclose(got[~np.isnan(got)], expected[~np.isnan(expected)])
+
+
+def test_lock_waits_for_the_still_shape_not_the_countdown_digit():
+    """Maple 2026-12-01: a large white shape (11.6k px) under a glowing "2" / "1" / START."""
+    import json
+    folder = FIX / 'figure_countdown_maple_2012'
+    meta = json.loads((folder / 'frames.json').read_text())
+    finder, lock, singles = ft.LockFinder(), None, []
+    for item in meta['frames']:
+        crop = cv2.imread(str(folder / item['file']))
+        x0, y0, x1, y1 = ft.PLAY_RECT
+        play = crop[y0:y1, x0:x1]
+        singles.append(ft.find_lock(play))
+        lock = lock or finder.update(play, item['t'])
+    assert lock is not None and abs(lock[0] - 318) <= 6 and abs(lock[1] - 327) <= 6
+    assert all(s is None or not (330 <= s[0] <= 430 and 90 <= s[1] <= 180) for s in singles)   # never the digit
