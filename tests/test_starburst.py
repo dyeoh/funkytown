@@ -78,6 +78,7 @@ def _run(monkeypatch, tmp_path, script):
     monkeypatch.setattr(sc.time, 'sleep', clock.sleep)
     monkeypatch.setattr(sc, 'find_starburst', lambda frame: script(len(clicks), clock.t))
     monkeypatch.setattr(sc, '_text_change', lambda *a: 0.0)
+    monkeypatch.setattr(sc, 'release_all_keys', lambda: None)
     clicker = sc.StarburstClicker(log_dir=str(tmp_path), click=lambda xy: clicks.append((clock.t, xy)),
                                   clock=clock)
     summary = clicker.run()
@@ -134,3 +135,32 @@ def test_black_screen_wait_stops_when_aborted(monkeypatch):
         frame = np.zeros((768, 1366, 3), np.uint8)
     monkeypatch.setattr(config, 'capture', Black(), raising=False)
     assert notifier_mod.wait_black_screen(timeout=5, abort=lambda: True) is False
+
+
+def test_other_threads_cannot_press_keys_while_the_mouse_is_owned(monkeypatch):
+    import src.common.vkeys as vk
+
+    pressed = []
+    monkeypatch.setattr(vk.interception, 'key_down', lambda key: pressed.append(key))
+    monkeypatch.setattr(config, 'cursor_owner', threading.get_ident())
+    other = threading.Thread(target=lambda: vk.key_down('left'))
+    other.start()
+    other.join()
+    vk.key_down('left')                                     # the owner may still
+    assert pressed == ['left']
+
+
+def test_a_stalled_capture_is_never_clicked(monkeypatch, tmp_path):
+    clock, clicks = _Clock(), []
+    frozen = np.zeros((768, 1366, 3), np.uint8)
+
+    class Stalled:
+        window = {'left': 0, 'top': 0}
+        frame = frozen                                      # the same image forever
+    monkeypatch.setattr(config, 'capture', Stalled(), raising=False)
+    monkeypatch.setattr(sc.time, 'sleep', clock.sleep)
+    monkeypatch.setattr(sc, 'release_all_keys', lambda: None)
+    monkeypatch.setattr(sc, 'find_starburst', lambda frame: _sighting(400, 300))
+    summary = sc.StarburstClicker(log_dir=str(tmp_path), click=lambda xy: clicks.append(xy), clock=clock).run()
+    assert len(clicks) == 1                                 # the first (new) frame only, never the stale one again
+    assert summary['stopped'] == 'timeout'

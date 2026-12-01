@@ -279,6 +279,8 @@ def key_down(key):
     """
 
     key = _normalize_key(key)
+    if mouse_blocked():   # another thread owns the input (Lie Detector starburst): no new keys
+        return
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:

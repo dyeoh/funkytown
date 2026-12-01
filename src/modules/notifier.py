@@ -411,10 +411,26 @@ class Notifier(Configurable):
             if self._jail_detector.update(frame):
                 self._stop_jailed(frame)
                 return
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is not None and is_black_screen(frame, threshold=self.room_change_threshold):
+            # a map change under way (into the jail?): wait it out, checking for the jail
+            jailed = []
+            wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed))
+            if jailed:
+                self._stop_jailed(jailed[0])
+                return
         print(f"[Starburst] nothing opened within {self.STARBURST_FOLLOW_S:.0f} s"
               + (" — farming again" if resume else ""))
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
+
+    def _jail_seen(self, found):
+        """True (and the frame appended to FOUND) when the current frame shows the Room of Truth."""
+        current = config.capture.frame if config.capture is not None else None
+        if current is not None and self._jail_detector.update(current):
+            found.append(current)
+            return True
+        return False
 
     @staticmethod
     def _resume_after_human_answer():
@@ -489,15 +505,7 @@ class Notifier(Configurable):
 
         print("[BlackScreen] Detected.")
         jailed = []
-
-        def in_jail():
-            current = config.capture.frame
-            if current is not None and self._jail_detector.update(current):
-                jailed.append(current)
-                return True
-            return False
-
-        if not wait_black_screen(timeout=30, abort=in_jail):
+        if not wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed)):
             if jailed:
                 self._stop_jailed(jailed[0])
                 return True

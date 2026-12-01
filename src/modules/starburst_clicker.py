@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from src.common import config
-from src.common.vkeys import smooth_click
+from src.common.vkeys import release_all_keys, smooth_click
 from src.detection.starburst import edge_map, find_starburst
 
 LOG_DIR = os.path.join('logs', 'debug', 'starburst')
@@ -35,6 +35,7 @@ GONE_FRAMES = 6           # new frames without the notice: it has gone
 MOVED_PX = 40             # the text centre moved this far: the click took effect
 TEXT_CHANGED = 0.08       # share of the text box's edge pixels that changed (e.g. "Click 4" -> "3")
 POLL_S = 0.01
+RELEASE_AGAIN_S = 0.05    # then release every key once more before the first click
 CROP = 150                # half size of the logged crops
 
 
@@ -51,13 +52,15 @@ class StarburstClicker:
     def run(self):
         """Click until the notice is gone, MAX_CLICKS or MAX_RUN_S; returns the summary."""
         os.makedirs(self._log_dir, exist_ok=True)
+        time.sleep(RELEASE_AGAIN_S)
+        release_all_keys()   # again: the bot thread may have pressed one mid-action after the first release
         started = self._clock()
         last_frame, misses, pending = None, 0, None
         try:
             while self._clock() - started < MAX_RUN_S:
                 frame = self._next_frame(last_frame)
-                if frame is None:
-                    break
+                if frame is None:   # no new image (capture stalled): never click an old one
+                    continue
                 last_frame = frame
                 found = find_starburst(frame)
                 if found is None:
@@ -108,14 +111,14 @@ class StarburstClicker:
         return {'at': at, 'found': found, 'frame': frame, 'line': line}
 
     def _next_frame(self, last):
-        """The next capture image (a new object than LAST), or None if the capture is gone."""
+        """The next capture image (a new object than LAST), or None if none came within a second."""
         deadline = self._clock() + 1.0
         while self._clock() < deadline:
             frame = config.capture.frame if config.capture is not None else None
             if frame is not None and frame is not last:
                 return frame
             time.sleep(POLL_S)
-        return last if last is not None else None
+        return None
 
     def _write_logs(self):
         try:
@@ -134,19 +137,24 @@ def _effect(before, before_frame, after, after_frame):
     dy = after.centre[1] - before.centre[1]
     if (dx * dx + dy * dy) ** 0.5 >= MOVED_PX:
         return 'moved'
-    if _text_change(before, before_frame, after_frame) >= TEXT_CHANGED:
+    if _text_change(before, before_frame, after, after_frame) >= TEXT_CHANGED:
         return 'changed'
     return None
 
 
-def _text_change(found, before_frame, after_frame):
-    """Share of edge pixels in the text box that differ between two frames (same place)."""
-    x, y, w, h = found.box
-    a = edge_map(before_frame[y:y + h, x:x + w]) > 60
-    b = edge_map(after_frame[y:y + h, x:x + w]) > 60
+def _text_change(before, before_frame, after, after_frame):
+    """Share of edge pixels that differ between the two sightings' text boxes (each at its own place)."""
+    a = _box_edges(before_frame, before.box)
+    b = _box_edges(after_frame, after.box)
     if a.shape != b.shape or not a.any():
         return 0.0
     return float(np.logical_xor(a, b).sum()) / float(a.sum())
+
+
+def _box_edges(frame, box):
+    x, y, w, h = box
+    x, y = max(0, x), max(0, y)
+    return edge_map(frame[y:y + h, x:x + w]) > 60
 
 
 def _save_crop(log_dir, name, frame, centre):
