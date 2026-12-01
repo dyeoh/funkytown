@@ -58,6 +58,7 @@ from src.modules.figure_solver import FigureSolver
 from src.modules.listener import Listener
 from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
+from src.modules.violetta_solver import ViolettaSolver
 from src.routine.components import Point
 
 # A rune's symbol on the minimap
@@ -279,6 +280,9 @@ class Notifier(Configurable):
         if family == FIGURE_FAMILY:
             # best effort while real rounds are logged to improve it (logs/debug/figure_solver)
             threading.Thread(target=lambda: FigureSolver().run(), daemon=True).start()
+        if family == VIOLETTA_FAMILY:
+            # answers each turn from the tracker (logs/debug/violetta); never clicks without a start slot
+            threading.Thread(target=lambda: ViolettaSolver().run(), daemon=True).start()
         self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
 
     VARIANT_CATEGORY = 'lie_variant'
@@ -1160,6 +1164,7 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
 
 
 FIGURE_FAMILY = 'figure'
+VIOLETTA_FAMILY = 'violetta'
 
 
 def _freeze_evidence(reason):

@@ -57,10 +57,13 @@ def test_minigame_stops_the_bot_alerts_and_records(monkeypatch):
     monkeypatch.setattr(nm, 'release_all_keys', lambda: calls.append('release'))
     monkeypatch.setattr(nm.debug_shots, 'save', lambda cat, label, frame=None, keep=None: calls.append(label))
     monkeypatch.setattr(nm, '_freeze_evidence', lambda reason: calls.append(reason))
-    monkeypatch.setattr(nm.threading, 'Thread', lambda target, args, daemon: type('T', (), {'start': lambda self: calls.append('record')})())
+    def thread(target, args=(), daemon=False):
+        label = 'record' if args else 'solve'          # the recorder gets the family, the solver nothing
+        return type('T', (), {'start': lambda self: calls.append(label)})()
+    monkeypatch.setattr(nm.threading, 'Thread', thread)
     monkeypatch.setattr(fake, '_alert', lambda kind, message=None: calls.append(kind))
     assert fake._handle_lie_variant(_with_title('violetta')) is True
-    assert calls == ['Idle', 'release', 'violetta_detected', 'lie_violetta', 'record', 'siren']
+    assert calls == ['Idle', 'release', 'violetta_detected', 'lie_violetta', 'record', 'solve', 'siren']
 
 
 def test_a_real_screenshot_of_the_figure_standby_window_is_found():
