@@ -1,267 +1,92 @@
 """Violetta Lie Detector: which slot the made-up Violetta ends in, turn after turn.
 
-Ported from the research repo (bubut lie_detector/solvers/violetta.py and
-violetta_net.py, same author), where it is evaluated on the simulator and on
-real recordings:
+Ported from the research repo (bubut lie_detector/violetta_msea_net2.py and
+eval_violetta_pinned.py, same author). MapleSEA's shuffle is a ~4.4 s
+choreography: the figures walk (back views with a bow), split into a small back
+row and a big front row, cross and settle back in the four slots.
 
-* Figures: a small CNN (assets/detection/lie_detector/violetta_net.onnx, run
-  with cv2.dnn) gives a heatmap of figure centres along the stage; trained on
-  simulator frames built from the game's own sprites, the look fitted to real
-  footage (translucent figures under coloured spotlight cones).
+* Figures: a small CNN (assets/detection/lie_detector/violetta_msea_net2.onnx,
+  run with cv2.dnn) sees frames t-2, t-1, t and gives a heatmap of figure
+  centres with size; trained on simulator sequences from the game's own sprites
+  (walk cycle, the two depth rows, the measured ~32% opacity, colour-flipping
+  cones) plus real rest frames.
 * Turns: the game draws the select buttons cyan only while it takes the
-  answer; the frames since the last answer window are fitted when they turn
-  cyan. Real footage (normal mode): a turn is one continuous reshuffle of the
-  four slots (any arrangement, ~2.4 s, near-constant speed), then a 0.6-0.9 s
-  rest. The simulator's older swap-round model is fitted too; the lower cost wins.
+  answer. When they turn cyan the shuffle since the last answer window is
+  tracked forwards from the four start slots and backwards from the four end
+  slots; the best agreeing pairing is the start->end mapping.
 * Start slot: the emphasis ring's orange arrow over her (a cursor over her
   face does not hide it), else the made-up face (npcSpecial) against the plain one.
 
-Results (2026-12-02): simulator 12/12 episodes (48/48 turns) at 25 fps; real
-KMS normal-mode video 4/4 turns as the player answered.
+Results (2026-12-02): the Maple2 round of 00:04 replayed -> 1, 2, 4, 1, all
+four turns as the player read them (the old KMS-model solver clicked 2, 1, 2, 4).
 """
 
 import os
 from dataclasses import dataclass
-from itertools import combinations, permutations
+from itertools import permutations
 
 import cv2
 import numpy as np
 
 ASSETS = os.path.join(os.path.dirname(__file__), '..', '..', 'assets')
-NET_PATH = os.path.join(ASSETS, 'detection', 'lie_detector', 'violetta_net.onnx')
+NET_PATH = os.path.join(ASSETS, 'detection', 'lie_detector', 'violetta_msea_net2.onnx')
 SPECIAL_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.special.png')   # UIWindow7.img/lieDetector/npcSpecial/stand/0
 PLAIN_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.plain.png')       # .../npc/stand/0
 FRAME_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.frame.png')       # .../back1 (the window, 441x318)
 
 WINDOW_W, WINDOW_H = 441, 318     # the window (back1) at the client's 1:1 scale
 
-# figure network (bubut violetta_net.py)
-NET_STRIP_Y = (130, 256)
-NET_WIDTH = 441
-NET_SCALE = 0.5
-BIN_PX = 4
-PEAK_MIN = 0.35
-PEAK_SEP_BINS = 9
-
 SLOTS = 4
-STILL_PX = 10               # every figure within this of a slot: still
-MIN_SHUFFLE_S = 0.6
-MOTION_RUN = 3              # moving frames in a row that count as motion (one-frame blips ignored)
-MOTION_GAP_S = 0.35         # motion blocks closer than this belong to the same shuffle
-MIN_ROUND_FRAMES = 3        # a split whose round has fewer frames than this is rejected
+SLOT_CENTRES = (60, 164, 268, 372)   # figure centres at rest, window px (back layout: slots 104 apart)
+REST_Y = 168.0                       # figure centre height at rest
 BUTTON_ROW = (260, 300)     # select buttons, window px
+BUTTON_MARGIN = 10
+BUTTON_ACTIVE = 0.4         # share of the button row that is cyan: the answer window (0.79 vs 0)
+CYAN_FRAMES = 2             # cyan buttons this many frames in a row: the answer window
 FRAME_DIFF = 40             # per-pixel colour difference that still counts as the window frame
 FRAME_MATCH = 0.5           # share of the frame's opaque pixels that must match
-SLOT_CENTRES = (60, 164, 268, 372)   # figure centres at rest, window px (back layout: slots 104 apart)
 REVEAL_STRIP = (120, 260)   # rows searched for the made-up / plain faces
 REVEAL_HALF = 65            # px either side of a slot
 ARROW_ROWS = (80, 135)      # where the emphasis ring's orange arrow is drawn above a figure
 ARROW_HALF = 40
 ARROW_DOMINANCE = 2.5       # the arrow decides when its slot has this many times the next one's
-BUTTON_MARGIN = 10
-BUTTON_ACTIVE = 0.4         # share of the button row that is cyan: the answer window (0.79 vs 0)
-ROUNDS = range(2, 7)
-CLIP_PX = 50.0
-SHUFFLE_S = 2.5             # the client's info/shuffleAnimDelay (2500 ms): every shuffle's length
-END_STEPS = 5               # shuffle end candidates between the last grey and the first cyan frame
-RESHUFFLE_REST_S = (0.0, 1.5)   # real game: the figures rest this long before the buttons turn cyan
-RESHUFFLE_LEN_S = (1.6, 2.8)    # one continuous reshuffle (client shuffleAnimDelay 2.5 s)
-RESHUFFLE_STEP_S = 0.05
-START_STEP_S = 0.025
-LONGER_BY_S = 0.6           # motion seen this much earlier than SHUFFLE_S: search longer shuffles
-CYAN_FRAMES = 2             # cyan buttons this many frames in a row: the answer window
-REST_SAMPLES = 5            # still frames whose median is the first rest positions
-FIT_WINDOW_S = 4.5          # frames fitted before the buttons turn cyan (shuffle <= 2.8 s + rest <= 1.5 s)
+STILL_PX = 10               # every figure within this of a slot: still
+MOTION_RUN = 3              # moving frames in a row: the first shuffle has started (reveal over)
+STILL_Y_PX = 25             # a figure further than this from the rest height is off its slot
 
+# figure network (bubut lie_detector/violetta_msea_net2.py): frames t-2, t-1, t -> centre heatmap
+NET_STACK = 3
+NET_STRIP_Y = (62, 262)
+NET_WIDTH = 440
+NET_SCALE = 0.5
+NET_CELL_PX = 4
+PEAK_MIN = 0.2
+PEAK_NMS = 5                # cells
+MAX_FIGURES = 6
+STACK_GAP_S = 0.15          # frames further apart than this do not share the 3-frame input (trained at ~19 fps)
 
-def legal_moves(n_slots: int = SLOTS) -> list[tuple[tuple[int, int], ...]]:
-    """The 9 moves of a swap round: single pairs, and two disjoint pairs at once."""
-    singles = [((a, b),) for a, b in combinations(range(n_slots), 2)]
-    doubles = []
-    for (a, b), (c, d) in combinations([p for (p,) in singles], 2):
-        if len({a, b, c, d}) == 4 and (a, b) < (c, d):
-            doubles.append(((a, b), (c, d)))
-    return singles + doubles
-
-
-MOVES = legal_moves()
-# Real (KMS) footage: a turn is ONE continuous reshuffle of the four slots over ~2.4 s
-# (any arrangement), at near-constant speed, then the figures rest 0.6-0.9 s before
-# the buttons turn cyan. Every arrangement of the 4 slots (the identity excluded).
-PERMUTATIONS = [p for p in permutations(range(SLOTS)) if p != tuple(range(SLOTS))]
-
-
-def smoothstep(p):
-    p = np.clip(p, 0.0, 1.0)
-    return p * p * (3 - 2 * p)
-
-
-def edge_map(image):
-    """Gradient magnitude of the darkest channel (the coloured cones add light; outlines stay)."""
-    dark = image.min(axis=2).astype(np.float32) if image.ndim == 3 else image.astype(np.float32)
-    dark = cv2.GaussianBlur(dark, (3, 3), 0)
-    return cv2.magnitude(cv2.Sobel(dark, cv2.CV_32F, 1, 0), cv2.Sobel(dark, cv2.CV_32F, 0, 1))
-
-
-def _chamfer(det, pred):
-    """Symmetric clipped chamfer between two 1-D point sets."""
-    return float(_chamfer_rows(_pad([det]), np.asarray([pred], np.float64)).sum())
-
-
-def _pad(dets):
-    """Detections as an (F, SLOTS) array, NaN where fewer than SLOTS were found."""
-    out = np.full((len(dets), SLOTS), np.nan)
-    for i, d in enumerate(dets):
-        out[i, :len(d)] = d[:SLOTS]
-    return out
-
-
-def _chamfer_rows(det, pred):
-    """Per-frame symmetric clipped chamfer: det (F, K) with NaNs, pred (F, J) -> (F,)."""
-    d = np.abs(det[:, :, None] - pred[:, None, :])          # F, K, J
-    d = np.where(np.isnan(d), np.inf, d)
-    pred_side = np.minimum(d.min(axis=1), CLIP_PX).sum(axis=1)
-    det_side = np.minimum(d.min(axis=2), CLIP_PX)
-    det_side = np.where(np.isnan(det), 0.0, det_side).sum(axis=1)
-    missing = np.isnan(det).all(axis=1)
-    return np.where(missing, CLIP_PX * pred.shape[1], pred_side + det_side)
-
-
-def permuted_xs(rest, perm, p):
-    """x of every figure at progress p (array, linear) of a reshuffle sending slot s to perm[s]."""
-    p = np.clip(np.atleast_1d(np.asarray(p, np.float64)), 0.0, 1.0)[:, None]
-    rest = np.asarray(rest, np.float64)
-    dest = rest[list(perm)]
-    return rest[None, :] + (dest - rest)[None, :] * p
-
-
-def predicted_xs(rest, move, p):
-    """x of every figure at progress p (0..1, scalar or array) of a round doing MOVE from REST."""
-    p = np.atleast_1d(np.asarray(p, np.float64))
-    s = smoothstep(p)[:, None]
-    rest = np.asarray(rest, np.float64)[None, :]
-    xs = np.repeat(rest, len(p), axis=0)
-    for a, b in move:
-        xs[:, a] = rest[0, a] + (rest[0, b] - rest[0, a]) * s[:, 0]
-        xs[:, b] = rest[0, b] + (rest[0, a] - rest[0, b]) * s[:, 0]
-    return xs
-
-
-@dataclass
-class ShuffleFit:
-    moves: list              # swap rounds [((a, b),), ...], or [perm] for one reshuffle
-    cost: float
-    margins: list            # per round: 2nd best cost / best cost
-    t0: float
-    t1: float
-    reshuffle: bool = False  # True: moves == [perm], slot s goes to perm[s]
-
-
-def fit_shuffle(times, dets, rest, end_from, end_to, shuffle_s=SHUFFLE_S, first_motion=None, swap_rounds=False):
-    """Best (number of rounds, moves) for the shuffle that ended between END_FROM and END_TO.
-
-    The game opens the answer window (buttons cyan) the moment the shuffle ends,
-    so the end lies between the last grey-button frame and the first cyan one,
-    and the shuffle started SHUFFLE_S (the client's shuffleAnimDelay) before.
-    With the true start and end the fit gets 60/60 simulated turns right.
-    If motion was seen clearly earlier than that (a longer shuffle in some
-    other difficulty), the length is searched as well.
-    """
-    best = None
-    times = np.asarray(times, np.float64)
-    dets = _pad(dets)
-    reshuffle = _fit_reshuffle(times, dets, rest, end_from, end_to)
-    if not swap_rounds:              # the real game: one reshuffle per turn (the swap search is ~10x slower)
-        return reshuffle
-    ends = np.linspace(end_from, end_to, END_STEPS)
-    lengths = [shuffle_s]
-    if first_motion is not None and end_to - first_motion > shuffle_s + LONGER_BY_S:
-        lengths = list(np.arange(shuffle_s, end_to - first_motion + START_STEP_S, START_STEP_S * 2))
-    for n in ROUNDS:
-        for t1 in ends:
-            for length in lengths:
-                fit = _fit_n(times, dets, rest, t1 - length, t1, n)
-                if fit is not None and (best is None or fit.cost < best.cost - 1e-6):
-                    best = fit
-    if reshuffle is not None and (best is None or reshuffle.cost < best.cost - 1e-6):
-        best = reshuffle
-    return best
-
-
-def _fit_reshuffle(times, dets, rest, end_from, end_to):
-    """Best single reshuffle (any arrangement, linear) ending REST_GAP before the answer opens."""
-    best_cost, best_fit = None, None
-    rest_arr = np.repeat(np.asarray(rest)[None, :], len(times), 0)
-    still_cost = _chamfer_rows(dets, rest_arr)
-    for t1 in np.arange(end_from - RESHUFFLE_REST_S[1], end_to - RESHUFFLE_REST_S[0] + 1e-9, RESHUFFLE_STEP_S):
-        for length in np.arange(RESHUFFLE_LEN_S[0], RESHUFFLE_LEN_S[1] + 1e-9, RESHUFFLE_STEP_S * 2):
-            t0 = t1 - length
-            inside = (times >= t0) & (times < t1)
-            if inside.sum() < MIN_ROUND_FRAMES:
-                continue
-            outside = float(still_cost[~inside].sum())
-            p = (times[inside] - t0) / length
-            costs = _reshuffle_costs(dets[inside], rest, p) + outside
-            order = np.argsort(costs)
-            if best_cost is None or costs[order[0]] < best_cost:
-                best_cost = float(costs[order[0]])
-                margin = float((costs[order[1]] + 1.0) / (costs[order[0]] + 1.0))
-                best_fit = ShuffleFit([PERMUTATIONS[int(order[0])]], best_cost, [margin], t0, t1, reshuffle=True)
-    return best_fit
-
-
-_PERM_DEST = np.array(PERMUTATIONS)     # (23, SLOTS): slot s goes to _PERM_DEST[k, s]
-
-
-def _reshuffle_costs(det, rest, p):
-    """Chamfer cost of every arrangement at once: det (F, SLOTS) NaN-padded, p (F,) -> (23,)."""
-    rest = np.asarray(rest, np.float64)
-    pred = rest[None, None, :] + (rest[_PERM_DEST][:, None, :] - rest[None, None, :]) * np.clip(p, 0, 1)[None, :, None]
-    d = np.abs(det[None, :, :, None] - pred[:, :, None, :])            # P, F, K, J
-    d = np.where(np.isnan(d), np.inf, d)
-    pred_side = np.minimum(d.min(axis=2), CLIP_PX).sum(axis=2)          # P, F
-    det_side = np.minimum(d.min(axis=3), CLIP_PX)                       # P, F, K
-    det_side = np.where(np.isnan(det)[None], 0.0, det_side).sum(axis=2)
-    missing = np.isnan(det).all(axis=1)[None, :]
-    per_frame = np.where(missing, CLIP_PX * SLOTS, pred_side + det_side)
-    return per_frame.sum(axis=1)
-
-
-def _fit_n(times, dets, rest, t0, t1, n):
-    """Moves and cost for N equal rounds between t0 and t1 (times: (F,), dets: (F, SLOTS) padded)."""
-    if t1 - t0 < MIN_SHUFFLE_S * 0.5:
-        return None
-    dur = (t1 - t0) / n
-    moves, margins = [], []
-    outside = (times < t0) | (times >= t1)
-    total = float(_chamfer_rows(dets[outside], np.repeat(np.asarray(rest)[None, :], outside.sum(), 0)).sum())
-    for r in range(n):
-        a = t0 + r * dur
-        inside = (times >= a) & (times < a + dur)
-        if inside.sum() < MIN_ROUND_FRAMES:
-            return None                       # a round nobody saw cannot be fitted: not this split
-        p = (times[inside] - a) / dur
-        costs = np.array([_chamfer_rows(dets[inside], predicted_xs(rest, move, p)).sum() for move in MOVES])
-        order = np.argsort(costs)
-        moves.append(MOVES[int(order[0])])
-        total += float(costs[order[0]])
-        margins.append(float((costs[order[1]] + 1.0) / (costs[order[0]] + 1.0)))
-    return ShuffleFit(moves, total, margins, t0, t1)
-
-
-def apply_moves(slot, moves, reshuffle=False):
-    """The slot a figure in SLOT ends in after MOVES (swap rounds, or [perm] for a reshuffle)."""
-    if reshuffle:
-        return int(moves[0][slot])
-    for move in moves:
-        for a, b in move:
-            if slot == a:
-                slot = b
-                break
-            if slot == b:
-                slot = a
-                break
-    return slot
+# pinned tracking (bubut lie_detector/eval_violetta_pinned.py, solvers/violetta_msea.py)
+FIT_WINDOW_S = 6.5          # frames before the answer window that belong to its shuffle (~4.4 s + rest)
+SETTLE_S = 0.3              # after an answer window closes the figures still rest this long
+MIN_SHUFFLE_S = 2.5         # a shorter buffer is no shuffle (a one-frame cyan flicker): ignored
+MAX_TURN_GAP_S = 8.0        # answer windows further apart than this: one was missed, her slot is lost
+MOTION_PAD_S = 0.3          # rest kept either side of the motion when pinning a shuffle
+DEFAULT_DT_S = 0.05
+MIN_VEL_DT_S = 0.02         # two frames closer than this: no velocity from their difference
+POS_SIGMA_PX = 10.0         # match tolerance at zero time gap
+SPEED_PX_S = 260.0          # added tolerance per second since the last frame
+LOG_SCALE_SIGMA = 0.18
+LOG_SCALE_SIGMA_S = 1.5
+GATE = 3.0                  # normalised distance beyond which a track does not take a detection
+UNMATCHED_COST = GATE       # cost of leaving a track unmatched
+VEL_SMOOTH = 0.5
+COAST_DAMP = 0.85           # velocity kept per coasting frame
+MIN_SCORE = 0.15
+MAX_SPEED = 350.0           # px/s: a bad match must not fling a track off the stage
+MAX_LS_SPEED = 1.5          # log scale / s
+STAGE_X = (15.0, 426.0)
+STAGE_Y = (100.0, 250.0)
+LS_RANGE = (float(np.log(0.35)), float(np.log(1.7)))
 
 
 def buttons_active(window_bgr, row=BUTTON_ROW):
@@ -340,18 +165,167 @@ def window_present(window_bgr, frame_bgra):
 class TurnResult:
     turn: int
     slot: int
-    moves: list
-    margin: float
+    moves: list              # [mapping]: the figure in start slot s ends in slot mapping[s]
+    margin: float            # 2nd best pairing cost - best (px): low = unsure
+
+
+class MseaFinder:
+    """Figures (x, y, scale, score) in window px from the last NET_STACK window crops.
+
+    Feed every crop in time order: the network sees frames t-2, t-1, t, so the
+    walking translucent figures stand out from the colour-flipping cones.
+    """
+
+    def __init__(self, path=NET_PATH):
+        self.net = cv2.dnn.readNetFromONNX(path)
+        self._recent = []
+        self._last_t = None
+
+    def figures(self, window_bgr, t=None):
+        """Figures in this crop; T (s) restarts the frame stack after a capture gap."""
+        if t is not None and self._last_t is not None and abs(t - self._last_t) > STACK_GAP_S:
+            self._recent = []                        # do not mix frames across a stall
+        self._last_t = t
+        y0, y1 = NET_STRIP_Y
+        strip = cv2.resize(window_bgr[y0:y1, :NET_WIDTH], None, fx=NET_SCALE, fy=NET_SCALE,
+                           interpolation=cv2.INTER_AREA)
+        self._recent = (self._recent + [strip.transpose(2, 0, 1)])[-NET_STACK:]
+        stack = [self._recent[0]] * (NET_STACK - len(self._recent)) + self._recent
+        blob = np.ascontiguousarray(np.concatenate(stack), np.float32)[None] / 255.0
+        self.net.setInput(blob)
+        return decode(self.net.forward()[0])
+
+
+def decode(maps, min_p=PEAK_MIN):
+    """(4, H, W) network output -> [(x, y, scale, score)] window px, strongest first."""
+    prob = 1.0 / (1.0 + np.exp(-maps[0]))
+    peak = (prob == cv2.dilate(prob, np.ones((PEAK_NMS, PEAK_NMS), np.uint8))) & (prob >= min_p)
+    ys, xs = np.nonzero(peak)
+    out = []
+    for i in np.argsort(-prob[ys, xs])[:MAX_FIGURES]:
+        y, x = ys[i], xs[i]
+        cx = (x + 0.5 + maps[1, y, x]) * NET_CELL_PX
+        cy = (y + 0.5 + maps[2, y, x]) * NET_CELL_PX + NET_STRIP_Y[0]
+        out.append((float(cx), float(cy), float(np.exp(maps[3, y, x])), float(prob[y, x])))
+    return out
+
+
+@dataclass
+class _Track:
+    x: float
+    y: float
+    ls: float = 0.0          # log scale
+    vx: float = 0.0
+    vy: float = 0.0
+    vls: float = 0.0
+
+
+_PERMS = {}
+
+
+def _perms(n_options):
+    if n_options not in _PERMS:
+        _PERMS[n_options] = np.array(list(permutations(range(n_options), SLOTS)), np.int64)
+    return _PERMS[n_options]
+
+
+def _assign(preds, dets, dt):
+    """Track index -> detection index or None: the cheapest gated one-to-one matching."""
+    sigma = POS_SIGMA_PX + SPEED_PX_S * dt
+    sig_ls = LOG_SCALE_SIGMA + LOG_SCALE_SIGMA_S * dt
+    p = np.asarray(preds, np.float64)[:, None, :]
+    d = np.asarray(dets, np.float64).reshape(-1, 3)[None, :, :]
+    dist = np.sqrt(((p[..., 0] - d[..., 0]) / sigma) ** 2 + ((p[..., 1] - d[..., 1]) / sigma) ** 2
+                   + ((p[..., 2] - d[..., 2]) / sig_ls) ** 2)
+    dist = np.where(dist <= GATE, dist, np.inf)
+    cost = np.concatenate([dist, np.full((SLOTS, SLOTS), UNMATCHED_COST)], axis=1)
+    perms = _perms(cost.shape[1])
+    totals = cost[np.arange(SLOTS)[None, :], perms].sum(axis=1)
+    best = perms[int(np.argmin(totals))]
+    return [int(j) if j < len(dets) else None for j in best]
+
+
+def track_from_rest(frames):
+    """Four tracks started at the rest slots, run over FRAMES [(t, figs)]: positions per frame."""
+    tracks = [_Track(float(x), REST_Y) for x in SLOT_CENTRES]
+    last_t, out = None, []
+    for t, figs in frames:
+        dt = DEFAULT_DT_S if last_t is None else max(1e-3, abs(t - last_t))
+        last_t = t
+        dets = [(x, y, float(np.log(max(s, 1e-3)))) for x, y, s, score in figs if score >= MIN_SCORE]
+        preds = [(tr.x + tr.vx * dt, tr.y + tr.vy * dt, tr.ls + tr.vls * dt) for tr in tracks]
+        for tr, pred, j in zip(tracks, preds, _assign(preds, dets, dt)):
+            _step(tr, pred, None if j is None else dets[j], dt)
+        out.append([(tr.x, tr.y) for tr in tracks])
+    return out
+
+
+def _step(tr, pred, det, dt):
+    """Move a track to its detection (or coast on its prediction), kept on the stage."""
+    if det is None:
+        damp = COAST_DAMP ** (dt / DEFAULT_DT_S)          # per time, not per frame
+        tr.x, tr.y, tr.ls = pred
+        tr.vx, tr.vy, tr.vls = tr.vx * damp, tr.vy * damp, tr.vls * damp
+    else:
+        if dt >= MIN_VEL_DT_S:
+            tr.vx = VEL_SMOOTH * (det[0] - tr.x) / dt + (1 - VEL_SMOOTH) * tr.vx
+            tr.vy = VEL_SMOOTH * (det[1] - tr.y) / dt + (1 - VEL_SMOOTH) * tr.vy
+            tr.vls = VEL_SMOOTH * (det[2] - tr.ls) / dt + (1 - VEL_SMOOTH) * tr.vls
+        tr.x, tr.y, tr.ls = det
+    speed = float(np.hypot(tr.vx, tr.vy))
+    if speed > MAX_SPEED:
+        tr.vx, tr.vy = tr.vx * MAX_SPEED / speed, tr.vy * MAX_SPEED / speed
+    tr.vls = float(np.clip(tr.vls, -MAX_LS_SPEED, MAX_LS_SPEED))
+    tr.x = float(np.clip(tr.x, *STAGE_X))
+    tr.y = float(np.clip(tr.y, *STAGE_Y))
+    tr.ls = float(np.clip(tr.ls, *LS_RANGE))
+
+
+def pin_shuffle(frames):
+    """(mapping, margin) for one shuffle: the figure in start slot s ends in slot mapping[s].
+
+    Every shuffle starts and ends with the four figures in the four slots, so
+    the tracks run forwards from the start slots and backwards (time reversed)
+    from the end slots; the mapping is the pairing of forward and backward
+    tracks that agree best, weighted towards mid-shuffle where both have
+    travelled equally far. Margin = 2nd best cost - best (px per frame).
+    """
+    frames = _motion_only(frames)
+    n = len(frames)
+    fwd = np.array(track_from_rest(frames))                        # (n, SLOTS, 2)
+    bwd = np.array(track_from_rest(frames[::-1]))[::-1]
+    times = np.array([t for t, _ in frames], np.float64)
+    span = max(times[-1] - times[0], 1e-6)
+    w = (times - times[0]) / span                                  # by time: frame drops do not shift it
+    mix = 2.0 * np.minimum(w, 1.0 - w)                             # (n,)
+    dist = np.linalg.norm(fwd[:, :, None, :] - bwd[:, None, :, :], axis=3)   # (n, i fwd, j bwd)
+    pair = (mix[:, None, None] * dist).sum(axis=0) / max(n, 1)     # (SLOTS, SLOTS)
+    perms = _perms(SLOTS)
+    costs = pair[np.arange(SLOTS)[None, :], perms].sum(axis=1)
+    order = np.argsort(costs)
+    return [int(v) for v in perms[order[0]]], float(costs[order[1]] - costs[order[0]])
+
+
+def _motion_only(frames):
+    """FRAMES trimmed to the motion plus MOTION_PAD_S of rest either side (all of them if none moved)."""
+    moving = [i for i, (t, figs) in enumerate(frames) if _off_slot(figs)]
+    if not moving:
+        return frames
+    t0 = frames[moving[0]][0] - MOTION_PAD_S
+    t1 = frames[moving[-1]][0] + MOTION_PAD_S
+    return [f for f in frames if t0 <= f[0] <= t1]
 
 
 class ViolettaTracker:
     """The target's slot, turn by turn. Feed window crops in time order.
 
-    The game draws the select buttons cyan only while it takes the answer, so
-    a turn's shuffle is everything between two answer windows: when the
-    buttons turn cyan, the frames since the last answer window are fitted and
-    the target's slot moved accordingly. Rest positions are re-measured from
-    the still frames of every answer window.
+    MapleSEA's shuffle is a ~4.4 s choreography (the figures walk, split into a
+    small back row and a big front row, cross, and settle back in the slots).
+    The game draws the select buttons cyan only while it takes the answer, so a
+    turn's shuffle is everything between two answer windows. Each frame's
+    figures are buffered; when the buttons turn cyan the buffered shuffle is
+    tracked forwards and backwards between the rest slots (pin_shuffle) and her
+    slot follows the mapping.
     """
 
     def __init__(self, finder, start_slot=None, reveal=None, frame_sprite=None):
@@ -359,143 +333,66 @@ class ViolettaTracker:
         self.frame_sprite = frame_sprite  # the window's frame (back1, BGRA): frames without it are skipped
         self.slot = start_slot
         self.reveal = reveal            # RevealReader: reads the start slot when start_slot is None
-        self.rest = None
         self.turn = 0
         self.results = []
-        self._frames = []          # (t, xs) since the last answer window
-        self._answer_xs = []       # xs seen in the current answer window
+        self._frames = []               # (t, figures) since the last answer window
         self._active = False
-        self._last_grey_t = None
+        self._closed_t = None           # when the last answer window closed
         self._cyan_streak = 0
         self._moving_streak = 0
-        self._reveal_open = True          # read the reveal until the figures start moving
-        self._rest_samples = []
+        self._reveal_open = True        # read the reveal until the figures start moving
 
     def update(self, window_bgr, t):
         """One frame; returns a TurnResult when an answer window opens, else None."""
         if self.frame_sprite is not None and not window_present(window_bgr, self.frame_sprite):
             return None                     # the window has gone (e.g. the "passed" dialog's cyan OK)
-        xs = self.finder.xs(window_bgr)
+        figs = self.finder.figures(window_bgr, t)       # every frame: the network needs consecutive ones
         self._cyan_streak = self._cyan_streak + 1 if buttons_active(window_bgr) else 0
         active = self._cyan_streak >= CYAN_FRAMES        # one cyan frame (a particle) is not the answer
         if active and not self._active:
             self._active = True
             return self._close_shuffle(t)
         if active:
-            if len(xs) == SLOTS:
-                self._answer_xs.append(xs)
             return None
         if self._active:                     # the answer window just closed
             self._active = False
-            self._refresh_rest()
-        if self.rest is None and len(xs) == SLOTS:
-            self._rest_samples.append(xs)
-            if len(self._rest_samples) >= REST_SAMPLES:
-                self.rest = [float(v) for v in np.median(np.array(self._rest_samples), axis=0)]
-        if self.rest is not None:
-            self._moving_streak = 0 if _still(xs, self.rest) else self._moving_streak + 1
-            if self._moving_streak >= MOTION_RUN:
-                self._reveal_open = False                    # the first shuffle has started
+            self._closed_t = t
+        self._moving_streak = self._moving_streak + 1 if _off_slot(figs) else 0
+        if self._moving_streak >= MOTION_RUN:
+            self._reveal_open = False                        # the first shuffle has started
         if self.turn == 0 and self.slot is None and self.reveal is not None and self._reveal_open:
             self.reveal.update(window_bgr, SLOT_CENTRES)   # before the first shuffle: read the reveal
-        self._frames.append((t, xs))
-        self._last_grey_t = t
+        if self._closed_t is None or t >= self._closed_t + SETTLE_S:
+            self._frames.append((t, figs))
         return None
-
-    def _refresh_rest(self):
-        if self._answer_xs:
-            self.rest = [float(v) for v in np.median(np.array(self._answer_xs), axis=0)]
-        self._answer_xs = []
 
     def _close_shuffle(self, cyan_t):
         frames, self._frames = self._frames, []
-        frames = [f for f in frames if f[0] >= cyan_t - FIT_WINDOW_S]   # the shuffle and its rest only
-        if self.rest is None or not frames:
-            return None
-        times = [t for t, _ in frames]
-        span = _motion_span(times, [not _still(xs, self.rest) for _, xs in frames])
-        if span is None:
-            return None
-        end_from = self._last_grey_t if self._last_grey_t is not None else times[-1]
-        fit = fit_shuffle(times, [xs for _, xs in frames], self.rest, end_from, cyan_t,
-                          first_motion=times[span[0]])
-        if fit is None:
-            return None
-        if self.slot is None and self.reveal is not None:
+        frames = [f for f in frames if f[0] >= cyan_t - FIT_WINDOW_S]
+        if not frames or frames[-1][0] - frames[0][0] < MIN_SHUFFLE_S:
+            return None                     # no shuffle before this cyan (a flicker): not a turn
+        mapping, margin = pin_shuffle(frames)
+        if self.slot is None and self.reveal is not None and self.turn == 0:
             self.slot = self.reveal.slot()
+        if self.turn > 0 and self._closed_t is not None and cyan_t - self._closed_t > MAX_TURN_GAP_S:
+            print(f'[Violetta] {cyan_t - self._closed_t:.1f} s since the last answer: a turn was missed')
+            self.slot = None                # her slot is lost: never click a stale guess
         if self.slot is not None:
-            self.slot = apply_moves(self.slot, fit.moves, fit.reshuffle)
-        result = TurnResult(self.turn, self.slot, fit.moves, min(fit.margins))
+            self.slot = mapping[self.slot]
+        result = TurnResult(self.turn, self.slot, [mapping], margin)
         self.turn += 1
         self.results.append(result)
         return result
 
 
-def _motion_span(times, moving, run=MOTION_RUN, gap_s=MOTION_GAP_S):
-    """(first, last) index of the shuffle: the last block of sustained motion before the answer.
-
-    Runs of RUN moving frames in a row, merged when less than GAP_S apart. The
-    shuffle ends right before the buttons turn cyan, so the last block is it;
-    earlier blocks are detection noise in the gap between turns.
-    """
-    runs, i = [], 0
-    while i < len(moving):
-        if not moving[i]:
-            i += 1
+def _off_slot(figs):
+    """True if a found figure stands away from every rest slot (missing or extra peaks alone are not motion)."""
+    for x, y, s, score in figs:
+        if score < MIN_SCORE:
             continue
-        j = i
-        while j + 1 < len(moving) and moving[j + 1]:
-            j += 1
-        if j - i + 1 >= run:
-            runs.append([i, j])
-        i = j + 1
-    if not runs:
-        return None
-    block = runs[-1]
-    for start, end in reversed(runs[:-1]):
-        if times[block[0]] - times[end] >= gap_s:
-            break
-        block[0] = start
-    return block[0], block[1]
-
-
-def _still(xs, rest):
-    return len(xs) == SLOTS and all(min(abs(x - r) for r in rest) <= STILL_PX for x in xs)
-
-
-class NetFinder:
-    """x (window px) of up to 4 figures: the figure network's heatmap peaks."""
-
-    def __init__(self, path=NET_PATH):
-        self.net = cv2.dnn.readNetFromONNX(path)
-
-    def xs(self, window_bgr, n=SLOTS):
-        """Sorted x of up to n figures in a 441x318 window crop."""
-        y0, y1 = NET_STRIP_Y
-        strip = cv2.resize(window_bgr[y0:y1, :NET_WIDTH], None, fx=NET_SCALE, fy=NET_SCALE,
-                           interpolation=cv2.INTER_AREA)
-        blob = np.ascontiguousarray(strip.transpose(2, 0, 1), np.float32)[None] / 255.0
-        self.net.setInput(blob)
-        logits = self.net.forward()[0]
-        return net_peaks(1.0 / (1.0 + np.exp(-logits)), n=n)
-
-
-def net_peaks(prob, min_p=PEAK_MIN, sep=PEAK_SEP_BINS, n=SLOTS):
-    """Window x of up to n peaks in a probability profile (one bin per BIN_PX), sub-bin refined."""
-    work, out = prob.copy(), []
-    for _ in range(n):
-        i = int(np.argmax(work))
-        if work[i] < min_p:
-            break
-        offset = 0.0
-        if 0 < i < len(prob) - 1:
-            a, b, c = prob[i - 1], prob[i], prob[i + 1]
-            denom = a - 2 * b + c
-            if denom < 0:
-                offset = 0.5 * (a - c) / denom
-        out.append((i + offset + 0.5) * BIN_PX)
-        work[max(0, i - sep):i + sep + 1] = 0
-    return sorted(out)
+        if min(abs(x - c) for c in SLOT_CENTRES) > STILL_PX or abs(y - REST_Y) > STILL_Y_PX:
+            return True
+    return False
 
 
 def load_sprite(path):

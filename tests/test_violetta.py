@@ -33,46 +33,112 @@ def test_the_reveal_reads_the_made_up_violetta():
     assert reader.slot() == META['target']
 
 
-def test_the_network_finds_the_figures():
-    xs = vt.NetFinder().xs(_frame('answer'))
-    assert len(xs) == 4
-    assert all(abs(x - t) <= 6 for x, t in zip(xs, META['answer_xs']))
+ROUND = json.loads((FIX / 'violetta_msea_round.json').read_text())   # real Maple2 round, figures per frame
 
 
-def _scripted(perm, rest=(60.0, 164.0, 268.0, 372.0), fps=25.0, move=(1.0, 3.2), cyan=4.0):
-    """(times, xs per frame): still, a linear reshuffle by PERM over MOVE (s), still until CYAN."""
-    times = list(np.arange(0.0, cyan, 1.0 / fps))
+def test_the_network_finds_the_four_figures_at_rest():
+    finder = vt.MseaFinder()
+    for k in range(3):                                     # real answer-window frames, in order
+        figs = finder.figures(cv2.imread(str(FIX / f'violetta_msea_answer_{k}.png')))
+    xs = sorted(x for x, y, s, score in figs[:4])
+    assert len(figs) >= 4
+    assert all(abs(x - c) <= 10 for x, c in zip(xs, vt.SLOT_CENTRES))
+
+
+def _walk(mapping, fps=19.0, length=4.4, rest=0.5):
+    """(t, figures) for a shuffle: rest, the figures cross in two depth rows, rest at their new slots."""
     frames = []
-    for t in times:
-        p = np.clip((t - move[0]) / (move[1] - move[0]), 0, 1)
-        frames.append(sorted(r + (rest[perm[i]] - r) * p for i, r in enumerate(rest)))
-    return times, frames, list(rest)
+    for t in np.arange(0.0, length + 2 * rest, 1.0 / fps):
+        p = float(np.clip((t - rest) / length, 0.0, 1.0))
+        figs = []
+        for start, end in enumerate(mapping):
+            x = vt.SLOT_CENTRES[start] + (vt.SLOT_CENTRES[end] - vt.SLOT_CENTRES[start]) * (3 * p * p - 2 * p ** 3)
+            depth = np.sin(np.pi * p) * (0.5 if start % 2 else -0.35)    # one row shrinks, the other grows
+            figs.append((x, vt.REST_Y + 60 * depth, 1.0 + depth, 0.9))
+        frames.append((float(t), figs))
+    return frames
 
 
-@pytest.mark.parametrize('perm', [(1, 2, 3, 0), (2, 0, 3, 1), (0, 1, 3, 2), (3, 2, 1, 0)])
-def test_a_reshuffle_is_recovered(perm):
-    times, frames, rest = _scripted(perm)
-    fit = vt.fit_shuffle(times, frames, rest, times[-1], times[-1] + 0.04, first_motion=1.0)
-    assert fit.reshuffle and tuple(fit.moves[0]) == perm
-    for start in range(4):
-        assert vt.apply_moves(start, fit.moves, fit.reshuffle) == perm[start]
+@pytest.mark.parametrize('mapping', [(1, 2, 3, 0), (2, 0, 3, 1), (3, 2, 1, 0), (1, 0, 3, 2)])
+def test_a_shuffle_is_pinned_between_the_rest_slots(mapping):
+    frames = _walk(mapping)
+    for k in range(10, len(frames), 4):                    # figures missed now and then
+        frames[k] = (frames[k][0], frames[k][1][1:])
+    found, margin = vt.pin_shuffle(frames)
+    assert tuple(found) == mapping and margin > 0
+
+
+def test_the_real_round_gives_the_players_answers():
+    """Replayed figures of the Maple2 round: her slot after each turn = what the player saw (1, 2, 4, 1)."""
+    script = iter(ROUND['frames'])
+    grey, cyan = _frame('reveal'), _frame('answer')
+
+    class Finder:
+        def figures(self, window, t=None):
+            return [tuple(f) for f in current['figs']]
+    tracker = vt.ViolettaTracker(Finder(), start_slot=ROUND['start_slot'] - 1)
+    answers = []
+    for current in script:
+        result = tracker.update(cyan if current['cyan'] else grey, current['t'])
+        if result is not None:
+            answers.append(result.slot + 1)
+    assert answers == ROUND['answers']
 
 
 def test_the_tracker_answers_when_the_buttons_turn_cyan():
-    perm = (2, 0, 3, 1)
-    times, frames, _ = _scripted(perm)
-    script = iter(frames + [frames[-1]] * 2)
+    mapping = (2, 0, 3, 1)
+    frames = _walk(mapping)
+    script = iter([f for _, f in frames] + [frames[-1][1]] * 2)
 
     class Finder:
-        def xs(self, window):
+        def figures(self, window, t=None):
             return next(script)
     tracker = vt.ViolettaTracker(Finder(), start_slot=1)
     grey, cyan = _frame('reveal'), _frame('answer')
-    for t in times:
+    for t, _ in frames:
         assert tracker.update(grey, t) is None
-    assert tracker.update(cyan, times[-1] + 0.04) is None       # one cyan frame could be a particle
-    result = tracker.update(cyan, times[-1] + 0.08)
-    assert result is not None and result.slot == perm[1]
+    last = frames[-1][0]
+    assert tracker.update(cyan, last + 0.05) is None       # one cyan frame could be a particle
+    result = tracker.update(cyan, last + 0.1)
+    assert result is not None and result.slot == mapping[1]
+
+
+def _run_turns(shuffles, gap_s=0.5):
+    """Feed shuffles (each a _walk) separated by answer windows; returns the TurnResults."""
+    grey, cyan = _frame('reveal'), _frame('answer')
+    current = []
+
+    class Finder:
+        def figures(self, window, t=None):
+            return current[0]
+    tracker = vt.ViolettaTracker(Finder(), start_slot=0)
+    results, t0 = [], 0.0
+    for frames in shuffles:
+        for t, figs in frames:
+            current[:] = [figs]
+            tracker.update(grey, t0 + t)
+        t0 += frames[-1][0]
+        for k in range(int(gap_s / 0.05)):                   # the answer window, figures at their slots
+            t0 += 0.05
+            result = tracker.update(cyan, t0)
+            if result is not None:
+                results.append(result)
+        t0 += 0.05
+    return results
+
+
+def test_a_missed_answer_window_loses_her_slot():
+    one = _walk((1, 2, 3, 0))
+    results = _run_turns([one])
+    assert [r.slot for r in results] == [1]
+    long_gap = _walk((1, 2, 3, 0), rest=3.0)                 # 10 s between answer windows: one was missed
+    results = _run_turns([one, long_gap])
+    assert results[-1].slot is None
+
+
+def test_a_cyan_flicker_is_not_a_turn():
+    results = _run_turns([_walk((1, 2, 3, 0)), _walk((0, 1, 2, 3), length=0.01, rest=0.4)])
+    assert len(results) == 1
 
 
 # --- the solver's clicks -----------------------------------------------------------

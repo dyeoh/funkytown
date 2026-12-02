@@ -53,7 +53,7 @@ class ViolettaSolver:
         self._log_dir = log_dir
         self._click = click or (lambda xy: smooth_click(xy, speed='fast'))
         self._tracker = tracker or vt.ViolettaTracker(
-            vt.NetFinder(),
+            vt.MseaFinder(),
             reveal=vt.RevealReader(vt.load_sprite(vt.SPECIAL_PATH), vt.load_sprite(vt.PLAIN_PATH)),
             frame_sprite=vt.load_sprite(vt.FRAME_PATH))
         self._frame_sprite = vt.load_sprite(vt.FRAME_PATH)
