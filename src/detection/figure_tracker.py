@@ -40,7 +40,7 @@ PLAY_RECT = (5, 25, 763, 533)
 # and START are white too, but inside a cyan glow. Real V (Maple 2026-11-30): 1183 px,
 # thin (solidity ~0.27, so no solidity test).
 LOCK_V_MIN, LOCK_S_MAX = 230, 35
-LOCK_AREA = (800, 25000)             # px at 1:1 (Maple 2026-12-01 20:19: an 11.6k px shape)
+LOCK_AREA = (400, 25000)             # px at 1:1 (Maple 12-01: an 11.6k px tag; 12-02: a 767 px thin 'Y')
 # The countdown digits and START are drawn in this band (play-area px, x0, y0, x1, y1;
 # both recorded rounds): never the target, however white.
 COUNTDOWN_BAND = (250, 70, 510, 180)
