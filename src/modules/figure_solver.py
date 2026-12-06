@@ -150,6 +150,7 @@ class FigureSolver:
                 'bounds': (client[0] + origin[0] + EDGE_MARGIN, client[1] + origin[1] + EDGE_MARGIN,
                            client[0] + origin[0] + play_shape[1] - EDGE_MARGIN,
                            client[1] + origin[1] + play_shape[0] - EDGE_MARGIN),
+                'commanded': previous.get('commanded'),      # the cursor loop's last move, for the log
             }
 
     def _log_frame(self, t, est, tracker, origin, solve_ms):
