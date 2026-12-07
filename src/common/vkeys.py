@@ -169,6 +169,23 @@ def _normalize_key(key: str) -> str:
     return _KEY_ALIASES.get(key, key)
 
 
+# The interception driver spells these names without the space; every other
+# KEY_MAP name is spelled the same there. Sent as 'page up' the driver raised
+# UnknownKeyError, so the key was never pressed.
+_DRIVER_NAMES = {
+    'page up': 'pageup',
+    'page down': 'pagedown',
+    'caps lock': 'capslock',
+    'num lock': 'numlock',
+    'scroll lock': 'scrolllock',
+}
+
+
+def _driver_key(key: str) -> str:
+    """The interception driver's name for a canonical KEY_MAP key."""
+    return _DRIVER_NAMES.get(key, key)
+
+
 #################################
 #           Functions           #
 #################################
@@ -183,7 +200,7 @@ def key_down(key):
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        interception.key_down(key)
+        interception.key_down(_driver_key(key))
 
 
 
@@ -199,7 +216,7 @@ def key_up(key):
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        interception.key_up(key)
+        interception.key_up(_driver_key(key))
 
 
 
