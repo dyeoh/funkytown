@@ -1,22 +1,22 @@
-"""Play the figure-tracking Lie Detector: keep the cursor on the fading shape (best effort).
+"""Play the figure-tracking Lie Detector: keep the cursor on the fading shape.
 
 Started by the Notifier when the figure minigame window shows (the bot is
-already stopped, the siren sounded). Interim solver: the research tracker
-(src/detection/figure_tracker.py, ~95% of simulated rounds) on our real
-rounds, while every round is logged to make it accurate.
+already stopped, the siren sounded).
 
 * Solver thread: the latest capture image only (never a queue). Finds the game
   window (its title) and skips the standby window; locks on the solid-white
-  target during the countdown; then tracks it every frame.
-* Cursor thread (~100 Hz): the last estimate moved on by its velocity
-  (capture/solve latency + LEAD_S), lightly smoothed, clamped inside the play
-  area, through vkeys.mouse_move_to. No clicks or keys, ever.
-* Guards: before the lock, or when the evidence has been weak for HOLD_AFTER_S,
-  the cursor holds the last confident point instead of coasting away. Stops
-  when the game window is gone for GONE_FRAMES frames, ROUND_S after the lock,
-  or after MAX_RUN_S.
-* Log: solver.jsonl (one line per solved frame) and summary.json (lock, result
-  from the game's own success/fail sprites) in logs/debug/figure_solver/.
+  target during the countdown (src/detection/figure/lock.py); then tracks it
+  every frame (src/detection/figure/tracker.py).
+* Cursor thread (~100 Hz): the tracker's point, carried on by the shape's
+  travel and turn for the age of the frame it came from (capped), lightly
+  smoothed, clamped inside the play area, through vkeys.mouse_move_to. No
+  clicks or keys, ever.
+* Stops when the game window is gone for GONE_FRAMES frames, ROUND_S after the
+  lock, NO_LOCK_GIVE_UP_S without a lock, or after MAX_RUN_S.
+* Log: solver.jsonl (one line per solved frame), lock_mask.png and
+  summary.json (lock, shape, timing, result from the game's own success/fail
+  sprites) in the round's folder. With the recorder's frames the round can be
+  re-run offline.
 """
 
 import json
@@ -30,24 +30,26 @@ import numpy as np
 
 from src.common import config
 from src.common.vkeys import mouse_move_to
-from src.detection.figure_tracker import PLAY_RECT, FigureTracker, LockFinder, is_standby
+from src.detection.figure.lock import PLAY_RECT, LockFinder, is_standby
+from src.detection.figure.template import aim_point
+from src.detection.figure.tracker import FigureTracker
 from src.modules.burst_recorder import cursor_pos, window_rect
 
 LOG_DIR = os.path.join('logs', 'debug', 'figure_solver')
 FAMILY = 'figure'
 CURSOR_HZ = 100
-LEAD_S = 0.04               # capture + solve + input latency, predicted ahead
+MAX_AGE_S = 0.065           # the tracker's point is carried on for at most this much frame age
+MAX_AHEAD_PX = 18.0         # ... and at most this far
 SMOOTH_TAU_S = 0.015        # cursor low-pass time constant
 EDGE_MARGIN = 12            # px kept inside the play area
-HOLD_AFTER_S = 0.25         # weak evidence this long: hold the last confident point
 GONE_FRAMES = 3
 ROUND_S = 25.0              # after the lock
 MAX_RUN_S = 60.0            # from start, whatever happens
-NO_LOCK_AFTER_S = 4.0       # game window up this long without a still white blob: start at the known spawn
-DEFAULT_SPAWN = (515.0, 196.0)   # play-area px; both VMs' first rounds (2026-11-30)
+NO_LOCK_GIVE_UP_S = 15.0    # game window up this long without a still white shape: it has faded by now
 RESULT_WATCH_S = 4.0
 RESULT_MIN = 0.9
 POLL_S = 0.002
+CLOCK_SLACK_S = 1.0         # a capture time further than this from now is not on the solver's clock
 RESULT_SPRITES = {'success': 'assets/game/ui.figure.success.png', 'fail': 'assets/game/ui.figure.fail.png'}
 
 
@@ -58,10 +60,13 @@ class FigureSolver:
         self._log_dir = log_dir
         self._move = move
         self._lock = threading.Lock()
-        self._state = None          # dict: screen xy, velocity, confident xy, play rect, time
+        self._state = None          # what the cursor thread follows (see _publish)
         self._stop = threading.Event()
+        self._rect, self._last_frame, self._gone, self._window_gone = None, None, 0, False
+        self._game_since, self._fields, self._lock_mask = None, -1, None
         self.lines = []
-        self.summary = {'lock': None, 'lock_at': None, 'frames': 0, 'solve_ms': [], 'result': None}
+        self.summary = {'lock': None, 'lock_at': None, 'frames': 0, 'fields': 0, 'solve_ms': [],
+                        'result': None}
 
     def run(self):
         """Solve until the round ends; returns the summary."""
@@ -75,7 +80,10 @@ class FigureSolver:
         finally:
             self._stop.set()
             cursor.join(timeout=2)
-            self.summary['result'] = self._watch_result()
+            try:
+                self.summary['result'] = self._watch_result()
+            except Exception as e:  # the round's logs matter more than its result
+                print(f'[FigureSolver] result not read: {e}')
             self._write_logs()
         return self.summary
 
@@ -83,47 +91,68 @@ class FigureSolver:
 
     def _solve_loop(self):
         started = time.perf_counter()
-        tracker, rect, last, gone, locked_at, game_since = FigureTracker(), None, None, 0, None, None
-        lock_finder = LockFinder()
-        while time.perf_counter() - started < MAX_RUN_S:
-            if locked_at is not None and time.perf_counter() - locked_at > ROUND_S:
+        lock_finder, tracker, locked_at = LockFinder(), None, None
+        while time.perf_counter() - started < MAX_RUN_S and not self._round_over(locked_at):
+            if self._stop.is_set():
                 return
-            frame = config.capture.frame if config.capture is not None else None
-            if frame is None or frame is last:
-                time.sleep(POLL_S)
+            view = self._next_view(locked_at is not None)
+            if view is None:
                 continue
-            last = frame
-            rect = window_rect(frame, FAMILY, rect)
-            if rect is None:
-                gone += 1
-                if locked_at is not None and gone >= GONE_FRAMES:
-                    return
+            play, origin, t = view
+            if tracker is None:
+                tracker = self._lock_on(lock_finder, play, t, started)
+                locked_at = None if tracker is None else time.perf_counter()
                 continue
-            gone = 0
-            if locked_at is None and is_standby(frame, rect):
-                continue
-            play, origin = self._play_area(frame, rect)
-            if play is None:
-                continue
-            t = getattr(config.capture, 'image_time', None) or time.perf_counter()
-            game_since = game_since or time.perf_counter()
-            if locked_at is None:
-                lock = lock_finder.update(play, t)
-                if lock is None and time.perf_counter() - game_since >= NO_LOCK_AFTER_S:
-                    lock = DEFAULT_SPAWN
-                    self.summary['lock_fallback'] = True
-                if lock is None:
-                    continue
-                locked_at = time.perf_counter()
-                self.summary['lock'], self.summary['lock_at'] = list(lock), round(locked_at - started, 3)
-                print(f'[FigureSolver] locked on at play-area {tuple(round(v) for v in lock)}')
-            else:
-                lock = None
             solve_start = time.perf_counter()
-            est = tracker.update(play, t, lock=lock)
+            tracker.update(play, t)
             solve_ms = (time.perf_counter() - solve_start) * 1000
-            self._publish(est, tracker, origin, play.shape)
-            self._log_frame(t, est, tracker, origin, solve_ms)
+            new_field = self._publish(tracker, t, origin, play.shape)
+            self._log_frame(t, tracker, origin, solve_ms, new_field)
+
+    def _round_over(self, locked_at):
+        now = time.perf_counter()
+        if locked_at is not None:
+            return self._window_gone or now - locked_at > ROUND_S
+        return self._game_since is not None and now - self._game_since > NO_LOCK_GIVE_UP_S
+
+    def _next_view(self, locked):
+        """(play-area crop, its top-left in client px, capture time) of a new game frame, or None."""
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is None or frame is self._last_frame:
+            time.sleep(POLL_S)
+            return None
+        self._last_frame = frame
+        self._rect = window_rect(frame, FAMILY, self._rect)
+        if self._rect is None:
+            self._gone += 1
+            self._window_gone = locked and self._gone >= GONE_FRAMES
+            return None
+        self._gone = 0
+        if not locked and is_standby(frame, self._rect):
+            return None
+        play, origin = self._play_area(frame, self._rect)
+        if play is None:
+            return None
+        self._game_since = self._game_since or time.perf_counter()
+        return play, origin, _capture_time()
+
+    def _lock_on(self, lock_finder, play, t, started):
+        """The tracker once the still white shape is found, else None."""
+        lock = lock_finder.update(play, t)
+        if lock is None:
+            return None
+        tracker = FigureTracker(lock, lock_finder.mask, t)
+        self._lock_mask = lock_finder.mask
+        self.summary.update({
+            'lock': [round(lock[0], 1), round(lock[1], 1)],
+            'lock_at': round(time.perf_counter() - started, 3),
+            'lock_area': int(lock_finder.mask.sum()),
+            'shape': {'period': tracker.pf.period, 'thin': bool(tracker.pf.smp.thin), 'round': tracker.round,
+                      'size': round(tracker.size * 2, 1)},
+        })
+        print(f'[FigureSolver] locked on at play-area {tuple(round(v) for v in lock)}, '
+              f'{self.summary["lock_area"]} px')
+        return tracker
 
     @staticmethod
     def _play_area(frame, rect):
@@ -134,34 +163,40 @@ class FigureSolver:
             return None, None
         return frame[y + y0:y + y1, x + x0:x + x1], (x + x0, y + y0)
 
-    def _publish(self, est, tracker, origin, play_shape):
-        client = _client_origin()
-        screen = (client[0] + origin[0] + est[0], client[1] + origin[1] + est[1])
-        now = time.perf_counter()
-        confident = tracker.mode in ('residual', 'warmup', 'init')
-        with self._lock:
-            previous = self._state or {}
-            self._state = {
-                'xy': screen,
-                'vel': tracker.velocity,
-                'at': now,
-                'confident_xy': screen if confident else previous.get('confident_xy', screen),
-                'last_confident_at': now if confident else previous.get('last_confident_at', now),
-                'bounds': (client[0] + origin[0] + EDGE_MARGIN, client[1] + origin[1] + EDGE_MARGIN,
-                           client[0] + origin[0] + play_shape[1] - EDGE_MARGIN,
-                           client[1] + origin[1] + play_shape[0] - EDGE_MARGIN),
-                'commanded': previous.get('commanded'),      # the cursor loop's last move, for the log
-            }
+    def _publish(self, tracker, t, origin, play_shape):
+        """Hand the tracker's new point to the cursor thread; False for a repeated field.
 
-    def _log_frame(self, t, est, tracker, origin, solve_ms):
+        A repeated field changes nothing, and must not restart the cursor's
+        carry-on from an old point.
+        """
+        if tracker.fields == self._fields:
+            return False
+        self._fields = tracker.fields
+        client = _client_origin()
+        left, top = client[0] + origin[0], client[1] + origin[1]
+        state = tracker.aim_state()
+        state['origin'] = (left, top)
+        state['t'] = t
+        state['bounds'] = (left + EDGE_MARGIN, top + EDGE_MARGIN,
+                           left + play_shape[1] - EDGE_MARGIN, top + play_shape[0] - EDGE_MARGIN)
+        with self._lock:
+            state['commanded'] = (self._state or {}).get('commanded')    # the cursor loop's last move
+            self._state = state
+        return True
+
+    def _log_frame(self, t, tracker, origin, solve_ms, new_field):
         self.summary['frames'] += 1
-        self.summary['solve_ms'].append(round(solve_ms, 2))
+        if new_field:
+            self.summary['fields'] += 1
+            self.summary['solve_ms'].append(round(solve_ms, 2))
         with self._lock:
             commanded = self._state and self._state.get('commanded')
-        self.lines.append({'t': t, 'est_play': [round(est[0], 1), round(est[1], 1)], 'play_origin': list(origin),
-                           'vel': [round(v, 1) for v in tracker.velocity], 'evidence': round(tracker.evidence, 3),
-                           'mode': tracker.mode, 'solve_ms': round(solve_ms, 2),
-                           'commanded': commanded, 'cursor': cursor_pos()})
+        row = tracker.snapshot()
+        row.update({'t': t, 'new': new_field, 'play_origin': list(origin), 'solve_ms': round(solve_ms, 2),
+                    'age_ms': round((time.perf_counter() - t) * 1000, 1),
+                    'commanded': commanded, 'cursor': cursor_pos()})
+        self.lines.append(row)
+        self.summary.update(proposals=tracker.proposals, restarts=tracker.restarts, jumps=tracker.jumps)
 
     # --- cursor ---------------------------------------------------------------
 
@@ -179,12 +214,24 @@ class FigureSolver:
                 alpha = 1.0 - math.exp(-(now - last_tick) / SMOOTH_TAU_S)
                 pos = (pos[0] + alpha * (target[0] - pos[0]), pos[1] + alpha * (target[1] - pos[1]))
                 point = (int(round(pos[0])), int(round(pos[1])))
-                self._move(*point)
+                if not self._move_to(point):
+                    return
                 with self._lock:
                     if self._state is not None:
                         self._state['commanded'] = list(point)
             last_tick = now
             time.sleep(period)
+
+    def _move_to(self, point):
+        """Move the mouse; False (and the round stops) if the driver fails."""
+        try:
+            self._move(*point)
+        except Exception as e:  # a solver steering a mouse that does not move is worse than none
+            print(f'[FigureSolver] mouse move failed: {e}')
+            self.summary['error'] = f'mouse: {e}'
+            self._stop.set()
+            return False
+        return True
 
     # --- result and logs ---------------------------------------------------------
 
@@ -210,31 +257,60 @@ class FigureSolver:
             with open(os.path.join(self._log_dir, 'solver.jsonl'), 'w', encoding='utf-8') as f:
                 for line in self.lines:
                     f.write(json.dumps(line) + '\n')
+            if self._lock_mask is not None:
+                mask_path = os.path.join(self._log_dir, 'lock_mask.png')
+                cv2.imwrite(mask_path, self._lock_mask.astype(np.uint8) * 255)
             summary = dict(self.summary)
             times = summary.pop('solve_ms')
             summary['solve_ms_p50'] = float(np.median(times)) if times else None
             summary['solve_ms_p95'] = float(np.percentile(times, 95)) if times else None
             with open(os.path.join(self._log_dir, 'summary.json'), 'w', encoding='utf-8') as f:
                 json.dump(summary, f, indent=1)
-            print(f'[FigureSolver] round over: result={summary["result"]}, {summary["frames"]} frames, '
+            print(f'[FigureSolver] round over: result={summary["result"]}, {summary["fields"]} fields, '
                   f'solve p50 {summary["solve_ms_p50"]} ms')
         except OSError as e:
             print(f'[FigureSolver] logs not written: {e}')
 
 
+def aim_shift(state, age):
+    """How far the aim point has travelled ``age`` seconds on (px): the shape's travel plus its turn.
+
+    The aim point sits ``aim_off`` from the shape's centre, so a turning shape
+    carries it sideways as well (a thin 'T' turning at 250 deg/s moves its
+    strokes 5 px in 80 ms). Capped at MAX_AHEAD_PX.
+    """
+    before = aim_point(0.0, 0.0, state['angle'], state['aim_off'])
+    after = aim_point(0.0, 0.0, state['angle'] + state['spin'] * age, state['aim_off'])
+    dx = state['vel'][0] * age + after[0] - before[0]
+    dy = state['vel'][1] * age + after[1] - before[1]
+    far = math.hypot(dx, dy)
+    if far > MAX_AHEAD_PX:
+        dx, dy = dx * MAX_AHEAD_PX / far, dy * MAX_AHEAD_PX / far
+    return dx, dy
+
+
 def cursor_target(state, now):
-    """Where the cursor should be now: predicted estimate, or the held point when unsure; clamped."""
-    if now - state['last_confident_at'] > HOLD_AFTER_S:
-        x, y = state['confident_xy']
-    else:
-        ahead = now - state['at'] + LEAD_S
-        x = state['xy'][0] + state['vel'][0] * ahead
-        y = state['xy'][1] + state['vel'][1] * ahead
+    """Where the cursor should be now (screen px): the tracker's point carried on, inside the play area."""
+    age = min(max(now - state['t'], 0.0), MAX_AGE_S)
+    dx, dy = aim_shift(state, age)
+    x = state['origin'][0] + state['xy'][0] + dx
+    y = state['origin'][1] + state['xy'][1] + dy
     left, top, right, bottom = state['bounds']
     return min(max(x, left), right), min(max(y, top), bottom)
 
 
+def _capture_time():
+    """When the current image was captured (perf_counter clock)."""
+    now = time.perf_counter()
+    captured = getattr(config.capture, 'image_time', None)
+    if captured is None or abs(now - captured) > CLOCK_SLACK_S:      # missing, or not on this clock
+        return now
+    return captured
+
+
 def _sprite_score(frame, sprite):
+    if sprite.ndim != 3 or sprite.shape[2] != 4:
+        return 0.0
     bgr = np.ascontiguousarray(sprite[..., :3])
     mask = cv2.merge([sprite[..., 3]] * 3)
     if frame.shape[0] < bgr.shape[0] or frame.shape[1] < bgr.shape[1]:
