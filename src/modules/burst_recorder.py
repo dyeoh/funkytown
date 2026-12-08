@@ -92,11 +92,12 @@ class BurstRecorder:
         self.saved = 0
         self.dropped = 0
 
-    def run(self, family, until, full_frame=False, every_s=0.0):
+    def run(self, family, until, full_frame=False, every_s=0.0, stop=None):
         """Record until the perf_counter time ``until``; returns the number of images saved.
 
         ``full_frame``: the whole screen as JPEG (FULL_JPEG_QUALITY) instead of the
-        minigame window as PNG; ``every_s``: at most one image this often (0: all).
+        minigame window as PNG; ``every_s``: at most one image this often (0: all);
+        ``stop``: a threading.Event that ends the recording early once set.
         """
         os.makedirs(self._root, exist_ok=True)
         threads = [threading.Thread(target=self._write, daemon=True) for _ in range(self._writers)]
@@ -104,7 +105,7 @@ class BurstRecorder:
             thread.start()
         lines, last_frame, rect, seq, last_saved = [], None, None, 0, 0.0
         try:
-            while time.perf_counter() < until:
+            while time.perf_counter() < until and not (stop is not None and stop.is_set()):
                 frame = config.capture.frame if config.capture is not None else None
                 if frame is None or frame is last_frame:
                     time.sleep(POLL_S)

@@ -8,6 +8,9 @@ frames, frames.jsonl, detected.png, the solver's logs) and is pruned there after
 
 -> <dest>/<vm>/<round>/. Rounds already copied (same file count) are skipped,
 so it is safe to run any time. Read-only on the VMs (status server GETs).
+
+The crops of near misses of the Lie Detector notice (logs/debug/starburst_near,
+the newest 50 on the VM) are copied too, to <dest>/<vm>/_starburst_near/.
 """
 
 import argparse
@@ -17,6 +20,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 VMS = {'maple': 'http://10.0.100.10:8377', 'maple2': 'http://10.0.100.11:8377'}
+EXTRA_FOLDERS = {'debug/starburst_near': '_starburst_near'}   # served key -> folder under <dest>/<vm>
 TIMEOUT_S = 30
 WORKERS = 16
 
@@ -42,18 +46,29 @@ def pull(vm, base, dest):
         have = os.listdir(target) if os.path.isdir(target) else []
         if len(have) >= len(files):
             continue
-        os.makedirs(target, exist_ok=True)
-        missing = [f for f in files if f not in have]
-
-        def fetch(file_name, name=name, target=target):
-            data = _get(f'{base}/debug/file?path=minigame/{name}/{file_name}')
-            with open(os.path.join(target, file_name), 'wb') as fh:
-                fh.write(data)
-        with ThreadPoolExecutor(WORKERS) as pool:
-            list(pool.map(fetch, missing))
-        print(f'[{vm}] {name}: {len(missing)} file(s) -> {target}')
+        fetched = _fetch(base, key, [f for f in files if f not in have], target)
+        print(f'[{vm}] {name}: {fetched} file(s) -> {target}')
         copied.append(name)
+    for key, folder in EXTRA_FOLDERS.items():
+        target = os.path.join(dest, vm, folder)
+        have = set(os.listdir(target)) if os.path.isdir(target) else set()
+        missing = [f for f in listing.get(key, []) if f not in have]   # the VM prunes: keep what we have
+        if missing:
+            print(f'[{vm}] {key}: {_fetch(base, key, missing, target)} file(s) -> {target}')
     return copied
+
+
+def _fetch(base, key, files, target):
+    """Download FILES of the served folder KEY into TARGET; returns how many."""
+    os.makedirs(target, exist_ok=True)
+
+    def fetch(file_name):
+        data = _get(f'{base}/debug/file?path={key}/{file_name}')
+        with open(os.path.join(target, file_name), 'wb') as fh:
+            fh.write(data)
+    with ThreadPoolExecutor(WORKERS) as pool:
+        list(pool.map(fetch, files))
+    return len(files)
 
 
 def main():

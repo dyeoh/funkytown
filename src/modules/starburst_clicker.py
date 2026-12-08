@@ -9,14 +9,24 @@ human lost it that way).
   vkeys.smooth_click at its text centre (the whole box is clickable).
 * Then wait for the click's effect (the notice moved, changed or went) for at
   least MIN_CLICK_GAP_S and at most CLICK_WAIT_S: never a quick second click.
-* Stops when it has been gone for GONE_FRAMES frames, after MAX_CLICKS, or
-  after MAX_RUN_S (the notice's own 60 s).
-* Log in logs/debug/starburst/: clicks.jsonl, a crop around each click (target
-  marked) and of the frame after it, summary.json.
+* Stops when it has been gone for GONE_S (and GONE_FRAMES frames), after
+  MAX_CLICKS, or after MAX_RUN_S (the notice's own 60 s).
+* ``run`` can be called again on the same clicker when the notice turns out
+  not to be gone (it was only hidden): the limits and the gap since the last
+  click carry over.
+* Log in the folder it is given (one per notice): notice.jsonl (every frame
+  looked at: score, box, cursor, state) with a lossless crop around the text
+  for each, clicks.jsonl, a marked crop of each clicked frame and of the
+  frame after it, summary.json. Images are written by a background thread:
+  the clicks never wait on the disk.
+* Coordinates in the logs are frame px (the game client's image); 'target'
+  and the cursor positions are screen px (frame px + 'client').
 """
 
 import json
 import os
+import queue
+import threading
 import time
 
 import cv2
@@ -24,19 +34,28 @@ import numpy as np
 
 from src.common import config
 from src.common.vkeys import release_all_keys, smooth_click
-from src.detection.starburst import edge_map, find_starburst
+from src.detection.starburst import MIN_SCORE, best_match, edge_map, notice_crop
+from src.modules.burst_recorder import cursor_pos
 
-LOG_DIR = os.path.join('logs', 'debug', 'starburst')
+LOG_DIR = os.path.join('logs', 'debug', 'starburst')   # when no round folder is given
 MAX_CLICKS = 10
 MAX_RUN_S = 60.0
 MIN_CLICK_GAP_S = 0.8     # never two clicks closer than this
 CLICK_WAIT_S = 2.0        # after a click with no visible effect, click again
-GONE_FRAMES = 6           # new frames without the notice: it has gone
+GONE_FRAMES = 6           # new frames without the notice, and ...
+GONE_S = 1.0              # ... this long without it: it has gone (damage numbers hide it for less)
 MOVED_PX = 40             # the text centre moved this far: the click took effect
 TEXT_CHANGED = 0.08       # share of the text box's edge pixels that changed (e.g. "Click 4" -> "3")
 POLL_S = 0.01
 RELEASE_AGAIN_S = 0.05    # then release every key once more before the first click
-CROP = 150                # half size of the logged crops
+CROP = 150                # half size of the logged click crops
+NOTICE_CROPS_MAX = 300    # crops of one notice (~14 s of frames, ~45 MB)
+CROP_QUEUE_MAX = 60       # crops waiting for the disk; past it they are dropped, the clicks never wait
+CLICK_CROP_RESERVE = 12   # ... of which this many places are for the click crops only
+PNG_COMPRESSION = 1
+WRITER_POLL_S = 0.2       # how often an idle writer checks whether it is done
+WRITER_JOIN_S = 10.0
+CLICK, WAITING, MISSING = 'click', 'waiting', 'missing'   # what a frame led to (notice.jsonl 'state')
 
 
 class StarburstClicker:
@@ -46,43 +65,72 @@ class StarburstClicker:
         self._log_dir = log_dir
         self._click = click or (lambda xy: smooth_click(xy, speed='fast'))
         self._clock = clock
-        self.lines = []
-        self.summary = {'clicks': 0, 'gone_after_s': None, 'stopped': None}
+        self._crops = None       # this run's image writer
+        self._writers = []       # every run's (see finish_writing)
+        self._started = None     # the first run: the limits count over the whole notice
+        self._pending = None     # the last click, until its effect is seen (kept across runs)
+        self._last_box = None    # where the text was last found
+        self.lines = []          # one per click
+        self.frames = []         # one per frame looked at
+        self.summary = {'clicks': 0, 'gone_after_s': None, 'stopped': None, 'runs': 0,
+                        'frames': 0, 'crops': 0, 'crops_dropped': 0, 'started_at': None}
 
     def run(self):
         """Click until the notice is gone, MAX_CLICKS or MAX_RUN_S; returns the summary."""
         os.makedirs(self._log_dir, exist_ok=True)
-        time.sleep(RELEASE_AGAIN_S)
-        release_all_keys()   # again: the bot thread may have pressed one mid-action after the first release
-        started = self._clock()
-        last_frame, misses, pending = None, 0, None
+        if self._started is None:
+            time.sleep(RELEASE_AGAIN_S)
+            release_all_keys()   # again: the bot thread may have pressed one mid-action since the first
+            self._started = self._clock()
+            self.summary['started_at'] = self._started   # the clock of 'captured_at'; 't' counts from here
+        self.summary['runs'] += 1
+        # a writer of its own for each run: one stuck on the disk never meets the next run's images
+        self._crops = _CropWriter(self._log_dir, NOTICE_CROPS_MAX - self.summary['crops'])
+        self._writers.append(self._crops)
         try:
-            while self._clock() - started < MAX_RUN_S:
-                frame = self._next_frame(last_frame)
-                if frame is None:   # no new image (capture stalled): never click an old one
-                    continue
-                last_frame = frame
-                found = find_starburst(frame)
-                if found is None:
-                    time.sleep(POLL_S)
-                    misses += 1
-                    if misses >= GONE_FRAMES:
-                        self.summary['gone_after_s'] = round(self._clock() - started, 2)
-                        self.summary['stopped'] = 'gone'
-                        return self.summary
-                    continue
-                misses = 0
-                if pending is not None and not self._may_click_again(pending, found, frame):
-                    time.sleep(POLL_S)   # waiting on the click's effect: no busy loop
-                    continue
-                if self.summary['clicks'] >= MAX_CLICKS:
-                    self.summary['stopped'] = 'max_clicks'
-                    return self.summary
-                pending = self._click_once(found, frame, started)
-            self.summary['stopped'] = self.summary['stopped'] or 'timeout'
+            self.summary['stopped'] = self._click_until_gone()
             return self.summary
         finally:
+            self._crops.close()   # not waited for: what the clicks opened is watched for next
+            self.summary['frames'] = len(self.frames)
+            self.summary['crops'] += self._crops.saved
+            self.summary['crops_dropped'] += self._crops.dropped
             self._write_logs()
+
+    def finish_writing(self, timeout=WRITER_JOIN_S):
+        """Wait until the queued images are on disk (tests and offline runs; the bot never waits)."""
+        for writer in self._writers:
+            writer.join(timeout)
+
+    def _click_until_gone(self):
+        """The click loop; returns why it stopped: 'gone', 'max_clicks' or 'timeout'."""
+        last_frame, misses, missing_since = None, 0, None
+        while self._clock() - self._started < MAX_RUN_S:
+            frame = self._next_frame(last_frame)
+            if frame is None:   # no new image (capture stalled): never click an old one
+                continue
+            last_frame = frame
+            best = best_match(frame)
+            if best is None or best.score < MIN_SCORE:
+                misses += 1
+                missing_since = self._clock() if missing_since is None else missing_since
+                self._log_frame(frame, best, MISSING)
+                if misses >= GONE_FRAMES and self._clock() - missing_since >= GONE_S:
+                    self.summary['gone_after_s'] = round(self._clock() - self._started, 2)
+                    return 'gone'
+                time.sleep(POLL_S)
+                continue
+            misses, missing_since = 0, None
+            self._last_box = best.box
+            if self._pending is not None and not self._may_click_again(self._pending, best, frame):
+                self._log_frame(frame, best, WAITING)
+                time.sleep(POLL_S)   # waiting on the click's effect: no busy loop
+                continue
+            if self.summary['clicks'] >= MAX_CLICKS:
+                return 'max_clicks'
+            self._log_frame(frame, best, CLICK)
+            self._pending = self._click_once(best, frame)
+        return 'timeout'
 
     def _may_click_again(self, pending, found, frame):
         """After a click: wait for its effect (MIN_CLICK_GAP_S..CLICK_WAIT_S); log the effect once seen."""
@@ -90,25 +138,55 @@ class StarburstClicker:
         if waited < MIN_CLICK_GAP_S:
             return False
         effect = _effect(pending['found'], pending['frame'], found, frame)
-        if pending['line'].get('effect') is None and effect:
-            pending['line']['effect'] = effect
-            pending['line']['effect_after_s'] = round(waited, 2)
-            _save_crop(self._log_dir, f"click{pending['line']['n']:02d}_after", frame, found.centre)
+        line = pending['line']
+        if line.get('effect') is None and effect:
+            crop, origin = _marked_crop(frame, found.centre)
+            self._crops.put(f"click{line['n']:02d}_after.png", crop, always=True)
+            line.update(effect=effect, effect_after_s=round(waited, 2), effect_frame=len(self.frames),
+                        effect_box=list(found.box), effect_crop_at=list(origin))
         return bool(effect) or waited >= CLICK_WAIT_S
 
-    def _click_once(self, found, frame, started):
+    def _click_once(self, found, frame):
         client = _client_origin()
         target = (client[0] + found.centre[0], client[1] + found.centre[1])
         self.summary['clicks'] += 1
         n = self.summary['clicks']
+        cursor_before = cursor_pos()
         at = self._clock()
         self._click(target)
-        line = {'n': n, 't': round(at - started, 3), 'score': round(found.score, 3),
-                'box': list(found.box), 'target': list(target), 'effect': None}
+        took = self._clock() - at
+        crop, origin = _marked_crop(frame, found.centre)
+        self._crops.put(f'click{n:02d}.png', crop, always=True)
+        line = {'n': n, 't': round(at - self._started, 3), 'score': round(found.score, 3),
+                'box': list(found.box), 'target': list(target), 'effect': None,
+                'frame': len(self.frames) - 1, 'cursor_before': cursor_before,
+                'cursor_after': cursor_pos(), 'click_took_s': round(took, 3), 'crop_at': list(origin)}
         self.lines.append(line)
-        _save_crop(self._log_dir, f'click{n:02d}', frame, found.centre)
         print(f'[Starburst] click {n} at {target} (score {found.score:.2f})')
         return {'at': at, 'found': found, 'frame': frame, 'line': line}
+
+    def _log_frame(self, frame, best, state):
+        """One notice.jsonl line for a frame looked at, and a lossless crop around the text.
+
+        The crop is where the text is, or where it was last found while it is
+        missing (so what hides it is in the picture).
+        """
+        line = {'i': len(self.frames), 't': round(self._clock() - self._started, 3),
+                'captured_at': getattr(config.capture, 'image_time', None),
+                'score': None if best is None else round(best.score, 3),
+                'box': None if best is None else list(best.box),
+                'state': state, 'cursor': cursor_pos(), 'client': list(_client_origin()),
+                'crop': None, 'crop_at': None}
+        self.frames.append(line)
+        box = None if best is None else best.box
+        if state == MISSING and self._last_box is not None:
+            box = self._last_box
+        if box is None:
+            return
+        crop, origin = notice_crop(frame, box)
+        name = f"notice_{line['i']:04d}.png"
+        if self._crops.put(name, crop):
+            line['crop'], line['crop_at'] = name, list(origin)
 
     def _next_frame(self, last):
         """The next capture image (a new object than LAST), or None if none came within a second."""
@@ -122,13 +200,72 @@ class StarburstClicker:
 
     def _write_logs(self):
         try:
-            with open(os.path.join(self._log_dir, 'clicks.jsonl'), 'w', encoding='utf-8') as f:
-                for line in self.lines:
-                    f.write(json.dumps(line) + '\n')
+            _write_jsonl(os.path.join(self._log_dir, 'clicks.jsonl'), self.lines)
+            _write_jsonl(os.path.join(self._log_dir, 'notice.jsonl'), self.frames)
             with open(os.path.join(self._log_dir, 'summary.json'), 'w', encoding='utf-8') as f:
                 json.dump(self.summary, f, indent=1)
         except OSError as e:
             print(f'[Starburst] logs not written: {e}')
+
+
+class _CropWriter:
+    """Lossless images written off the clicking thread; a full queue drops the image and counts it.
+
+    ``budget``: how many frame crops it may take (the click crops always go in).
+    """
+
+    def __init__(self, folder, budget):
+        self._folder = folder
+        self._budget = budget
+        self._queue = queue.Queue(maxsize=CROP_QUEUE_MAX)
+        self._closed = threading.Event()
+        self.saved = 0
+        self.dropped = 0
+        self._thread = threading.Thread(target=self._write, daemon=True)
+        self._thread.start()
+
+    def put(self, name, image, always=False):
+        """Queue IMAGE to be written as NAME; False past the budget or when the disk is behind."""
+        if not always and self.saved >= self._budget:
+            return False
+        if not always and self._queue.qsize() >= CROP_QUEUE_MAX - CLICK_CROP_RESERVE:
+            self.dropped += 1   # the disk is behind: what room is left is for the click crops
+            return False
+        try:
+            self._queue.put_nowait((name, image))
+        except queue.Full:
+            self.dropped += 1
+            return False
+        if not always:
+            self.saved += 1
+        return True
+
+    def close(self):
+        """No more images: the writer ends once the queue is written. Never waits."""
+        self._closed.set()
+
+    def join(self, timeout):
+        self._thread.join(timeout)
+
+    def _write(self):
+        while True:
+            try:
+                name, image = self._queue.get(timeout=WRITER_POLL_S)
+            except queue.Empty:
+                if self._closed.is_set():
+                    return
+                continue
+            path = os.path.join(self._folder, name)
+            try:
+                cv2.imwrite(path, image, [cv2.IMWRITE_PNG_COMPRESSION, PNG_COMPRESSION])
+            except cv2.error:
+                pass
+
+
+def _write_jsonl(path, lines):
+    with open(path, 'w', encoding='utf-8') as f:
+        for line in lines:
+            f.write(json.dumps(line) + '\n')
 
 
 def _effect(before, before_frame, after, after_frame):
@@ -157,15 +294,13 @@ def _box_edges(frame, box):
     return edge_map(frame[y:y + h, x:x + w]) > 60
 
 
-def _save_crop(log_dir, name, frame, centre):
+def _marked_crop(frame, centre):
+    """(FRAME around CENTRE with a cross on it, the crop's top-left in frame px)."""
     x, y = int(centre[0]), int(centre[1])
-    crop = frame[max(0, y - CROP):y + CROP, max(0, x - CROP):x + CROP].copy()
-    cx, cy = x - max(0, x - CROP), y - max(0, y - CROP)
-    cv2.drawMarker(crop, (cx, cy), (0, 0, 255), cv2.MARKER_CROSS, 24, 2)
-    try:
-        cv2.imwrite(os.path.join(log_dir, f'{name}.png'), crop)
-    except cv2.error:
-        pass
+    x0, y0 = max(0, x - CROP), max(0, y - CROP)
+    crop = frame[y0:y + CROP, x0:x + CROP].copy()
+    cv2.drawMarker(crop, (x - x0, y - y0), (0, 0, 255), cv2.MARKER_CROSS, 24, 2)
+    return crop, (x0, y0)
 
 
 def _client_origin():

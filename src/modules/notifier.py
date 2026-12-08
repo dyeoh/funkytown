@@ -12,9 +12,11 @@ Monitors the game for dangerous events and takes corrective action:
   - UI cleanup (end chat, unable CC dialogs)
 """
 
+import json
 import os
 import threading
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -42,7 +44,7 @@ from src.common.vkeys import (click, key_down, key_up, mouse_selftest, operation
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
-from src.detection.starburst import StarburstDetector
+from src.detection.starburst import StarburstDetector, notice_crop
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -115,6 +117,8 @@ class Notifier(Configurable):
         self._variant_detector = VariantDetector()
         self._jail_detector = RoomOfTruthDetector()
         self._starburst_detector = StarburstDetector()
+        # (loop time, capture time, frame) of the frames this loop saw last
+        self._recent_frames = deque(maxlen=self.STARBURST_BEFORE_FRAMES)
         self._meso_detector = MesoCapDetector()
 
     def start(self):
@@ -147,6 +151,8 @@ class Notifier(Configurable):
                 except Exception:
                     time.sleep(0.05)
                     continue
+                captured_at = getattr(config.capture, 'image_time', None)
+                self._recent_frames.append((time.perf_counter(), captured_at, frame))
                 self._roll_evidence(frame)
                 if self._handle_room_of_truth(frame):
                     continue  # stopped: is_active() is now False
@@ -365,14 +371,24 @@ class Notifier(Configurable):
     STARBURST_RECORD_EVERY_S = 0.1
     STARBURST_FOLLOW_S = 15.0      # after it goes: watch this long for what comes next
     STARBURST_FOLLOW_POLL_S = 0.05
+    STARBURST_BEFORE_FRAMES = 10   # frames this loop saw just before the notice (~0.5 s), kept with it
+    NOTICE_BACK_FRAMES = 2         # new frames in a row with the notice before it counts as back
+    NEAR_MISS_CATEGORY = 'starburst_near'
+    NEAR_MISS_MIN = 0.48           # a match this good that is not a confirmed notice: keep a crop of it
+    NEAR_MISS_EVERY_S = 2.0
+    NEAR_MISS_KEEP = 50
+    CAPTCHA, VARIANT, JAIL, NOTICE_BACK = 'captcha', 'variant', 'jail', 'notice'   # what followed the clicks
+    _near_miss_at = float('-inf')
 
     def _handle_starburst(self, frame):
         """The moving "Click N times" notice: stop, own the mouse, click it, then hand over.
 
         Runs on this thread like the captcha solver: the notifier only checks
-        while the bot runs, so it also watches for what the clicks open.
+        while the bot runs, so it also watches for what the clicks open. All
+        of one notice is kept in its own round folder (logs/minigames/<time>_starburst).
         """
         if not self._starburst_detector.update(frame):
+            self._keep_near_miss(frame)
             return False
         found = self._starburst_detector.last
         resume = config.state_manager.state == BotState.ENABLED
@@ -380,31 +396,64 @@ class Notifier(Configurable):
               "stopping the bot and clicking it")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
+        detection = {'detected_at': time.perf_counter(), 'score': round(found.score, 3),
+                     'box': list(found.box), 'resume': resume}
+        stop_recording = threading.Event()
         config.cursor_owner = threading.get_ident()   # nothing else moves the mouse meanwhile
-        debug_shots.save(self.STARBURST_CATEGORY, 'detected', frame)
-        _freeze_evidence('lie_starburst')
-        self._alert('siren', message='LIE DETECTOR notice: click the moving blob until it goes!')
-        self._record_starburst()
         try:
-            summary = StarburstClicker().run()
+            # Not _alert: it waits for the Start/stop key, and the clicks below would never happen
+            # (Maple 2026-12-08: the notice ran out its 60 s unclicked behind the siren).
+            self._sound_siren('LIE DETECTOR notice: click the moving blob until it goes!')
+            session = self._starburst_folder()
+            # the evidence is written by another thread: a slow or full disk never holds up the clicks
+            threading.Thread(target=_save_notice_evidence, daemon=True,
+                             args=(session, frame, list(self._recent_frames), detection)).start()
+            self._record_starburst(session, stop_recording)
+            opened = self._click_starburst(StarburstClicker(log_dir=session))
         finally:
             config.cursor_owner = None
-        print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
-        self._after_starburst(resume)
+            self.mixer.stop()   # whatever the clicks opened raises its own alert
+        self._after_starburst(opened, resume, stop_recording)
         return True
 
-    def _record_starburst(self):
-        """The whole screen at 10 fps (JPEG) while the notice and what follows play out."""
+    def _starburst_folder(self):
+        """This notice's round folder; the shared debug folder if it cannot be made (the clicks go on)."""
+        try:
+            return debug_shots.new_minigame_session('starburst')
+        except OSError as e:
+            print(f'[Starburst] no round folder ({e}): logging to the debug folder')
+            return os.path.join(debug_shots.DEBUG_ROOT, self.STARBURST_CATEGORY)
+
+    def _click_starburst(self, clicker):
+        """Click the notice until it stays gone; returns what followed (see _watch_after_starburst).
+
+        A notice that was only hidden (damage numbers over its text) comes
+        back while we watch for what opened: then it is clicked again.
+        """
+        while True:
+            summary = clicker.run()
+            print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
+            opened = self._watch_after_starburst(may_return=summary['stopped'] == 'gone')
+            if opened[0] != self.NOTICE_BACK:
+                return opened
+            print("[Starburst] the notice is back — clicking again")
+
+    def _record_starburst(self, session, stop):
+        """The whole screen at 10 fps (JPEG) into SESSION until STOP is set, at most STARBURST_RECORD_S."""
         until = time.perf_counter() + self.STARBURST_RECORD_S
-        recorder = BurstRecorder(root=debug_shots.new_minigame_session('starburst'))
+        recorder = BurstRecorder(root=session)
         threading.Thread(target=recorder.run, args=('starburst', until),
-                         kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S},
+                         kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S, 'stop': stop},
                          daemon=True).start()
 
-    def _after_starburst(self, resume):
-        """Hand over to whatever the clicks opened: captcha, minigame, jail; else farm again."""
+    def _watch_after_starburst(self, may_return):
+        """What the clicks opened within STARBURST_FOLLOW_S: (kind, frame, minigame family).
+
+        kind: CAPTCHA, VARIANT, JAIL, NOTICE_BACK (only if MAY_RETURN: the
+        notice is on screen again), or None when nothing showed.
+        """
         deadline = time.perf_counter() + self.STARBURST_FOLLOW_S
-        last = None
+        last, sightings = None, 0
         while time.perf_counter() < deadline:
             frame = config.capture.frame if config.capture is not None else None
             if frame is None or frame is last:
@@ -412,28 +461,70 @@ class Notifier(Configurable):
                 continue
             last = frame
             if self._captcha_detector.update(frame):
-                print("[Starburst] the captcha opened — answering it")
-                self._answer_captcha(frame, resume)
-                return
+                return self.CAPTCHA, frame, None
             family = self._variant_detector.update(frame)
             if family is not None:
-                self._on_variant(family, frame)
-                return
+                return self.VARIANT, frame, family
             if self._jail_detector.update(frame):
-                self._stop_jailed(frame)
-                return
+                return self.JAIL, frame, None
+            sightings = sightings + 1 if may_return and self._starburst_detector.update(frame) else 0
+            if sightings >= self.NOTICE_BACK_FRAMES:   # not on one frame: a window opening can look like it
+                return self.NOTICE_BACK, frame, None
+        return None, None, None
+
+    def _after_starburst(self, opened, resume, stop_recording):
+        """Hand over to whatever the clicks opened: captcha, minigame, jail; else farm again.
+
+        Each of those records itself, so the notice's full-screen recording
+        stops there (it would only take CPU from the figure tracker). When
+        nothing opened it runs on: that is the case least understood.
+        """
+        kind, frame, family = opened
+        if kind is not None:
+            stop_recording.set()
+        if kind == self.CAPTCHA:
+            print("[Starburst] the captcha opened — answering it")
+            self._answer_captcha(frame, resume)
+            return
+        if kind == self.VARIANT:
+            self._on_variant(family, frame)
+            return
+        if kind == self.JAIL:
+            self._stop_jailed(frame)
+            return
         frame = config.capture.frame if config.capture is not None else None
         if frame is not None and is_black_screen(frame, threshold=self.room_change_threshold):
             # a map change under way (into the jail?): wait it out, checking for the jail
             jailed = []
             wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed))
             if jailed:
+                stop_recording.set()
                 self._stop_jailed(jailed[0])
                 return
         print(f"[Starburst] nothing opened within {self.STARBURST_FOLLOW_S:.0f} s"
               + (" — farming again" if resume else ""))
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
+
+    def _keep_near_miss(self, frame):
+        """A crop of a match close under the threshold: a notice the detector nearly missed, or what fools it.
+
+        At most one every NEAR_MISS_EVERY_S, the newest NEAR_MISS_KEEP kept
+        (logs/debug/starburst_near; the name carries score and position).
+        """
+        best = self._starburst_detector.best
+        if best is None or best.score < self.NEAR_MISS_MIN:
+            return
+        now = time.perf_counter()
+        if now - self._near_miss_at < self.NEAR_MISS_EVERY_S:
+            return
+        self._near_miss_at = now
+        label = f'score{round(best.score * 100):03d}_x{best.centre[0]:04d}_y{best.centre[1]:04d}'
+        try:
+            debug_shots.save(self.NEAR_MISS_CATEGORY, label, notice_crop(frame, best.box)[0],
+                             keep=self.NEAR_MISS_KEEP, quiet=True)
+        except Exception as e:
+            print(f'[Starburst] near miss not saved: {e}')
 
     def _jail_seen(self, found):
         """True (and the frame appended to FOUND) when the current frame shows the Room of Truth."""
@@ -1110,6 +1201,20 @@ class Notifier(Configurable):
         time.sleep(2)
         config.listener.enabled = True
 
+    def _sound_siren(self, message, volume=0.75):
+        """The siren and the SMS of _alert without its wait for a key: the caller goes on working.
+
+        The caller stops the siren (self.mixer.stop()). Neither a sound device
+        that fails nor a slow SMS may hold the caller up.
+        """
+        try:
+            self.mixer.load(get_alert_path('siren'))
+            self.mixer.set_volume(volume)
+            self.mixer.play(-1)
+        except Exception as e:
+            print(f'[Notifier] Siren not started: {e}')
+        threading.Thread(target=notify_number, args=(message,), daemon=True).start()
+
     def _ping(self, name, volume=0.5):
         """A quick notification for non-dangerous events."""
         self.mixer.load(get_alert_path(name))
@@ -1168,6 +1273,34 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
 
 FIGURE_FAMILY = 'figure'
 VIOLETTA_FAMILY = 'violetta'
+
+
+def _save_notice_evidence(session, frame, before, detection):
+    """What was on screen when a notice was detected, written off the clicking thread.
+
+    Into SESSION: detected.png, detection.json (when, in the clock of the
+    logs' 'captured_at', and where), the frames seen just before
+    (before_NN.png, before.jsonl). Also the usual debug shot and the rolling
+    buffer (logs/debug). BEFORE: (loop time, capture time, frame) per frame.
+    """
+    try:
+        os.makedirs(session, exist_ok=True)
+        with open(os.path.join(session, 'detection.json'), 'w', encoding='utf-8') as f:
+            json.dump(detection, f, indent=1)
+        cv2.imwrite(os.path.join(session, 'detected.png'), frame, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        lines = []
+        for n, (seen_at, captured_at, image) in enumerate(before):
+            name = f'before_{n:02d}.png'
+            cv2.imwrite(os.path.join(session, name), image, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            lines.append({'file': name, 'seen_at': seen_at, 'captured_at': captured_at,
+                          's_before_detection': round(detection['detected_at'] - seen_at, 3)})
+        with open(os.path.join(session, 'before.jsonl'), 'w', encoding='utf-8') as f:
+            for line in lines:
+                f.write(json.dumps(line) + '\n')
+        debug_shots.save(Notifier.STARBURST_CATEGORY, 'detected', frame)
+    except (OSError, cv2.error) as e:
+        print(f'[Starburst] evidence not saved: {e}')
+    _freeze_evidence('lie_starburst')
 
 
 def _freeze_evidence(reason):

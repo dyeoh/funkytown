@@ -32,6 +32,7 @@ MIN_SCORE = 0.58        # TM_CCOEFF_NORMED; notice >= 0.69, everything else <= 0
 CONFIDENT = 0.70        # one check this high is enough
 CONFIRM_CHECKS = 2      # otherwise this many in a row
 GONE_CHECKS = 3         # misses in a row before it counts as gone
+NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
 
 
@@ -81,12 +82,28 @@ def score_frame(frame):
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
 
 
-def find_starburst(frame, min_score=MIN_SCORE):
-    """The notice in FRAME, or None. Its centre is the click target (inside the clickable box)."""
+def best_match(frame):
+    """Where FRAME looks most like the notice, whatever the score (None if nothing can be matched)."""
     score, top_left = score_frame(frame)
-    if top_left is None or score < min_score:
+    if top_left is None:
         return None
     return _sighting(score, top_left)
+
+
+def find_starburst(frame, min_score=MIN_SCORE):
+    """The notice in FRAME, or None. Its centre is the click target (inside the clickable box)."""
+    best = best_match(frame)
+    if best is None or best.score < min_score:
+        return None
+    return best
+
+
+def notice_crop(frame, box):
+    """(copy of FRAME around the text block BOX with NOTICE_PAD, its top-left in frame px)."""
+    x, y, w, h = box
+    left, top, right, bottom = NOTICE_PAD
+    x0, y0 = max(0, x - left), max(0, y - top)
+    return frame[y0:y + h + bottom, x0:x + w + right].copy(), (x0, y0)
 
 
 def _sighting(score, top_left):
@@ -102,6 +119,7 @@ class StarburstDetector:
 
     def __init__(self):
         self.last = None        # the latest Starburst seen
+        self.best = None        # the latest check's best match, whatever its score
         self.last_score = 0.0
         self._streak = 0
 
@@ -109,9 +127,10 @@ class StarburstDetector:
         """True once the notice is confirmed on screen."""
         score, top_left = score_frame(frame)
         self.last_score = score
+        self.best = None if top_left is None else _sighting(score, top_left)
         if top_left is None or score < MIN_SCORE:
             self._streak = 0
             return False
-        self.last = _sighting(score, top_left)
+        self.last = self.best
         self._streak += 1
         return score >= CONFIDENT or self._streak >= CONFIRM_CHECKS
