@@ -72,6 +72,7 @@ mutate bot state. Disable with `api_server.enabled: false`.
 | `/movement/history` | Last N completed movements |
 | `/movement/analysis` | Per-type accuracy analysis |
 | `/version` | App version + git revision |
+| `/memory` | Machine memory (free, commit) + top programs by memory (`?top=N`) |
 
 ## Updates (deterministic, no LLM)
 

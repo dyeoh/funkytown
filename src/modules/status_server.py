@@ -39,6 +39,7 @@ from src.modules.server_monitor import server_monitor
 
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
 MAX_LOG_LINES = 5000
+MAX_MEMORY_TOP = 50
 
 
 class _StatusRequestHandler(BaseHTTPRequestHandler):
@@ -61,6 +62,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
             '/movement/history': self._get_movement_history,
             '/movement/analysis': self._get_movement_analysis,
             '/version': self._get_version,
+            '/memory': self._get_memory,
             '/debug': self._get_debug,
             '/debug/file': self._get_debug_file,
         }
@@ -235,6 +237,12 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
     def _get_movement_analysis(self, query):
         from src.common.movement_state import movement_state
         self._send_json(movement_state.movement_analysis())
+
+    def _get_memory(self, query):
+        """This machine's memory and the programs holding most of it (?top=N, default 15)."""
+        from src.common import sysinfo
+        top = max(1, min(MAX_MEMORY_TOP, int(query.get('top', '15'))))
+        self._send_json({'memory': sysinfo.memory_status(), 'processes': sysinfo.top_processes(top)})
 
     def _get_version(self, query):
         from src.common.version import get_git_revision, get_version
