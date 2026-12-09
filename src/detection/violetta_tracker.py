@@ -293,7 +293,10 @@ def pin_shuffle(frames):
     joined into four straight walks from the start slots to the end slots).
     The two greedy passes it replaced (pin_two_pass) answer only if the fit
     finds no mapping or fails: on 2026-12-09 they disagreed with each other at
-    a merge and the wrong one won. Margin: cost of the 2nd best mapping - best (px).
+    a merge and the wrong one won. A low margin is no reason to go back to
+    them: in 300 simulated shuffles they were right no more often than the fit
+    where its margin was under 5 (1 of 3 each) and less often everywhere else
+    (86% against 97% overall). Margin: cost of the 2nd best mapping - best (px).
     """
     try:
         fit = violetta_fit.fit_shuffle(_motion_only(frames), SLOT_CENTRES, REST_Y)
