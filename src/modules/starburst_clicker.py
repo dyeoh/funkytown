@@ -7,6 +7,9 @@ human lost it that way).
 
 * Each click: a fresh frame, the notice found again (it moves), one
   vkeys.smooth_click at its text centre (the whole box is clickable).
+* The notice may be drawn turned (Maple2 2026-12-09, ~12 degrees): it is
+  looked for at the tilt it was last seen at, then at every other tilt
+  (starburst.NoticeTracker). Every log line carries the tilt ('angle').
 * Then wait for the click's effect (the notice moved, changed or went) for at
   least MIN_CLICK_GAP_S and at most CLICK_WAIT_S: never a quick second click.
 * Stops when it has been gone for GONE_S (and GONE_FRAMES frames), after
@@ -34,7 +37,7 @@ import numpy as np
 
 from src.common import config
 from src.common.vkeys import release_all_keys, smooth_click
-from src.detection.starburst import MIN_SCORE, best_match, edge_map, notice_crop
+from src.detection.starburst import NoticeTracker, edge_map, notice_crop
 from src.modules.burst_recorder import cursor_pos
 
 LOG_DIR = os.path.join('logs', 'debug', 'starburst')   # when no round folder is given
@@ -61,8 +64,9 @@ CLICK, WAITING, MISSING = 'click', 'waiting', 'missing'   # what a frame led to 
 class StarburstClicker:
     """One notice: click it until it goes; ``run`` blocks and returns the summary."""
 
-    def __init__(self, log_dir=LOG_DIR, click=None, clock=time.perf_counter):
+    def __init__(self, log_dir=LOG_DIR, click=None, clock=time.perf_counter, tilt=0.0):
         self._log_dir = log_dir
+        self._tracker = NoticeTracker(tilt)   # TILT: degrees clockwise the notice was detected at
         self._click = click or (lambda xy: smooth_click(xy, speed='fast'))
         self._clock = clock
         self._crops = None       # this run's image writer
@@ -110,8 +114,8 @@ class StarburstClicker:
             if frame is None:   # no new image (capture stalled): never click an old one
                 continue
             last_frame = frame
-            best = best_match(frame)
-            if best is None or best.score < MIN_SCORE:
+            best, found = self._tracker.find(frame)
+            if not found:
                 misses += 1
                 missing_since = self._clock() if missing_since is None else missing_since
                 self._log_frame(frame, best, MISSING)
@@ -158,7 +162,7 @@ class StarburstClicker:
         crop, origin = _marked_crop(frame, found.centre)
         self._crops.put(f'click{n:02d}.png', crop, always=True)
         line = {'n': n, 't': round(at - self._started, 3), 'score': round(found.score, 3),
-                'box': list(found.box), 'target': list(target), 'effect': None,
+                'angle': found.angle, 'box': list(found.box), 'target': list(target), 'effect': None,
                 'frame': len(self.frames) - 1, 'cursor_before': cursor_before,
                 'cursor_after': cursor_pos(), 'click_took_s': round(took, 3), 'crop_at': list(origin)}
         self.lines.append(line)
@@ -175,6 +179,7 @@ class StarburstClicker:
                 'captured_at': getattr(config.capture, 'image_time', None),
                 'score': None if best is None else round(best.score, 3),
                 'box': None if best is None else list(best.box),
+                'angle': None if best is None else best.angle,
                 'state': state, 'cursor': cursor_pos(), 'client': list(_client_origin()),
                 'crop': None, 'crop_at': None}
         self.frames.append(line)

@@ -1,9 +1,21 @@
 """Solver flow (Maple2 2026-11-30): momentary panel dips neither restart the reading nor use up
 attempts, and a human pass resumes farming."""
 
+from pathlib import Path
+
+import cv2
 import numpy as np
 import pytest
 from src.game import lie_detector as ld
+
+
+@pytest.fixture(autouse=True)
+def cursor_moves(monkeypatch):
+    """No real mouse: the solver's cursor moves are collected here (screen px)."""
+    moves = []
+    monkeypatch.setattr(ld, 'mouse_move_to', lambda x, y: moves.append((x, y)))
+    monkeypatch.setattr(ld, 'CURSOR_PARK_SETTLE_S', 0)
+    return moves
 
 
 class _Recorder:
@@ -33,12 +45,12 @@ def _solver(monkeypatch, frames):
 def test_low_checks_count_up_and_reset():
     assert ld._next_low_checks(0, 0.5) == 1
     assert ld._next_low_checks(2, 0.5) == 3
-    assert ld._next_low_checks(2, ld.MATCH_THRESHOLD) == 0
+    assert ld._next_low_checks(2, ld.STRIP_THRESHOLD) == 0
 
 
 def test_a_short_dip_keeps_reading(monkeypatch):
     scores = iter([0.9, 0.5, 0.6, 0.9] + [0.9] * 100)  # two low checks, then back
-    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: next(scores))
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: next(scores))
     frames = [np.zeros((2, 2), np.uint8) for _ in range(60)]
     solver = _solver(monkeypatch, frames)
     batches = []
@@ -56,7 +68,7 @@ def test_a_short_dip_keeps_reading(monkeypatch):
 
 
 def test_a_lasting_drop_means_gone(monkeypatch):
-    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.3)
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.3)
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(60)])
     rec = _Recorder()
     assert solver._read((10, 10), 1, deadline=None, recorder=rec) is None
@@ -91,7 +103,7 @@ def test_human_pass_resumes_only_when_the_notice_shows(monkeypatch, ok_seen):
     frames = [np.zeros((2, 2), np.uint8) for _ in range(5)]
     solver = _solver(monkeypatch, frames)
     monkeypatch.setattr(ld, 'CaptchaRecorder', _Recorder)
-    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.0)
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.0)
     monkeypatch.setattr(solver, '_panel_now', lambda frame: None)
     monkeypatch.setattr(ld, '_find_pass_notice', lambda frame: (5, 5) if ok_seen else None)
     monkeypatch.setattr(solver, '_click_ok', lambda frame, point, rec: None)
@@ -102,7 +114,7 @@ def test_human_pass_resumes_only_when_the_notice_shows(monkeypatch, ok_seen):
 
 def test_dips_are_logged_with_their_score(monkeypatch):
     scores = iter([0.9, 0.5] + [0.9] * 100)
-    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: next(scores))
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: next(scores))
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(30)])
     solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
     monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
@@ -184,7 +196,7 @@ def test_answer_when_ready(frames, answer, confidence, previous, why):
 
 
 def test_reading_answers_once_two_checks_agree(monkeypatch):
-    monkeypatch.setattr(ld, 'layout_score', lambda frame, loc: 0.9)
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.9)
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(200)])
     solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
     answers = iter(['gan', 'duan', 'duan', 'duan'])
@@ -207,3 +219,107 @@ def test_a_too_short_reading_does_not_use_up_a_try(monkeypatch):
     monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
     assert solver._attempts((10, 10), _Recorder()) == ld.PASSED
     assert attempts_read == [1, 1] and entered == [('abcd', False)]
+
+
+# ---------------------------------------------------------------------------
+# Maple 2026-12-09: the panel grew a countdown row and the cursor sat on its strip
+# ---------------------------------------------------------------------------
+
+FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
+TALL_PANEL_AT = (352, 395)        # where the tall-panel crops were cut from the client
+TALL_PANEL_LOC = (372, 440)       # the classic box's top-left in the client
+
+
+def _recorded_frames(repeats):
+    """The three recorded frames of the taller panel, each on a dark client, REPEATS times over."""
+    frames = []
+    for i in (1, 2, 3):
+        crop = cv2.imread(str(FIX / f'panel_tall_cursor_{i}.png'))
+        frame = np.full((768, 1366, 3), 24, np.uint8)
+        x, y = TALL_PANEL_AT
+        frame[y:y + crop.shape[0], x:x + crop.shape[1]] = crop
+        frames.append(frame)
+    return frames * repeats
+
+
+def test_the_taller_panel_is_read_not_given_up_on(monkeypatch):
+    # the real strip check on the recorded frames: the old whole-panel check called this panel gone
+    solver = object.__new__(ld.LieDetectorSolver)
+    monkeypatch.setattr(solver, '_frames', lambda deadline: iter(_recorded_frames(20)))
+    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
+    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
+    rec = _Recorder()
+    reading = solver._read(TALL_PANEL_LOC, 1, deadline=None, recorder=rec)
+    assert reading is not None and reading[0] == 'abcd'
+    assert 'panel_dip' not in rec.events and 'panel_moved_or_gone' not in rec.events
+    assert rec.strips == 60
+
+
+@pytest.mark.parametrize('panel_loc, corner', [
+    ((18, 513), 'top_right'),       # panel bottom-left (Maple2 2026-11-30)
+    ((1060, 20), 'bottom_left'),    # panel top-right
+    ((372, 440), 'top_right'),      # Maple 2026-12-09
+])
+def test_the_cursor_is_parked_far_from_the_panel_before_the_first_reading(monkeypatch, cursor_moves,
+                                                                           panel_loc, corner):
+    window = {'left': 100, 'top': 50, 'width': 1366, 'height': 768}
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': window})())
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    order = []
+    monkeypatch.setattr(ld, 'mouse_move_to', lambda x, y: order.append(('move', x, y)))
+
+    def read(*_args):
+        order.append(('read',))
+        return ('abcd', 0.3, 60, 'stable')
+
+    monkeypatch.setattr(solver, '_read', read)
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: None)
+    monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
+    assert solver._attempts(panel_loc, _Recorder()) == ld.PASSED
+    assert order[0] == ('move', *ld.CursorSafety.get_safe_position(corner))
+    assert order[1] == ('read',)
+
+
+def test_no_window_no_cursor_move(monkeypatch, cursor_moves):
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': None})())
+    ld._park_cursor((372, 440))
+    assert cursor_moves == []
+
+
+def test_a_failing_cursor_park_does_not_stop_the_solve(monkeypatch):
+    window = {'left': 100, 'top': 50, 'width': 1366, 'height': 768}
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': window})())
+
+    def broken(x, y):
+        raise OSError('driver gone')
+    monkeypatch.setattr(ld, 'mouse_move_to', broken)
+    ld._park_cursor((372, 440))          # logs, does not raise
+
+
+def test_nothing_is_typed_once_the_panel_has_gone(monkeypatch):
+    # the panel closed during the last frames of a reading: its answer must not go into the game
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 60, 'stable'))
+    monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: None)
+    entered = []
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append(answer))
+    blank = np.zeros((768, 1366, 3), np.uint8)
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': None, 'frame': blank})())
+    rec = _Recorder()
+    assert solver._attempts((372, 440), rec) == ld.FAILED
+    assert entered == [] and 'panel_gone_before_typing' in rec.events
+
+
+def test_the_answer_is_typed_while_the_panel_shows(monkeypatch):
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 60, 'stable'))
+    entered = []
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append(answer))
+    monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
+    frame = _recorded_frames(1)[0]
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': None, 'frame': frame})())
+    assert solver._attempts(TALL_PANEL_LOC, _Recorder()) == ld.PASSED
+    assert entered == ['abcd']

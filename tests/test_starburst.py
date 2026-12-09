@@ -23,6 +23,10 @@ POSITIVES = ['starburst_countdown09.jpg', 'starburst_green.jpg', 'starburst_pink
 NEGATIVES = ['starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg', 'starburst_neg_effects3.jpg',
              'starburst_neg_jail.jpg', 'room_of_truth.jpg', 'figure_countdown_play.jpg',
              'figure_standby_window.png', 'panel_58s.jpg']
+# Maple2 2026-12-09: drawn turned ~12 degrees clockwise, dim grey text on wavy stripes (crops around it)
+TILTED = ['starburst_tilted_1.png', 'starburst_tilted_2.png', 'starburst_tilted_3.png']
+TILT_SEEN = 12
+ROUND = len(sb.TILTS) + sb.PIN_CHECKS + 1     # updates that show a still frame at every tilt and confirm it
 
 
 @pytest.mark.parametrize('name', POSITIVES)
@@ -49,6 +53,172 @@ def test_detector_confirms_a_confident_sighting_at_once():
     detector = sb.StarburstDetector()
     assert detector.update(cv2.imread(str(FIX / 'starburst_green.jpg')))
     assert not sb.StarburstDetector().update(cv2.imread(str(FIX / 'starburst_neg_effects1.jpg')))
+
+
+# --- a notice drawn turned -------------------------------------------------------
+
+def _confirmed_after(frame, updates=ROUND):
+    """(the update at which a fresh detector confirmed the still FRAME, its sighting) or (None, None)."""
+    detector = sb.StarburstDetector()
+    for n in range(1, updates + 1):
+        if detector.update(frame):
+            return n, detector.last
+    return None, None
+
+
+@pytest.mark.parametrize('name', TILTED)
+def test_a_turned_notice_is_missed_upright_and_found_at_its_tilt(name):
+    frame = cv2.imread(str(FIX / name))
+    assert sb.find_starburst(frame) is None                     # what happened on Maple2
+    found = sb.best_of(frame, sb.tilts_near(TILT_SEEN))
+    assert sb.is_notice(found) and found.angle
+
+
+@pytest.mark.parametrize('name', TILTED)
+def test_the_detector_confirms_a_turned_notice_within_one_round(name):
+    n, found = _confirmed_after(cv2.imread(str(FIX / name)))
+    assert n is not None and n <= ROUND
+    assert abs(found.angle - TILT_SEEN) <= sb.TILT_FINE
+
+
+@pytest.mark.parametrize('name, centre', [
+    ('starburst_tilted_1.png', (232, 221)), ('starburst_tilted_3.png', (238, 232)),
+])
+def test_a_turned_notice_is_clicked_on_its_text(name, centre):
+    # the centre is in the real frame's px: between "Activated" and "To enter, first" on the blob
+    found = sb.best_of(cv2.imread(str(FIX / name)), sb.tilts_near(TILT_SEEN))
+    assert abs(found.centre[0] - centre[0]) <= 8 and abs(found.centre[1] - centre[1]) <= 8
+    x, y, w, h = found.box
+    assert (x + w // 2, y + h // 2) == found.centre
+
+
+@pytest.mark.parametrize('name', POSITIVES)
+def test_upright_notices_are_still_confirmed_upright(name):
+    n, found = _confirmed_after(cv2.imread(str(FIX / name)), updates=sb.CONFIRM_CHECKS)
+    assert n is not None and found.angle == 0
+
+
+@pytest.mark.parametrize('name', NEGATIVES)
+def test_nothing_else_is_confirmed_at_any_tilt(name):
+    assert _confirmed_after(cv2.imread(str(FIX / name))) == (None, None)
+
+
+def _scripted_matches(monkeypatch, by_tilt):
+    """best_match answers from BY_TILT: tilt -> list of scores, one per call (the last one repeats)."""
+    def best_match(frame, tilt=0.0):
+        scores = by_tilt.get(tilt, [0.2])
+        score = scores.pop(0) if len(scores) > 1 else scores[0]
+        return sb.Starburst(score=score, box=(316, 228, 168, 144), centre=(400, 300), angle=float(tilt))
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    monkeypatch.setattr(sb, 'score_frame', lambda frame: (0.2, (0, 0)))
+
+
+def _updates(detector, n):
+    return [detector.update(_FRAME) for _ in range(n)]
+
+
+def test_one_good_tilted_check_is_not_yet_a_notice(monkeypatch):
+    # 0.56 once at -18 (the first tilt of the round), then nothing: pinned, three checks, dropped
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.56, 0.3]})
+    detector = sb.StarburstDetector()
+    assert _updates(detector, 1 + sb.PIN_CHECKS + 2) == [False] * (sb.PIN_CHECKS + 3)
+
+
+def test_two_sightings_at_a_pinned_tilt_confirm_only_with_one_sure(monkeypatch):
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.51, 0.53, 0.53, 0.53]})    # never TILTED_SURE
+    assert not any(_updates(sb.StarburstDetector(), 1 + sb.PIN_CHECKS))
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.51, 0.53, 0.56]})
+    assert _updates(sb.StarburstDetector(), 3) == [False, False, True]
+
+
+def test_a_confirmed_turned_notice_is_followed_until_it_has_gone(monkeypatch):
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.56, 0.56, 0.56, 0.6, 0.3]})
+    detector = sb.StarburstDetector()
+    assert _updates(detector, 4) == [False, False, True, True]
+    assert _updates(detector, sb.GONE_CHECKS) == [False] * sb.GONE_CHECKS
+    assert detector._pin is None                                # back to the round of tilts
+
+
+def test_reset_forgets_a_pinned_tilt_and_the_upright_streak(monkeypatch):
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.56]})
+    detector = sb.StarburstDetector()
+    detector.update(_FRAME)
+    detector._streak = 1
+    detector.reset()
+    assert detector._pin is None and detector._streak == 0
+
+
+SWEEP_FRAMES = -(-len(sb.TILTS) // sb.SWEEP_PER_FRAME)     # frames in which every other tilt is tried
+
+
+def test_the_tracker_takes_its_own_tilt_at_once_and_another_on_the_second_frame(monkeypatch):
+    _scripted_matches(monkeypatch, {0.0: [0.8, 0.2], 12: [0.6]})
+    tracker = sb.NoticeTracker()
+    assert tracker.find(_FRAME)[1] is True                      # upright, the tilt it knows
+    seen = []                                                   # now turned: the sweep finds it, not yet used
+    for _ in range(SWEEP_FRAMES):
+        found, is_it = tracker.find(_FRAME)
+        seen.append((found.angle, is_it))
+        if found.angle == 12:
+            break
+    assert seen[-1] == (12, False) and not any(is_it for _angle, is_it in seen)
+    found, is_it = tracker.find(_FRAME)                         # the next frame: there again, same place
+    assert is_it is True and tracker.tilt == 12
+    assert tracker.find(_FRAME)[1] is True                      # its own tilt now: at once
+
+
+def test_the_tracker_tries_every_other_tilt_within_a_few_frames(monkeypatch):
+    tried = []
+
+    def best_match(frame, tilt=0.0):
+        tried.append(tilt)
+        return sb.Starburst(score=0.2, box=(316, 228, 168, 144), centre=(400, 300), angle=float(tilt))
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    tracker = sb.NoticeTracker()
+    for _ in range(SWEEP_FRAMES):
+        tried_before = len(tried)
+        tracker.find(_FRAME)
+        assert len(tried) - tried_before == 1 + sb.SWEEP_PER_FRAME     # its own tilt and a few others
+    assert set(tried) == {0.0, *sb.TILTS}
+
+
+def test_a_sighting_at_another_tilt_that_is_not_there_again_is_dropped(monkeypatch):
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.6, 0.3]})    # one frame of something, at a tilt swept
+    tracker = sb.NoticeTracker()
+    assert tracker.find(_FRAME)[1] is False
+    assert tracker.find(_FRAME)[1] is False
+    assert tracker.tilt == 0 and tracker._other is None
+
+
+def test_a_followed_turned_notice_holds_a_little_under_the_bar(monkeypatch):
+    # effects over a dim turned notice: 0.50 at its own tilt still counts, at any other tilt it would not
+    _scripted_matches(monkeypatch, {12: [0.50]})
+    assert sb.NoticeTracker(tilt=12).find(_FRAME)[1] is True
+    _scripted_matches(monkeypatch, {12: [0.48]})
+    assert sb.NoticeTracker(tilt=12).find(_FRAME)[1] is False
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.56, 0.56, 0.56, 0.50, 0.48]})
+    detector = sb.StarburstDetector()
+    assert _updates(detector, 5) == [False, False, True, True, False]
+
+
+def test_confirming_sightings_may_drift(monkeypatch):
+    # each sighting is compared with the one before, not with the first
+    places = iter([(400, 300), (425, 300), (450, 300), (475, 300)])
+
+    def best_match(frame, tilt=0.0):
+        if tilt != sb.TILTS[0]:
+            return sb.Starburst(score=0.2, box=(0, 0, 168, 144), centre=(84, 72), angle=float(tilt))
+        x, y = next(places)
+        return sb.Starburst(score=0.56, box=(x - 84, y - 72, 168, 144), centre=(x, y), angle=float(tilt))
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    monkeypatch.setattr(sb, 'score_frame', lambda frame: (0.2, (0, 0)))
+    assert _updates(sb.StarburstDetector(), 3) == [False, False, True]
+
+
+def test_the_tracker_reports_nothing_found_with_the_best_match(monkeypatch):
+    _scripted_matches(monkeypatch, {})
+    found, is_it = sb.NoticeTracker(tilt=12).find(_FRAME)
+    assert is_it is False and found is not None and found.score == 0.2
 
 
 # --- clicker -------------------------------------------------------------------
@@ -84,12 +254,24 @@ def _clicker(monkeypatch, tmp_path, script):
     nothing = _sighting(84, 72, score=0.2)                  # what the detector matches best without a notice
     monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
     monkeypatch.setattr(sc.time, 'sleep', clock.sleep)
-    monkeypatch.setattr(sc, 'best_match', lambda frame: script(len(clicks), clock.t) or nothing)
+    _track_with(monkeypatch, lambda frame: script(len(clicks), clock.t), nothing)
     monkeypatch.setattr(sc, '_text_change', lambda *a: 0.0)
     monkeypatch.setattr(sc, 'release_all_keys', lambda: None)
     clicker = sc.StarburstClicker(log_dir=str(tmp_path), click=lambda xy: clicks.append((clock.t, xy)),
                                   clock=clock)
     return clicker, clock, clicks
+
+
+def _track_with(monkeypatch, where, nothing=None):
+    """The clicker's tracker finds the notice where WHERE(frame) says (None: not there, NOTHING matched)."""
+    class Tracker:
+        def __init__(self, tilt=0.0):
+            self.tilt = tilt
+
+        def find(self, frame):
+            found = where(frame)
+            return (found or nothing), found is not None
+    monkeypatch.setattr(sc, 'NoticeTracker', Tracker)
 
 
 def _run(monkeypatch, tmp_path, script):
@@ -238,7 +420,7 @@ def test_a_stalled_capture_is_never_clicked(monkeypatch, tmp_path):
     monkeypatch.setattr(config, 'capture', Stalled(), raising=False)
     monkeypatch.setattr(sc.time, 'sleep', clock.sleep)
     monkeypatch.setattr(sc, 'release_all_keys', lambda: None)
-    monkeypatch.setattr(sc, 'best_match', lambda frame: _sighting(400, 300))
+    _track_with(monkeypatch, lambda frame: _sighting(400, 300))
     summary = sc.StarburstClicker(log_dir=str(tmp_path), click=lambda xy: clicks.append(xy), clock=clock).run()
     assert len(clicks) == 1                                 # the first (new) frame only, never the stale one again
     assert summary['stopped'] == 'timeout'
@@ -273,7 +455,7 @@ class _Notice:
 
     def __init__(self, monkeypatch, tmp_path, followed_by=((None, None, None),)):
         self.mod = importlib.import_module('src.modules.notifier')
-        self.events, self.watched = [], []
+        self.events, self.watched, self.tilts, self.parked = [], [], [], []
         self.sms_sent, self.before_saved = threading.Event(), threading.Event()
         self.stop_recording = None
         fake = self.fake = self.mod.Notifier.__new__(self.mod.Notifier)
@@ -283,7 +465,10 @@ class _Notice:
         follow = list(followed_by)
         monkeypatch.setattr(config, 'cursor_owner', None, raising=False)
         monkeypatch.setattr(self.mod, 'release_all_keys', lambda: None)
-        monkeypatch.setattr(self.mod.config.state_manager, 'set_state', lambda state: None)
+        monkeypatch.setattr(self.mod, 'mouse_move_to', self._note_parked)
+        monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
+        monkeypatch.setattr(self.mod.config.state_manager, 'set_state',
+                            lambda state: self.events.append(('state', state)) if self.note_states else None)
         monkeypatch.setattr(self.mod.debug_shots, 'save', lambda *a, **k: None)
         monkeypatch.setattr(self.mod.debug_shots, 'new_minigame_session', lambda family: str(tmp_path))
         monkeypatch.setattr(self.mod, '_freeze_evidence', lambda reason: None)
@@ -300,16 +485,22 @@ class _Notice:
 
     def clicker(self, monkeypatch, stopped=('gone',)):
         """Replace the clicker: each run notes itself and stops for the next reason of STOPPED."""
-        reasons, events = list(stopped), self.events
+        reasons, events, events_tilt = list(stopped), self.events, self.tilts
 
         class Clicker:
-            def __init__(self, log_dir):
+            def __init__(self, log_dir, tilt=0.0):
                 self.log_dir = log_dir
+                events_tilt.append(tilt)
 
             def run(self):
                 events.append(('clicking', config.cursor_owner == threading.get_ident()))
                 return {'clicks': 5, 'stopped': reasons.pop(0)}
         monkeypatch.setattr(self.mod, 'StarburstClicker', Clicker)
+
+    note_states = False
+
+    def _note_parked(self, x, y):
+        self.parked.append(((x, y), config.cursor_owner == threading.get_ident(), len(self.watched)))
 
     def _note_recording(self, session, stop):
         self.stop_recording = stop
@@ -384,7 +575,7 @@ def test_a_failing_clicker_gives_the_mouse_back_and_stops_the_siren(monkeypatch,
     notice = _Notice(monkeypatch, tmp_path)
 
     class Clicker:
-        def __init__(self, log_dir):
+        def __init__(self, log_dir, tilt=0.0):
             pass
 
         def run(self):
@@ -533,3 +724,123 @@ def test_an_ordinary_frame_is_not_a_near_miss(monkeypatch):
     fake, saved = _near_miss(monkeypatch, 0.43)             # the best any frame without a notice has scored
     fake._handle_starburst(_FRAME)
     assert saved == []
+
+
+# --- 2026-12-09: a turned notice, the game MENU taken for a notice, the cursor left on the captcha ---
+
+def test_the_clicker_is_told_the_tilt_the_notice_was_seen_at(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.fake._starburst_detector.last = sb.Starburst(score=0.6, box=(564, 366, 168, 144),
+                                                        centre=(648, 438), angle=12.0)
+    notice.clicker(monkeypatch)
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert notice.tilts == [12.0]
+
+
+def test_the_clicker_follows_and_logs_a_turned_notice(monkeypatch, tmp_path):
+    turned = sb.Starburst(score=0.6, box=(316, 228, 168, 144), centre=(400, 300), angle=12.0)
+    summary, clicks = _run(monkeypatch, tmp_path, lambda n, t: None if n >= 1 else turned)
+    assert summary['clicks'] == 1 and clicks[0][1] == (500, 350)       # the centre, plus the client's origin
+    click_line = json.loads((tmp_path / 'clicks.jsonl').read_text().splitlines()[0])
+    frame_line = json.loads((tmp_path / 'notice.jsonl').read_text().splitlines()[0])
+    assert click_line['angle'] == 12.0 and frame_line['angle'] == 12.0
+    assert sc.StarburstClicker(log_dir=str(tmp_path), tilt=12.0)._tracker.tilt == 12.0
+
+
+def test_the_cursor_leaves_the_notice_spot_as_soon_as_the_clicks_are_done(monkeypatch, tmp_path):
+    # Maple 2026-12-09: the captcha's strip opened under the last click and the cursor hid a letter
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch)
+    notice.fake._handle_starburst(_FRAME)
+    corner = notice.mod.CursorSafety.get_safe_position(notice.fake.STARBURST_PARK)
+    assert notice.parked == [(tuple(corner), True, 0)]      # while the mouse is ours, before the watch
+
+
+def _menu_clicks(monkeypatch):
+    """The clicks the popup controller would make (screen px), without a mouse."""
+    popups = importlib.import_module('src.game.login_popups')
+    clicks = []
+    monkeypatch.setattr(popups, 'operational_click', lambda position, **k: clicks.append(tuple(position)))
+    return clicks
+
+
+def test_the_game_menu_is_closed_and_not_treated_as_a_notice(monkeypatch, tmp_path):
+    # Maple 2026-12-08, four times: the MENU scored 0.57-0.60; bot stopped, siren, a click on an entry
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.note_states = True
+    notice.clicker(monkeypatch)
+    resets = []
+    notice.fake._starburst_detector.reset = lambda: resets.append(True)
+    clicks = _menu_clicks(monkeypatch)
+    menu = cv2.imread(str(FIX / 'starburst_neg_game_menu.jpg'))
+
+    assert notice.fake._handle_starburst(menu) is True
+
+    assert len(clicks) == 1
+    x, y = clicks[0][0] - _Capture.window['left'], clicks[0][1] - _Capture.window['top']
+    assert 1150 <= x <= 1176 and 44 <= y <= 68               # the MENU's X button
+    assert notice.events == [] and notice.tilts == [] and notice.parked == []   # no stop, siren, clicker
+    assert resets == [True]
+    assert not notice.sms_sent.is_set()
+
+
+@pytest.mark.parametrize('name', POSITIVES + TILTED)
+def test_a_real_notice_is_never_taken_for_the_menu(monkeypatch, name):
+    popups = importlib.import_module('src.game.login_popups')
+    monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
+    clicks = _menu_clicks(monkeypatch)
+    assert popups.login_popups.close_menu(cv2.imread(str(FIX / name))) is False
+    assert clicks == []
+
+
+def test_the_menu_check_looks_at_this_frame_not_at_a_cached_one(monkeypatch):
+    # utils caches one grayscale by id(frame); a new frame object often gets the id of the last one
+    popups = importlib.import_module('src.game.login_popups')
+    utils = importlib.import_module('src.common.utils')
+    monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
+    clicks = _menu_clicks(monkeypatch)
+    notice = cv2.imread(str(FIX / 'starburst_green.jpg'))
+    menu_gray = cv2.cvtColor(cv2.imread(str(FIX / 'starburst_neg_game_menu.jpg')), cv2.COLOR_BGR2GRAY)
+    monkeypatch.setitem(utils._gray_cache, 'frame_id', id(notice))     # as if the menu frame had had this id
+    monkeypatch.setitem(utils._gray_cache, 'gray', menu_gray)
+    assert popups.login_popups.close_menu(notice) is False
+    assert clicks == []
+
+
+def test_a_turned_near_miss_is_kept_with_its_tilt(monkeypatch):
+    fake, saved = _near_miss(monkeypatch, 0.30)
+    fake._starburst_detector.best_tilted = sb.Starburst(score=0.47, box=(316, 228, 168, 144),
+                                                        centre=(400, 300), angle=12.0)
+    fake._handle_starburst(_FRAME)
+    assert [label for _category, label, _shape in saved] == ['score047_x0400_y0300_tilt+12']
+
+
+def test_an_ordinary_turned_match_is_not_a_near_miss(monkeypatch):
+    fake, saved = _near_miss(monkeypatch, 0.30)
+    fake._starburst_detector.best_tilted = sb.Starburst(score=0.44, box=(316, 228, 168, 144),
+                                                        centre=(400, 300), angle=-6.0)
+    fake._handle_starburst(_FRAME)
+    assert saved == []
+
+
+def test_a_failing_menu_check_never_keeps_a_notice_from_being_clicked(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch)
+    popups = importlib.import_module('src.game.login_popups')
+
+    def broken(frame):
+        raise RuntimeError('no window')
+    monkeypatch.setattr(popups.login_popups, 'close_menu', broken)
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert ('clicking', True) in notice.events
+
+
+def test_a_failing_cursor_park_does_not_lose_the_hand_over(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch)
+
+    def broken(x, y):
+        raise OSError('driver gone')
+    monkeypatch.setattr(notice.mod, 'mouse_move_to', broken)
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert notice.events[-1] == ('hand over', None)

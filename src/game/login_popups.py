@@ -16,6 +16,8 @@ A system popup that also offers Cancel is a question, not a notice, so it is
 cancelled (ESC) rather than confirmed.
 """
 
+import cv2
+
 from src.common import config, utils
 from src.common.templates import load_template
 from src.common.timing import adaptive_sleep
@@ -70,6 +72,26 @@ class LoginPopups(UIInterface):
         Returns what was closed ('menu', 'website', 'notice', 'question'), or None.
         """
         return self._dismiss_one(frame=frame)
+
+    def close_menu(self, frame) -> bool:
+        """Close the game MENU by its X if FRAME shows it; True when it did (no other window is touched).
+
+        Matched on a grayscale of its own: utils' cached one goes by
+        id(frame), which a later frame object reuses, and a caller acts on
+        this answer for this very frame (the Lie Detector notice check).
+        """
+        if MENU_HEADER is None or frame is None:
+            return False
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        matches = utils.multi_match(frame, MENU_HEADER, threshold=_TH_POPUP, gray=gray)
+        if not matches:
+            return False
+        window = config.capture.window
+        dx = _MENU_CLOSE_OFFSET[0] * window.get('scale_x', 1.0)
+        dy = _MENU_CLOSE_OFFSET[1] * window.get('scale_y', 1.0)
+        print(f"[{self.name}] Closing the game MENU")
+        self._click_frame_point(matches[0][0] + dx, matches[0][1] + dy)
+        return True
 
     # ------------------------------------------------------------------
 

@@ -39,8 +39,9 @@ from src.common.templates import (
     thresholds,
 )
 from src.common.timing import timing
-from src.common.vkeys import (click, key_down, key_up, mouse_selftest, operational_press, press,
-                              release_all_keys)
+from src.common.ui_interfaces import CursorSafety
+from src.common.vkeys import (click, key_down, key_up, mouse_move_to, mouse_selftest, operational_press,
+                              press, release_all_keys)
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
@@ -375,6 +376,8 @@ class Notifier(Configurable):
     NOTICE_BACK_FRAMES = 2         # new frames in a row with the notice before it counts as back
     NEAR_MISS_CATEGORY = 'starburst_near'
     NEAR_MISS_MIN = 0.48           # a match this good that is not a confirmed notice: keep a crop of it
+    NEAR_MISS_TILTED_MIN = 0.45    # ...and of a turned match this good (frames without a notice: <= 0.49)
+    STARBURST_PARK = 'top_left'    # where the cursor goes once the clicks are done
     NEAR_MISS_EVERY_S = 2.0
     NEAR_MISS_KEEP = 50
     CAPTCHA, VARIANT, JAIL, NOTICE_BACK = 'captcha', 'variant', 'jail', 'notice'   # what followed the clicks
@@ -390,14 +393,16 @@ class Notifier(Configurable):
         if not self._starburst_detector.update(frame):
             self._keep_near_miss(frame)
             return False
+        if self._menu_not_notice(frame):
+            return True
         found = self._starburst_detector.last
         resume = config.state_manager.state == BotState.ENABLED
-        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}) at {found.centre} — "
-              "stopping the bot and clicking it")
+        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}, tilt={found.angle:+.0f}) "
+              f"at {found.centre} — stopping the bot and clicking it")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         detection = {'detected_at': time.perf_counter(), 'score': round(found.score, 3),
-                     'box': list(found.box), 'resume': resume}
+                     'box': list(found.box), 'angle': found.angle, 'resume': resume}
         stop_recording = threading.Event()
         config.cursor_owner = threading.get_ident()   # nothing else moves the mouse meanwhile
         try:
@@ -409,11 +414,33 @@ class Notifier(Configurable):
             threading.Thread(target=_save_notice_evidence, daemon=True,
                              args=(session, frame, list(self._recent_frames), detection)).start()
             self._record_starburst(session, stop_recording)
-            opened = self._click_starburst(StarburstClicker(log_dir=session))
+            opened = self._click_starburst(StarburstClicker(log_dir=session, tilt=found.angle))
         finally:
             config.cursor_owner = None
             self.mixer.stop()   # whatever the clicks opened raises its own alert
         self._after_starburst(opened, resume, stop_recording)
+        return True
+
+    def _menu_not_notice(self, frame):
+        """True when what the notice check confirmed is the game MENU: closed here, nothing else done.
+
+        The MENU (a stray ESC opens it) has rows of text at the notice's
+        line pitch and scores 0.57-0.60 where real notices start at 0.60:
+        four false alarms on Maple, 2026-12-08, each with the bot stopped,
+        the siren and a click on a menu entry. Its header is unmistakable
+        (0.98+ on those four, under 0.50 on real notices). A notice behind
+        the menu is confirmed again on the next checks, the menu gone.
+        """
+        from src.game.login_popups import login_popups
+        try:
+            closed = login_popups.close_menu(frame)
+        except Exception as e:   # a failing check must never keep a real notice from being clicked
+            print(f"[Starburst] menu check failed ({e}): taking it for the notice")
+            closed = False
+        if not closed:
+            return False
+        print("[Starburst] that is the game MENU, not the notice — closed it, farming on")
+        self._starburst_detector.reset()
         return True
 
     def _starburst_folder(self):
@@ -433,10 +460,24 @@ class Notifier(Configurable):
         while True:
             summary = clicker.run()
             print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
+            self._park_cursor()
             opened = self._watch_after_starburst(may_return=summary['stopped'] == 'gone')
             if opened[0] != self.NOTICE_BACK:
                 return opened
             print("[Starburst] the notice is back — clicking again")
+
+    def _park_cursor(self):
+        """Take the cursor off the notice's last spot.
+
+        The captcha opened with its strip right under the last click and
+        the cursor's hand hid a letter of it (Maple 2026-12-09). Called
+        while this thread owns the mouse.
+        """
+        try:
+            x, y = CursorSafety.get_safe_position(self.STARBURST_PARK)
+            mouse_move_to(x, y)
+        except Exception as e:   # not worth losing the hand-over for
+            print(f"[Starburst] cursor not parked: {e}")
 
     def _record_starburst(self, session, stop):
         """The whole screen at 10 fps (JPEG) into SESSION until STOP is set, at most STARBURST_RECORD_S."""
@@ -512,19 +553,31 @@ class Notifier(Configurable):
         At most one every NEAR_MISS_EVERY_S, the newest NEAR_MISS_KEEP kept
         (logs/debug/starburst_near; the name carries score and position).
         """
-        best = self._starburst_detector.best
-        if best is None or best.score < self.NEAR_MISS_MIN:
+        best = self._near_miss()
+        if best is None:
             return
         now = time.perf_counter()
         if now - self._near_miss_at < self.NEAR_MISS_EVERY_S:
             return
         self._near_miss_at = now
         label = f'score{round(best.score * 100):03d}_x{best.centre[0]:04d}_y{best.centre[1]:04d}'
+        if best.angle:
+            label += f'_tilt{round(best.angle):+03d}'
         try:
             debug_shots.save(self.NEAR_MISS_CATEGORY, label, notice_crop(frame, best.box)[0],
                              keep=self.NEAR_MISS_KEEP, quiet=True)
         except Exception as e:
             print(f'[Starburst] near miss not saved: {e}')
+
+    def _near_miss(self):
+        """The latest check's upright match if it is a near miss, else its turned match if that is one."""
+        upright = self._starburst_detector.best
+        if upright is not None and upright.score >= self.NEAR_MISS_MIN:
+            return upright
+        tilted = getattr(self._starburst_detector, 'best_tilted', None)
+        if tilted is not None and tilted.score >= self.NEAR_MISS_TILTED_MIN:
+            return tilted
+        return None
 
     def _jail_seen(self, found):
         """True (and the frame appended to FOUND) when the current frame shows the Room of Truth."""

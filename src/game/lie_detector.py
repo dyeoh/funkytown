@@ -35,9 +35,17 @@ import numpy as np
 
 from src.common import config
 from src.common.templates import LIE_DETECTOR_OK_SPRITES, LIE_DETECTOR_PASSED_TEXT
-from src.common.vkeys import key_down, key_up, operational_click, operational_press
+from src.common.ui_interfaces import CursorSafety
+from src.common.vkeys import key_down, key_up, mouse_move_to, operational_click, operational_press
 from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, align, crop_strip, decode
-from src.detection.lie_detector import MATCH_THRESHOLD, find_panel, input_point, layout_score, strip_box
+from src.detection.lie_detector import (
+    MATCH_THRESHOLD,
+    STRIP_THRESHOLD,
+    find_panel,
+    input_point,
+    strip_box,
+    strip_score,
+)
 
 # The game gives ONE 60 s countdown for all four tries (a wrong answer shows a new
 # captcha, the clock keeps running); timeout and a 4th wrong answer both mean the
@@ -58,7 +66,10 @@ MAX_FRAMES = 80             # answer with what we have (offline: no gain past 60
 BATCH_FRAMES = 20           # model call size (and the stability check interval)
 MAX_ATTEMPTS = 4
 PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
-# Mobs and effects passing over the panel dip its layout score for a moment;
+# A panel being read is followed by its strip's border alone (strip_score):
+# the outer box grew a countdown row and the old whole-panel check then
+# called a live panel gone nine times in 5 s (Maple 2026-12-09, no answer typed).
+# Mobs and effects passing over the panel dip the score for a moment;
 # on Maple2 (2026-11-30, panel bottom-left under the mobs) every dip restarted
 # the reading and cost an attempt, so all four went in 5 s without an answer.
 PANEL_GONE_CHECKS = 3       # consecutive low checks (~0.5 s) before the panel counts as gone
@@ -71,6 +82,10 @@ CLEAR_BACKSPACES = 12
 TYPE_DOWN_S = 0.04
 TYPE_GAP_S = 0.06
 CLICK_SETTLE_S = 0.25
+# The cursor's hand hid a letter of the strip for a whole reading (Maple
+# 2026-12-09: the last click on the notice was where the strip then opened).
+CURSOR_CORNERS = ('top_left', 'top_right', 'bottom_left', 'bottom_right')
+CURSOR_PARK_SETTLE_S = 0.05   # cursor moved -> the next frames show the strip without it
 PASSED_OK_THRESHOLD = 0.98    # masked match of the game's OK sprite (0.998 on the real notice, <= 0.95 elsewhere)
 PASSED_TEXT_THRESHOLD = 0.85  # the "successfully passed" line above it
 PASSED_TEXT_OFFSET = (-121, -91)  # text line top-left from the OK button's top-left (real notice)
@@ -159,6 +174,7 @@ class LieDetectorSolver:
             recorder.event('no_model')
             return FAILED
         deadline = time.perf_counter() + ANSWER_BUDGET_S
+        _park_cursor(panel_loc)
         read_any = False
         attempt, relocations = 1, 0
         while attempt <= MAX_ATTEMPTS:
@@ -182,6 +198,12 @@ class LieDetectorSolver:
                            left_s=round(deadline - time.perf_counter(), 1))
             if len(answer) < MIN_ANSWER_LEN:
                 continue  # nothing typed: the game has not counted a try, read the same captcha again
+            if not _panel_on_screen(panel_loc):
+                # it closed during the last frames of the reading: never type into the game itself
+                recorder.event('panel_gone_before_typing', attempt=this_attempt)
+                relocations += 1
+                panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
+                continue
             attempt += 1
             self._enter(answer, panel_loc, clear=this_attempt > 1)
             passed, panel_loc = self._outcome(recorder)
@@ -214,7 +236,7 @@ class LieDetectorSolver:
             count += 1
             recorder.frame(frame)
             if count % PANEL_CHECK_EVERY == 0:
-                score = layout_score(frame, panel_loc)
+                score = strip_score(frame, panel_loc)
                 low_checks = _next_low_checks(low_checks, score)
                 if low_checks:
                     # Recorded with the frame number, to match against the screenshots.
@@ -307,7 +329,7 @@ class LieDetectorSolver:
         try:
             for frame in self._frames(time.perf_counter() + HUMAN_RECORD_S):
                 recorder.frame(frame)
-                if panel_loc is None or layout_score(frame, panel_loc) < MATCH_THRESHOLD:
+                if panel_loc is None or strip_score(frame, panel_loc) < STRIP_THRESHOLD:
                     panel_loc = self._panel_now(frame)
                 if panel_loc is not None:
                     last_seen = time.perf_counter()
@@ -368,10 +390,39 @@ def _ready(frames, answer, confidence, previous):
 
 
 def _next_low_checks(low_checks, score):
-    """Consecutive panel checks below MATCH_THRESHOLD, counting this one (0 once it scores again)."""
-    if score >= MATCH_THRESHOLD:
+    """Consecutive strip checks below STRIP_THRESHOLD, counting this one (0 once it scores again)."""
+    if score >= STRIP_THRESHOLD:
         return 0
     return low_checks + 1
+
+
+def _panel_on_screen(panel_loc):
+    """True when the latest frame still shows the strip at PANEL_LOC (or there is no frame to tell by)."""
+    frame = getattr(config.capture, 'frame', None)
+    if frame is None:
+        return True
+    return strip_score(frame, panel_loc) >= STRIP_THRESHOLD
+
+
+def _park_cursor(panel_loc):
+    """Move the cursor to the client corner farthest from the panel's strip (a failure only logs)."""
+    window = getattr(config.capture, 'window', None)
+    if panel_loc is None or not window:
+        return
+    x, y, w, h = strip_box(panel_loc)
+    strip_x, strip_y = window['left'] + x + w / 2, window['top'] + y + h / 2
+
+    def distance(corner):
+        corner_x, corner_y = CursorSafety.get_safe_position(corner)
+        return (corner_x - strip_x) ** 2 + (corner_y - strip_y) ** 2
+
+    try:
+        target = CursorSafety.get_safe_position(max(CURSOR_CORNERS, key=distance))
+        mouse_move_to(target[0], target[1])
+    except Exception as e:   # the reading goes on with the cursor where it is
+        print(f"[LieDetector] cursor not parked: {e}")
+        return
+    time.sleep(CURSOR_PARK_SETTLE_S)
 
 
 def _type_char(ch):
