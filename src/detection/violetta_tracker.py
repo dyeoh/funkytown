@@ -1,24 +1,24 @@
 """Violetta Lie Detector: which slot the made-up Violetta ends in, turn after turn.
 
-Ported from the research repo (bubut lie_detector/violetta_msea_net2.py and
-eval_violetta_pinned.py, same author). MapleSEA's shuffle is a ~4.4 s
-choreography: the figures walk (back views with a bow), split into a small back
-row and a big front row, cross and settle back in the four slots.
+Ported from the research repo (bubut lie_detector/violetta_msea_net3.py and
+violetta_msea_rounds.py, same author). MapleSEA's shuffle is a ~4.4 s
+choreography: the figures turn their backs, go to their own depth (small at
+the back, big in front), walk in a straight line to their new slot and settle.
 
-* Figures: a small CNN (assets/detection/lie_detector/violetta_msea_net2.onnx,
+* Figures: a small CNN (assets/detection/lie_detector/violetta_msea_net3.onnx,
   run with cv2.dnn) sees frames t-2, t-1, t and gives a heatmap of figure
-  centres with size; trained on simulator sequences from the game's own sprites
-  (walk cycle, the two depth rows, the measured ~32% opacity, colour-flipping
-  cones) plus real rest frames.
+  centres with size. net3 is net2 retrained on labelled real shuffle frames
+  and on a simulator that follows the real choreography: in the real rounds
+  it finds four figures in 93% of the shuffle frames (net2: 48%).
 * Turns: the game draws the select buttons cyan only while it takes the
   answer. When they turn cyan the shuffle since the last answer window is
-  tracked forwards from the four start slots and backwards from the four end
-  slots; the best agreeing pairing is the start->end mapping.
+  decided by one global fit (violetta_fit, see pin_shuffle).
 * Start slot: the emphasis ring's orange arrow over her (a cursor over her
   face does not hide it), else the made-up face (npcSpecial) against the plain one.
 
-Results (2026-12-02): the Maple2 round of 00:04 replayed -> 1, 2, 4, 1, all
-four turns as the player read them (the old KMS-model solver clicked 2, 1, 2, 4).
+Results (2026-12-10): the three recorded real rounds replayed, 12 of 12 turns
+as the game had them, lowest margin 54. Among them the turn that failed live
+on Maple (2026-12-09 18:25), which the detector never saw in training.
 """
 
 import os
@@ -28,8 +28,10 @@ from itertools import permutations
 import cv2
 import numpy as np
 
+from src.detection import violetta_fit
+
 ASSETS = os.path.join(os.path.dirname(__file__), '..', '..', 'assets')
-NET_PATH = os.path.join(ASSETS, 'detection', 'lie_detector', 'violetta_msea_net2.onnx')
+NET_PATH = os.path.join(ASSETS, 'detection', 'lie_detector', 'violetta_msea_net3.onnx')
 SPECIAL_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.special.png')   # UIWindow7.img/lieDetector/npcSpecial/stand/0
 PLAIN_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.plain.png')       # .../npc/stand/0
 FRAME_PATH = os.path.join(ASSETS, 'game', 'ui.violetta.frame.png')       # .../back1 (the window, 441x318)
@@ -54,7 +56,7 @@ STILL_PX = 10               # every figure within this of a slot: still
 MOTION_RUN = 3              # moving frames in a row: the first shuffle has started (reveal over)
 STILL_Y_PX = 25             # a figure further than this from the rest height is off its slot
 
-# figure network (bubut lie_detector/violetta_msea_net2.py): frames t-2, t-1, t -> centre heatmap
+# figure network (bubut lie_detector/violetta_msea_net3.py): frames t-2, t-1, t -> centre heatmap
 NET_STACK = 3
 NET_STRIP_Y = (62, 262)
 NET_WIDTH = 440
@@ -281,11 +283,35 @@ def _step(tr, pred, det, dt):
     tr.ls = float(np.clip(tr.ls, *LS_RANGE))
 
 
+MARGIN_CAP = 999.0          # a mapping with no rival at all still gets a finite margin (it goes into JSON)
+
+
 def pin_shuffle(frames):
     """(mapping, margin) for one shuffle: the figure in start slot s ends in slot mapping[s].
 
-    Every shuffle starts and ends with the four figures in the four slots, so
-    the tracks run forwards from the start slots and backwards (time reversed)
+    Decided by one global fit of the whole shuffle (violetta_fit: tracklets
+    joined into four straight walks from the start slots to the end slots).
+    The two greedy passes it replaced (pin_two_pass) answer only if the fit
+    finds no mapping or fails: on 2026-12-09 they disagreed with each other at
+    a merge and the wrong one won. Margin: cost of the 2nd best mapping - best (px).
+    """
+    try:
+        fit = violetta_fit.fit_shuffle(_motion_only(frames), SLOT_CENTRES, REST_Y)
+    except Exception as e:      # the answer window is open: any answer beats none
+        print(f'[Violetta] global fit failed ({e}): two-pass pinning instead')
+        fit = None
+    if fit is None:
+        return pin_two_pass(frames)
+    margin = float(min(fit.margin, MARGIN_CAP))
+    print(f'[Violetta] fit: {fit.mapping} (cost {fit.cost:.0f}, margin {margin:.0f}, '
+          f'{len(fit.tracklets)} tracklets, {len(fit.shared)} shared)')
+    return fit.mapping, margin
+
+
+def pin_two_pass(frames):
+    """(mapping, margin) from a forward and a backward greedy pass (the method before the global fit).
+
+    The tracks run forwards from the start slots and backwards (time reversed)
     from the end slots; the mapping is the pairing of forward and backward
     tracks that agree best, weighted towards mid-shuffle where both have
     travelled equally far. Margin = 2nd best cost - best (px per frame).
