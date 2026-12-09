@@ -146,12 +146,14 @@ def prepare(play_bgr):
     """Half-size grey with our crosshair painted out, the crosshair mask and the colourless pixels (bool)."""
     half = cv2.resize(play_bgr, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(half, cv2.COLOR_BGR2GRAY)
-    b, g, r = (half[..., k].astype(np.int16) for k in range(3))
-    cross = (g - r > GREEN_MARGIN) & (g - b > GREEN_MARGIN)
+    # uint8 all the way (the int16 copies took 1 ms of every frame): a saturated negative
+    # difference is 0, never above the margin, and absdiff is |a - b| exactly
+    b, g, r = cv2.split(half)
+    cross = (cv2.subtract(g, r) > GREEN_MARGIN) & (cv2.subtract(g, b) > GREEN_MARGIN)
     if cross.any():
         grown = cv2.dilate(cross.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2)
         gray = cv2.inpaint(gray, grown, 3, cv2.INPAINT_TELEA)
-    tint = np.maximum(np.maximum(np.abs(b - r), np.abs(g - r)), np.abs(b - g))
+    tint = cv2.max(cv2.max(cv2.absdiff(b, r), cv2.absdiff(g, r)), cv2.absdiff(b, g))
     return gray, cross, tint <= WHITE_TINT_MAX
 
 
@@ -176,7 +178,7 @@ def remove_layer2(res, valid, exclude_xy, exclude_r):
     if close.mean() < LAYER2_AGREE:
         return res
     ys, xs = np.nonzero(cand)
-    cells = len(set(zip((ys[close] * 3 // h).tolist(), (xs[close] * 3 // w).tolist(), strict=True)))
+    cells = np.unique((ys[close] * 3 // h) * 3 + xs[close] * 3 // w).size     # of the 3x3 cells of the field
     if cells < LAYER2_CELLS:
         return res
     off = np.hypot(res[..., 0] - median[0], res[..., 1] - median[1])

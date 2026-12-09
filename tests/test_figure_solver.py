@@ -1,6 +1,7 @@
 """Figure-tracking Lie Detector: lock-on, standby rejection, tracking and the cursor."""
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -335,3 +336,138 @@ def test_solver_gives_up_without_a_lock(monkeypatch, tmp_path):
     moves = []
     summary = fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: moves.append((x, y))).run()
     assert summary['lock'] is None and summary['frames'] == 0 and not moves
+
+
+# --- timing, priorities, the benchmark (Maple 2026-12-09: 180 ms an update in the first live round) ---
+
+def _still_round(monkeypatch):
+    """A capture showing the countdown frame for 40 reads, then nothing (as in the test above)."""
+    frame = cv2.imread(str(FIX / 'figure_countdown_play.jpg'))
+
+    class Capture:
+        window = {'left': 0, 'top': 0}
+        calls = 0
+
+        @property
+        def image_time(self):
+            return Capture.calls * 0.04
+
+        @property
+        def frame(self):
+            Capture.calls += 1
+            return frame.copy() if Capture.calls < 40 else np.zeros((10, 10, 3), np.uint8)
+    monkeypatch.setattr(fs.config, 'capture', Capture(), raising=False)
+    monkeypatch.setattr(fs, 'window_rect', lambda frame, family, last=None:
+                        (-fl.PLAY_RECT[0], -fl.PLAY_RECT[1], 768, 599) if frame.shape[0] > 100 else None)
+    monkeypatch.setattr(fs, 'is_standby', lambda frame, rect: False)
+    monkeypatch.setattr(fs, 'RESULT_WATCH_S', 0.0)
+    monkeypatch.setattr(fs, 'CLOCK_SLACK_S', 1e12)
+    monkeypatch.setattr(fs, 'cursor_pos', lambda: None)
+
+
+def test_every_update_is_timed_on_three_clocks_and_by_stage(monkeypatch, tmp_path):
+    _still_round(monkeypatch)
+    started = time.perf_counter()
+    summary = fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None, detected_at=started - 1.5).run()
+    rows = [json.loads(line) for line in (tmp_path / 'solver.jsonl').read_text().splitlines()]
+    timed = {'solve_ms', 'process_ms', 'thread_ms', 'stages_ms', 'age_start_ms', 'age_ms'}
+    assert rows and all(timed <= set(row) for row in rows)
+    saved = json.loads((tmp_path / 'summary.json').read_text())
+    assert saved['timing']['new']['n'] == summary['fields'] == 1
+    assert saved['timing']['repeat']['n'] == summary['frames'] - 1       # repeats are kept apart
+    assert set(saved['timing']['new']) == {'n', 'wall_ms', 'wall_mean_ms', 'process_mean_ms',
+                                           'thread_mean_ms', 'age_ms', 'off_cpu_mean_ms',
+                                           'others_cpu_mean_ms'}
+    assert 1.5 <= saved['detect_to_start_s'] < 3.0 and saved['detect_to_lock_s'] >= saved['detect_to_start_s']
+    assert len(saved['cursor_tick_ms']) == 3 and saved['cursor_tick_ms'][0] is not None
+    assert 'free_mb_start' in saved and 'free_mb_end' in saved and saved['cv_threads'] == fs.CV_THREADS
+
+
+def test_the_cursor_gets_the_highest_priority_and_everything_is_put_back(monkeypatch, tmp_path):
+    _still_round(monkeypatch)
+    set_to = []
+    monkeypatch.setattr(fs.thread_priority, 'current', lambda: 0)
+    monkeypatch.setattr(fs.thread_priority, 'set_current',
+                        lambda priority: set_to.append((threading.current_thread() is threading.main_thread(),
+                                                        priority)))
+    threads_before = cv2.getNumThreads()
+    fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None).run()
+    assert (True, fs.thread_priority.ABOVE_NORMAL) in set_to           # the solver (this thread, in the test)
+    assert (False, fs.thread_priority.HIGHEST) in set_to               # the cursor thread
+    assert set_to[-1] == (True, 0)                                     # the caller's own priority again
+    assert cv2.getNumThreads() == threads_before
+
+
+def test_opencv_threads_are_restored_when_the_solver_fails(monkeypatch, tmp_path):
+    _still_round(monkeypatch)
+
+    def broken(self):
+        assert cv2.getNumThreads() == fs.CV_THREADS
+        raise RuntimeError('capture gone')
+    monkeypatch.setattr(fs.FigureSolver, '_solve_loop', broken)
+    threads_before = cv2.getNumThreads()
+    summary = fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None).run()
+    assert summary['error'] == 'capture gone' and cv2.getNumThreads() == threads_before
+
+
+def test_the_clocks_give_wall_process_and_thread_time():
+    clocks = fs.Clocks()
+    sum(i * i for i in range(200000))
+    wall, process, thread = clocks.ms()
+    assert wall > 0 and process >= 0 and thread >= 0
+
+
+def test_the_benchmark_times_the_tracker_on_the_bundled_clip(capsys):
+    result = fs.benchmark()
+    assert result['fields'] >= 30 and 0 < result['wall_ms'][0] <= result['wall_ms'][1]
+    assert '[FigureSolver] benchmark:' in capsys.readouterr().out
+    assert fs.benchmark('no/such/clip.npz') is None
+
+
+def test_the_tracker_still_gives_the_estimates_recorded_for_the_bundled_clip():
+    # the reference was written by the tracker as ported (plan v14); speed-ups must not move it
+    clip = np.load(fs.BENCH_CLIP)
+    lock = tuple(float(v) for v in clip['lock'])
+    tracker = FigureTracker(lock, clip['mask'].astype(bool), float(clip['t0']))
+    clip_frames = zip(clip['frames'], clip['times'], strict=True)
+    got = np.array([tracker.update(frame, float(t)) for frame, t in clip_frames])
+    assert np.abs(got - clip['expected']).max() <= 0.01
+    assert set(tracker.timings) == {'motion', 'background', 'filter'}
+    assert all(wall >= 0 and cpu >= 0 for wall, cpu in tracker.timings.values())
+
+
+def test_overlapping_users_of_few_opencv_threads_put_the_first_count_back():
+    # a round and the start-up benchmark may overlap; the setting is the whole process's
+    before = cv2.getNumThreads()
+    with fs.few_cv_threads():
+        with fs.few_cv_threads():
+            assert cv2.getNumThreads() == fs.CV_THREADS
+        assert cv2.getNumThreads() == fs.CV_THREADS       # the outer one still runs
+    assert cv2.getNumThreads() == before
+
+
+def test_time_off_the_cpu_and_the_other_threads_cpu_are_told_apart(tmp_path):
+    # wall 100, the whole process 130, this thread 40: 60 ms not running, 90 ms used by other threads
+    solver = fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None)
+    solver._timed[True] = [(100.0, 130.0, 40.0, 120.0), (50.0, 30.0, 60.0, 70.0)]   # 2nd: clock rounding
+    new = solver._timing_summary()['timing']['new']
+    assert new['off_cpu_mean_ms'] == 30.0 and new['others_cpu_mean_ms'] == 45.0     # never negative
+
+
+def test_the_benchmark_gives_way_to_a_live_round(monkeypatch, capsys):
+    monkeypatch.setitem(fs._live, 'rounds', 1)
+    assert fs.round_running() and fs.benchmark() is None
+    assert 'a live round began' in capsys.readouterr().out
+
+
+def test_a_running_solver_counts_as_a_live_round_and_no_longer_after(monkeypatch, tmp_path):
+    _still_round(monkeypatch)
+    seen = []
+    real = fs.FigureSolver._solve_loop
+
+    def loop(self):
+        seen.append(fs.round_running())
+        real(self)
+    monkeypatch.setattr(fs.FigureSolver, '_solve_loop', loop)
+    fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None).run()
+    assert seen == [True] and not fs.round_running()

@@ -25,6 +25,8 @@ mode and 99.9% in hard mode; the motion tracker alone 75.7% and 93.1%.
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 
 from src.detection.figure.motion import SCALE, MotionTracker
@@ -43,6 +45,15 @@ RESTART_APART, RESTART_FRAMES = 1.2, 5
 LOGGED_CUES = ('rim', 'lite', 'mot_rim', 'dif_rim')
 
 
+def _now():
+    return time.perf_counter(), time.thread_time()
+
+
+def _since(started):
+    """(wall ms, thread CPU ms) since STARTED (a _now())."""
+    return (time.perf_counter() - started[0]) * 1000, (time.thread_time() - started[1]) * 1000
+
+
 class FigureTracker:
     """Lock-on shape -> cursor point, frame by frame."""
 
@@ -55,6 +66,7 @@ class FigureTracker:
         self.base, self.far = None, 0
         self.motion_prev, self.n_seen, self.quiet = None, 0, 0
         self.out = self.pf.est
+        self.timings = {}            # the last update's stages: name -> (wall ms, thread CPU ms)
 
     @property
     def launched(self):
@@ -68,19 +80,32 @@ class FigureTracker:
 
     def update(self, play_bgr, t):
         """One frame -> the cursor point (play px)."""
+        self.timings = {}
         if self.motion is None:
+            started = _now()
             self.out = self.pf.update(play_bgr, t)
+            self._timed_filter(started)
             return self.out
+        started = _now()
         self.motion.update(play_bgr, t)
+        self.timings['motion'] = _since(started)
         self._check_speed(t)
         proposal = None
         if self.pf.p is not None and self._apart() > PROPOSE_APART and not self.quiet:
             proposal = (self._motion_xy(), (float(self.motion.x[2]), float(self.motion.x[3])), PROPOSE_SHARE)
             self.proposals += 1
+        started = _now()
         self.out = self.pf.update(play_bgr, t, proposal, self.motion.shared)
+        self._timed_filter(started)
         if self.pf.p is not None:
             self._check_motion_tracker(t)
         return self.out
+
+    def _timed_filter(self, started):
+        """Split the pose filter's time into its background model and the rest."""
+        whole, background = _since(started), self.pf.background_took
+        self.timings['background'] = background
+        self.timings['filter'] = (whole[0] - background[0], whole[1] - background[1])
 
     def aim_state(self):
         """What the cursor needs to follow the shape between frames (play px, degrees, seconds).

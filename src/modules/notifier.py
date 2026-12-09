@@ -21,7 +21,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from src.common import config, debug_shots, key_state, utils
+from src.common import config, debug_shots, key_state, thread_priority, utils
 from src.common.audio_alert import AudioPlayer
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -56,8 +56,8 @@ from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
 from src.game.world_map import world_map
-from src.modules.burst_recorder import BurstRecorder
-from src.modules.figure_solver import FigureSolver
+from src.modules.burst_recorder import BurstRecorder, convert_leftovers, convert_raw
+from src.modules.figure_solver import FigureSolver, benchmark
 from src.modules.listener import Listener
 from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
@@ -126,6 +126,38 @@ class Notifier(Configurable):
         """Starts this Notifier's thread."""
         print('\n[~] Started notifier')
         self.thread.start()
+        threading.Thread(target=self._startup_housekeeping, daemon=True).start()
+
+    STARTUP_HOUSEKEEPING_DELAY_S = 30.0    # after the bot's own start-up work
+    STARTUP_LOGIN_WAIT_S = 900.0           # ...and for the login to be through, at most this long
+    STARTUP_POLL_S = 5.0
+
+    def _startup_housekeeping(self):
+        """Once per run, at low priority: raw recordings an earlier run left, then the tracker's speed here.
+
+        The benchmark line in the log is this machine's baseline: the same
+        tracker on the same recorded frames took 33 ms on the host PC and
+        180 ms in a live round on the VM (Maple 2026-12-09). It waits for
+        the login to be through (a loading game would be what it measured)
+        and gives way to a live round.
+        """
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        time.sleep(self.STARTUP_HOUSEKEEPING_DELAY_S)
+        deadline = time.perf_counter() + self.STARTUP_LOGIN_WAIT_S
+        while self._starting_up() and time.perf_counter() < deadline:
+            time.sleep(self.STARTUP_POLL_S)
+        state = config.state_manager.state.value if config.state_manager else ''
+        for step in (lambda: convert_leftovers(debug_shots.MINIGAME_ROOT), lambda: benchmark(state=state)):
+            try:
+                step()
+            except Exception as e:
+                print(f'[Notifier] start-up housekeeping: {e}')
+
+    @staticmethod
+    def _starting_up():
+        """True while the client is not up or the login is under way."""
+        manager = config.state_manager
+        return manager is not None and (manager.is_in_login_flow() or manager.is_pre_login())
 
     # ==================================================================
     #  Main loop
@@ -247,17 +279,21 @@ class Notifier(Configurable):
     # ==================================================================
 
     _LIE_DETECTOR_CHECK_EVERY = 3  # frames (~150 ms): a 60 s countdown, act within ~0.5 s
-    _VARIANT_CHECK_EVERY = 20      # frames (~1 s): the minigame windows (~30 ms per check)
+    _VARIANT_CHECK_EVERY = 10      # frames (~0.5 s): the minigame windows (~30 ms per check)
     VARIANT_RECORD_S = 70.0        # record the screen this long after a minigame window shows
     VARIANT_RECORD_EVERY_S = 1.0
     VARIANT_KEEP = 200
     # Figure tracking: every captured image of the game window, losslessly (burst_recorder),
-    # from just before the countdown to after the round: standby ~8 s, START at ~10 s,
-    # the round to ~20 s (Maple/Maple2 2026-11-30). Only the latest event is kept.
+    # from the moment the window shows to after the round. It used to start 5 s in (standby
+    # ~8 s, START at ~10 s on 2026-11-30); on 2026-12-09 play began 8 s after the window and
+    # the countdown was missed. Raw while the solver runs (RAW_BURSTS), converted after.
     # Violetta: standby ~15 s, reveal ~4 s, 4 turns of ~8.5 s: ~55 s (bubut specs/violetta.yaml).
     # Every image of the window (lossless), full screen at 10 fps while the window is not found
     # (result screens), for (from, to) seconds after the window first shows.
-    BURSTS = {'figure': (5.0, 28.0), 'violetta': (0.0, 60.0)}
+    BURSTS = {'figure': (0.0, 28.0), 'violetta': (0.0, 60.0)}
+    RAW_BURSTS = ('figure',)       # recorded without encoding: nothing may compete with the tracker
+    SOLVER_WAIT_S = 45.0           # after the burst: how long the conversion waits for the solver to end
+    PRUNE_PAUSE_S = 0.005
 
     def _handle_lie_variant(self, frame):
         """Violetta / figure-tracking minigame: the bot cannot answer it, so stop, alert and record.
@@ -275,50 +311,114 @@ class Notifier(Configurable):
         return True
 
     def _on_variant(self, family, frame):
-        """A minigame window is up: stop, record, start the figure solver, alert."""
+        """A minigame window is up: stop, start its solver and the recorder, keep the evidence, alert.
+
+        The solver first. On Maple (2026-12-09) the evidence and the pruning
+        of old rounds ran before it, for 2.7 s, and the lock on the still
+        shape then came a second before play began.
+        """
+        detected_at = time.perf_counter()
         score = self._variant_detector.last[0]
         print(f"[LieDetector] {family} minigame window (score={score:.2f}) — the bot cannot answer it: "
               "stopping and recording the screen")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
-        debug_shots.save(self.VARIANT_CATEGORY, f'{family}_detected', frame, keep=self.VARIANT_KEEP)
-        _freeze_evidence(f'lie_{family}')
-        session = debug_shots.new_minigame_session(family)     # this round's frames and solver logs
-        cv2.imwrite(os.path.join(session, 'detected.png'), frame)
-        threading.Thread(target=self._record_variant, args=(family, session), daemon=True).start()
-        if family == FIGURE_FAMILY:
-            # best effort while real rounds are logged to improve it
-            threading.Thread(target=lambda: FigureSolver(log_dir=session).run(), daemon=True).start()
-        if family == VIOLETTA_FAMILY:
-            # answers each turn from the tracker; never clicks without a start slot
-            threading.Thread(target=lambda: ViolettaSolver(log_dir=session).run(), daemon=True).start()
+        session = self._variant_folder(family)                  # this round's frames and solver logs
+        solver = self._start_solver(family, session, detected_at)
+        threading.Thread(target=self._record_variant, args=(family, session, solver), daemon=True).start()
+        threading.Thread(target=self._keep_variant_evidence, args=(family, session, frame),
+                         daemon=True).start()
         self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
 
     VARIANT_CATEGORY = 'lie_variant'
 
-    def _record_variant(self, family, session):
+    def _variant_folder(self, family):
+        """This round's folder, made at once (old rounds are pruned later); the debug folder failing that."""
+        try:
+            return debug_shots.new_minigame_session(family, prune=False)
+        except OSError as e:
+            print(f'[LieDetector] no round folder ({e}): logging to the debug folder')
+            return os.path.join(debug_shots.DEBUG_ROOT, self.VARIANT_CATEGORY)
+
+    @staticmethod
+    def _start_solver(family, session, detected_at):
+        """Start FAMILY's solver on its own thread; the thread, or None for a family without one."""
+        if family == FIGURE_FAMILY:
+            # best effort while real rounds are logged to improve it
+            run = FigureSolver(log_dir=session, detected_at=detected_at).run
+        elif family == VIOLETTA_FAMILY:
+            # answers each turn from the tracker; never clicks without a start slot
+            run = ViolettaSolver(log_dir=session).run
+        else:
+            return None
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    def _keep_variant_evidence(self, family, session, frame):
+        """The detection frame and the rolling frames before it, written at low priority beside the solver."""
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        label = f'{family}_detected'
+        steps = (
+            lambda: debug_shots.save(self.VARIANT_CATEGORY, label, frame, keep=self.VARIANT_KEEP),
+            lambda: _freeze_evidence(f'lie_{family}'),
+            lambda: cv2.imwrite(os.path.join(session, 'detected.png'), frame),
+        )
+        for step in steps:
+            try:
+                step()
+            except Exception as e:      # evidence: never worth more than a log line
+                print(f'[LieDetector] {family} evidence not saved: {e}')
+
+    def _finish_raw_burst(self, session, solver):
+        """After a raw burst, at low priority: once the solver has ended, write its images, prune rounds."""
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        if solver is not None:
+            solver.join(timeout=self.SOLVER_WAIT_S)
+        try:
+            written = convert_raw(session, keep_going=lambda: solver is None or not solver.is_alive())
+            print(f"[LieDetector] {written} recorded image(s) written to {session}")
+            debug_shots.prune_minigames(pause_s=self.PRUNE_PAUSE_S, spare=os.path.basename(session))
+        except Exception as e:
+            print(f'[LieDetector] recorded images not written: {e}')
+
+    def _record_variant(self, family, session, solver=None):
         """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped).
 
         For the families in BURSTS the game is recorded at the full capture rate as
         well, into this round's SESSION folder (logs/minigames/<time>_<family>:
         lossless window crops, the whole screen at 10 fps while the window is not
         found, frames.jsonl).
+
+        SOLVER: the round's solver thread. While it runs nothing is encoded:
+        a RAW_BURSTS family is recorded raw and written out after it, and
+        the one-a-second frames wait.
         """
         started = time.perf_counter()
         n, burst = 0, None
+        raw = family in self.RAW_BURSTS
         while time.perf_counter() < started + self.VARIANT_RECORD_S:
             elapsed = time.perf_counter() - started
             window = self.BURSTS.get(family)
             if window is not None and burst is None and elapsed >= window[0]:
                 burst = BurstRecorder(root=session)
-                burst.run(family, until=started + window[1])
+                burst.run(family, until=started + window[1], raw=raw)
+                if raw:
+                    threading.Thread(target=self._finish_raw_burst, args=(session, solver),
+                                     daemon=True).start()
+                continue
+            if solver is not None and solver.is_alive():
+                time.sleep(self.VARIANT_RECORD_EVERY_S)
                 continue
             frame = config.capture.frame
             if frame is not None:
                 n += 1
                 debug_shots.save(self.VARIANT_CATEGORY, f'{family}_{n:03d}', frame, keep=self.VARIANT_KEEP)
             time.sleep(self.VARIANT_RECORD_EVERY_S)
-        detail = f' and {burst.saved} full-rate ({burst.dropped} dropped) to {session}' if burst else ''
+        detail = ''
+        if burst:
+            detail = (f' and {burst.saved} full-rate ({burst.dropped} dropped, '
+                      f"{getattr(burst, 'repeats', 0)} repeats skipped) to {session}")
         print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}{detail}")
 
     def _handle_lie_detector(self, frame):

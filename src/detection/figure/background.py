@@ -76,6 +76,13 @@ def bg_field(coef):
     return (GRID_BASIS.reshape(-1, GRID_NODES) @ coef).reshape(HALF_H, HALF_W, 2).astype(np.float32)
 
 
+# The same for every field: every FIT_STEP-th pixel, and the two regularisers of the fit
+_FIT_SAMPLES = np.zeros((HALF_H, HALF_W), bool)
+_FIT_SAMPLES[::FIT_STEP, ::FIT_STEP] = True
+_GRID_SMOOTH = GRID_D.T @ GRID_D
+_GRID_RIDGE = 1e-6 * np.eye(GRID_NODES)
+
+
 def fit_background(flow, valid, exclude_xy, exclude_r):
     """Huber-IRLS fit of the node grid to the background flow; returns (K, 2) node values.
 
@@ -88,20 +95,17 @@ def fit_background(flow, valid, exclude_xy, exclude_r):
     keep[:, :FIT_BORDER_PX] = keep[:, -FIT_BORDER_PX:] = False
     if exclude_r > 0:
         keep &= np.hypot(_XX - exclude_xy[0], _YY - exclude_xy[1]) > exclude_r
-    sub = np.zeros_like(keep)
-    sub[::FIT_STEP, ::FIT_STEP] = True
-    keep &= sub
+    keep &= _FIT_SAMPLES
     samples, values = GRID_BASIS[keep], flow[keep]
     if len(samples) < 40:
         return np.zeros((GRID_NODES, 2), np.float32)
     weights = np.ones(len(samples), np.float32)
     theta = np.zeros((GRID_NODES, 2), np.float32)
-    smooth = GRID_D.T @ GRID_D
     for _ in range(IRLS_ROUNDS):
         weighted = (samples * weights[:, None]).T
         normal = weighted @ samples
         lam = GRID_LAMBDA * float(np.trace(normal)) / GRID_NODES
-        theta = np.linalg.solve(normal + lam * smooth + 1e-6 * np.eye(GRID_NODES), weighted @ values)
+        theta = np.linalg.solve(normal + lam * _GRID_SMOOTH + _GRID_RIDGE, weighted @ values)
         error = np.hypot(*(values - samples @ theta).T)
         weights = np.sqrt(1.0 / np.maximum(1.0, error / HUBER_PX)).astype(np.float32)
     return theta.astype(np.float32)
@@ -187,9 +191,9 @@ class FieldMotion:
         """The countdown digits / START (bool, this and the last field's), or None if there are none."""
         x0, y0, x1, y1 = TEXT_ZONE
         roi = play_bgr[y0:y1, x0:x1]
-        b, g, r = (roi[..., k].astype(np.int16) for k in range(3))
-        tint = np.maximum(np.maximum(np.abs(b - r), np.abs(g - r)), np.abs(b - g))
-        glow = (tint > TEXT_GLOW_TINT) & (roi.max(axis=2) > TEXT_GLOW_V)
+        b, g, r = cv2.split(roi)             # uint8: absdiff is |a - b| exactly (see motion.prepare)
+        tint = cv2.max(cv2.max(cv2.absdiff(b, r), cv2.absdiff(g, r)), cv2.absdiff(b, g))
+        glow = (tint > TEXT_GLOW_TINT) & (cv2.max(cv2.max(b, g), r) > TEXT_GLOW_V)
         glow &= (b >= g) & (b > r)          # blue-dominant; our crosshair is green and sits ON the target
         half_size = ((x1 - x0) // 2, (y1 - y0) // 2)
         small = cv2.resize(glow.astype(np.uint8), half_size, interpolation=cv2.INTER_AREA)

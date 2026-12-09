@@ -18,6 +18,8 @@ Units: half px of the play area, degrees, seconds, unless stated.
 
 from __future__ import annotations
 
+import time
+
 import cv2
 import numpy as np
 
@@ -80,6 +82,7 @@ class PoseFilter:
 
     def __init__(self, lock_xy, lock_mask, t0):
         self.fields = FieldMotion(lock_xy, lock_mask)
+        self.background_took = (0.0, 0.0)    # the last update's background step: (wall ms, thread CPU ms)
         self.lock_xy = (float(self.fields.lock_xy[0]), float(self.fields.lock_xy[1]))
         self.tpl = Template(self.fields.lock_mask)
         self.smp = Sampler(self.tpl)
@@ -123,7 +126,9 @@ class PoseFilter:
         proposal: (xy, velocity, share) from a second tracker, or None.
         shared: that tracker's prepared field and optical flow (MotionTracker.shared).
         """
+        wall, cpu = time.perf_counter(), time.thread_time()
         field = self.fields.step(play_bgr, self.pose[:2], shared)
+        self.background_took = ((time.perf_counter() - wall) * 1000, (time.thread_time() - cpu) * 1000)
         if field is None:
             return self.est
         self.n_fields += 1

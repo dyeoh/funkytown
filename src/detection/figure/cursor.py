@@ -9,6 +9,7 @@ Units: half px of the play area unless stated.
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 EDGE_MIN = 1.0                      # the point stays at least this far inside the outline
@@ -29,8 +30,9 @@ CURSOR_MAX_R = 40                   # play px: anything larger is not the crossh
 
 def cursor_disc(play_bgr):
     """(x, y, r) of the green crosshair in the play area (play px), or None."""
-    b, g, r = (play_bgr[..., k].astype(np.int16) for k in range(3))
-    ys, xs = np.nonzero((g - r > CURSOR_GREEN) & (g - b > CURSOR_GREEN))
+    b, g, r = cv2.split(play_bgr)
+    # saturating uint8 subtraction: a negative difference becomes 0, which is not above the margin either
+    ys, xs = np.nonzero((cv2.subtract(g, r) > CURSOR_GREEN) & (cv2.subtract(g, b) > CURSOR_GREEN))
     if len(xs) < CURSOR_MIN_PX:
         return None
     cx, cy = float(np.median(xs)), float(np.median(ys))

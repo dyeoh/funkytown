@@ -173,10 +173,20 @@ def cues(maps, sampler, poses):
     return out
 
 
+_grids = {}
+
+
+def _pixel_grid(shape):
+    """(yy, xx) pixel coordinates of a field of SHAPE (float32), built once per shape."""
+    if shape not in _grids:
+        yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(np.float32)
+        _grids[shape] = (yy, xx)
+    return _grids[shape]
+
+
 def difference(gray, prev_gray, background):
     """|gray - prev_gray moved by the background flow (current -> previous)|, blurred, 0..1."""
-    h, w = gray.shape
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    yy, xx = _pixel_grid(gray.shape)
     warped = cv2.remap(prev_gray.astype(np.float32), xx + background[..., 0], yy + background[..., 1],
                        cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return cv2.GaussianBlur(np.abs(gray.astype(np.float32) - warped), (0, 0), 1.0) / 255.0

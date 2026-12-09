@@ -17,8 +17,23 @@ already stopped, the siren sounded).
   summary.json (lock, shape, timing, result from the game's own success/fail
   sprites) in the round's folder. With the recorder's frames the round can be
   re-run offline.
+* Timing. The first live round (Maple 2026-12-09) was lost to it: 180 ms an
+  update, where the same tracker takes 33 ms on the host PC. So every update
+  is timed on three clocks: wall, this thread's CPU and the whole process's
+  CPU (all its threads, on all cores). thread: the tracker's own work.
+  wall - thread ('off_cpu'): the solver was not running, because another of
+  our threads held the interpreter or because the guest gave the core to
+  something else. process - thread ('others_cpu'): what the bot's other
+  threads used meanwhile. Off the CPU a lot while the others used little:
+  the machine was starved, not the bot busy. Windows counts CPU time in
+  15.6 ms steps, so the CPU clocks are summed up as means over the round,
+  never read off one update. The cursor thread's real tick is logged too,
+  and ``benchmark`` gives a machine's baseline on recorded frames.
+* The cursor thread runs at the highest thread priority, the solver above
+  normal, and OpenCV on CV_THREADS thread(s) while the round lasts.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -28,7 +43,7 @@ import time
 import cv2
 import numpy as np
 
-from src.common import config
+from src.common import config, sysinfo, thread_priority
 from src.common.vkeys import mouse_move_to
 from src.detection.figure.lock import PLAY_RECT, LockFinder, is_standby
 from src.detection.figure.template import aim_point
@@ -51,14 +66,27 @@ RESULT_MIN = 0.9
 POLL_S = 0.002
 CLOCK_SLACK_S = 1.0         # a capture time further than this from now is not on the solver's clock
 RESULT_SPRITES = {'success': 'assets/game/ui.figure.success.png', 'fail': 'assets/game/ui.figure.fail.png'}
+# OpenCV's own threads while a round runs (restored after). On the host one thread was faster
+# than sixteen (30.5 vs 33 ms an update) on these small arrays, and on a 4-core guest its pool
+# competes with the cursor thread and the game.
+CV_THREADS = 1
+# 40 play-area frames of a recorded round (Maple 2026-12-02) from its lock-on, for ``benchmark``
+BENCH_CLIP = os.path.join(os.path.dirname(__file__), '..', '..', 'assets', 'detection', 'figure',
+                          'bench_clip.npz')
 
 
 class FigureSolver:
     """One figure round: track the shape and steer the cursor; ``run`` blocks until done."""
 
-    def __init__(self, log_dir=LOG_DIR, move=mouse_move_to):
+    def __init__(self, log_dir=LOG_DIR, move=mouse_move_to, detected_at=None):
         self._log_dir = log_dir
         self._move = move
+        self._detected_at = detected_at      # perf_counter time the game window was detected
+        self._ticks = []                     # the cursor thread's real periods, s
+        self._cursor_cpu_s = None
+        self._timed = {True: [], False: []}  # new field? -> (wall, process, thread, age at publish) ms
+        self._stages = {}                    # tracker stage -> [(wall, thread) ms] of new fields
+        self._seen = []                      # capture time of every frame the solver took
         self._lock = threading.Lock()
         self._state = None          # what the cursor thread follows (see _publish)
         self._stop = threading.Event()
@@ -70,16 +98,32 @@ class FigureSolver:
 
     def run(self):
         """Solve until the round ends; returns the summary."""
+        with _live['lock']:
+            _live['rounds'] += 1
+        try:
+            return self._run()
+        finally:
+            with _live['lock']:
+                _live['rounds'] -= 1
+
+    def _run(self):
+        priority_before = thread_priority.current()
+        thread_priority.set_current(thread_priority.ABOVE_NORMAL)
+        self.summary['free_mb_start'] = sysinfo.free_memory_mb()
         cursor = threading.Thread(target=self._cursor_loop, daemon=True)
         cursor.start()
         try:
-            self._solve_loop()
+            with few_cv_threads():
+                self._solve_loop()
         except Exception as e:  # never leave the cursor thread running on an error
             print(f'[FigureSolver] stopped on error: {e}')
             self.summary['error'] = str(e)
         finally:
             self._stop.set()
             cursor.join(timeout=2)
+            if priority_before is not None:      # matters when run() was called on a thread that lives on
+                thread_priority.set_current(priority_before)
+            self.summary['free_mb_end'] = sysinfo.free_memory_mb()
             try:
                 self.summary['result'] = self._watch_result()
             except Exception as e:  # the round's logs matter more than its result
@@ -91,6 +135,8 @@ class FigureSolver:
 
     def _solve_loop(self):
         started = time.perf_counter()
+        if self._detected_at is not None:
+            self.summary['detect_to_start_s'] = round(started - self._detected_at, 3)
         lock_finder, tracker, locked_at = LockFinder(), None, None
         while time.perf_counter() - started < MAX_RUN_S and not self._round_over(locked_at):
             if self._stop.is_set():
@@ -103,11 +149,13 @@ class FigureSolver:
                 tracker = self._lock_on(lock_finder, play, t, started)
                 locked_at = None if tracker is None else time.perf_counter()
                 continue
-            solve_start = time.perf_counter()
+            self._seen.append(t)
+            clocks = Clocks()
+            age_start_ms = (time.perf_counter() - t) * 1000
             tracker.update(play, t)
-            solve_ms = (time.perf_counter() - solve_start) * 1000
+            took = clocks.ms()
             new_field = self._publish(tracker, t, origin, play.shape)
-            self._log_frame(t, tracker, origin, solve_ms, new_field)
+            self._log_frame(t, tracker, origin, took, age_start_ms, new_field)
 
     def _round_over(self, locked_at):
         now = time.perf_counter()
@@ -146,6 +194,8 @@ class FigureSolver:
         self.summary.update({
             'lock': [round(lock[0], 1), round(lock[1], 1)],
             'lock_at': round(time.perf_counter() - started, 3),
+            'detect_to_lock_s': (None if self._detected_at is None
+                                 else round(time.perf_counter() - self._detected_at, 3)),
             'lock_area': int(lock_finder.mask.sum()),
             'shape': {'period': tracker.pf.period, 'thin': bool(tracker.pf.smp.thin), 'round': tracker.round,
                       'size': round(tracker.size * 2, 1)},
@@ -184,16 +234,25 @@ class FigureSolver:
             self._state = state
         return True
 
-    def _log_frame(self, t, tracker, origin, solve_ms, new_field):
+    def _log_frame(self, t, tracker, origin, took, age_start_ms, new_field):
+        """One solver.jsonl row. TOOK: the update's (wall, process CPU, thread CPU) ms."""
+        wall_ms, process_ms, thread_ms = took
+        age_ms = (time.perf_counter() - t) * 1000
+        stages = getattr(tracker, 'timings', None) or {}
         self.summary['frames'] += 1
+        self._timed[bool(new_field)].append((wall_ms, process_ms, thread_ms, age_ms))
         if new_field:
             self.summary['fields'] += 1
-            self.summary['solve_ms'].append(round(solve_ms, 2))
+            self.summary['solve_ms'].append(round(wall_ms, 2))
+            for name, pair in stages.items():
+                self._stages.setdefault(name, []).append(pair)
         with self._lock:
             commanded = self._state and self._state.get('commanded')
         row = tracker.snapshot()
-        row.update({'t': t, 'new': new_field, 'play_origin': list(origin), 'solve_ms': round(solve_ms, 2),
-                    'age_ms': round((time.perf_counter() - t) * 1000, 1),
+        row.update({'t': t, 'new': new_field, 'play_origin': list(origin), 'solve_ms': round(wall_ms, 2),
+                    'process_ms': round(process_ms, 2), 'thread_ms': round(thread_ms, 2),
+                    'stages_ms': {name: [round(v, 2) for v in pair] for name, pair in stages.items()},
+                    'age_start_ms': round(age_start_ms, 1), 'age_ms': round(age_ms, 1),
                     'commanded': commanded, 'cursor': cursor_pos()})
         self.lines.append(row)
         self.summary.update(proposals=tracker.proposals, restarts=tracker.restarts, jumps=tracker.jumps)
@@ -201,10 +260,18 @@ class FigureSolver:
     # --- cursor ---------------------------------------------------------------
 
     def _cursor_loop(self):
+        thread_priority.set_current(thread_priority.HIGHEST)    # tiny work, and it must not wait
+        try:
+            self._steer()
+        finally:
+            self._cursor_cpu_s = time.thread_time()
+
+    def _steer(self):
         period = 1.0 / CURSOR_HZ
         pos, last_tick = None, time.perf_counter()
         while not self._stop.is_set():
             now = time.perf_counter()
+            self._ticks.append(now - last_tick)
             with self._lock:
                 state = dict(self._state) if self._state else None
             if state is not None:
@@ -264,12 +331,132 @@ class FigureSolver:
             times = summary.pop('solve_ms')
             summary['solve_ms_p50'] = float(np.median(times)) if times else None
             summary['solve_ms_p95'] = float(np.percentile(times, 95)) if times else None
+            summary.update(self._timing_summary())
             with open(os.path.join(self._log_dir, 'summary.json'), 'w', encoding='utf-8') as f:
                 json.dump(summary, f, indent=1)
+            new = summary['timing']['new']
             print(f'[FigureSolver] round over: result={summary["result"]}, {summary["fields"]} fields, '
-                  f'solve p50 {summary["solve_ms_p50"]} ms')
+                  f'update p50 {new["wall_ms"][0]} ms wall (mean {new["wall_mean_ms"]}: '
+                  f'own work {new["thread_mean_ms"]}, off the CPU {new["off_cpu_mean_ms"]}; '
+                  f'other threads used {new["others_cpu_mean_ms"]}), '
+                  f'frame age p50 {new["age_ms"][0]} ms, cursor tick p95 {summary["cursor_tick_ms"][1]} ms')
         except OSError as e:
             print(f'[FigureSolver] logs not written: {e}')
+
+
+    def _timing_summary(self):
+        """Where the round's time went (see the module text): percentiles as [p50, p95]; all in ms."""
+        timing = {}
+        for new_field, label in ((True, 'new'), (False, 'repeat')):
+            rows = np.array(self._timed[new_field], np.float64).reshape(-1, 4)
+            timing[label] = {'n': len(rows), 'wall_ms': _p50_p95(rows[:, 0]),
+                             'wall_mean_ms': _mean(rows[:, 0]), 'process_mean_ms': _mean(rows[:, 1]),
+                             'thread_mean_ms': _mean(rows[:, 2]), 'age_ms': _p50_p95(rows[:, 3]),
+                             'off_cpu_mean_ms': _mean(np.maximum(0.0, rows[:, 0] - rows[:, 2])),
+                             'others_cpu_mean_ms': _mean(np.maximum(0.0, rows[:, 1] - rows[:, 2]))}
+        stages = {}
+        for name, pairs in self._stages.items():
+            both = np.array(pairs, np.float64).reshape(-1, 2)
+            stages[name] = {'wall_ms': _p50_p95(both[:, 0]), 'wall_mean_ms': _mean(both[:, 0]),
+                            'thread_mean_ms': _mean(both[:, 1])}
+        ticks = np.array(self._ticks[1:], np.float64) * 1000      # the first is the wait for a state
+        span = self._seen[-1] - self._seen[0] if len(self._seen) > 1 else 0.0
+        return {
+            'timing': timing, 'stages_ms': stages,
+            'cursor_tick_ms': _p50_p95(ticks) + [round(float(ticks.max()), 2) if len(ticks) else None],
+            'cursor_cpu_s': None if self._cursor_cpu_s is None else round(self._cursor_cpu_s, 3),
+            'images_per_s': round((len(self._seen) - 1) / span, 1) if span > 0 else None,
+            'cv_threads': CV_THREADS,
+        }
+
+
+_cv_guard = {'lock': threading.Lock(), 'users': 0, 'before': None}
+_live = {'lock': threading.Lock(), 'rounds': 0}      # solvers running now (see round_running)
+
+
+def round_running():
+    """True while a FigureSolver is at work: nothing optional should take the CPU then."""
+    return _live['rounds'] > 0
+
+
+@contextlib.contextmanager
+def few_cv_threads():
+    """OpenCV on CV_THREADS thread(s) inside the block, as it was after the last such block ends.
+
+    The setting is the whole process's, and a round and the benchmark may
+    overlap: the count before the first block is what the last one puts back.
+    """
+    with _cv_guard['lock']:
+        if _cv_guard['users'] == 0:
+            _cv_guard['before'] = cv2.getNumThreads()
+            cv2.setNumThreads(CV_THREADS)
+        _cv_guard['users'] += 1
+    try:
+        yield
+    finally:
+        with _cv_guard['lock']:
+            _cv_guard['users'] -= 1
+            if _cv_guard['users'] == 0:
+                cv2.setNumThreads(_cv_guard['before'])
+
+
+class Clocks:
+    """Wall, process-CPU and thread-CPU time since it was made."""
+
+    def __init__(self):
+        self._wall, self._process, self._thread = time.perf_counter(), time.process_time(), time.thread_time()
+
+    def ms(self):
+        """(wall, process CPU, thread CPU) in ms."""
+        return ((time.perf_counter() - self._wall) * 1000, (time.process_time() - self._process) * 1000,
+                (time.thread_time() - self._thread) * 1000)
+
+
+def _p50_p95(values):
+    if len(values) == 0:
+        return [None, None]
+    return [round(float(np.percentile(values, 50)), 2), round(float(np.percentile(values, 95)), 2)]
+
+
+def _mean(values):
+    return round(float(np.mean(values)), 2) if len(values) else None
+
+
+def benchmark(clip_path=BENCH_CLIP, state=''):
+    """Time the tracker on a bundled recorded clip; prints one line and returns the numbers.
+
+    A machine's baseline: on the host PC an update of a new field takes
+    about 30 ms. Meant for a low-priority thread; STATE (what the bot was
+    doing) goes into the line. None without a clip, and when a live round
+    begins meanwhile: that one comes first.
+    """
+    if not os.path.exists(clip_path):
+        print(f'[FigureSolver] benchmark: no clip at {clip_path}')
+        return None
+    clip = np.load(clip_path)
+    frames, times = clip['frames'], clip['times']
+    with few_cv_threads():
+        tracker = FigureTracker(tuple(float(v) for v in clip['lock']), clip['mask'].astype(bool),
+                                float(clip['t0']))
+        took, fields = [], tracker.fields
+        for frame, t in zip(frames, times, strict=True):
+            if round_running():
+                print('[FigureSolver] benchmark: given up, a live round began')
+                return None
+            clocks = Clocks()
+            tracker.update(frame, float(t))
+            if tracker.fields != fields:
+                took.append(clocks.ms())
+            fields = tracker.fields
+    rows = np.array(took, np.float64).reshape(-1, 3)
+    result = {'fields': len(rows), 'wall_ms': _p50_p95(rows[:, 0]), 'wall_mean_ms': _mean(rows[:, 0]),
+              'process_mean_ms': _mean(rows[:, 1]), 'thread_mean_ms': _mean(rows[:, 2]),
+              'free_mb': sysinfo.free_memory_mb(), 'cpus': os.cpu_count(), 'state': state}
+    print(f"[FigureSolver] benchmark: {result['fields']} fields, update p50 {result['wall_ms'][0]} ms wall "
+          f"(p95 {result['wall_ms'][1]}, mean {result['wall_mean_ms']}, "
+          f"own work {result['thread_mean_ms']}); "
+          f"{result['cpus']} CPUs, {result['free_mb']} MB free, bot {state or 'state unknown'}")
+    return result
 
 
 def aim_shift(state, age):

@@ -95,14 +95,19 @@ def _prune(folder, keep=None):
             pass
 
 
-def new_minigame_session(family):
+def new_minigame_session(family, prune=True):
     """A new folder logs/minigames/<YYYYmmdd_HHMMSS>_<family>/ for one round's recording and solver logs.
 
     Rounds are never overwritten: the oldest are removed past KEEP_MINIGAMES
     rounds or MINIGAME_MAX_BYTES in all (the newest always stays).
+    ``prune=False``: the folder only, at once. Pruning walks every old
+    round's files and took over a second on a VM while a figure round was
+    waiting for its solver (Maple 2026-12-09); the caller then calls
+    prune_minigames once the round is over.
     """
     os.makedirs(MINIGAME_ROOT, exist_ok=True)
-    _prune_minigames()
+    if prune:
+        prune_minigames()
     base = f"{time.strftime('%Y%m%d_%H%M%S')}_{_clean(family)}"
     path, seq = os.path.join(MINIGAME_ROOT, base), 0
     while os.path.exists(path):
@@ -122,13 +127,26 @@ def _folder_bytes(folder):
     return total
 
 
-def _prune_minigames():
-    """Room for one more round: keep KEEP_MINIGAMES - 1 rounds, within MINIGAME_MAX_BYTES."""
+def prune_minigames(pause_s=0.0, spare=None):
+    """Room for one more round: keep KEEP_MINIGAMES - 1 rounds, within MINIGAME_MAX_BYTES.
+
+    ``pause_s``: a rest between the folders it measures (after a round,
+    when something else may need the disk); ``spare``: the name of a round
+    never to remove (the one just recorded).
+    """
+    if not os.path.isdir(MINIGAME_ROOT):
+        return
     rounds = [n for n in os.listdir(MINIGAME_ROOT) if os.path.isdir(os.path.join(MINIGAME_ROOT, n))]
     rounds.sort(key=lambda n: (os.path.getctime(os.path.join(MINIGAME_ROOT, n)), n))   # oldest first
-    sizes = {n: _folder_bytes(os.path.join(MINIGAME_ROOT, n)) for n in rounds}
-    while rounds and (len(rounds) >= KEEP_MINIGAMES or sum(sizes[n] for n in rounds) > MINIGAME_MAX_BYTES):
-        oldest = rounds.pop(0)
+    sizes = {}
+    for name in rounds:
+        sizes[name] = _folder_bytes(os.path.join(MINIGAME_ROOT, name))
+        if pause_s:
+            time.sleep(pause_s)
+    removable = [n for n in rounds if n != spare]
+    while removable and (len(rounds) >= KEEP_MINIGAMES or sum(sizes[n] for n in rounds) > MINIGAME_MAX_BYTES):
+        oldest = removable.pop(0)
+        rounds.remove(oldest)
         shutil.rmtree(os.path.join(MINIGAME_ROOT, oldest), ignore_errors=True)
 
 

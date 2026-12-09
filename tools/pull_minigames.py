@@ -21,6 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 VMS = {'maple': 'http://10.0.100.10:8377', 'maple2': 'http://10.0.100.11:8377'}
 EXTRA_FOLDERS = {'debug/starburst_near': '_starburst_near'}   # served key -> folder under <dest>/<vm>
+# A figure round is recorded raw into this file and turned into its images after the round
+# (burst_recorder.convert_raw): never copied, and a round that still has it is not finished.
+RAW_FILE = 'frames.bin'
 TIMEOUT_S = 30
 WORKERS = 16
 
@@ -42,6 +45,9 @@ def pull(vm, base, dest):
         if not key.startswith('minigame/'):
             continue
         name = key.split('/', 1)[1]
+        if RAW_FILE in files:
+            print(f'[{vm}] {name}: its images are still being written on the VM, not copied yet')
+            continue
         target = os.path.join(dest, vm, name)
         have = os.listdir(target) if os.path.isdir(target) else []
         if len(have) >= len(files):

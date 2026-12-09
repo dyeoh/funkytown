@@ -27,6 +27,8 @@ ASSET_DIR = os.path.join(os.path.dirname(__file__), '../../assets/detection/lie_
 TITLE_FILES = {'violetta': 'title_violetta.png', 'figure': 'title_figure.png'}
 THRESHOLD = 0.62
 CONFIRM_CHECKS = 2
+SURE = 0.95             # one check this good is enough (real windows: 0.998); every half second saved
+                        # goes to the solver's lock-on, which came 1 s before play on Maple 2026-12-09
 # yellow title text (HSV, OpenCV ranges)
 HUE_MIN, HUE_MAX = 18, 40
 SAT_MIN, VAL_MIN = 110, 150
@@ -78,7 +80,7 @@ def find_variant(frame):
 
 
 class VariantDetector:
-    """Confirms a variant window over CONFIRM_CHECKS checks; fires once per appearance."""
+    """Confirms a variant window over CONFIRM_CHECKS checks, or one of SURE; fires once per appearance."""
 
     def __init__(self, threshold=THRESHOLD, confirm=CONFIRM_CHECKS):
         self._threshold = threshold
@@ -96,7 +98,8 @@ class VariantDetector:
             self._fired = False
             return None
         self._hits += 1
-        if self._hits < self._confirm or self._fired:
+        confirmed = self._hits >= self._confirm or score >= SURE
+        if not confirmed or self._fired:
             return None
         self._fired = True
         return family
