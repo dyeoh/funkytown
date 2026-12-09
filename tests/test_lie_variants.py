@@ -74,7 +74,9 @@ def _variant_notifier(monkeypatch, tmp_path):
         label = names[target.__name__]
         return type('T', (), {'start': lambda self: calls.append(label), 'is_alive': lambda self: False})()
     monkeypatch.setattr(nm.threading, 'Thread', thread)
-    monkeypatch.setattr(fake, '_alert', lambda kind, message=None: calls.append(kind))
+    monkeypatch.setattr(fake, '_sound_siren', lambda message, volume=0.75: calls.append('siren'))
+    monkeypatch.setattr(fake, '_after_variant',
+                        lambda family, session, solver, resume, detected_at: calls.append(('wait', resume)))
     return nm, fake, calls
 
 
@@ -82,7 +84,25 @@ def test_minigame_stops_the_bot_starts_the_solver_first_then_records_and_alerts(
     # Maple 2026-12-09: 2.7 s of evidence saving and folder pruning ran before the solver was started
     _nm, fake, calls = _variant_notifier(monkeypatch, tmp_path)
     assert fake._handle_lie_variant(_with_title('violetta')) is True
-    assert calls == ['Idle', 'release', ('folder', False), 'solve', 'record', 'evidence', 'siren']
+    # the siren no longer holds this thread: it waits the round out itself, to close the pass notice
+    assert calls[:7] == ['Idle', 'release', ('folder', False), 'solve', 'record', 'evidence', 'siren']
+    assert calls[7][0] == 'wait' and len(calls) == 8
+
+
+def test_farming_resumes_after_a_round_only_if_the_bot_was_farming_before(monkeypatch, tmp_path):
+    nm, fake, calls = _variant_notifier(monkeypatch, tmp_path)
+    states = iter([nm.BotState.ENABLED, nm.BotState.IDLE])
+    monkeypatch.setattr(type(nm.config.state_manager), 'state', property(lambda self: next(states)))
+    fake._on_variant('violetta', _with_title('violetta'))
+    fake._on_variant('violetta', _with_title('violetta'))
+    assert [c for c in calls if c[0] == 'wait'] == [('wait', True), ('wait', False)]
+
+
+def test_a_round_opened_by_the_click_notice_keeps_what_the_notice_path_decided(monkeypatch, tmp_path):
+    # the notice path has already stopped the bot: the state no longer says whether it was farming
+    _nm, fake, calls = _variant_notifier(monkeypatch, tmp_path)
+    fake._on_variant('figure', _with_title('figure'), resume=True)
+    assert calls[-1] == ('wait', True)
 
 
 def test_the_figure_solver_is_told_when_the_window_was_detected(monkeypatch, tmp_path):
@@ -124,7 +144,7 @@ def test_without_a_round_folder_the_solver_still_starts(monkeypatch, tmp_path):
         raise OSError('disk full')
     monkeypatch.setattr(nm.debug_shots, 'new_minigame_session', disk_full)
     assert fake._handle_lie_variant(_with_title('figure')) is True
-    assert calls == ['Idle', 'release', 'solve', 'record', 'evidence', 'siren']
+    assert calls[:6] == ['Idle', 'release', 'solve', 'record', 'evidence', 'siren']
 
 
 def test_a_real_screenshot_of_the_figure_standby_window_is_found():

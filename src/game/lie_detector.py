@@ -437,14 +437,17 @@ def _type_char(ch):
         key_up('shift')
 
 
-def _find_pass_notice(frame):
+def _find_pass_notice(frame, region=None):
     """Centre of the OK button of the "successfully passed" notice, or None.
 
     Only that notice is a pass: the game's own OK sprite (masked by its alpha)
     with the "You have successfully passed the Lie Detector test" line above it.
     The same popup and button carry other messages, which are not a pass.
+
+    REGION (x0, y0, x1, y1): look for the OK button only there (a full frame
+    costs ~115 ms, the middle of the screen a quarter of that).
     """
-    ok = _find_ok_sprite(frame)
+    ok = _find_ok_sprite(frame, region)
     if ok is None:
         return None
     (x, y), (w, h) = ok
@@ -453,20 +456,49 @@ def _find_pass_notice(frame):
     return x + w // 2, y + h // 2
 
 
+def find_pass_notice(frame, region=None):
+    """Centre of the pass notice's OK button in FRAME (searched in REGION if given), or None.
+
+    The same notice ends every Lie Detector: the text captcha and the
+    minigames (Violetta on Maple 2026-12-09).
+    """
+    return _find_pass_notice(frame, region)
+
+
+def pass_notice_at(frame, ok_centre):
+    """True if the "successfully passed" line is still above the OK button centred at OK_CENTRE.
+
+    The line sits 91 px above the button, so a cursor resting on the button
+    does not cover it: this is the check made right before a click.
+    """
+    sizes = {bgr.shape[:2] for bgr, _mask in _OK_SPRITES}      # the centre was found with one of them
+    return any(_passed_text_above(frame, ok_centre[0] - width // 2, ok_centre[1] - height // 2)
+               for height, width in sizes)
+
+
 # (BGR, 3-channel alpha mask) of each OK sprite, built once
 _OK_SPRITES = [(np.ascontiguousarray(sprite[..., :3]), cv2.merge([sprite[..., 3]] * 3))
                for sprite in LIE_DETECTOR_OK_SPRITES]
 
 
-def _find_ok_sprite(frame):
-    """((x, y) top-left, (w, h)) of the best OK sprite match above PASSED_OK_THRESHOLD, or None."""
+def _find_ok_sprite(frame, region=None):
+    """((x, y) top-left, (w, h)) of the best OK sprite match above PASSED_OK_THRESHOLD, or None.
+
+    REGION (x0, y0, x1, y1) limits the search; the position is in frame pixels either way.
+    """
+    left, top, area = 0, 0, frame
+    if region is not None:
+        left, top = max(0, region[0]), max(0, region[1])
+        area = frame[top:region[3], left:region[2]]
     best, found = 0.0, None
     for bgr, mask in _OK_SPRITES:
-        result = cv2.matchTemplate(frame, bgr, cv2.TM_CCORR_NORMED, mask=mask)
+        if area.shape[0] < bgr.shape[0] or area.shape[1] < bgr.shape[1]:
+            continue
+        result = cv2.matchTemplate(area, bgr, cv2.TM_CCORR_NORMED, mask=mask)
         result[~np.isfinite(result)] = 0
         _, score, _, loc = cv2.minMaxLoc(result)
         if score > best:
-            best, found = score, (loc, (bgr.shape[1], bgr.shape[0]))
+            best, found = score, ((loc[0] + left, loc[1] + top), (bgr.shape[1], bgr.shape[0]))
     if best < PASSED_OK_THRESHOLD:
         return None
     return found

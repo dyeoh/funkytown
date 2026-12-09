@@ -42,6 +42,8 @@ from src.common.timing import timing
 from src.common.ui_interfaces import CursorSafety
 from src.common.vkeys import (click, key_down, key_up, mouse_move_to, mouse_selftest, operational_press,
                               press, release_all_keys)
+from src.detection import lie_detector as captcha_panel
+from src.detection import lie_detector_variants
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
@@ -59,6 +61,7 @@ from src.game.world_map import world_map
 from src.modules.burst_recorder import BurstRecorder, convert_leftovers, convert_raw
 from src.modules.figure_solver import FigureSolver, benchmark
 from src.modules.listener import Listener
+from src.modules.round_watch import JAILED, PASSED, RoundWatch, write_outcome
 from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
 from src.modules.violetta_solver import ViolettaSolver
@@ -296,7 +299,7 @@ class Notifier(Configurable):
     PRUNE_PAUSE_S = 0.005
 
     def _handle_lie_variant(self, frame):
-        """Violetta / figure-tracking minigame: the bot cannot answer it, so stop, alert and record.
+        """Violetta / figure-tracking minigame: stop, start its solver, alert, record, wait the round out.
 
         The frame, the rolling buffer before it (logs/debug/incident) and one frame
         a second for VARIANT_RECORD_S (logs/debug/lie_variant) show which minigame
@@ -310,17 +313,23 @@ class Notifier(Configurable):
         self._on_variant(family, frame)
         return True
 
-    def _on_variant(self, family, frame):
+    def _on_variant(self, family, frame, resume=None):
         """A minigame window is up: stop, start its solver and the recorder, keep the evidence, alert.
 
         The solver first. On Maple (2026-12-09) the evidence and the pruning
         of old rounds ran before it, for 2.7 s, and the lock on the still
         shape then came a second before play began.
+
+        Then this thread waits the round out (_after_variant): a pass notice
+        is closed and, if RESUME, farming goes on. RESUME None: whether the
+        bot is farming now (the notice path stops it earlier and passes its own).
         """
         detected_at = time.perf_counter()
         score = self._variant_detector.last[0]
-        print(f"[LieDetector] {family} minigame window (score={score:.2f}) — the bot cannot answer it: "
-              "stopping and recording the screen")
+        if resume is None:
+            resume = config.state_manager.state == BotState.ENABLED
+        print(f"[LieDetector] {family} minigame window (score={score:.2f}) — stopping, "
+              "starting its solver and recording the screen")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         session = self._variant_folder(family)                  # this round's frames and solver logs
@@ -328,7 +337,113 @@ class Notifier(Configurable):
         threading.Thread(target=self._record_variant, args=(family, session, solver), daemon=True).start()
         threading.Thread(target=self._keep_variant_evidence, args=(family, session, frame),
                          daemon=True).start()
-        self._alert('siren', message=f'LIE DETECTOR {family} minigame on screen - answer it now!')
+        # Not _alert: it holds this thread until Start/stop is pressed, and nothing would see the
+        # pass notice (Maple 2026-12-09: passed, then stopped for over an hour behind it).
+        self._sound_siren(f'LIE DETECTOR {family} minigame on screen - answer it now!')
+        self._after_variant(family, session, solver, resume, detected_at)
+
+    def _after_variant(self, family, session, solver, resume, detected_at):
+        """Wait the round out: close the pass notice and farm again, or stop for the jail, or call a human.
+
+        Runs on the Notifier's own thread, so its checks (death, rune, the next
+        Lie Detector) start again the moment farming does. The hotkeys are off
+        meanwhile, as in _alert: Start/stop only silences the siren.
+        """
+        config.listener.enabled = False
+        silenced = []
+
+        def hush_on_key():
+            if not silenced and self._stop_key_down():
+                silenced.append(time.perf_counter())
+                self._quiet()
+
+        try:
+            watch = RoundWatch(family, detected_at, solver=solver, is_jail=self._jail_detector.update,
+                               on_look=hush_on_key)
+            outcome = watch.run()
+            kind = outcome['outcome']
+            held_by = self._not_clear_to_farm() if kind == PASSED else None
+            outcome.update(resume_wanted=bool(resume), held_by=held_by,
+                           resumed=kind == PASSED and bool(resume) and held_by is None,
+                           silenced_by_key=bool(silenced))
+            write_outcome(session, outcome)
+            self._act_on_round(family, outcome, watch.jail_frame)
+        except Exception as e:      # this is the Notifier's own thread: it must outlive a failed round
+            print(f'[LieDetector] {family}: the end of the round was not handled: {e}')
+        finally:
+            if silenced:        # the press that silenced the siren must not also toggle the bot
+                time.sleep(max(0.0, self.KEY_SETTLE_S - (time.perf_counter() - silenced[0])))
+            config.listener.enabled = True
+
+    KEY_SETTLE_S = 2.0
+
+    def _act_on_round(self, family, outcome, jail_frame):
+        """What follows a round's OUTCOME: farm again, the jail alert, or the wait for a human."""
+        kind = outcome['outcome']
+        if kind == JAILED:
+            self._quiet()
+            self._stop_jailed(jail_frame)
+            return
+        if kind == PASSED and outcome['resumed']:
+            self._quiet()
+            self._ding()
+            print(f"[LieDetector] {family}: passed, the notice is closed "
+                  f"({outcome['clicks']} click(s)) — farming again")
+            config.state_manager.set_state(BotState.ENABLED)
+            return
+        if kind == PASSED and outcome['held_by'] is None:
+            self._quiet()
+            self._ding()
+            print(f"[LieDetector] {family}: passed, the notice is closed; the bot was not farming before")
+            return
+        if kind == PASSED:
+            print(f"[LieDetector] {family}: passed, but not farming again: {outcome['held_by']}")
+        else:
+            print(f"[LieDetector] {family}: no pass notice and no jail seen — waiting for a human")
+        if outcome['silenced_by_key']:
+            return                                  # a human already answered the siren
+        self._wait_for_stop_key()
+
+    ROUND_CLEAR_SCORES = (lie_detector_variants.THRESHOLD, captcha_panel.MATCH_THRESHOLD)
+
+    def _not_clear_to_farm(self):
+        """Why farming must not start again after a passed round, or None when it may."""
+        if config.state_manager.state != BotState.IDLE:
+            return f'the bot is {config.state_manager.state.value}, not idle'
+        if config.cursor_owner is not None:
+            return 'the mouse is in use'
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is None:
+            return 'no picture of the game'
+        variant_min, panel_min = self.ROUND_CLEAR_SCORES
+        try:
+            if lie_detector_variants.find_variant(frame)[0] >= variant_min:
+                return 'a minigame window is on screen'
+            if captcha_panel.find_panel(frame)[0] >= panel_min:
+                return 'a captcha panel is on screen'
+        except Exception as e:
+            return f'the screen could not be checked ({e})'
+        return None
+
+    @staticmethod
+    def _stop_key_down():
+        try:
+            return bool(key_state.is_pressed(config.listener.config['Start/stop']))
+        except Exception:
+            return False
+
+    def _quiet(self):
+        """Stop the siren; a sound device that fails changes nothing else."""
+        try:
+            self.mixer.stop()
+        except Exception as e:
+            print(f'[Notifier] Siren not stopped: {e}')
+
+    def _ding(self):
+        try:
+            self._ping('ding')
+        except Exception as e:
+            print(f'[Notifier] Ding not played: {e}')
 
     VARIANT_CATEGORY = 'lie_variant'
 
@@ -628,7 +743,7 @@ class Notifier(Configurable):
             self._answer_captcha(frame, resume)
             return
         if kind == self.VARIANT:
-            self._on_variant(family, frame)
+            self._on_variant(family, frame, resume=resume)
             return
         if kind == self.JAIL:
             self._stop_jailed(frame)
@@ -1348,10 +1463,15 @@ class Notifier(Configurable):
         self.mixer.set_volume(volume)
         self.mixer.play(-1)
         notify_number(message)
-        while not key_state.is_pressed(config.listener.config['Start/stop']):
+        self._wait_for_stop_key()
+
+    def _wait_for_stop_key(self):
+        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back."""
+        config.listener.enabled = False
+        while not self._stop_key_down():
             time.sleep(0.1)
-        self.mixer.stop()
-        time.sleep(2)
+        self._quiet()       # a sound device that fails must not skip the settle below
+        time.sleep(self.KEY_SETTLE_S)
         config.listener.enabled = True
 
     def _sound_siren(self, message, volume=0.75):

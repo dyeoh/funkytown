@@ -646,7 +646,8 @@ def test_one_frame_that_looks_like_the_notice_is_not_the_notice_back(monkeypatch
 def test_the_full_screen_recording_stops_when_a_minigame_takes_over(monkeypatch):
     _mod, fake, _states = _follower(monkeypatch)
     took_over = []
-    monkeypatch.setattr(fake, '_on_variant', lambda family, frame: took_over.append(family), raising=False)
+    monkeypatch.setattr(fake, '_on_variant', lambda family, frame, resume=None: took_over.append(family),
+                        raising=False)
     stop = threading.Event()
     fake._after_starburst((fake.VARIANT, _FRAME, 'figure'), True, stop)
     assert took_over == ['figure'] and stop.is_set()
