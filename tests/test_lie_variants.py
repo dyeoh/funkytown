@@ -74,6 +74,8 @@ def _variant_notifier(monkeypatch, tmp_path):
         label = names[target.__name__]
         return type('T', (), {'start': lambda self: calls.append(label), 'is_alive': lambda self: False})()
     monkeypatch.setattr(nm.threading, 'Thread', thread)
+    # the solver's own thread (it can tell the round's result): noted like the others, never run
+    monkeypatch.setattr(nm, 'SolverThread', lambda solver: thread(solver.run))
     monkeypatch.setattr(fake, '_sound_siren', lambda message, volume=0.75: calls.append('siren'))
     monkeypatch.setattr(fake, '_after_variant',
                         lambda family, session, solver, resume, detected_at: calls.append(('wait', resume)))

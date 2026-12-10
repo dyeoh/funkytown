@@ -468,3 +468,169 @@ def test_farming_does_not_start_with_a_minigame_window_a_panel_another_state_or_
     nm = importlib.import_module('src.modules.notifier')
     monkeypatch.setattr(nm.captcha_panel, 'find_panel', lambda frame: (0.99, (10, 10)))
     assert 'captcha' in _clear_check(monkeypatch, _scene())[1]
+
+
+# --- a figure round: the SUCCESS banner, and no notice (Maple 2026-12-10) ---------------
+
+
+class _SolverWith(_Solver):
+    """A solver thread that also tells its result once it has ended."""
+
+    def __init__(self, clock, until, result):
+        super().__init__(clock, until)
+        self._result = result
+
+    def result(self):
+        return None if self.is_alive() else self._result
+
+
+def _figure_round(rig, result='success', window_for=26.0, after=None, **kwargs):
+    """A figure round whose window closes with the solver's end; AFTER(seconds since) sets the screen."""
+    clock, screen, log = rig
+    start = clock.now
+    screen.state = 'window'
+
+    def stage():
+        since = clock.now - start - window_for
+        if since < 0:
+            return
+        screen.state = (after(since) if after else None) or 'plain'
+    solver = _SolverWith(clock, until=start + window_for, result=result)
+    watch = rw.RoundWatch('figure', start, solver=solver, on_look=stage, **kwargs)
+    return watch, watch.run(), log
+
+
+def test_a_figure_round_the_solver_saw_passed_is_passed_without_a_notice(rig):
+    _watch, outcome, log = _figure_round(rig)
+    assert outcome['outcome'] == rw.PASSED and outcome['passed_by'] == rw.BY_BANNER
+    assert outcome['solver_result'] == 'success' and outcome['clicks'] == 0 and log == []
+    gone = outcome['window_gone_at_s']
+    assert rw.BANNER_WAIT_S <= outcome['ended_at_s'] - gone <= rw.BANNER_WAIT_S + 1.0
+
+
+def test_the_room_of_truth_wins_over_the_banner(rig):
+    watch, outcome, _log = _figure_round(rig, after=lambda since: 'jail' if since > 4.0 else None,
+                                         is_jail=lambda frame: frame == 'jail')
+    assert outcome['outcome'] == rw.JAILED and outcome['passed_by'] is None
+    assert watch.jail_frame == 'jail'
+
+
+def test_a_notice_after_the_banner_is_still_closed(rig):
+    log = rig[2]
+
+    def notice_until_clicked(since):
+        return 'notice' if since > 1.0 and not _clicks(log) else None
+    _watch, outcome, _log = _figure_round(rig, after=notice_until_clicked)
+    assert outcome['outcome'] == rw.PASSED and outcome['passed_by'] == rw.BY_NOTICE
+    assert outcome['clicks'] == 1 and len(_clicks(log)) == 1
+
+
+def test_a_notice_first_seen_as_the_wait_runs_out_is_closed_not_farmed_under(rig):
+    # seen on one look only when the 6 s are up: the pass must wait for the second look and the click
+    log = rig[2]
+
+    def notice_at_the_last_moment(since):
+        return 'notice' if since > rw.BANNER_WAIT_S - 0.1 and not _clicks(log) else None
+    _watch, outcome, _log = _figure_round(rig, after=notice_at_the_last_moment)
+    assert outcome['passed_by'] == rw.BY_NOTICE and len(_clicks(log)) == 1
+
+    def notice_as_the_assumed_wait_ends(since):
+        return 'notice' if since > rw.ASSUMED_AFTER_S - 0.1 and not _clicks(log) else None
+    log.clear()
+    _watch, outcome, _log = _figure_round(rig, result=None, after=notice_as_the_assumed_wait_ends)
+    assert outcome['passed_by'] == rw.BY_NOTICE and len(_clicks(log)) == 1
+
+
+def test_a_figure_round_with_no_banner_no_jail_and_no_notice_is_taken_as_passed(rig):
+    _watch, outcome, log = _figure_round(rig, result=None)
+    assert outcome['outcome'] == rw.PASSED and outcome['passed_by'] == rw.BY_ASSUMED
+    assert outcome['solver_result'] is None and log == []
+    gone = outcome['window_gone_at_s']
+    assert rw.ASSUMED_AFTER_S <= outcome['ended_at_s'] - gone <= rw.ASSUMED_AFTER_S + 1.0
+
+
+def test_a_failed_figure_round_reaches_the_room_of_truth_before_it_is_taken_as_passed(rig):
+    # the slower of the two recorded fails: the Room of Truth 14 s after the window closed
+    _watch, outcome, _log = _figure_round(rig, result=None,
+                                          after=lambda since: 'jail' if since > 14.0 else None,
+                                          is_jail=lambda frame: frame == 'jail')
+    assert outcome['outcome'] == rw.JAILED
+    assert rw.ASSUMED_AFTER_S > 14.0 + 5.0                  # with room to spare
+
+
+def test_a_figure_window_that_never_closes_is_not_a_pass_even_with_the_banner(rig):
+    _watch, outcome, _log = _figure_round(rig, after=lambda since: 'window')
+    assert outcome['outcome'] == rw.NONE and outcome['passed_by'] is None
+
+
+def test_a_violetta_round_is_never_taken_as_passed_without_its_notice(rig):
+    clock, _screen, log = rig
+    outcome = rw.RoundWatch('violetta', clock.now, solver=_SolverWith(clock, clock.now + 5.0, None)).run()
+    assert outcome['outcome'] == rw.NONE and outcome['passed_by'] is None and log == []
+
+
+def test_a_solver_whose_result_cannot_be_read_changes_nothing(rig):
+    clock, _screen, _log = rig
+
+    class Broken(_Solver):
+        def result(self):
+            raise RuntimeError('no summary')
+    outcome = rw.RoundWatch('violetta', clock.now, solver=Broken(clock, clock.now + 1.0)).run()
+    assert outcome['outcome'] == rw.NONE and outcome['solver_result'] is None
+
+
+def test_the_solver_thread_tells_the_result_only_once_the_solver_has_ended():
+    release = threading.Event()
+
+    class Solver:
+        summary = {'result': None}
+
+        def run(self):
+            release.wait(5)
+            self.summary['result'] = 'success'
+    thread = rw.SolverThread(Solver())
+    thread.start()
+    assert thread.result() is None                          # still running
+    release.set()
+    thread.join(5)
+    assert thread.result() == 'success'
+    bare = rw.SolverThread(type('S', (), {'run': lambda self: None})())
+    bare.start()
+    bare.join(5)
+    assert bare.result() is None                            # a solver without a summary
+
+
+def test_a_banner_pass_farms_again_and_the_log_says_how(after, capsys):
+    after.outcome = {'outcome': rw.PASSED, 'clicks': 0, 'passed_by': rw.BY_BANNER}
+    after.run(resume=True)
+    assert after.events == [('hotkeys during the wait', False), 'siren off', 'ding', 'Enabled']
+    assert 'SUCCESS banner' in capsys.readouterr().out
+    assert after.written()['passed_by'] == 'banner' and after.written()['resumed'] is True
+
+
+def test_an_assumed_pass_farms_again_and_the_log_says_it_was_assumed(after, capsys):
+    after.outcome = {'outcome': rw.PASSED, 'clicks': 0, 'passed_by': rw.BY_ASSUMED}
+    after.run(resume=True)
+    assert 'Enabled' in after.events and 'taken as passed' in capsys.readouterr().out
+
+
+def test_the_figure_solver_is_started_on_a_thread_that_tells_its_result(monkeypatch, tmp_path):
+    nm = importlib.import_module('src.modules.notifier')
+
+    class Solver:
+        def __init__(self, log_dir=None, detected_at=None):
+            self.summary = {'result': None}
+
+        def run(self):
+            self.summary['result'] = 'success'
+    monkeypatch.setattr(nm, 'FigureSolver', Solver)
+    thread = nm.Notifier._start_solver('figure', str(tmp_path), 0.0)
+    thread.join(5)
+    assert isinstance(thread, rw.SolverThread) and thread.result() == 'success'
+    assert nm.Notifier._start_solver('starburst', str(tmp_path), 0.0) is None
+
+
+def test_farming_does_not_start_under_a_click_notice(monkeypatch):
+    nm = importlib.import_module('src.modules.notifier')
+    monkeypatch.setattr(nm, 'find_starburst', lambda frame: object())
+    assert 'click notice' in _clear_check(monkeypatch, _scene())[1]

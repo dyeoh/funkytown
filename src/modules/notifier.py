@@ -47,7 +47,7 @@ from src.detection import lie_detector_variants
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
-from src.detection.starburst import StarburstDetector, notice_crop
+from src.detection.starburst import StarburstDetector, find_starburst, notice_crop
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -61,7 +61,8 @@ from src.game.world_map import world_map
 from src.modules.burst_recorder import BurstRecorder, convert_leftovers, convert_raw
 from src.modules.figure_solver import FigureSolver, benchmark
 from src.modules.listener import Listener
-from src.modules.round_watch import JAILED, PASSED, RoundWatch, write_outcome
+from src.modules.round_watch import (BY_ASSUMED, BY_BANNER, JAILED, PASSED, RoundWatch, SolverThread,
+                                     write_outcome)
 from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
 from src.modules.violetta_solver import ViolettaSolver
@@ -384,25 +385,35 @@ class Notifier(Configurable):
             self._quiet()
             self._stop_jailed(jail_frame)
             return
+        passed = self._pass_words(outcome)
         if kind == PASSED and outcome['resumed']:
             self._quiet()
             self._ding()
-            print(f"[LieDetector] {family}: passed, the notice is closed "
-                  f"({outcome['clicks']} click(s)) — farming again")
+            print(f"[LieDetector] {family}: {passed} — farming again")
             config.state_manager.set_state(BotState.ENABLED)
             return
         if kind == PASSED and outcome['held_by'] is None:
             self._quiet()
             self._ding()
-            print(f"[LieDetector] {family}: passed, the notice is closed; the bot was not farming before")
+            print(f"[LieDetector] {family}: {passed}; the bot was not farming before")
             return
         if kind == PASSED:
-            print(f"[LieDetector] {family}: passed, but not farming again: {outcome['held_by']}")
+            print(f"[LieDetector] {family}: {passed}, but not farming again: {outcome['held_by']}")
         else:
             print(f"[LieDetector] {family}: no pass notice and no jail seen — waiting for a human")
         if outcome['silenced_by_key']:
             return                                  # a human already answered the siren
         self._wait_for_stop_key()
+
+    @staticmethod
+    def _pass_words(outcome):
+        """How the round's pass was decided, for the log."""
+        how = outcome.get('passed_by')
+        if how == BY_BANNER:
+            return "passed (the game's SUCCESS banner; no notice followed)"
+        if how == BY_ASSUMED:
+            return "taken as passed (the window closed, then no Room of Truth and no notice)"
+        return f"passed, the notice is closed ({outcome.get('clicks', 0)} click(s))"
 
     ROUND_CLEAR_SCORES = (lie_detector_variants.THRESHOLD, captcha_panel.MATCH_THRESHOLD)
 
@@ -421,6 +432,8 @@ class Notifier(Configurable):
                 return 'a minigame window is on screen'
             if captcha_panel.find_panel(frame)[0] >= panel_min:
                 return 'a captcha panel is on screen'
+            if find_starburst(frame) is not None:
+                return 'a Lie Detector click notice is on screen'
         except Exception as e:
             return f'the screen could not be checked ({e})'
         return None
@@ -457,16 +470,20 @@ class Notifier(Configurable):
 
     @staticmethod
     def _start_solver(family, session, detected_at):
-        """Start FAMILY's solver on its own thread; the thread, or None for a family without one."""
+        """Start FAMILY's solver on its own thread; the thread, or None for a family without one.
+
+        The thread can tell the solver's own result once it has ended (the figure
+        round's SUCCESS banner is the only sign of its pass).
+        """
         if family == FIGURE_FAMILY:
             # best effort while real rounds are logged to improve it
-            run = FigureSolver(log_dir=session, detected_at=detected_at).run
+            solver = FigureSolver(log_dir=session, detected_at=detected_at)
         elif family == VIOLETTA_FAMILY:
             # answers each turn from the tracker; never clicks without a start slot
-            run = ViolettaSolver(log_dir=session).run
+            solver = ViolettaSolver(log_dir=session)
         else:
             return None
-        thread = threading.Thread(target=run, daemon=True)
+        thread = SolverThread(solver)
         thread.start()
         return thread
 

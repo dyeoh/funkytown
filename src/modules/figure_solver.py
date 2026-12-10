@@ -17,6 +17,12 @@ already stopped, the siren sounded).
   summary.json (lock, shape, timing, result from the game's own success/fail
   sprites) in the round's folder. With the recorder's frames the round can be
   re-run offline.
+* Result. A pass shows "SUCCESS!" in the middle of the play area for 0.6 s and
+  it is over 0.7 s before the window closes (Maple 2026-12-10); no notice box
+  follows. A look after the round never saw it, and the bot stayed stopped
+  for 8 hours. So the banner's place is kept from every tracked frame
+  (BannerRing) and matched once the round is over: nothing is matched while
+  the tracker runs. ``result`` is what tells the Notifier the round was passed.
 * Timing. The first live round (Maple 2026-12-09) was lost to it: 180 ms an
   update, where the same tracker takes 33 ms on the host PC. So every update
   is timed on three clocks: wall, this thread's CPU and the whole process's
@@ -62,10 +68,22 @@ ROUND_S = 25.0              # after the lock
 MAX_RUN_S = 60.0            # from start, whatever happens
 NO_LOCK_GIVE_UP_S = 15.0    # game window up this long without a still white shape: it has faded by now
 RESULT_WATCH_S = 4.0
-RESULT_MIN = 0.9
+# Masked TM_CCOEFF_NORMED of a result sprite. Over all recorded frames of three rounds the
+# banner scored 0.63-0.92 on 21 frames in a row and everything else at most 0.29. The measure
+# used before (TM_CCORR_NORMED, 0.9) gave 0.906 on a sand-coloured background without a banner.
+RESULT_MIN = 0.5
+# The look after the round searches whole frames (hundreds of thousands of places, not the
+# banner's own): without a banner those scored up to 0.38 over 152 recorded frames, and a
+# 'success' from there lets the bot farm again, so it needs far more than the patch does.
+AFTER_RESULT_MIN = 0.72
+SUCCESS, FAIL = 'success', 'fail'
+BANNER_AT = (164, 191)      # the success sprite's top-left in the play area (Maple 2026-12-10)
+BANNER_PAD = 8              # px kept around it: the play area was found to +-3 px of that
+BANNER_RING_FRAMES = 150    # ~5 s of frames, 27 MB: the banner ends ~1.3 s before the loop does
+BANNER_RUN = 4              # frames in a row (~150 ms of its 600 ms) before it counts
 POLL_S = 0.002
 CLOCK_SLACK_S = 1.0         # a capture time further than this from now is not on the solver's clock
-RESULT_SPRITES = {'success': 'assets/game/ui.figure.success.png', 'fail': 'assets/game/ui.figure.fail.png'}
+RESULT_SPRITES = {SUCCESS: 'assets/game/ui.figure.success.png', FAIL: 'assets/game/ui.figure.fail.png'}
 # OpenCV's own threads while a round runs (restored after). On the host one thread was faster
 # than sixteen (30.5 vs 33 ms an update) on these small arrays, and on a 4-core guest its pool
 # competes with the cursor thread and the game.
@@ -92,6 +110,7 @@ class FigureSolver:
         self._stop = threading.Event()
         self._rect, self._last_frame, self._gone, self._window_gone = None, None, 0, False
         self._game_since, self._fields, self._lock_mask = None, -1, None
+        self._banner = None                  # BannerRing, from the lock on
         self.lines = []
         self.summary = {'lock': None, 'lock_at': None, 'frames': 0, 'fields': 0, 'solve_ms': [],
                         'result': None}
@@ -125,7 +144,7 @@ class FigureSolver:
                 thread_priority.set_current(priority_before)
             self.summary['free_mb_end'] = sysinfo.free_memory_mb()
             try:
-                self.summary['result'] = self._watch_result()
+                self.summary['result'] = self._result()
             except Exception as e:  # the round's logs matter more than its result
                 print(f'[FigureSolver] result not read: {e}')
             self._write_logs()
@@ -149,6 +168,8 @@ class FigureSolver:
                 tracker = self._lock_on(lock_finder, play, t, started)
                 locked_at = None if tracker is None else time.perf_counter()
                 continue
+            if self._banner is not None:
+                self._banner.keep(play)
             self._seen.append(t)
             clocks = Clocks()
             age_start_ms = (time.perf_counter() - t) * 1000
@@ -202,6 +223,7 @@ class FigureSolver:
         })
         print(f'[FigureSolver] locked on at play-area {tuple(round(v) for v in lock)}, '
               f'{self.summary["lock_area"]} px')
+        self._banner = _new_banner_ring()
         return tracker
 
     @staticmethod
@@ -302,10 +324,20 @@ class FigureSolver:
 
     # --- result and logs ---------------------------------------------------------
 
+    def _result(self):
+        """SUCCESS / FAIL / None: the banner kept from the round first, then a look at the screen."""
+        if self._banner is not None and self._banner.seen():
+            self.summary['result_from'] = 'banner'
+            return SUCCESS
+        result = self._watch_result()
+        if result is not None:
+            self.summary['result_from'] = 'after'
+        return result
+
     def _watch_result(self):
-        """'success' / 'fail' from the game's own result sprites shown after the round, else None."""
+        """SUCCESS / FAIL from the game's own result sprites shown after the round, else None."""
         deadline = time.perf_counter() + RESULT_WATCH_S
-        sprites = {k: cv2.imread(p, cv2.IMREAD_UNCHANGED) for k, p in RESULT_SPRITES.items()}
+        sprites = {k: _result_sprite(k) for k in RESULT_SPRITES}
         last = None
         while time.perf_counter() < deadline:
             frame = config.capture.frame if config.capture is not None else None
@@ -314,7 +346,7 @@ class FigureSolver:
                 continue
             last = frame
             for name, sprite in sprites.items():
-                if sprite is not None and _sprite_score(frame, sprite) >= RESULT_MIN:
+                if sprite is not None and _sprite_score(frame, sprite) >= AFTER_RESULT_MIN:
                     return name
         return None
 
@@ -495,14 +527,75 @@ def _capture_time():
     return captured
 
 
+class BannerRing:
+    """The banner's place in the last BANNER_RING_FRAMES tracked frames, matched after the round.
+
+    ``keep`` only copies a patch (180 KB); ``seen`` does the matching, newest
+    frame first, and is called once the tracker has stopped.
+    """
+
+    def __init__(self, sprite, frames=BANNER_RING_FRAMES):
+        height, width = sprite.shape[:2]
+        self._parts = _sprite_parts(sprite)
+        self._box = (BANNER_AT[0] - BANNER_PAD, BANNER_AT[1] - BANNER_PAD,
+                     width + 2 * BANNER_PAD, height + 2 * BANNER_PAD)
+        self._patches = np.empty((frames, self._box[3], self._box[2], 3), np.uint8)
+        self._kept = 0
+
+    def keep(self, play):
+        """Copy the banner's place out of this play-area image (skipped if the image is too small)."""
+        x, y, width, height = self._box
+        patch = play[y:y + height, x:x + width]
+        if patch.shape != self._patches.shape[1:]:
+            return
+        self._patches[self._kept % len(self._patches)] = patch
+        self._kept += 1
+
+    def newest_first(self):
+        """The kept patches, the latest one first."""
+        size = len(self._patches)
+        for back in range(1, min(self._kept, size) + 1):
+            yield self._patches[(self._kept - back) % size]
+
+    def seen(self, run=BANNER_RUN):
+        """True if the banner is on RUN kept frames in a row."""
+        in_a_row = 0
+        for patch in self.newest_first():
+            in_a_row = in_a_row + 1 if _match_score(patch, *self._parts) >= RESULT_MIN else 0
+            if in_a_row >= run:
+                return True
+        return False
+
+
+def _new_banner_ring():
+    """A BannerRing for the success sprite, or None if the sprite cannot be read."""
+    sprite = _result_sprite(SUCCESS)
+    if sprite is None or sprite.ndim != 3 or sprite.shape[2] != 4:
+        print('[FigureSolver] no success sprite: the banner will not be looked for')
+        return None
+    return BannerRing(sprite)
+
+
+def _result_sprite(name):
+    return cv2.imread(RESULT_SPRITES[name], cv2.IMREAD_UNCHANGED)
+
+
 def _sprite_score(frame, sprite):
+    """Best masked TM_CCOEFF_NORMED of a BGRA SPRITE anywhere in FRAME (0 when it cannot be matched)."""
     if sprite.ndim != 3 or sprite.shape[2] != 4:
         return 0.0
-    bgr = np.ascontiguousarray(sprite[..., :3])
-    mask = cv2.merge([sprite[..., 3]] * 3)
+    return _match_score(frame, *_sprite_parts(sprite))
+
+
+def _sprite_parts(sprite):
+    """(BGR image, 3-channel mask from its alpha) of a BGRA sprite, as matchTemplate takes them."""
+    return np.ascontiguousarray(sprite[..., :3]), cv2.merge([sprite[..., 3]] * 3)
+
+
+def _match_score(frame, bgr, mask):
     if frame.shape[0] < bgr.shape[0] or frame.shape[1] < bgr.shape[1]:
         return 0.0
-    result = cv2.matchTemplate(frame, bgr, cv2.TM_CCORR_NORMED, mask=mask)
+    result = cv2.matchTemplate(frame, bgr, cv2.TM_CCOEFF_NORMED, mask=mask)
     result[~np.isfinite(result)] = 0
     return float(result.max())
 

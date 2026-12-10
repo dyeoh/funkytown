@@ -19,6 +19,19 @@ RoundWatch runs on the Notifier's thread once a minigame window has shown:
 * Ends as PASSED (notice seen and gone), JAILED, or NONE (nothing within
   AFTER_WINDOW_S of the window going, or WAIT_S from detection).
 
+A figure round ends differently (Maple 2026-12-10, passed, then stopped for 8
+hours): "SUCCESS!" for 0.6 s inside the window, the window closes, and no
+notice follows. Both recorded fails showed no banner and were in the Room of
+Truth 11 and 14 s after the window closed. So:
+
+* The solver saw the banner (its result is 'success'): PASSED once the window
+  has been gone BANNER_WAIT_S without the Room of Truth. A notice showing up
+  meanwhile is still closed.
+* No banner seen, a family in NO_NOTICE_FAMILIES: PASSED once the window has
+  been gone ASSUMED_AFTER_S with neither the Room of Truth nor a notice.
+
+``outcome['passed_by']`` says which: 'notice', 'banner' or 'assumed'.
+
 The Notifier decides what follows (farm again, the jail alert, wait for a human).
 """
 
@@ -33,6 +46,8 @@ from src.game.lie_detector import find_pass_notice, pass_notice_at
 from src.modules.burst_recorder import window_rect
 
 PASSED, JAILED, NONE = 'passed', 'jailed', 'none'
+BY_NOTICE, BY_BANNER, BY_ASSUMED = 'notice', 'banner', 'assumed'
+SOLVER_SUCCESS = 'success'    # FigureSolver's summary['result'] for the game's own banner
 OUTCOME_FILE = 'outcome.json'
 
 LOOK_EVERY_S = 0.25
@@ -41,6 +56,9 @@ FULL_FRAME_EVERY = 4          # looks: the whole frame now and then, the middle 
 SEEN_LOOKS = 2                # the notice on this many looks in a row before it is touched
 SAME_PLACE_PX = 6
 AFTER_WINDOW_S = 20.0         # the notice came 0.25 s after the window went (Maple 2026-12-09)
+NO_NOTICE_FAMILIES = ('figure',)    # a pass shows no notice box
+BANNER_WAIT_S = 6.0           # banner seen: this long after the window for the Room of Truth to win
+ASSUMED_AFTER_S = 25.0        # no banner seen: the fails were in the Room of Truth within 14 s
 WAIT_S = 120.0                # from detection, whatever happens
 SOLVER_WAIT_S = 90.0          # a solver that has not ended by then is no longer waited for
 MOUSE_WAIT_S = 5.0            # for a solver that still owns the mouse
@@ -52,11 +70,27 @@ GONE_WAIT_S = 2.0
 WINDOW_BACK_LOOKS = 2         # the title on one look only (an effect that looks like it) is not the window
 
 
+class SolverThread(threading.Thread):
+    """A round's solver on its own thread; ``result`` is the solver's own verdict once it has ended."""
+
+    def __init__(self, solver):
+        super().__init__(target=solver.run, daemon=True)
+        self._round_solver = solver
+
+    def result(self):
+        """The solver's summary['result'] ('success', 'fail' or None); None while it still runs."""
+        if self.is_alive():
+            return None
+        summary = getattr(self._round_solver, 'summary', None)
+        return summary.get('result') if isinstance(summary, dict) else None
+
+
 class RoundWatch:
     """One minigame round's ending; ``run`` blocks until it is known and returns the outcome."""
 
     def __init__(self, family, detected_at, solver=None, is_jail=None, on_look=None):
-        """SOLVER: the round's solver thread, or None. IS_JAIL(frame): the Room of Truth check.
+        """SOLVER: the round's solver thread (a SolverThread tells its result), or None.
+        IS_JAIL(frame): the Room of Truth check.
         ON_LOOK(): called every POLL_S or so (the Notifier reads the silence key there)."""
         self._family = family
         self._detected_at = detected_at
@@ -65,9 +99,11 @@ class RoundWatch:
         self._on_look = on_look or (lambda: None)
         self._rect, self._gone_at, self._window_looks = None, None, 0
         self._seen, self._looks = [], 0
+        self._banner = False
         self.jail_frame = None
         self.outcome = {'outcome': NONE, 'family': family, 'notice_at_s': None, 'notice_ok': None,
-                        'window_gone_at_s': None, 'clicks': 0, 'ended_at_s': None}
+                        'window_gone_at_s': None, 'clicks': 0, 'ended_at_s': None,
+                        'solver_result': None, 'passed_by': None}
 
     def run(self):
         """The outcome dict: 'outcome' is PASSED, JAILED or NONE. Never raises."""
@@ -84,6 +120,7 @@ class RoundWatch:
 
     def _watch(self):
         self._wait_for_solver()
+        self._read_solver_result()
         deadline = self._detected_at + WAIT_S
         while time.perf_counter() < deadline:
             frame = _frame()
@@ -91,10 +128,10 @@ class RoundWatch:
                 self._sleep(POLL_S)
                 continue
             verdict = self._look(frame)
+            if verdict is None:
+                verdict = self._without_a_notice()
             if verdict is not None:
                 return verdict
-            if self._gone_at is not None and time.perf_counter() - self._gone_at > AFTER_WINDOW_S:
-                return NONE
             self._sleep(LOOK_EVERY_S)
         return NONE
 
@@ -103,6 +140,31 @@ class RoundWatch:
         deadline = time.perf_counter() + SOLVER_WAIT_S
         while self._solver is not None and self._solver.is_alive() and time.perf_counter() < deadline:
             self._sleep(POLL_S * 2)
+
+    def _read_solver_result(self):
+        """Note what the solver made of the round; a solver without a result changes nothing."""
+        result = getattr(self._solver, 'result', None)
+        try:
+            self.outcome['solver_result'] = result() if callable(result) else None
+        except Exception as e:
+            print(f'[RoundWatch] the solver result could not be read: {e}')
+        self._banner = self.outcome['solver_result'] == SOLVER_SUCCESS
+
+    def _without_a_notice(self):
+        """The verdict once the window has been gone long enough with no notice and no jail; None before."""
+        if self._gone_at is None or self._seen:
+            return None                 # a notice seen on one look so far is closed first, not farmed under
+        gone_for = time.perf_counter() - self._gone_at
+        if self._banner and gone_for > BANNER_WAIT_S:
+            return self._passed_by(BY_BANNER)
+        no_notice = self._family in NO_NOTICE_FAMILIES
+        if gone_for <= (ASSUMED_AFTER_S if no_notice else AFTER_WINDOW_S):
+            return None
+        return self._passed_by(BY_ASSUMED) if no_notice else NONE
+
+    def _passed_by(self, how):
+        self.outcome['passed_by'] = how
+        return PASSED
 
     def _look(self, frame):
         """PASSED / JAILED when this frame settles it, else None."""
@@ -159,7 +221,7 @@ class RoundWatch:
         finally:
             config.cursor_owner = None
         if closed:
-            return PASSED
+            return self._passed_by(BY_NOTICE)
         print(f'[RoundWatch] the notice is still up after {self.outcome["clicks"]} click(s)')
         return NONE
 
