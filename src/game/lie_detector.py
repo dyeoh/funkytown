@@ -37,7 +37,7 @@ from src.common import config
 from src.common.templates import LIE_DETECTOR_OK_SPRITES, LIE_DETECTOR_PASSED_TEXT
 from src.common.ui_interfaces import CursorSafety
 from src.common.vkeys import key_down, key_up, mouse_move_to, operational_click, operational_press
-from src.detection.captcha_solver import MIN_ANSWER_LEN, StripReader, align, crop_strip, decode
+from src.detection.captcha_solver import MIN_ANSWER_LEN, READ_FRAMES, ClipReader, crop_strip
 from src.detection.lie_detector import (
     MATCH_THRESHOLD,
     STRIP_THRESHOLD,
@@ -53,17 +53,13 @@ from src.detection.lie_detector import (
 ANSWER_BUDGET_S = 55.0      # from the solver's start, all attempts together
 POLL_S = 0.05
 FRAME_POLL_S = 0.005        # new-frame wait while reading: 0.05 s missed ~1/3 of the 30 fps images
-# Offline (tools/captcha_eval.py, 2026-11-30, 5 held-out real captchas): mean
-# fusion of jitter-aligned frames reads all 5 right by 60 frames (plain mean
-# missed urwh: 'urWh'), and a reading that is still the same 20 frames later
-# does not change with more frames. Confidence does NOT separate right from
-# wrong (right 0.16, misread hard styles 0.22), so waiting buys nothing: answer
-# once the reading is stable and keep the time for the next tries.
-MIN_FRAMES = 40             # ~1.5 s of strip animation before any answer
-STABLE_FRAMES = 60          # answer once two checks in a row agree from here on
-CONFIDENT = 0.40            # ...or at once from MIN_FRAMES on (clean strips: 0.45-0.72)
-MAX_FRAMES = 80             # answer with what we have (offline: no gain past 60; a multiple of BATCH_FRAMES)
-BATCH_FRAMES = 20           # model call size (and the stability check interval)
+# A reading is READ_FRAMES strip frames in a row (~2.5 s), collected first and
+# read once at the end: that is what the networks were tested with, and running
+# them while collecting would drop frames. Offline (bubut, 2026-12-11, 18 real
+# captchas each read by networks that had not seen it): 16 right; fewer, spread
+# frames read worse (16 frames: 13 right).
+# Fewer frames than this by the deadline: no answer (a guess would use up a try and bring a new strip).
+MIN_READ_FRAMES = 16
 MAX_ATTEMPTS = 4
 PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
 # A panel being read is followed by its strip's border alone (strip_score):
@@ -143,7 +139,7 @@ class LieDetectorSolver:
     """Reads and answers the captcha panel. ``solve`` returns PASSED, FAILED or FALSE_ALARM."""
 
     def __init__(self, reader=None):
-        self._reader = reader or StripReader()
+        self._reader = reader or ClipReader()
 
     @property
     def available(self):
@@ -225,13 +221,15 @@ class LieDetectorSolver:
             yield frame.copy()
 
     def _read(self, panel_loc, attempt, deadline, recorder):
-        """Collect strip frames until the reading is ready: (answer, confidence, frames, why).
+        """Collect READ_FRAMES strip frames (fewer if ``deadline`` comes first) and read them:
+        (answer, share of the networks that read it, frames, why: 'frames' or 'time').
 
-        None if the panel left ``panel_loc`` meanwhile (or no strip frame came before ``deadline``).
+        None if the panel left ``panel_loc`` meanwhile, or fewer than MIN_READ_FRAMES strip frames
+        came before ``deadline``.
         """
         box = strip_box(panel_loc)
-        pending, probs = [], []
-        count, low_checks, previous = 0, 0, None
+        crops = []
+        count, low_checks = 0, 0
         for frame in self._frames(deadline):
             count += 1
             recorder.frame(frame)
@@ -248,23 +246,17 @@ class LieDetectorSolver:
                 continue  # covered for the moment: keep these frames out of the reading
             crop = crop_strip(frame, box)
             recorder.strip(crop, attempt)
-            pending.append(crop)
-            if len(pending) < BATCH_FRAMES:
-                continue
-            probs.append(self._reader.column_probs(pending))
-            pending = []
-            answer, confidence = _decode_reading(probs)
-            n = sum(len(p) for p in probs)
-            why = _ready(n, answer, confidence, previous)
-            if why is not None:
-                return answer, confidence, n, why
-            previous = answer
-        if pending:
-            probs.append(self._reader.column_probs(pending))
-        if not probs:
+            crops.append(crop)
+            if len(crops) >= READ_FRAMES:
+                break
+        if len(crops) < MIN_READ_FRAMES:
+            recorder.event('too_few_frames', attempt=attempt, frames=len(crops))
             return None
-        answer, confidence = _decode_reading(probs)
-        return answer, confidence, sum(len(p) for p in probs), 'time'
+        reading = self._reader.read(crops)
+        # Each network's own text: shows later which of them a wrong (or right) answer came from.
+        recorder.event('votes', attempt=attempt, texts=list(reading.texts))
+        why = 'frames' if len(crops) >= READ_FRAMES else 'time'
+        return reading.answer, reading.agreement, len(crops), why
 
     def _find_panel(self, deadline, recorder):
         """The panel's current top-left, or None if none shows before ``deadline``."""
@@ -369,24 +361,6 @@ def _slice_deadline(deadline, attempt):
     now = time.perf_counter()
     attempts_left = MAX_ATTEMPTS - attempt + 1
     return now + max(0.0, deadline - now) / max(1, attempts_left)
-
-
-def _decode_reading(probs):
-    """Mean fusion of the jitter-aligned frames read so far: (answer, confidence)."""
-    return decode(align(np.concatenate(probs)))
-
-
-def _ready(frames, answer, confidence, previous):
-    """Why to answer now ('confident', 'stable', 'max_frames'), or None to keep reading."""
-    if frames < MIN_FRAMES or len(answer) < MIN_ANSWER_LEN:
-        return None
-    if confidence >= CONFIDENT:
-        return 'confident'
-    if frames >= STABLE_FRAMES and answer == previous:
-        return 'stable'
-    if frames >= MAX_FRAMES:
-        return 'max_frames'
-    return None
 
 
 def _next_low_checks(low_checks, score):

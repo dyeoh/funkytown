@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from src.detection.captcha_solver import Reading
 from src.game import lie_detector as ld
 
 
@@ -35,8 +36,21 @@ class _Recorder:
         pass
 
 
+class _Reader:
+    """Stands in for the networks: answers 'abcd' and keeps the size of each reading."""
+    available = True
+
+    def __init__(self):
+        self.sizes = []
+
+    def read(self, strips):
+        self.sizes.append(len(strips))
+        return Reading('abcd', 1.0, ('abcd', 'abcd', 'abcd'))
+
+
 def _solver(monkeypatch, frames):
     solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = _Reader()
     monkeypatch.setattr(solver, '_frames', lambda deadline: iter(frames))
     monkeypatch.setattr(ld, 'crop_strip', lambda frame, box: frame)
     return solver
@@ -53,16 +67,10 @@ def test_a_short_dip_keeps_reading(monkeypatch):
     monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: next(scores))
     frames = [np.zeros((2, 2), np.uint8) for _ in range(60)]
     solver = _solver(monkeypatch, frames)
-    batches = []
-
-    class Reader:
-        def column_probs(self, pending):
-            batches.append(len(pending))
-            return np.zeros((len(pending), 1))
-    solver._reader = Reader()
-    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
     rec = _Recorder()
-    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 0.1, 50, 'time')  # all 50 uncovered frames
+    # all 50 uncovered frames
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 1.0, 50, 'time')
+    assert solver._reader.sizes == [50]  # read once, at the end
     assert 'panel_moved_or_gone' not in rec.events
     assert rec.strips < 60  # frames while covered stay out of the reading
 
@@ -78,7 +86,7 @@ def test_a_lasting_drop_means_gone(monkeypatch):
 def test_refinding_the_panel_costs_no_attempt(monkeypatch):
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
-    reads = iter([None] * 5 + [('abcd', 0.3, 60, 'stable')])
+    reads = iter([None] * 5 + [('abcd', 0.3, 70, 'frames')])
     monkeypatch.setattr(solver, '_read', lambda *a: next(reads))
     monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: (10, 10))
     entered = []
@@ -116,20 +124,19 @@ def test_dips_are_logged_with_their_score(monkeypatch):
     scores = iter([0.9, 0.5] + [0.9] * 100)
     monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: next(scores))
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(30)])
-    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
-    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
     logged = []
     rec = _Recorder()
     rec.event = lambda kind, **data: logged.append((kind, data))
     solver._read((10, 10), 1, deadline=None, recorder=rec)
-    assert logged == [('panel_dip', {'attempt': 1, 'frame': 10, 'score': 0.5})]
+    assert logged == [('panel_dip', {'attempt': 1, 'frame': 10, 'score': 0.5}),
+                      ('votes', {'attempt': 1, 'texts': ['abcd', 'abcd', 'abcd']})]
 
 
 def test_passed_answer_names_the_attempt_its_strips_were_recorded_under(monkeypatch):
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
     read_attempts = []
-    answers = iter([('wrng', 0.2, 60, 'stable'), ('rght', 0.3, 60, 'stable')])
+    answers = iter([('wrng', 0.2, 70, 'frames'), ('rght', 0.3, 70, 'frames')])
 
     def read(panel_loc, attempt, deadline, recorder):
         read_attempts.append(attempt)
@@ -182,32 +189,34 @@ def test_each_attempt_gets_its_share_of_the_time_left(monkeypatch):
     assert ld._slice_deadline(90.0, 2) == 100.0       # past the deadline: no time
 
 
-@pytest.mark.parametrize('frames, answer, confidence, previous, why', [
-    (20, 'abcd', 0.9, None, None),            # too early, however confident
-    (40, 'abcd', 0.45, None, 'confident'),
-    (40, 'abcd', 0.2, 'abcd', None),          # stable only from STABLE_FRAMES
-    (60, 'abcd', 0.2, 'abcd', 'stable'),
-    (60, 'abcd', 0.2, 'abce', None),          # still changing
-    (80, 'abcd', 0.1, 'abce', 'max_frames'),
-    (80, 'ab', 0.9, 'ab', None),              # too short to be an answer
-])
-def test_answer_when_ready(frames, answer, confidence, previous, why):
-    assert ld._ready(frames, answer, confidence, previous) == why
-
-
-def test_reading_answers_once_two_checks_agree(monkeypatch):
+def test_a_reading_is_read_frames_in_a_row_read_once(monkeypatch):
     monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.9)
     solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(200)])
-    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
-    answers = iter(['gan', 'duan', 'duan', 'duan'])
-    monkeypatch.setattr(ld, '_decode_reading', lambda probs: (next(answers), 0.2))
-    assert solver._read((10, 10), 1, deadline=None, recorder=_Recorder()) == ('duan', 0.2, 60, 'stable')
+    rec = _Recorder()
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) == ('abcd', 1.0, ld.READ_FRAMES, 'frames')
+    assert solver._reader.sizes == [ld.READ_FRAMES] and rec.strips == ld.READ_FRAMES
+
+
+@pytest.mark.parametrize('frames', [0, ld.MIN_READ_FRAMES - 1])
+def test_too_few_frames_by_the_deadline_is_no_reading(monkeypatch, frames):
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.9)
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(frames)])
+    rec = _Recorder()
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec) is None
+    assert solver._reader.sizes == [] and rec.events == ['too_few_frames']
+
+
+def test_the_fewest_frames_that_still_give_a_reading(monkeypatch):
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.9)
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(ld.MIN_READ_FRAMES)])
+    reading = solver._read((10, 10), 1, deadline=None, recorder=_Recorder())
+    assert reading == ('abcd', 1.0, ld.MIN_READ_FRAMES, 'time')
 
 
 def test_a_too_short_reading_does_not_use_up_a_try(monkeypatch):
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
-    reads = iter([('ab', 0.1, 20, 'time'), ('abcd', 0.3, 60, 'stable')])
+    reads = iter([('ab', 0.1, 20, 'time'), ('abcd', 0.3, 70, 'frames')])
     attempts_read = []
 
     def read(panel_loc, attempt, deadline, recorder):
@@ -246,8 +255,7 @@ def test_the_taller_panel_is_read_not_given_up_on(monkeypatch):
     # the real strip check on the recorded frames: the old whole-panel check called this panel gone
     solver = object.__new__(ld.LieDetectorSolver)
     monkeypatch.setattr(solver, '_frames', lambda deadline: iter(_recorded_frames(20)))
-    solver._reader = type('R', (), {'column_probs': lambda self, pending: np.zeros((len(pending), 1))})()
-    monkeypatch.setattr(ld, '_decode_reading', lambda probs: ('abcd', 0.1))
+    solver._reader = _Reader()
     rec = _Recorder()
     reading = solver._read(TALL_PANEL_LOC, 1, deadline=None, recorder=rec)
     assert reading is not None and reading[0] == 'abcd'
@@ -271,7 +279,7 @@ def test_the_cursor_is_parked_far_from_the_panel_before_the_first_reading(monkey
 
     def read(*_args):
         order.append(('read',))
-        return ('abcd', 0.3, 60, 'stable')
+        return ('abcd', 0.3, 70, 'frames')
 
     monkeypatch.setattr(solver, '_read', read)
     monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: None)
@@ -301,7 +309,7 @@ def test_nothing_is_typed_once_the_panel_has_gone(monkeypatch):
     # the panel closed during the last frames of a reading: its answer must not go into the game
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
-    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 60, 'stable'))
+    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 70, 'frames'))
     monkeypatch.setattr(solver, '_find_panel', lambda deadline, rec: None)
     entered = []
     monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append(answer))
@@ -315,7 +323,7 @@ def test_nothing_is_typed_once_the_panel_has_gone(monkeypatch):
 def test_the_answer_is_typed_while_the_panel_shows(monkeypatch):
     solver = object.__new__(ld.LieDetectorSolver)
     solver._reader = type('R', (), {'available': True})()
-    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 60, 'stable'))
+    monkeypatch.setattr(solver, '_read', lambda *a: ('abcd', 0.3, 70, 'frames'))
     entered = []
     monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: entered.append(answer))
     monkeypatch.setattr(solver, '_outcome', lambda rec: (True, None))
