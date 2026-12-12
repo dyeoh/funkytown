@@ -32,7 +32,8 @@ from functools import wraps
 
 from src.common import config
 from src.common.bot_state import LOGIN_STATES, BotState
-from src.common.timing import adaptive_sleep
+from src.common.step_timer import timed
+from src.common.timing import adaptive_sleep, ui_speed
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +70,8 @@ def require_client_focus(step_fn):
 _MAX_LOGIN_ATTEMPTS = 3
 _RETRY_DELAY = 5.0          # Seconds between login retries
 _STEP_TIMEOUT = 30.0        # Max seconds to wait for each step transition
-_POST_LOGIN_SETTLE = 3.0    # Seconds to wait after full login completes
+_GAME_LOAD_POLL_S = 0.2
+_GAME_LOAD_TIMEOUT = 10.0  # PIN/char select -> in the game world, dialogs cleared on the way
 
 
 class LoginFlow:
@@ -203,7 +205,8 @@ class LoginFlow:
         # wrong-password/incorrect-OTP are not phases here — they're
         # handled generically by _check_for_interruptions() above, before
         # detection ever runs.
-        phase = self._detect_current_phase()
+        with timed('Login: phase detection'):
+            phase = self._detect_current_phase()
         print(f"[{self.name}] Detected screen phase: {phase}")
 
         if phase == 'otp':
@@ -221,7 +224,9 @@ class LoginFlow:
 
         elif phase == 'login_screen':
             # Full login from credential entry
-            if not self._step_login_screen(username, password, otp_secret):
+            with timed('Login: step 1 (login screen)'):
+                ok = self._step_login_screen(username, password, otp_secret)
+            if not ok:
                 return False
             state = config.state_manager.state
 
@@ -247,19 +252,31 @@ class LoginFlow:
 
         # Step 2: Channel select
         if state == BotState.LOGIN_CHANNEL_SELECT:
-            if not self._step_channel_select():
+            with timed('Login: step 2 (channel select)'):
+                ok = self._step_channel_select()
+            if not ok:
                 return False
             state = config.state_manager.state
 
         # Step 3: Character select + PIN
-        if state == BotState.LOGIN_CHARACTER_SELECT and not self._step_character_select():
-            return False
+        if state == BotState.LOGIN_CHARACTER_SELECT:
+            with timed('Login: step 3 (character select + PIN)'):
+                ok = self._step_character_select()
+            if not ok:
+                return False
 
         print(f"[{self.name}] Login flow completed, state: "
               f"{config.state_manager.state.value}")
         return True
 
     def full_login(self, username: str = None, password: str = None,
+                   otp_secret: str = None,
+                   max_attempts: int = _MAX_LOGIN_ATTEMPTS) -> bool:
+        """Full login with retry logic, its input waits at the UI multiplier (see ui_speed)."""
+        with ui_speed():
+            return self._full_login(username, password, otp_secret, max_attempts)
+
+    def _full_login(self, username: str = None, password: str = None,
                    otp_secret: str = None,
                    max_attempts: int = _MAX_LOGIN_ATTEMPTS) -> bool:
         """
@@ -278,13 +295,13 @@ class LoginFlow:
         Returns:
             True if login succeeded.
         """
+        started = time.perf_counter()
         try:
             for attempt in range(1, max_attempts + 1):
                 print(f"[{self.name}] Login attempt {attempt}/{max_attempts}")
 
                 try:
                     if self.run(username, password, otp_secret):
-                        adaptive_sleep(_POST_LOGIN_SETTLE)
                         return True
                 except LoginFatalError as e:
                     print(f"[{self.name}] Fatal login error: {e} — aborting")
@@ -302,6 +319,7 @@ class LoginFlow:
             print(f"[{self.name}] Login failed after {max_attempts} attempts")
             return False
         finally:
+            print(f"[Timing] Login: total: {time.perf_counter() - started:.2f} s")
             # Always transition to IDLE when login flow ends,
             # whether it succeeded or failed
             if config.state_manager.is_in_login_flow():
@@ -442,13 +460,13 @@ class LoginFlow:
                 print(f"[{self.name}] PIN entry failed")
                 return False
             print(f"[{self.name}] PIN entered, waiting for game to load...")
-            self._await_interruptions_clear()
-            adaptive_sleep(_POST_LOGIN_SETTLE)
+            with timed('Login: game load'):
+                self._await_game_load()
 
         elif result == 'game':
             print(f"[{self.name}] Game loading directly (no PIN required)")
-            self._await_interruptions_clear()
-            adaptive_sleep(_POST_LOGIN_SETTLE)
+            with timed('Login: game load'):
+                self._await_game_load()
 
         elif result == 'timeout':
             print(f"[{self.name}] Character select did not advance")
@@ -498,16 +516,25 @@ class LoginFlow:
                 return True
         return False
 
-    def _await_interruptions_clear(self, timeout: float = 3.0):
-        """Poll for and dismiss interruption dialogs for a short window.
+    def _await_game_load(self, timeout: float = _GAME_LOAD_TIMEOUT):
+        """Clear interruption dialogs until the game world shows (menu icon), or timeout.
 
-        Used after actions (PIN entry, direct game load) where a popup
-        can appear with a brief render delay rather than instantly.
+        Replaces a fixed 3 s dialog window plus two 3 s settles: returns as
+        soon as the world is up, and keeps watching for dialogs (the
+        secondary-password nag shows ~4 s after the PIN) for as long as it
+        is not.
         """
-        start = time.time()
-        while time.time() - start < timeout:
-            if not self._check_for_interruptions():
-                time.sleep(0.3)
+        from src.game.game_menu import game_menu
+
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            if self._check_for_interruptions():
+                continue
+            if game_menu.is_in_game_world():
+                return True
+            time.sleep(_GAME_LOAD_POLL_S)
+        print(f"[{self.name}] Game world not seen within {timeout:.0f} s; continuing")
+        return False
 
     def _handle_wrong_password(self):
         """Interruption handler for the wrong-password dialog — fatal, no retry."""

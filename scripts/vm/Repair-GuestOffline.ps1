@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     Fix a GPU-PV game VM you can't get into, by editing its disk offline from the host.
@@ -224,7 +224,9 @@ function Set-OfflineRegistry([string]$Root) {
             $name, $value = $pair -split '=', 2
             $envKey = "$sys\$cs\Control\Session Manager\Environment"
             if ($value) { reg add $envKey /v $name /t REG_SZ /d $value /f | Out-Null }
-            else { reg delete $envKey /v $name /f 2>$null | Out-Null }
+            elseif (Get-ItemProperty -LiteralPath "Registry::$($envKey -replace '^HKLM', 'HKEY_LOCAL_MACHINE')" -Name $name -ErrorAction SilentlyContinue) {
+                reg delete $envKey /v $name /f | Out-Null  # only if set: reg.exe failing is fatal under Stop
+            }
         }
         if ($RunOnce -ne 'None') { reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null }
     }

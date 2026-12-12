@@ -22,6 +22,7 @@ from src.common.vkeys import (
     release_all_mobbing_keys,
     restore_all_mobbing_keys,
 )
+from src.modules import rune_solver
 from src.modules.consumables import ConsumableManager
 from src.modules.rune_solver import solve_rune
 from src.routine.components import Point
@@ -85,6 +86,7 @@ class Bot(Configurable):
         """
 
         print('\n[~] Started main bot loop')
+        rune_solver.preload()
         self.thread.start()
 
     def _main(self):

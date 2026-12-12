@@ -1,56 +1,155 @@
 """A module for simulating low-level keyboard and mouse key presses."""
 
 import ctypes
+import threading
 import time
 from random import random
 
 import interception
 
-from src.common import key_state, utils
+from src.common import config, key_state, utils
 from src.common.timing import timing
-from src.common.vm_detect import is_vm_environment
+from src.common.vm_detect import describe as vm_describe
+from src.common.vm_detect import detected_vm
 
-# Win32 mouse event constants for Hyper-V VM fallback
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
+# Mouse: always the Interception driver (it moves the Hyper-V cursor too: Maple
+# self-test, 2026-12-01). On a VM (BIOS strings, see vm_detect) the start-up
+# self-test checks that the configured Interception mouse really moves the
+# cursor and warns, naming the device that does, when it doesn't.
+DEVICES_READY = threading.Event()   # set once the Interception devices are applied (devices.py)
+DEVICES_WAIT_S = 30.0
+MOUSE_SLOTS = range(10, 20)         # Interception mouse device indexes
 
-# Shared with src.common.timing's performance-profile detection — a single
-# WMI query at startup instead of two separate ones.
-_is_hyperv_vm = is_vm_environment()
+
+def mouse_blocked():
+    """True while another thread owns the mouse (config.cursor_owner): drop this call."""
+    owner = config.cursor_owner
+    return owner is not None and owner != threading.get_ident()
 
 
 def mouse_move_to(x, y):
-    """Move cursor to (x, y) with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    """Move cursor to (x, y) through the Interception driver."""
+    if mouse_blocked():
+        return
+    interception.move_to(x, y)
+
+
+class _Point(ctypes.Structure):
+    _fields_ = [('x', ctypes.c_long), ('y', ctypes.c_long)]
+
+
+MOUSE_SELFTEST_POINTS = ((300, 300), (420, 360))
+MOUSE_SELFTEST_TOLERANCE = 3
+MOUSE_SELFTEST_SETTLE_S = 0.1
+
+
+def _cursor():
+    point = _Point()
+    ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
+    return point.x, point.y
+
+
+def cursor_position():
+    """Screen cursor position (x, y)."""
+    return _cursor()
+
+
+def _lands(move):
+    """True when ``move`` puts the cursor on every self-test point; raises what ``move`` raises."""
+    for x, y in MOUSE_SELFTEST_POINTS:
+        move(x, y)
+        time.sleep(MOUSE_SELFTEST_SETTLE_S)
+        got = _cursor()
+        if abs(got[0] - x) > MOUSE_SELFTEST_TOLERANCE or abs(got[1] - y) > MOUSE_SELFTEST_TOLERANCE:
+            return False
+    return True
+
+
+def _mouse_hwid(slot):
+    """Hardware ID of an Interception device slot, or None (empty slot / older package)."""
+    context = getattr(interception.inputs, '_g_context', None) or getattr(interception.inputs, 'interception', None)
+    try:
+        hwid = context.devices[slot].get_HWID()
+    except Exception:
+        return None
+    return (hwid or '').strip('\x00').strip() or None
+
+
+def _get_mouse():
+    getter = getattr(interception.inputs, 'get_mouse', None)
+    return getter() if getter else interception.inputs.mouse
+
+
+def _set_mouse(slot):
+    setter = getattr(interception.inputs, 'set_devices', None)
+    if setter:
+        setter(mouse=slot)
     else:
-        interception.move_to(x, y)
+        interception.inputs.mouse = slot
+
+
+def _probe_slots(configured, log):
+    """{slot: moves?} for every Interception mouse slot with hardware; the configured one is restored."""
+    verdicts = {}
+    try:
+        for slot in MOUSE_SLOTS:
+            hwid = _mouse_hwid(slot)
+            if hwid is None and slot != configured:   # the configured one is always tested
+                continue
+            hwid = hwid or 'no HWID'
+            _set_mouse(slot)
+            try:
+                verdicts[slot] = _lands(interception.move_to)
+            except Exception as e:
+                log(f'[Input] interception mouse {slot} raised {e!r}')
+                verdicts[slot] = False
+            mark = ' (configured)' if slot == configured else ''
+            log(f"[Input] interception mouse {slot}{mark} {hwid[:60]}: "
+                f"{'moves the cursor' if verdicts[slot] else 'does NOT move it'}")
+    finally:
+        _set_mouse(configured)
+    return verdicts
+
+
+def mouse_selftest(log=print):
+    """On a VM: does the configured Interception mouse move the cursor? Logs only.
+
+    Waits for the saved devices, tries every Interception mouse slot, puts the
+    device and cursor back. Returns True/False for the configured mouse, None
+    off a VM (never moves the host's cursor).
+    """
+    log(vm_describe())
+    log(timing.describe())
+    if not detected_vm():
+        return None
+    if not DEVICES_READY.wait(DEVICES_WAIT_S):
+        log(f'[Input] Interception devices not applied after {DEVICES_WAIT_S:.0f} s; testing the current ones')
+    configured = _get_mouse()
+    start = _cursor()
+    try:
+        verdicts = _probe_slots(configured, log)
+    finally:
+        ctypes.windll.user32.SetCursorPos(*start)
+    if verdicts.get(configured):
+        return True
+    working = [slot for slot, ok in verdicts.items() if ok]
+    hint = f'; device(s) {working} do: recalibrate the mouse' if working else ''
+    log(f'[!] Interception mouse {configured} does not move the cursor: mouse input will not work{hint}')
+    return False
 
 
 def mouse_left_click(count=1):
-    """Left click with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        for _ in range(count):
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            time.sleep(0.03)
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            time.sleep(0.05)
-    else:
-        interception.left_click(count)
+    """Left click through the Interception driver."""
+    if mouse_blocked():
+        return
+    interception.left_click(count)
 
 
 def mouse_right_click(count=1):
-    """Right click with Hyper-V VM fallback."""
-    if _is_hyperv_vm:
-        for _ in range(count):
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
-            time.sleep(0.03)
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
-            time.sleep(0.05)
-    else:
-        interception.right_click(count)
+    """Right click through the Interception driver."""
+    if mouse_blocked():
+        return
+    interception.right_click(count)
 
 
 # https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
@@ -169,6 +268,23 @@ def _normalize_key(key: str) -> str:
     return _KEY_ALIASES.get(key, key)
 
 
+# The interception driver spells these names without the space; every other
+# KEY_MAP name is spelled the same there. Sent as 'page up' the driver raised
+# UnknownKeyError, so the key was never pressed.
+_DRIVER_NAMES = {
+    'page up': 'pageup',
+    'page down': 'pagedown',
+    'caps lock': 'capslock',
+    'num lock': 'numlock',
+    'scroll lock': 'scrolllock',
+}
+
+
+def _driver_key(key: str) -> str:
+    """The interception driver's name for a canonical KEY_MAP key."""
+    return _DRIVER_NAMES.get(key, key)
+
+
 #################################
 #           Functions           #
 #################################
@@ -180,10 +296,12 @@ def key_down(key):
     """
 
     key = _normalize_key(key)
+    if mouse_blocked():   # another thread owns the input (Lie Detector starburst): no new keys
+        return
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        interception.key_down(key)
+        interception.key_down(_driver_key(key))
 
 
 
@@ -199,7 +317,7 @@ def key_up(key):
     if key not in KEY_MAP:
         print(f"Invalid keyboard input: '{key}'.")
     else:
-        interception.key_up(key)
+        interception.key_up(_driver_key(key))
 
 
 
@@ -348,6 +466,8 @@ def smooth_click(position, button='left', speed='fast', duration=None):
     """
     if button not in ['left', 'right']:
         print(f"'{button}' is not a valid mouse button.")
+        return
+    if mouse_blocked():
         return
 
     from src.common.smooth_cursor import DEFAULT_CONFIG, FAST_CONFIG, PRECISE_CONFIG, smooth_move_to

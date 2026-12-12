@@ -2,7 +2,6 @@
 
 import atexit
 import ctypes
-import os
 import threading
 import time
 from ctypes import wintypes
@@ -13,204 +12,189 @@ import numpy as np
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.login.launcher_screen import launcher_screen
+from src.modules import capture_bench
+from src.modules.capture_stats import CaptureStats
 from src.modules.map_cache import MapCache
 
-# Capture backend priority: windows-capture (WGC) → bettercam (DXGI DD) → mss (GDI)
-# WGC uses the DWM compositor API, which has proven the most reliable across
-# both bare metal and Hyper-V GPU-PV VMs (bettercam's DXGI Desktop Duplication
-# has repeatedly failed on GPU-PV — see the retry/recovery patches below,
-# which stay in place for when bettercam is explicitly selected as a fallback
-# or forced via FUNKYTOWN_CAPTURE_BACKEND).
-# mss is the universal GDI BitBlt fallback (~75 FPS max).
-_CAPTURE_BACKEND = None
-try:
-    from windows_capture import Frame, InternalCaptureControl, WindowsCapture
-    _CAPTURE_BACKEND = 'wgc'
-    print('[Capture] Using windows-capture (WGC Desktop Compositor)')
-except (ImportError, OSError):
-    try:
-        import bettercam
-        import comtypes
-        _CAPTURE_BACKEND = 'bettercam'
-        print('[Capture] Using bettercam (DXGI Desktop Duplication)')
+# Capture backend: WGC window capture only (windows-capture, CreateForWindow).
+#
+# Measured 2026-11-30 with src/modules/capture_bench.py on Maple2 (Hyper-V
+# GPU-PV, headless 1920x1080) — the other backends were removed:
+#   WGC window   30 images/s (all that DWM composes, ~32 Hz), ~3 ms capture->us,
+#                1.2 ms copy, lowest CPU (9%)            <- kept
+#   WGC monitor  26 images/s, copied the whole monitor per image (2.1 ms, 19% CPU)
+#                and put the game at a screen offset (monitor_index, DPI, origins)
+#   GDI (mss)    ~30-34 ms per BitBlt even for the 240x72 minimap: too slow
+#   DXGI dup     fails on GPU-PV ("access lost"); bettercam crashed there before
+# Frames are the game's client area in client pixels, cropped in the callback.
+from windows_capture import Frame, InternalCaptureControl, WindowsCapture
 
-        # Patch BetterCam.__del__ to suppress AttributeError.
-        # If BetterCam.__init__ throws before 'is_capturing' is assigned
-        # (e.g. StageSurface/Duplicator creation fails on VMs), or if
-        # interpreter shutdown clears instance attrs before __del__ fires,
-        # the unpatched __del__ raises AttributeError on 'is_capturing'.
-        _BetterCam = bettercam.bettercam.BetterCam
-        _original_del = _BetterCam.__del__
-        def _safe_del(self):
-            try:
-                _original_del(self)
-            except AttributeError:
-                pass
-        _BetterCam.__del__ = _safe_del
-        del _BetterCam
-
-        # E_INVALIDARG constant — returned by DuplicateOutput and AcquireNextFrame
-        # on Hyper-V GPU-PV VMs when the DXGI duplicator state is stale.
-        _E_INVALIDARG = -2147024809  # 0x80070057
-        _MAX_DXGI_RETRIES = 5
-
-        # Patch Duplicator.__post_init__ to retry DuplicateOutput on VMs.
-        # DuplicateOutput can throw E_INVALIDARG during construction when the
-        # DXGI output duplicator state is stale (GPU-PV driver transition,
-        # display mode change after VM resume). Retrying with a delay lets
-        # the DXGI subsystem settle.
-        _Duplicator = bettercam.core.duplicator.Duplicator
-        def _patched_post_init(self, output, device,
-                               _retries=_MAX_DXGI_RETRIES,
-                               _e_inv=_E_INVALIDARG):
-            import time as _time
-            self.duplicator = __import__('ctypes').POINTER(
-                bettercam._libs.dxgi.IDXGIOutputDuplication
-            )()
-            for attempt in range(_retries):
-                try:
-                    output.output.DuplicateOutput(
-                        device.device, __import__('ctypes').byref(self.duplicator)
-                    )
-                    return
-                except comtypes.COMError as ce:
-                    if ce.args[0] != _e_inv or attempt == _retries - 1:
-                        raise
-                    _time.sleep(0.3)
-                    output.update_desc()
-        _Duplicator.__post_init__ = _patched_post_init
-        del _Duplicator
-
-        # Patch Duplicator.update_frame to handle E_INVALIDARG during grabs.
-        # AcquireNextFrame can also return E_INVALIDARG when the duplicator
-        # goes stale mid-session. Treating it like ACCESS_LOST triggers
-        # bettercam's _on_output_change recovery (rebuild duplicator + stage surface).
-        _Duplicator2 = bettercam.core.duplicator.Duplicator
-        _orig_update = _Duplicator2.update_frame
-        def _patched_update_frame(self, _orig=_orig_update, _e_inv=_E_INVALIDARG):
-            try:
-                return _orig(self)
-            except comtypes.COMError as ce:
-                if ce.args[0] == _e_inv:
-                    return False  # Trigger _on_output_change recovery
-                raise
-        _Duplicator2.update_frame = _patched_update_frame
-        del _Duplicator2, _orig_update
-
-        # Patch _on_output_change to add a max retry limit.
-        # The upstream code loops forever if DuplicateOutput keeps failing.
-        # Cap retries so we fail fast and fall through to mss.
-        def _patched_on_output_change(self, _retries=_MAX_DXGI_RETRIES):
-            import time as _time
-            _time.sleep(0.1)
-            self._duplicator.release()
-            self._stagesurf.release()
-            self._output.update_desc()
-            self.width, self.height = self._output.resolution
-            if self.region is None or not self._region_set_by_user:
-                self.region = (0, 0, self.width, self.height)
-            self._validate_region(self.region)
-            if self.is_capturing:
-                self._rebuild_frame_buffer(self.region)
-            self.rotation_angle = self._output.rotation_angle
-            from bettercam.core.duplicator import Duplicator as _Dup
-            last_err = None
-            for _ in range(_retries):
-                try:
-                    self._stagesurf.rebuild(output=self._output, device=self._device)
-                    self._duplicator = _Dup(output=self._output, device=self._device)
-                    return
-                except comtypes.COMError as ce:
-                    last_err = ce
-                    _time.sleep(0.3)
-            raise last_err
-        bettercam.bettercam.BetterCam._on_output_change = _patched_on_output_change
-        del _E_INVALIDARG, _MAX_DXGI_RETRIES
-    except Exception:
-        # COMError, ValueError, OSError, ImportError — any bettercam init
-        # failure falls through to mss.
-        _CAPTURE_BACKEND = 'mss'
-        print('[Capture] Using mss (GDI BitBlt fallback)')
-
-# GPU-PV override: on Hyper-V partitioned GPUs, WGC monitor capture returns an
-# all-black frame for DirectX game surfaces (a GDI window like the launcher
-# captures fine; the game does not). mss (GDI BitBlt of the composited desktop)
-# reads it correctly. Set FUNKYTOWN_CAPTURE_BACKEND=mss on such VMs to force it.
-_forced_backend = os.environ.get('FUNKYTOWN_CAPTURE_BACKEND', '').strip().lower()
-if _forced_backend in ('mss', 'wgc', 'bettercam'):
-    _CAPTURE_BACKEND = _forced_backend
-    print(f'[Capture] Backend OVERRIDDEN to {_forced_backend} via FUNKYTOWN_CAPTURE_BACKEND')
+_CAPTURE_BACKEND = 'wgc_window'
+QPC_TICKS_PER_S = 10_000_000  # Frame.timespan: SystemRelativeTime (QPC) in 100 ns units
 
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
+dwmapi = ctypes.windll.dwmapi
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+# Torn images: on GPU-PV (Maple, Maple2) ~15% of WGC images arrive with 16x8
+# tiles of black (on the window image's own grid) — the buffer is read before
+# the cross-adapter copy filled it. They broke the menu icon match (stray-window
+# ESC presses) and the Lie Detector panel score. Two kinds were seen on Maple
+# (2026-11-30): tiles with zero alpha (unwritten memory; a composed window is
+# opaque) and opaque (0,0,0) tiles. A tile is torn when it is exactly black now
+# but had content in the last accepted image: dark maps stay black in both. If
+# most of the image went black at once it is a fade, not a torn copy.
+TORN_STRIDE = 4          # alpha check: every 4th pixel in x and y
+TILE_W, TILE_H = 16, 8   # GPU tile, aligned to the window image's top-left
+TILE_CONTENT_MIN = 16    # brightest channel in a tile that counts as content
+FADE_SHARE = 0.5         # more than this share of content tiles black at once: a fade, keep it
+TORN_MAX_STREAK = 10     # this many dropped in a row: let one through (never starve the bot)
+# The black-tile rule also fired on ~45% of normal farming images on Maple
+# (2026-11-30, 15 images/s left): count only, and save samples to logs/debug/torn
+# (the flagged image and the one before it) until the rule is narrowed down.
+DROP_BLACK_TILES = False
+TORN_SAMPLE_EVERY_S = 20.0
 
 
-class _WGCCamera:
-    """Adapter wrapping windows-capture's WGC API to match bettercam's grab() interface.
+def has_unwritten_pixels(client):
+    """True if some, not all, pixels of the BGRA image have zero alpha."""
+    grid = client[::TORN_STRIDE, ::TORN_STRIDE]
+    if grid.size == 0:
+        return False
+    unwritten = (grid[..., 3] == 0).mean()
+    return 0 < unwritten < 1  # all-zero alpha is the window's own convention, not a torn copy
 
-    Uses monitor capture (not window capture) so the coordinate system matches
-    bettercam exactly — the caller provides a screen-space region to crop.
-    Frames arrive via callback on a dedicated thread and are stored for
-    synchronous retrieval via grab().
+
+def tile_centres(client, x, y):
+    """Brightest channel at the centre pixel of each whole TILE_W x TILE_H tile (rows x cols).
+
+    The tiles sit on the window image's grid; the client starts at (x, y) in it.
+    A torn tile is black all over, so its centre is too: only those are checked in full.
+    """
+    ox, oy = (-x) % TILE_W, (-y) % TILE_H
+    rows = (client.shape[0] - oy) // TILE_H
+    cols = (client.shape[1] - ox) // TILE_W
+    centres = client[oy + TILE_H // 2:oy + rows * TILE_H:TILE_H, ox + TILE_W // 2:ox + cols * TILE_W:TILE_W, :3]
+    return centres.max(axis=2)
+
+
+def torn_tiles(client, x, y, centres, previous):
+    """Number of tiles exactly black now that had content in ``previous`` (0 for a fade or no history)."""
+    if previous is None or previous.shape != centres.shape:
+        return 0
+    had_content = previous > TILE_CONTENT_MIN
+    candidates = np.argwhere((centres == 0) & had_content)
+    if len(candidates) > FADE_SHARE * max(1, int(had_content.sum())):
+        return 0
+    ox, oy = (-x) % TILE_W, (-y) % TILE_H
+    went_black = 0
+    for row, col in candidates:
+        top, left = oy + row * TILE_H, ox + col * TILE_W
+        if not client[top:top + TILE_H, left:left + TILE_W, :3].any():
+            went_black += 1
+    return went_black
+
+
+class _WGCWindowCamera:
+    """WGC capture of one game window (CreateForWindow).
+
+    WGC delivers an image whenever DWM composes the window. The callback crops
+    the client area out of the window image (the frame includes the title bar
+    and borders) and keeps it with an id and its capture time
+    (``Frame.timespan``, the same QPC clock as ``time.perf_counter``).
+    ``latest()`` hands back all three under one lock, so an image can never be
+    paired with another image's id or time.
     """
 
-    def __init__(self):
-        self._frame = None
-        self._frame_id = 0          # bumps once per image WGC delivers
-        self._frame_at = None       # perf_counter() when that image arrived
+    def __init__(self, hwnd):
+        self.hwnd = hwnd
+        self.closed = False
         self._lock = threading.Lock()
+        self._frame = None
+        self._frame_id = 0
+        self._frame_at = None
+        self._client = (0, 0, 0, 0)  # x, y, width, height of the client inside the window image
         self._control = None
+        self.torn = {'alpha': 0, 'tiles': 0}  # zero-alpha images (dropped) / tiles gone black (counted)
+        self._torn_streak = 0
+        self._tiles = None  # tile_centres of the last accepted image
+        self._last_client = None
+        self._last_torn_sample = {}
 
-        capture = WindowsCapture(
-            cursor_capture=False,
-            draw_border=False,
-            monitor_index=1,  # Primary monitor
-        )
+        capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
 
         @capture.event
         def on_frame_arrived(frame: Frame, capture_control: InternalCaptureControl):
-            # frame.frame_buffer is a view onto a Rust-owned buffer that is
-            # invalidated after this callback returns, so we must copy.
-            copied = frame.frame_buffer.copy()
+            x, y, w, h = self._client
+            buf = frame.frame_buffer
+            if w <= 0 or h <= 0 or buf.shape[0] < y + h or buf.shape[1] < x + w:
+                return  # window mid-resize/move: wait for geometry and the next image
+            # the buffer is only valid during this callback: copy the client area only
+            client = buf[y:y + h, x:x + w].copy()
+            if self._skip_torn(client, x, y):
+                return  # unwritten tiles: keep the previous image, wait for the next one
             with self._lock:
-                self._frame = copied
+                self._frame = client
                 self._frame_id += 1
-                self._frame_at = time.perf_counter()
+                self._frame_at = frame.timespan / QPC_TICKS_PER_S
 
         @capture.event
         def on_closed():
-            pass
+            self.closed = True
 
         self._capture = capture
 
+    def _skip_torn(self, client, x, y):
+        """True if the image is torn and should be dropped (counted in ``torn``)."""
+        tiles = tile_centres(client, x, y)
+        kind = None
+        if has_unwritten_pixels(client):
+            kind = 'alpha'
+            self._sample_torn(client, 'torn_alpha')
+        elif torn_tiles(client, x, y, tiles, self._tiles):
+            kind = 'tiles'
+        if kind == 'tiles' and not DROP_BLACK_TILES:
+            self.torn['tiles'] += 1
+            self._sample_torn(client)
+            kind = None
+        if kind is not None and self._torn_streak < TORN_MAX_STREAK:
+            self.torn[kind] += 1
+            self._torn_streak += 1
+            return True
+        self._torn_streak = 0
+        self._tiles = tiles
+        self._last_client = client
+        return False
+
+    def _sample_torn(self, client, category='torn'):
+        """Save a flagged image and the accepted one before it, at most every TORN_SAMPLE_EVERY_S per category.
+
+        'torn': black tiles (count-only rule); 'torn_alpha': zero-alpha images, certainly
+        torn, to compare the black-tile geometry of real tears against the flags.
+        """
+        now = time.perf_counter()
+        if now - self._last_torn_sample.get(category, 0.0) < TORN_SAMPLE_EVERY_S or self._last_client is None:
+            return
+        self._last_torn_sample[category] = now
+        from src.common import debug_shots
+        stamp = int(now * 1000) % 100000
+        debug_shots.save(category, f'{stamp}_b_flagged', np.ascontiguousarray(client[..., :3]), quiet=True)
+        debug_shots.save(category, f'{stamp}_a_before', np.ascontiguousarray(self._last_client[..., :3]), quiet=True)
+
+    def set_client(self, x, y, width, height):
+        """Where the client area sits inside the window image (set from the window geometry)."""
+        self._client = (max(0, x), max(0, y), width, height)
+
     def start(self):
-        """Start the WGC capture on a background thread."""
+        """Start the capture on its own thread."""
         if self._control is None:
             self._control = self._capture.start_free_threaded()
 
-    def frame_info(self):
-        """(id, arrival perf_counter) of the latest image; the id changes only on a new image."""
+    def latest(self):
+        """(client BGRA image or None, image id, capture time) as one consistent snapshot."""
         with self._lock:
-            return self._frame_id, self._frame_at
-
-    def grab(self, region=None):
-        """Return the latest frame, optionally cropped to *region*.
-
-        Args:
-            region: (left, top, right, bottom) in screen-space pixels,
-                    matching bettercam's region format.
-
-        Returns:
-            numpy.ndarray (BGRA uint8) or None if no frame captured yet.
-        """
-        with self._lock:
-            frame = self._frame
-        if frame is None:
-            return None
-        if region:
-            left, top, right, bottom = region
-            return frame[top:bottom, left:right]
-        return frame
+            return self._frame, self._frame_id, self._frame_at
 
     def release(self):
         """Stop the capture session."""
@@ -221,6 +205,10 @@ class _WGCCamera:
                 pass
             self._control = None
 
+
+
+FRESH_POS_TIMEOUT_S = 0.5
+FRESH_POS_POLL_S = 0.005
 
 # The distance between the top of the minimap and the top of the screen
 MINIMAP_TOP_BORDER = 3
@@ -250,6 +238,53 @@ _MINIMAP_BORDER_ASPECT_RANGE = (0.1, 10.0)  # reject only degenerate matches;
 # The player's symbol on the minimap
 PLAYER_TEMPLATE = cv2.imread('assets/detection/minimap/player.png', 0)
 PT_HEIGHT, PT_WIDTH = PLAYER_TEMPLATE.shape
+
+# The player's minimap marker, the game's own sprite (Map/MapHelper.img/minimap/user,
+# BGRA). It is drawn on top of every other marker, but Kanna's summon diamonds next
+# to it spoil the 10x10 grey template (which includes the pixels around the dot):
+# Maple2 lost ~23% of position samples. Matching only the sprite's own pixels (its
+# alpha as the mask) finds it in all 600 recorded minimaps (2026-11-30): true dot
+# correlation >= 0.98 and error <= 6.8e7; anything else <= 0.865 and >= 4.5e8.
+PLAYER_SPRITE = cv2.imread('assets/game/map.minimap.user.png', cv2.IMREAD_UNCHANGED)
+PLAYER_MATCH_MIN = 0.93
+PLAYER_ERROR_MAX = 1.7e8     # masked squared difference per masked value
+
+
+_PLAYER_SPRITE_CACHE = {}
+
+
+def _player_sprite():
+    """(BGR float32, 3-channel mask float32) of the marker at the client's scale (built once per scale)."""
+    sprite = utils.scale_template(PLAYER_SPRITE)
+    key = (id(sprite), sprite.shape)
+    if key not in _PLAYER_SPRITE_CACHE:
+        bgr = np.ascontiguousarray(sprite[..., :3]).astype(np.float32)
+        mask = cv2.merge([sprite[..., 3]] * 3).astype(np.float32)
+        _PLAYER_SPRITE_CACHE.clear()
+        _PLAYER_SPRITE_CACHE[key] = (bgr, mask, sprite)   # keep the sprite: its id stays valid
+    return _PLAYER_SPRITE_CACHE[key][:2]
+
+
+def find_player(minimap):
+    """(x, y) centre of the player's marker in the minimap image, or None."""
+    if PLAYER_SPRITE is None:
+        found = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
+        return found[0] if found else None
+    bgr, mask = _player_sprite()
+    h, w = bgr.shape[:2]
+    if minimap.shape[0] < h or minimap.shape[1] < w:
+        return None
+    image = minimap.astype(np.float32)
+    corr = cv2.matchTemplate(image, bgr, cv2.TM_CCORR_NORMED, mask=mask)
+    corr[~np.isfinite(corr)] = 0
+    _, score, _, (x, y) = cv2.minMaxLoc(corr)
+    if score < PLAYER_MATCH_MIN:
+        return None
+    error = cv2.matchTemplate(image[y:y + h, x:x + w], bgr, cv2.TM_SQDIFF, mask=mask)[0, 0]
+    if not np.isfinite(error) or error / np.count_nonzero(mask) > PLAYER_ERROR_MAX:
+        return None
+    sub_x, sub_y = utils._subpixel_refine(corr, y, x)
+    return sub_x + w // 2, sub_y + h // 2
 
 # Resolution the login/UI template set (login_button.png, fixed-pixel field
 # offsets in login_screen.py, etc.) is captured/measured against — and, per
@@ -286,6 +321,12 @@ MINIMAP_MIN_W, MINIMAP_MIN_H = 120, 50
 # The minimap sits under the map-name header (its top is at y 68-71); a box
 # reaching the top of the screen is a login panel or another window.
 MINIMAP_MIN_TOP, MINIMAP_MAX_H = 40, 220
+# It is docked at the left edge (outer border x ~7). Maple 2026-11-30 cached a
+# 130x133 box of scenery at x 478 while the real border was covered.
+MINIMAP_MAX_LEFT = 40
+# A fresh box is cached only when a second measurement this much later agrees
+# (within MINIMAP_SAME_PX): one covered or torn frame must not be saved.
+MINIMAP_CONFIRM_S, MINIMAP_SAME_PX = 1.0, 3
 # Search the top-left of the client: wide maps (Henesys, 368 px) do not fit
 # in a quarter of the width, and a cut-off border is never a closed box.
 MINIMAP_SEARCH_H_DIV, MINIMAP_SEARCH_W_DIV = 3, 2
@@ -300,7 +341,14 @@ def plausible_minimap(mm_tl, mm_br):
     width, height = mm_br[0] - mm_tl[0], mm_br[1] - mm_tl[1]
     if width < MINIMAP_MIN_W or not MINIMAP_MIN_H <= height <= MINIMAP_MAX_H:
         return False
-    return mm_tl[1] >= MINIMAP_MIN_TOP
+    return mm_tl[1] >= MINIMAP_MIN_TOP and mm_tl[0] <= MINIMAP_MAX_LEFT
+
+
+def same_box(a, b):
+    """True if two (top_left, bottom_right) boxes agree within MINIMAP_SAME_PX."""
+    if a is None or b is None:
+        return False
+    return all(abs(p - q) <= MINIMAP_SAME_PX for pa, pb in zip(a, b) for p, q in zip(pa, pb))
 
 
 def farming():
@@ -319,7 +367,7 @@ def in_game():
     return manager is not None and manager.state not in PRE_GAME_STATES
 
 
-def _detect_minimap_bounds(search_area):
+def _detect_minimap_bounds(search_area, accept=None):
     """Locate the minimap panel's border within SEARCH_AREA.
 
     The minimap is a rounded-rectangle border (light gray/white stroke)
@@ -335,6 +383,10 @@ def _detect_minimap_bounds(search_area):
                           minimap's bordered panel (outer edge, not yet
                           inset for border thickness), or None if no
                           plausible candidate is found.
+    :param accept:       optional ``accept(top_left, bottom_right)`` filter;
+                         in game only plausible minimap boxes are taken, so
+                         the map emblem or scenery never wins when the real
+                         border is covered for a frame.
     """
     gray = cv2.cvtColor(search_area, cv2.COLOR_BGR2GRAY)
     mask = cv2.inRange(gray, _MINIMAP_BORDER_BRIGHTNESS_MIN, 255)
@@ -366,6 +418,8 @@ def _detect_minimap_bounds(search_area):
         extent = cv2.contourArea(contour) / bbox_area if bbox_area > 0 else 0
         if extent < _MINIMAP_BORDER_MIN_EXTENT:
             continue
+        if accept is not None and not accept((x, y), (x + w, y + h)):
+            continue
 
         if bbox_area > best_area:
             best_area = bbox_area
@@ -378,6 +432,16 @@ def _detect_minimap_bounds(search_area):
     return (x, y), (x + w, y + h)
 
 
+def _unsaved_reason(unsaved, doubtful, fresh):
+    if not unsaved:
+        return ''
+    if doubtful:
+        return ' (not cached: implausible)'
+    if fresh:
+        return ' (not cached yet: confirming)'
+    return ' (not cached: not farming yet)'
+
+
 class Capture:
     """
     A class that tracks player position and various in-game events. It constantly updates
@@ -386,11 +450,9 @@ class Capture:
     """
 
     # Target FPS for capture (reduces CPU when bot is idle)
-    TARGET_FPS_ACTIVE = 60   # When bot is running
-    TARGET_FPS_IDLE = 15     # When bot is paused
+    TARGET_FPS = 60  # loop rate; WGC delivers what DWM composes (~30/s on the GPU-PV VMs)
 
     # Consecutive screenshot failures before switching to the next backend
-    MAX_SCREENSHOT_FAILURES = 3
 
     def __init__(self):
         """Initializes this Capture object's main thread."""
@@ -401,6 +463,7 @@ class Capture:
         self.minimap = {}
         self.minimap_ratio = 1
         self.minimap_sample = None
+        self._fresh_box = None  # last fresh in-game measurement, cached once a second one agrees
         self.camera = None
         self.window = {
             'left': 0,
@@ -417,7 +480,7 @@ class Capture:
         self._sample_seq = 0
         self._last_image_id = None  # camera image id of the previous grab (WGC)
         self.image_time = None      # arrival time of the current image (WGC), else None
-        self._screenshot_failures = 0
+        self.stats = CaptureStats()  # per-minute images/s and image age (logged, /status 'capture')
 
         self.ready = False
         self.calibrated = False
@@ -428,8 +491,7 @@ class Capture:
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
-        # Release camera before interpreter shutdown to prevent
-        # bettercam __del__ AttributeError ('is_capturing')
+        # Release the capture session before interpreter shutdown
         atexit.register(self._release_camera)
 
     def _release_camera(self):
@@ -474,150 +536,45 @@ class Capture:
         """Save minimap borders and screenshot to cache for the current map."""
         self._map_cache.save(mm_tl, mm_br, self.window, minimap_img)
 
-    def _fallback_to_mss(self):
-        """Fall back to mss (GDI BitBlt) capture backend."""
-        global _CAPTURE_BACKEND
-        import mss as _mss
-        self.camera = _mss.mss()
-        _CAPTURE_BACKEND = 'mss'
-        print('[Capture] Using mss (GDI BitBlt fallback)')
+    def _ensure_camera(self, handle):
+        """A running window capture of ``handle``; (re)created for a new or closed window.
 
-    def _next_backend(self):
-        """Switch to the next capture backend after repeated screenshot failures.
-
-        Chain: bettercam → WGC → mss.  Returns True if a new backend was
-        activated, False if there is nothing left to fall back to.
-        """
-        global _CAPTURE_BACKEND
-
-        if _CAPTURE_BACKEND == 'bettercam':
-            # Release bettercam handle
-            try:
-                self.camera.release()
-            except Exception:
-                pass
-            # Try WGC
-            try:
-                import windows_capture as _wc
-                global WindowsCapture, Frame, InternalCaptureControl
-                WindowsCapture = _wc.WindowsCapture
-                Frame = _wc.Frame
-                InternalCaptureControl = _wc.InternalCaptureControl
-                camera = _WGCCamera()
-                camera.start()
-                self.camera = camera
-                _CAPTURE_BACKEND = 'wgc'
-                print('[Capture] bettercam failed — switched to windows-capture (WGC)')
-                return True
-            except Exception:
-                pass
-            # WGC unavailable, fall to mss
-            self._fallback_to_mss()
-            print('[Capture] bettercam failed — switched to mss (GDI BitBlt)')
+        Returns False if WGC could not start (retried on the next pass)."""
+        camera = self.camera
+        if camera is not None and camera.hwnd == handle and not camera.closed:
             return True
+        self._release_camera()
+        try:
+            camera = _WGCWindowCamera(handle)
+            self._set_camera_client(camera, handle)
+            camera.start()
+        except Exception as e:
+            print(f'[Capture] WGC window capture could not start ({e}); retrying')
+            return False
+        self.camera = camera
+        self._last_image_id = None
+        print(f'[Capture] Using WGC window capture (hwnd {handle})')
+        return True
 
-        if _CAPTURE_BACKEND == 'wgc':
-            try:
-                self.camera.release()
-            except Exception:
-                pass
-            self._fallback_to_mss()
-            print('[Capture] WGC failed — switched to mss (GDI BitBlt)')
-            return True
+    @staticmethod
+    def _set_camera_client(camera, handle):
+        """Tell the camera where the client area is inside the captured window image.
 
-        # Already on mss, nowhere left to go
-        return False
-
-    # Max retries for bettercam runtime test on VMs (duplicator recovery)
-    BETTERCAM_TEST_RETRIES = 3
-    BETTERCAM_TEST_DELAY = 1.0  # seconds between retries
-
-    def _create_backend(self):
-        """Create and validate capture backend with runtime fallback.
-
-        bettercam may import successfully but fail at runtime on some
-        Hyper-V VMs (e.g. Windows 10 build 19045). E_INVALIDARG can occur
-        at two points:
-        1. During bettercam.create() — DuplicateOutput in Duplicator.__post_init__
-        2. During camera.grab() — AcquireNextFrame in Duplicator.update_frame
-
-        Both are patched with retries, but we also retry the full create+grab
-        cycle since the DXFactory singleton may need a fresh attempt after
-        DXGI state settles.
+        WGC window capture covers the window's visible frame (DWM extended
+        frame bounds); the client area starts at the client origin minus that
+        frame's origin.
         """
-        global _CAPTURE_BACKEND
-
-        if _CAPTURE_BACKEND == 'bettercam':
-            for attempt in range(self.BETTERCAM_TEST_RETRIES):
-                camera = None
-                try:
-                    camera = bettercam.create(output_color="BGRA")
-                    # Runtime validation: test grab + cvtColor
-                    test_frame = camera.grab()
-                    if test_frame is not None:
-                        cv2.cvtColor(test_frame, cv2.COLOR_BGRA2BGR)
-                    self.camera = camera
-                    if attempt > 0:
-                        print(f'[Capture] bettercam recovered after {attempt + 1} attempts')
-                    return
-                except Exception as e:
-                    print(f'[Capture] bettercam attempt {attempt + 1}/{self.BETTERCAM_TEST_RETRIES} '
-                          f'failed: {e}')
-                    # Release failed camera and clear factory cache for next attempt
-                    if camera is not None:
-                        try:
-                            camera.release()
-                        except Exception:
-                            pass
-                    try:
-                        # Recreate the DXFactory singleton from scratch so the
-                        # next attempt gets fresh DXGI adapters, D3D devices,
-                        # and IDXGIOutput1 pointers. On GPU-PV VMs the COM
-                        # interfaces cached at import time can go permanently
-                        # stale — clearing just _camera_instances reuses the
-                        # same broken output pointers.
-                        _factory = getattr(bettercam, '__factory')
-                        _factory._camera_instances.clear()
-                        _DXF = type(_factory)
-                        _DXF._instances.pop(_DXF, None)
-                        setattr(bettercam, '__factory', _DXF())
-                    except Exception:
-                        pass
-                    if attempt < self.BETTERCAM_TEST_RETRIES - 1:
-                        time.sleep(self.BETTERCAM_TEST_DELAY)
-
-            print('[Capture] bettercam failed after all retries')
-            print('[Capture] Falling back to next backend...')
-
-            # Try WGC fallback — inject into module globals so _WGCCamera can use them
-            try:
-                import windows_capture as _wc
-                global WindowsCapture, Frame, InternalCaptureControl
-                WindowsCapture = _wc.WindowsCapture
-                Frame = _wc.Frame
-                InternalCaptureControl = _wc.InternalCaptureControl
-                camera = _WGCCamera()
-                camera.start()
-                self.camera = camera
-                _CAPTURE_BACKEND = 'wgc'
-                print('[Capture] Using windows-capture (WGC Desktop Compositor)')
-                return
-            except Exception as e:
-                print(f'[Capture] WGC fallback failed: {e}')
-
-            # mss fallback
-            self._fallback_to_mss()
-
-        elif _CAPTURE_BACKEND == 'wgc':
-            try:
-                self.camera = _WGCCamera()
-                self.camera.start()
-            except Exception as e:
-                print(f'[Capture] WGC runtime failed: {e}')
-                self._fallback_to_mss()
-
-        else:
-            self._fallback_to_mss()
+        frame = wintypes.RECT()
+        got = dwmapi.DwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                           ctypes.byref(frame), ctypes.sizeof(frame))
+        if got != 0:
+            user32.GetWindowRect(handle, ctypes.byref(frame))
+        client = wintypes.RECT()
+        user32.GetClientRect(handle, ctypes.byref(client))
+        origin = wintypes.POINT(0, 0)
+        user32.ClientToScreen(handle, ctypes.byref(origin))
+        camera.set_client(origin.x - frame.left, origin.y - frame.top,
+                          client.right - client.left, client.bottom - client.top)
 
     def _refresh_window_geometry(self, handle) -> bool | None:
         """Re-measure the live window's client area and update self.window.
@@ -665,14 +622,13 @@ class Capture:
         self.window['height'] = height
         self.window['scale_x'] = width / REFERENCE_WIDTH
         self.window['scale_y'] = height / REFERENCE_HEIGHT
+        if self.camera is not None and self.camera.hwnd == handle:
+            self._set_camera_client(self.camera, handle)
 
         return size_changed
 
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
-
-        # Create capture backend with runtime validation
-        self._create_backend()
 
         while True:
             # Wait for the MapleStory game window (not its same-titled error boxes)
@@ -683,6 +639,9 @@ class Capture:
 
             # Calibrate screen capture
             if self._refresh_window_geometry(handle) is None:
+                time.sleep(1)
+                continue
+            if not self._ensure_camera(handle):
                 time.sleep(1)
                 continue
 
@@ -711,7 +670,13 @@ class Capture:
                 frame_height, frame_width = self.frame.shape[:2]
                 search_area = self.frame[:frame_height // MINIMAP_SEARCH_H_DIV, :frame_width // MINIMAP_SEARCH_W_DIV]
 
-                bounds = _detect_minimap_bounds(search_area)
+                bounds = None
+                if not provisional:
+                    bounds = _detect_minimap_bounds(search_area, accept=plausible_minimap)
+                if bounds is None:
+                    # Nothing plausible (covered, or not in game): any box keeps
+                    # frames flowing; in game it is doubtful (never cached).
+                    bounds = _detect_minimap_bounds(search_area)
                 if bounds is None:
                     self.force_recalibrate = False
                     time.sleep(CALIBRATION_RETRY_S)  # not a busy loop while the window is moved/covered
@@ -746,9 +711,13 @@ class Capture:
                 continue
 
             # Save to cache only if freshly measured while farming the routine's
-            # map; measured elsewhere it is used now and re-measured on start.
-            unsaved = not cached and not provisional and (doubtful or not farming())
-            if not cached and not provisional and not unsaved:
+            # map and a second measurement agrees; measured elsewhere it is
+            # used now and re-measured on start.
+            fresh = not cached and not provisional and not doubtful and farming()
+            confirmed = fresh and same_box(self._fresh_box, (mm_tl, mm_br))
+            self._fresh_box = (tuple(mm_tl), tuple(mm_br)) if fresh else None
+            unsaved = not cached and not provisional and not confirmed
+            if confirmed:
                 self.save_map_cache(mm_tl, mm_br, minimap_sample)
 
             self.mm_tl = mm_tl
@@ -758,13 +727,17 @@ class Capture:
             self.calibrated = True
             print(f"[Capture] Minimap calibrated: tl={tuple(mm_tl)} br={tuple(mm_br)}"
                   f"{' (from cache)' if cached else ''}{' (provisional: not in game)' if provisional else ''}"
-                  f"{' (not cached: not farming yet)' if unsaved else ''}")
+                  f"{_unsaved_reason(unsaved, doubtful, fresh)}")
 
             in_game_since = None
             calibrated_at = time.perf_counter()
             while True:
                 if not self.calibrated:
                     break
+                self.stats.tick()
+                self.stats.maybe_report(_CAPTURE_BACKEND, torn=getattr(self.camera, 'torn', None))
+                if not provisional:
+                    capture_bench.launch_once_if_requested()  # FUNKYTOWN_CAPTURE_BENCH=<seconds>
                 if provisional and in_game():
                     in_game_since = in_game_since or time.perf_counter()
                     if time.perf_counter() - in_game_since >= IN_GAME_SETTLE_S:
@@ -775,7 +748,7 @@ class Capture:
                     self.force_recalibrate = True
                     self.calibrated = False
                     break
-                if unsaved and not doubtful and farming():
+                if unsaved and not doubtful and farming() and time.perf_counter() - calibrated_at >= MINIMAP_CONFIRM_S:
                     print("[Capture] Farming — measuring the minimap for the routine's map")
                     self.force_recalibrate = True
                     self.calibrated = False
@@ -784,11 +757,11 @@ class Capture:
                 # Adaptive frame rate based on bot state (CPU optimization)
                 # Use perf_counter (100ns resolution) instead of time.time
                 # (15.6ms resolution) for precise frame pacing.
+                # One rate in every state: the Lie Detector solve, login and
+                # calibration need fresh frames as much as farming does. A tick
+                # without a new image is cheap (no copy, no template match).
                 now = time.perf_counter()
-                if config.state_manager.is_active():
-                    target_interval = 1.0 / self.TARGET_FPS_ACTIVE
-                else:
-                    target_interval = 1.0 / self.TARGET_FPS_IDLE
+                target_interval = 1.0 / self.TARGET_FPS
 
                 elapsed = now - self._last_frame_time
                 if elapsed < target_interval:
@@ -808,17 +781,20 @@ class Capture:
                     # old size and no longer apply — re-run calibration.
                     self.calibrated = False
                     break
+                if self.camera is None or self.camera.closed or self.camera.hwnd != handle:
+                    self.calibrated = False  # window recreated (client restart): new capture
+                    break
 
-                # Take screenshot (bettercam hands back the previous frame
-                # object when nothing new arrived; that is not a new sample)
+                # Latest image (the same object while WGC has no new image: not a new sample)
                 previous_frame = self.frame
-                grabbed_at = time.perf_counter()
                 self.frame = self.screenshot()
-                if _CAPTURE_BACKEND == 'wgc' and self.image_time is not None:
-                    grabbed_at = self.image_time  # when the image arrived, not when we polled
                 if self.frame is None:
                     continue
                 new_frame = self.frame is not previous_frame
+                if not new_frame:
+                    continue  # same image as last tick: nothing new to find
+                grabbed_at = self.image_time  # when WGC captured it (QPC clock)
+                self.stats.image(grabbed_at)
 
                 # Crop the frame to only show the minimap
                 minimap = self.frame[mm_tl[1]:mm_br[1], mm_tl[0]:mm_br[0]]
@@ -826,12 +802,13 @@ class Capture:
                     continue
 
                 # Determine the player's position
-                player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
-                if player:
-                    config.player_pos = utils.convert_to_relative(player[0], minimap)
+                player = find_player(minimap)
+                if player is not None:
+                    config.player_pos = utils.convert_to_relative(player, minimap)
                     if new_frame:
+                        self.stats.sample()
                         self._sample_seq += 1
-                        config.player_sample = (float(player[0][0]), float(player[0][1]),
+                        config.player_sample = (float(player[0]), float(player[1]),
                                                 self._sample_seq, grabbed_at, minimap.shape[1])
 
                 # Package display information to be polled by GUI
@@ -847,103 +824,53 @@ class Capture:
                 self._frame_count += 1
 
     def screenshot(self, delay=1):
-        try:
-            if _CAPTURE_BACKEND in ('bettercam', 'wgc'):
-                region = (
-                    self.window['left'],
-                    self.window['top'],
-                    self.window['left'] + self.window['width'],
-                    self.window['top'] + self.window['height']
-                )
-                frame = self.camera.grab(region=region)
-                if frame is None:
-                    # No new frame since the last grab — usually harmless
-                    # (nothing changed on screen). But on some Hyper-V
-                    # GPU-PV VMs, DXGI/WGC duplication silently never
-                    # produces a real frame at all: grab() keeps returning
-                    # None forever without ever raising, so it was never
-                    # caught by the exception-based failure counting below
-                    # and the bettercam -> WGC -> mss fallback chain never
-                    # triggered. Track empty grabs the same way as
-                    # exceptions so a genuinely broken backend still falls
-                    # back instead of hanging indefinitely.
-                    self._screenshot_failures += 1
-                    if self._screenshot_failures >= self.MAX_SCREENSHOT_FAILURES:
-                        print(f'\n[!] {self._screenshot_failures} consecutive empty '
-                              f'grabs on {_CAPTURE_BACKEND}, switching backend...')
-                        if self._next_backend():
-                            self._screenshot_failures = 0
-                        return None
-                    return self.frame
-                if self._same_image_as_last_grab():
-                    # WGC has not delivered a new image: hand back the frame
-                    # already converted, so "new frame" checks (identity) and
-                    # position timestamps stay honest. Converting again made
-                    # a new array every tick: ~60 "new" samples a second of a
-                    # ~16 fps image, and the walker read repeats as standstill.
-                    return self.frame
-            else:
-                frame = np.asarray(self.camera.grab(self.window))
-            # Convert BGRA→BGR for bettercam/wgc backends so all downstream
-            # cv2 calls (COLOR_BGR2GRAY, COLOR_BGR2HSV, etc.) work correctly
-            if len(frame.shape) == 3 and frame.shape[2] == 4:
-                frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-            self._screenshot_failures = 0
-            return frame
-        except Exception as e:
-            self._screenshot_failures += 1
-            if self._screenshot_failures >= self.MAX_SCREENSHOT_FAILURES:
-                print(f'\n[!] {self._screenshot_failures} consecutive screenshot '
-                      f'failures on {_CAPTURE_BACKEND} ({e})')
-                if self._next_backend():
-                    self._screenshot_failures = 0
-                    return None
-            print(f'\n[!] Error while taking screenshot ({e}), '
-                  f'retrying in {delay} second' + ('s' if delay != 1 else ''))
-            time.sleep(delay)
+        """The latest client image as BGR, or None before the first image.
+
+        Returns the same array object while WGC has no new image, so "new
+        frame" checks (identity) and position timestamps stay honest; a new
+        image is converted once and stamped with its capture time in
+        ``self.image_time``.
+        """
+        if self.camera is None:
             return None
+        frame, image_id, captured_at = self.camera.latest()
+        if frame is None:
+            return None
+        if image_id == self._last_image_id and self.frame is not None:
+            return self.frame
+        self._last_image_id = image_id
+        self.image_time = captured_at
+        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
 
-    def _same_image_as_last_grab(self):
-        """True if the camera reports no new image since the previous grab (WGC only)."""
-        info = getattr(self.camera, 'frame_info', None)
-        if info is None:
-            return False
-        frame_id, arrived_at = info()
-        if frame_id == self._last_image_id and self.frame is not None:
-            return True
-        self._last_image_id = frame_id
-        self.image_time = arrived_at
-        return False
+    def get_fresh_player_pos(self, timeout_s=FRESH_POS_TIMEOUT_S):
+        """The player's position on an image newer than the current one.
 
-    def get_fresh_player_pos(self):
-        """Detect the player's position against a brand-new frame.
-
-        config.player_pos is only updated by the capture loop when the
-        player template actually matches that tick — if a frame's match
-        fails (mid-animation, momentarily occluded), it silently keeps its
-        previous value with no staleness flag. Callers that need the
-        player's *current* position for a one-off action (e.g. recording a
-        routine point) should use this instead of reading config.player_pos
-        directly, since that field can lag behind by one or more frames.
+        config.player_pos keeps its last value when a match fails; callers
+        that need the *current* position for a one-off action (recording a
+        routine point) use this. It waits for the capture thread to publish
+        a newer image instead of grabbing one itself from this thread (which
+        used to consume image ids the capture loop then skipped).
 
         Returns:
-            (x, y) in relative [0, 1] coordinates, or None if the player
-            isn't calibrated yet or couldn't be matched in a fresh frame
-            (caller should fall back to config.player_pos in that case).
+            (x, y) in relative [0, 1] coordinates, or None if not calibrated,
+            no newer image arrived within ``timeout_s``, or no match.
         """
         if not self.calibrated or self.mm_tl is None or self.mm_br is None:
             return None
-
-        frame = self.screenshot()
-        if frame is None:
+        current = self.frame
+        deadline = time.perf_counter() + timeout_s
+        while self.frame is current and time.perf_counter() < deadline:
+            time.sleep(FRESH_POS_POLL_S)
+        frame = self.frame
+        if frame is None or frame is current:
             return None
 
         minimap = frame[self.mm_tl[1]:self.mm_br[1], self.mm_tl[0]:self.mm_br[0]]
         if minimap.size == 0:
             return None
 
-        player = utils.multi_match(minimap, PLAYER_TEMPLATE, threshold=0.8)
-        if not player:
+        player = find_player(minimap)
+        if player is None:
             return None
 
-        return utils.convert_to_relative(player[0], minimap)
+        return utils.convert_to_relative(player, minimap)

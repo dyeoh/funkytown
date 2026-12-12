@@ -288,6 +288,7 @@ class Listener(Configurable):
         if Listener._wait_in_town(timeout, poll):
             print('[~] Character is in town, running travel and start...')
             time.sleep(1.5)  # Brief settle before starting
+            Listener._input_latency_test()
             Listener.travel_and_start()
             return
 
@@ -295,7 +296,14 @@ class Listener(Configurable):
         if config.notifier is None or not config.notifier.travel_to_town('PostLogin'):
             print('[!] Could not return to town, start manually with F5')
             return
+        Listener._input_latency_test()
         Listener.travel_and_start()
+
+    @staticmethod
+    def _input_latency_test():
+        """FUNKYTOWN_INPUT_BENCH=1: time Esc -> MENU window once, in town before farming."""
+        from src.modules import input_latency
+        input_latency.run_once_if_requested()
 
     @staticmethod
     def _wait_in_town(timeout: float, poll: float) -> bool:

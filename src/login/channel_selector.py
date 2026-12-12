@@ -32,7 +32,7 @@ import numpy as np
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.templates import load_template
-from src.common.timing import adaptive_sleep, timing
+from src.common.timing import adaptive_sleep
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
 from src.common.vkeys import operational_click
 
@@ -95,9 +95,8 @@ _WORLD_LIST_MIN_REL_X = 0.5
 # ---------------------------------------------------------------------------
 # Timing
 # ---------------------------------------------------------------------------
-_WORLD_CLICK_SETTLE = 1.5      # Wait after clicking world for channels to load
 _CHANNEL_GRID_TIMEOUT = 10.0   # Max wait for channel grid to appear
-_CHANNEL_CLICK_SETTLE = 1.0    # Wait after clicking a channel
+_GRID_POLL_S = 0.15            # Channel grid poll after the world click
 
 
 class ChannelSelector(ScreenInterface):
@@ -201,9 +200,7 @@ class ChannelSelector(ScreenInterface):
             if not self._click_bootes_world():
                 return False
 
-            adaptive_sleep(_WORLD_CLICK_SETTLE)
-
-            # Check if channel grid appeared
+            # Check if channel grid appeared (polls from the click on)
             if self._wait_for_channel_grid(timeout=5.0):
                 return True
 
@@ -258,8 +255,7 @@ class ChannelSelector(ScreenInterface):
 
         # Move cursor out of the way before detection
         from src.common.ui_interfaces import CursorSafety
-        CursorSafety.move_cursor_safe()
-        adaptive_sleep(0.3)
+        CursorSafety.move_cursor_safe()   # waits for a fresh frame if it moved
 
         frame = config.capture.frame
         if frame is None:
@@ -306,13 +302,12 @@ class ChannelSelector(ScreenInterface):
                                timeout: float = _CHANNEL_GRID_TIMEOUT) -> bool:
         """Wait for the Bootes channel grid header to appear."""
         start = time.time()
-        poll = 0.5
 
         while time.time() - start < timeout:
             if self._detect_channel_header() is not None:
                 print(f"[{self.name}] Channel grid appeared")
                 return True
-            time.sleep(poll)
+            time.sleep(_GRID_POLL_S)
 
         print(f"[{self.name}] Channel grid did not appear "
               f"within {timeout:.0f}s")
@@ -363,7 +358,7 @@ class ChannelSelector(ScreenInterface):
               f"(row={row}, col={col}), frame=({cell_x},{cell_y}), "
               f"click target={target}")
         operational_click(target, button='left', clicks=2)
-        adaptive_sleep(_CHANNEL_CLICK_SETTLE)
+        # No settle: step 3 waits for the character select screen itself
 
         print(f"[{self.name}] ✓ Selected CH.{channel_num}")
         return True
@@ -388,8 +383,7 @@ class ChannelSelector(ScreenInterface):
         if BOOTES_CHANNEL_HEADER is None:
             return None
 
-        CursorSafety.move_cursor_safe()
-        adaptive_sleep(timing.get('frame_stabilize'))
+        CursorSafety.move_cursor_safe()   # waits for a fresh frame if it moved
 
         frame = config.capture.frame
         if frame is None:

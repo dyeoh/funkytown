@@ -509,9 +509,10 @@ def _get_interception():
 
 
 def _get_default_move_func() -> Callable[[int, int], None]:
-    """Get the default move function (interception.move_to)."""
-    interception = _get_interception()
-    return lambda x, y: interception.move_to(x, y)
+    """Get the default move function (vkeys.mouse_move_to: Interception, and a no-op while
+    another thread owns the mouse, so a move under way stops when the starburst clicker takes it)."""
+    from src.common.vkeys import mouse_move_to
+    return mouse_move_to
 
 
 def _get_cursor_position() -> tuple[int, int]:

@@ -31,7 +31,7 @@ import numpy as np
 from src.common import config
 from src.common.bot_state import BotState
 from src.common.templates import load_template
-from src.common.timing import adaptive_sleep, timing
+from src.common.timing import adaptive_sleep, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
 from src.common.vkeys import operational_click, operational_press
 
@@ -63,7 +63,9 @@ _TH_WEAK_SECURITY = 0.80
 # ---------------------------------------------------------------------------
 # Timing
 # ---------------------------------------------------------------------------
-_DOUBLE_CLICK_SETTLE = 2.0     # Wait after double-clicking character
+_DOUBLE_CLICK_SETTLE = 0.5     # Let the double-click land before reading the screen
+_PIN_OR_GAME_POLL_S = 0.2
+_WEAK_SECURITY_GONE_S = 1.0    # Max wait for the dismissed nag to go
 _PIN_WAIT_TIMEOUT = 10.0       # Max wait for PIN dialog to appear
 
 
@@ -152,8 +154,7 @@ class CharacterSelect(ScreenInterface):
         Returns:
             True if character was double-clicked.
         """
-        CursorSafety.move_cursor_safe()
-        adaptive_sleep(timing.get('frame_stabilize'))
+        CursorSafety.move_cursor_safe()   # waits for a fresh frame if it moved
 
         frame = config.capture.frame
         if frame is None:
@@ -196,7 +197,6 @@ class CharacterSelect(ScreenInterface):
         from src.game.game_pin import game_pin
 
         start = time.time()
-        poll = 0.5
 
         while time.time() - start < timeout:
             # Check for PIN dialog
@@ -210,7 +210,7 @@ class CharacterSelect(ScreenInterface):
                       "game loading")
                 return 'game'
 
-            time.sleep(poll)
+            time.sleep(_PIN_OR_GAME_POLL_S)
 
         print(f"[{self.name}] No PIN dialog or game load detected "
               f"within {timeout:.0f}s")
@@ -240,7 +240,8 @@ class CharacterSelect(ScreenInterface):
         print(f"[{self.name}] ⚠ Secondary password weak security dialog "
               "detected, dismissing...")
         operational_press('esc', 1, down_time=0.3)
-        adaptive_sleep(1.0)
+        wait_with_timeout(lambda: not self.detect_weak_security_dialog(),
+                          _WEAK_SECURITY_GONE_S, _PIN_OR_GAME_POLL_S)
         return True
 
 

@@ -12,14 +12,16 @@ Monitors the game for dangerous events and takes corrective action:
   - UI cleanup (end chat, unable CC dialogs)
 """
 
+import json
 import os
 import threading
 import time
+from collections import deque
 
 import cv2
 import numpy as np
 
-from src.common import config, key_state, utils
+from src.common import config, debug_shots, key_state, thread_priority, utils
 from src.common.audio_alert import AudioPlayer
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -37,8 +39,15 @@ from src.common.templates import (
     thresholds,
 )
 from src.common.timing import timing
-from src.common.vkeys import click, key_down, key_up, operational_press, press, release_all_keys
+from src.common.ui_interfaces import CursorSafety
+from src.common.vkeys import (click, key_down, key_up, mouse_move_to, mouse_selftest, operational_press,
+                              press, release_all_keys)
+from src.detection import lie_detector as captcha_panel
+from src.detection import lie_detector_variants
 from src.detection.lie_detector import CaptchaDetector
+from src.detection.lie_detector_variants import VariantDetector
+from src.detection.room_of_truth import RoomOfTruthDetector
+from src.detection.starburst import StarburstDetector, find_starburst, notice_crop
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -49,8 +58,14 @@ from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
 from src.game.world_map import world_map
+from src.modules.burst_recorder import BurstRecorder, convert_leftovers, convert_raw
+from src.modules.figure_solver import FigureSolver, benchmark
 from src.modules.listener import Listener
+from src.modules.round_watch import (BY_ASSUMED, BY_BANNER, JAILED, PASSED, RoundWatch, SolverThread,
+                                     write_outcome)
+from src.modules.starburst_clicker import StarburstClicker
 from src.modules.twilio import notify_number
+from src.modules.violetta_solver import ViolettaSolver
 from src.routine.components import Point
 
 # A rune's symbol on the minimap
@@ -104,12 +119,49 @@ class Notifier(Configurable):
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
         self._captcha_detector = CaptchaDetector()
+        self._variant_detector = VariantDetector()
+        self._jail_detector = RoomOfTruthDetector()
+        self._starburst_detector = StarburstDetector()
+        # (loop time, capture time, frame) of the frames this loop saw last
+        self._recent_frames = deque(maxlen=self.STARBURST_BEFORE_FRAMES)
         self._meso_detector = MesoCapDetector()
 
     def start(self):
         """Starts this Notifier's thread."""
         print('\n[~] Started notifier')
         self.thread.start()
+        threading.Thread(target=self._startup_housekeeping, daemon=True).start()
+
+    STARTUP_HOUSEKEEPING_DELAY_S = 30.0    # after the bot's own start-up work
+    STARTUP_LOGIN_WAIT_S = 900.0           # ...and for the login to be through, at most this long
+    STARTUP_POLL_S = 5.0
+
+    def _startup_housekeeping(self):
+        """Once per run, at low priority: raw recordings an earlier run left, then the tracker's speed here.
+
+        The benchmark line in the log is this machine's baseline: the same
+        tracker on the same recorded frames took 33 ms on the host PC and
+        180 ms in a live round on the VM (Maple 2026-12-09). It waits for
+        the login to be through (a loading game would be what it measured)
+        and gives way to a live round.
+        """
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        time.sleep(self.STARTUP_HOUSEKEEPING_DELAY_S)
+        deadline = time.perf_counter() + self.STARTUP_LOGIN_WAIT_S
+        while self._starting_up() and time.perf_counter() < deadline:
+            time.sleep(self.STARTUP_POLL_S)
+        state = config.state_manager.state.value if config.state_manager else ''
+        for step in (lambda: convert_leftovers(debug_shots.MINIGAME_ROOT), lambda: benchmark(state=state)):
+            try:
+                step()
+            except Exception as e:
+                print(f'[Notifier] start-up housekeeping: {e}')
+
+    @staticmethod
+    def _starting_up():
+        """True while the client is not up or the login is under way."""
+        manager = config.state_manager
+        return manager is not None and (manager.is_in_login_flow() or manager.is_pre_login())
 
     # ==================================================================
     #  Main loop
@@ -118,6 +170,9 @@ class Notifier(Configurable):
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
+        threading.Thread(target=mouse_selftest, daemon=True).start()   # waits for the devices
+        self._rolled_at = 0.0
+        self._jail_checked_at = 0.0
 
         while True:
             if config.state_manager.is_active():
@@ -133,6 +188,11 @@ class Notifier(Configurable):
                 except Exception:
                     time.sleep(0.05)
                     continue
+                captured_at = getattr(config.capture, 'image_time', None)
+                self._recent_frames.append((time.perf_counter(), captured_at, frame))
+                self._roll_evidence(frame)
+                if self._handle_room_of_truth(frame):
+                    continue  # stopped: is_active() is now False
 
                 minimap = config.capture.minimap.get('minimap')
                 if minimap is None:
@@ -179,10 +239,319 @@ class Notifier(Configurable):
             time.sleep(0.05)
 
     # ==================================================================
+    #  Evidence
+    # ==================================================================
+
+    ROLLING_EVERY_S = 5.0
+    ROLLING_KEEP = 15   # ~75 s: a missed Lie Detector (60 s on screen) is always in it
+
+    def _roll_evidence(self, frame):
+        """Keep one frame every ROLLING_EVERY_S in logs/debug/rolling (frozen on an incident)."""
+        now = time.perf_counter()
+        if now - self._rolled_at < self.ROLLING_EVERY_S:
+            return
+        self._rolled_at = now
+        try:
+            debug_shots.save(debug_shots.ROLLING, 'frame', frame, keep=self.ROLLING_KEEP)
+        except Exception as e:
+            print(f'[Notifier] Rolling evidence frame not saved: {e}')
+
+    JAIL_CHECK_EVERY_S = 0.5  # by time: runs before the minimap guard, where the frame counter stops
+
+    def _handle_room_of_truth(self, frame):
+        """In the Room of Truth: stop all input, alert once, keep the frames that led here."""
+        now = time.perf_counter()
+        if now - self._jail_checked_at < self.JAIL_CHECK_EVERY_S:
+            return False
+        self._jail_checked_at = now
+        if not self._jail_detector.update(frame):
+            return False
+        self._stop_jailed(frame)
+        return True
+
+    def _stop_jailed(self, frame):
+        """In the Room of Truth: stop all input, save the evidence, sound the siren."""
+        print("[RoomOfTruth] Jailed (Time Remaining board on a dark map) — bot stopped, no more input")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        debug_shots.save('room_of_truth', 'jailed', frame)
+        _freeze_evidence('room_of_truth')
+        self._alert('siren', message='Sent to the ROOM OF TRUTH - the bot has stopped')
+
+    # ==================================================================
     #  Lie Detector captcha
     # ==================================================================
 
     _LIE_DETECTOR_CHECK_EVERY = 3  # frames (~150 ms): a 60 s countdown, act within ~0.5 s
+    _VARIANT_CHECK_EVERY = 10      # frames (~0.5 s): the minigame windows (~30 ms per check)
+    VARIANT_RECORD_S = 70.0        # record the screen this long after a minigame window shows
+    VARIANT_RECORD_EVERY_S = 1.0
+    VARIANT_KEEP = 200
+    # Figure tracking: every captured image of the game window, losslessly (burst_recorder),
+    # from the moment the window shows to after the round. It used to start 5 s in (standby
+    # ~8 s, START at ~10 s on 2026-11-30); on 2026-12-09 play began 8 s after the window and
+    # the countdown was missed. Raw while the solver runs (RAW_BURSTS), converted after.
+    # Violetta: standby ~15 s, reveal ~4 s, 4 turns of ~8.5 s: ~55 s (bubut specs/violetta.yaml).
+    # Every image of the window (lossless), full screen at 10 fps while the window is not found
+    # (result screens), for (from, to) seconds after the window first shows.
+    BURSTS = {'figure': (0.0, 28.0), 'violetta': (0.0, 60.0)}
+    RAW_BURSTS = ('figure',)       # recorded without encoding: nothing may compete with the tracker
+    SOLVER_WAIT_S = 45.0           # after the burst: how long the conversion waits for the solver to end
+    PRUNE_PAUSE_S = 0.005
+
+    def _handle_lie_variant(self, frame):
+        """Violetta / figure-tracking minigame: stop, start its solver, alert, record, wait the round out.
+
+        The frame, the rolling buffer before it (logs/debug/incident) and one frame
+        a second for VARIANT_RECORD_S (logs/debug/lie_variant) show which minigame
+        it was and how it went.
+        """
+        if self._frame_counter % self._VARIANT_CHECK_EVERY != 0:
+            return False
+        family = self._variant_detector.update(frame)
+        if family is None:
+            return False
+        self._on_variant(family, frame)
+        return True
+
+    def _on_variant(self, family, frame, resume=None):
+        """A minigame window is up: stop, start its solver and the recorder, keep the evidence, alert.
+
+        The solver first. On Maple (2026-12-09) the evidence and the pruning
+        of old rounds ran before it, for 2.7 s, and the lock on the still
+        shape then came a second before play began.
+
+        Then this thread waits the round out (_after_variant): a pass notice
+        is closed and, if RESUME, farming goes on. RESUME None: whether the
+        bot is farming now (the notice path stops it earlier and passes its own).
+        """
+        detected_at = time.perf_counter()
+        score = self._variant_detector.last[0]
+        if resume is None:
+            resume = config.state_manager.state == BotState.ENABLED
+        print(f"[LieDetector] {family} minigame window (score={score:.2f}) — stopping, "
+              "starting its solver and recording the screen")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        session = self._variant_folder(family)                  # this round's frames and solver logs
+        solver = self._start_solver(family, session, detected_at)
+        threading.Thread(target=self._record_variant, args=(family, session, solver), daemon=True).start()
+        threading.Thread(target=self._keep_variant_evidence, args=(family, session, frame),
+                         daemon=True).start()
+        # Not _alert: it holds this thread until Start/stop is pressed, and nothing would see the
+        # pass notice (Maple 2026-12-09: passed, then stopped for over an hour behind it).
+        self._sound_siren(f'LIE DETECTOR {family} minigame on screen - answer it now!')
+        self._after_variant(family, session, solver, resume, detected_at)
+
+    def _after_variant(self, family, session, solver, resume, detected_at):
+        """Wait the round out: close the pass notice and farm again, or stop for the jail, or call a human.
+
+        Runs on the Notifier's own thread, so its checks (death, rune, the next
+        Lie Detector) start again the moment farming does. The hotkeys are off
+        meanwhile, as in _alert: Start/stop only silences the siren.
+        """
+        config.listener.enabled = False
+        silenced = []
+
+        def hush_on_key():
+            if not silenced and self._stop_key_down():
+                silenced.append(time.perf_counter())
+                self._quiet()
+
+        try:
+            watch = RoundWatch(family, detected_at, solver=solver, is_jail=self._jail_detector.update,
+                               on_look=hush_on_key)
+            outcome = watch.run()
+            kind = outcome['outcome']
+            held_by = self._not_clear_to_farm() if kind == PASSED else None
+            outcome.update(resume_wanted=bool(resume), held_by=held_by,
+                           resumed=kind == PASSED and bool(resume) and held_by is None,
+                           silenced_by_key=bool(silenced))
+            write_outcome(session, outcome)
+            self._act_on_round(family, outcome, watch.jail_frame)
+        except Exception as e:      # this is the Notifier's own thread: it must outlive a failed round
+            print(f'[LieDetector] {family}: the end of the round was not handled: {e}')
+        finally:
+            if silenced:        # the press that silenced the siren must not also toggle the bot
+                time.sleep(max(0.0, self.KEY_SETTLE_S - (time.perf_counter() - silenced[0])))
+            config.listener.enabled = True
+
+    KEY_SETTLE_S = 2.0
+
+    def _act_on_round(self, family, outcome, jail_frame):
+        """What follows a round's OUTCOME: farm again, the jail alert, or the wait for a human."""
+        kind = outcome['outcome']
+        if kind == JAILED:
+            self._quiet()
+            self._stop_jailed(jail_frame)
+            return
+        passed = self._pass_words(outcome)
+        if kind == PASSED and outcome['resumed']:
+            self._quiet()
+            self._ding()
+            print(f"[LieDetector] {family}: {passed} — farming again")
+            config.state_manager.set_state(BotState.ENABLED)
+            return
+        if kind == PASSED and outcome['held_by'] is None:
+            self._quiet()
+            self._ding()
+            print(f"[LieDetector] {family}: {passed}; the bot was not farming before")
+            return
+        if kind == PASSED:
+            print(f"[LieDetector] {family}: {passed}, but not farming again: {outcome['held_by']}")
+        else:
+            print(f"[LieDetector] {family}: no pass notice and no jail seen — waiting for a human")
+        if outcome['silenced_by_key']:
+            return                                  # a human already answered the siren
+        self._wait_for_stop_key()
+
+    @staticmethod
+    def _pass_words(outcome):
+        """How the round's pass was decided, for the log."""
+        how = outcome.get('passed_by')
+        if how == BY_BANNER:
+            return "passed (the game's SUCCESS banner; no notice followed)"
+        if how == BY_ASSUMED:
+            return "taken as passed (the window closed, then no Room of Truth and no notice)"
+        return f"passed, the notice is closed ({outcome.get('clicks', 0)} click(s))"
+
+    ROUND_CLEAR_SCORES = (lie_detector_variants.THRESHOLD, captcha_panel.MATCH_THRESHOLD)
+
+    def _not_clear_to_farm(self):
+        """Why farming must not start again after a passed round, or None when it may."""
+        if config.state_manager.state != BotState.IDLE:
+            return f'the bot is {config.state_manager.state.value}, not idle'
+        if config.cursor_owner is not None:
+            return 'the mouse is in use'
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is None:
+            return 'no picture of the game'
+        variant_min, panel_min = self.ROUND_CLEAR_SCORES
+        try:
+            if lie_detector_variants.find_variant(frame)[0] >= variant_min:
+                return 'a minigame window is on screen'
+            if captcha_panel.find_panel(frame)[0] >= panel_min:
+                return 'a captcha panel is on screen'
+            if find_starburst(frame) is not None:
+                return 'a Lie Detector click notice is on screen'
+        except Exception as e:
+            return f'the screen could not be checked ({e})'
+        return None
+
+    @staticmethod
+    def _stop_key_down():
+        try:
+            return bool(key_state.is_pressed(config.listener.config['Start/stop']))
+        except Exception:
+            return False
+
+    def _quiet(self):
+        """Stop the siren; a sound device that fails changes nothing else."""
+        try:
+            self.mixer.stop()
+        except Exception as e:
+            print(f'[Notifier] Siren not stopped: {e}')
+
+    def _ding(self):
+        try:
+            self._ping('ding')
+        except Exception as e:
+            print(f'[Notifier] Ding not played: {e}')
+
+    VARIANT_CATEGORY = 'lie_variant'
+
+    def _variant_folder(self, family):
+        """This round's folder, made at once (old rounds are pruned later); the debug folder failing that."""
+        try:
+            return debug_shots.new_minigame_session(family, prune=False)
+        except OSError as e:
+            print(f'[LieDetector] no round folder ({e}): logging to the debug folder')
+            return os.path.join(debug_shots.DEBUG_ROOT, self.VARIANT_CATEGORY)
+
+    @staticmethod
+    def _start_solver(family, session, detected_at):
+        """Start FAMILY's solver on its own thread; the thread, or None for a family without one.
+
+        The thread can tell the solver's own result once it has ended (the figure
+        round's SUCCESS banner is the only sign of its pass).
+        """
+        if family == FIGURE_FAMILY:
+            # best effort while real rounds are logged to improve it
+            solver = FigureSolver(log_dir=session, detected_at=detected_at)
+        elif family == VIOLETTA_FAMILY:
+            # answers each turn from the tracker; never clicks without a start slot
+            solver = ViolettaSolver(log_dir=session)
+        else:
+            return None
+        thread = SolverThread(solver)
+        thread.start()
+        return thread
+
+    def _keep_variant_evidence(self, family, session, frame):
+        """The detection frame and the rolling frames before it, written at low priority beside the solver."""
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        label = f'{family}_detected'
+        steps = (
+            lambda: debug_shots.save(self.VARIANT_CATEGORY, label, frame, keep=self.VARIANT_KEEP),
+            lambda: _freeze_evidence(f'lie_{family}'),
+            lambda: cv2.imwrite(os.path.join(session, 'detected.png'), frame),
+        )
+        for step in steps:
+            try:
+                step()
+            except Exception as e:      # evidence: never worth more than a log line
+                print(f'[LieDetector] {family} evidence not saved: {e}')
+
+    def _finish_raw_burst(self, session, solver):
+        """After a raw burst, at low priority: once the solver has ended, write its images, prune rounds."""
+        thread_priority.set_current(thread_priority.BELOW_NORMAL)
+        if solver is not None:
+            solver.join(timeout=self.SOLVER_WAIT_S)
+        try:
+            written = convert_raw(session, keep_going=lambda: solver is None or not solver.is_alive())
+            print(f"[LieDetector] {written} recorded image(s) written to {session}")
+            debug_shots.prune_minigames(pause_s=self.PRUNE_PAUSE_S, spare=os.path.basename(session))
+        except Exception as e:
+            print(f'[LieDetector] recorded images not written: {e}')
+
+    def _record_variant(self, family, session, solver=None):
+        """One frame per VARIANT_RECORD_EVERY_S for VARIANT_RECORD_S (runs while the bot is stopped).
+
+        For the families in BURSTS the game is recorded at the full capture rate as
+        well, into this round's SESSION folder (logs/minigames/<time>_<family>:
+        lossless window crops, the whole screen at 10 fps while the window is not
+        found, frames.jsonl).
+
+        SOLVER: the round's solver thread. While it runs nothing is encoded:
+        a RAW_BURSTS family is recorded raw and written out after it, and
+        the one-a-second frames wait.
+        """
+        started = time.perf_counter()
+        n, burst = 0, None
+        raw = family in self.RAW_BURSTS
+        while time.perf_counter() < started + self.VARIANT_RECORD_S:
+            elapsed = time.perf_counter() - started
+            window = self.BURSTS.get(family)
+            if window is not None and burst is None and elapsed >= window[0]:
+                burst = BurstRecorder(root=session)
+                burst.run(family, until=started + window[1], raw=raw)
+                if raw:
+                    threading.Thread(target=self._finish_raw_burst, args=(session, solver),
+                                     daemon=True).start()
+                continue
+            if solver is not None and solver.is_alive():
+                time.sleep(self.VARIANT_RECORD_EVERY_S)
+                continue
+            frame = config.capture.frame
+            if frame is not None:
+                n += 1
+                debug_shots.save(self.VARIANT_CATEGORY, f'{family}_{n:03d}', frame, keep=self.VARIANT_KEEP)
+            time.sleep(self.VARIANT_RECORD_EVERY_S)
+        detail = ''
+        if burst:
+            detail = (f' and {burst.saved} full-rate ({burst.dropped} dropped, '
+                      f"{getattr(burst, 'repeats', 0)} repeats skipped) to {session}")
+        print(f"[LieDetector] {family}: recorded {n} frames to logs/debug/{self.VARIANT_CATEGORY}{detail}")
 
     def _handle_lie_detector(self, frame):
         """Stop everything and answer the Lie Detector captcha when it appears.
@@ -193,27 +562,270 @@ class Notifier(Configurable):
         whole appearance to logs/captcha/. Passed: farming resumes. Otherwise
         the siren + SMS give a human the remaining time.
         """
+        if self._handle_lie_variant(frame):
+            return True
         if self._frame_counter % self._LIE_DETECTOR_CHECK_EVERY != 0:
             return False
+        if self._handle_starburst(frame):
+            return True
         if not self._captcha_detector.update(frame):
             return False
         print(f"[LieDetector] Captcha detected (score={self._captcha_detector.last_score:.2f}) "
               "— stopping the bot and solving")
-        resume = config.state_manager.state == BotState.ENABLED
+        self._answer_captcha(frame, resume=config.state_manager.state == BotState.ENABLED)
+        return True
+
+    def _answer_captcha(self, frame, resume):
+        """Stop, solve the captcha (or record for a human); farm again afterwards if RESUME."""
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         outcome = lie_detector_solver.solve(frame, self._captcha_detector.last_loc)
         if outcome == FAILED:
-            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc)  # samples while a human answers
+            _freeze_evidence('lie_detector_failed')
+            # Records while a human answers; farming resumes if they pass it
+            # (Maple2 2026-11-30 sat idle for 5 h after a human answer).
+            on_passed = self._resume_after_human_answer if resume else None
+            lie_detector_solver.record_until_gone(self._captcha_detector.last_loc, on_passed=on_passed)
             self._alert('siren', message='LIE DETECTOR captcha on screen - answer within 60 s!')
-            return True
+            return
         if outcome == FALSE_ALARM:
             print("[LieDetector] False alarm (gone before a reading) — resuming")
         else:
             self._ping('ding')
         if resume:
             config.state_manager.set_state(BotState.ENABLED)
+
+    # ------------------------------------------------------------------
+    #  The "Click N times" starburst notice (before the Lie Detector itself)
+    # ------------------------------------------------------------------
+
+    STARBURST_CATEGORY = 'starburst'
+    STARBURST_RECORD_S = 75.0      # the notice's 60 s and what opens after it
+    STARBURST_RECORD_EVERY_S = 0.1
+    STARBURST_FOLLOW_S = 15.0      # after it goes: watch this long for what comes next
+    STARBURST_FOLLOW_POLL_S = 0.05
+    STARBURST_BEFORE_FRAMES = 10   # frames this loop saw just before the notice (~0.5 s), kept with it
+    NOTICE_BACK_FRAMES = 2         # new frames in a row with the notice before it counts as back
+    NEAR_MISS_CATEGORY = 'starburst_near'
+    NEAR_MISS_MIN = 0.48           # a match this good that is not a confirmed notice: keep a crop of it
+    NEAR_MISS_TILTED_MIN = 0.45    # ...and of a turned match this good (frames without a notice: <= 0.49)
+    STARBURST_PARK = 'top_left'    # where the cursor goes once the clicks are done
+    NEAR_MISS_EVERY_S = 2.0
+    NEAR_MISS_KEEP = 50
+    CAPTCHA, VARIANT, JAIL, NOTICE_BACK = 'captcha', 'variant', 'jail', 'notice'   # what followed the clicks
+    _near_miss_at = float('-inf')
+
+    def _handle_starburst(self, frame):
+        """The moving "Click N times" notice: stop, own the mouse, click it, then hand over.
+
+        Runs on this thread like the captcha solver: the notifier only checks
+        while the bot runs, so it also watches for what the clicks open. All
+        of one notice is kept in its own round folder (logs/minigames/<time>_starburst).
+        """
+        if not self._starburst_detector.update(frame):
+            self._keep_near_miss(frame)
+            return False
+        if self._menu_not_notice(frame):
+            return True
+        found = self._starburst_detector.last
+        resume = config.state_manager.state == BotState.ENABLED
+        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}, tilt={found.angle:+.0f}) "
+              f"at {found.centre} — stopping the bot and clicking it")
+        config.state_manager.set_state(BotState.IDLE)
+        release_all_keys()
+        detection = {'detected_at': time.perf_counter(), 'score': round(found.score, 3),
+                     'box': list(found.box), 'angle': found.angle, 'resume': resume}
+        stop_recording = threading.Event()
+        config.cursor_owner = threading.get_ident()   # nothing else moves the mouse meanwhile
+        try:
+            # Not _alert: it waits for the Start/stop key, and the clicks below would never happen
+            # (Maple 2026-12-08: the notice ran out its 60 s unclicked behind the siren).
+            self._sound_siren('LIE DETECTOR notice: click the moving blob until it goes!')
+            session = self._starburst_folder()
+            # the evidence is written by another thread: a slow or full disk never holds up the clicks
+            threading.Thread(target=_save_notice_evidence, daemon=True,
+                             args=(session, frame, list(self._recent_frames), detection)).start()
+            self._record_starburst(session, stop_recording)
+            opened = self._click_starburst(StarburstClicker(log_dir=session, tilt=found.angle))
+        finally:
+            config.cursor_owner = None
+            self.mixer.stop()   # whatever the clicks opened raises its own alert
+        self._after_starburst(opened, resume, stop_recording)
         return True
+
+    def _menu_not_notice(self, frame):
+        """True when what the notice check confirmed is the game MENU: closed here, nothing else done.
+
+        The MENU (a stray ESC opens it) has rows of text at the notice's
+        line pitch and scores 0.57-0.60 where real notices start at 0.60:
+        four false alarms on Maple, 2026-12-08, each with the bot stopped,
+        the siren and a click on a menu entry. Its header is unmistakable
+        (0.98+ on those four, under 0.50 on real notices). A notice behind
+        the menu is confirmed again on the next checks, the menu gone.
+        """
+        from src.game.login_popups import login_popups
+        try:
+            closed = login_popups.close_menu(frame)
+        except Exception as e:   # a failing check must never keep a real notice from being clicked
+            print(f"[Starburst] menu check failed ({e}): taking it for the notice")
+            closed = False
+        if not closed:
+            return False
+        print("[Starburst] that is the game MENU, not the notice — closed it, farming on")
+        self._starburst_detector.reset()
+        return True
+
+    def _starburst_folder(self):
+        """This notice's round folder; the shared debug folder if it cannot be made (the clicks go on)."""
+        try:
+            return debug_shots.new_minigame_session('starburst')
+        except OSError as e:
+            print(f'[Starburst] no round folder ({e}): logging to the debug folder')
+            return os.path.join(debug_shots.DEBUG_ROOT, self.STARBURST_CATEGORY)
+
+    def _click_starburst(self, clicker):
+        """Click the notice until it stays gone; returns what followed (see _watch_after_starburst).
+
+        A notice that was only hidden (damage numbers over its text) comes
+        back while we watch for what opened: then it is clicked again.
+        """
+        while True:
+            summary = clicker.run()
+            print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
+            self._park_cursor()
+            opened = self._watch_after_starburst(may_return=summary['stopped'] == 'gone')
+            if opened[0] != self.NOTICE_BACK:
+                return opened
+            print("[Starburst] the notice is back — clicking again")
+
+    def _park_cursor(self):
+        """Take the cursor off the notice's last spot.
+
+        The captcha opened with its strip right under the last click and
+        the cursor's hand hid a letter of it (Maple 2026-12-09). Called
+        while this thread owns the mouse.
+        """
+        try:
+            x, y = CursorSafety.get_safe_position(self.STARBURST_PARK)
+            mouse_move_to(x, y)
+        except Exception as e:   # not worth losing the hand-over for
+            print(f"[Starburst] cursor not parked: {e}")
+
+    def _record_starburst(self, session, stop):
+        """The whole screen at 10 fps (JPEG) into SESSION until STOP is set, at most STARBURST_RECORD_S."""
+        until = time.perf_counter() + self.STARBURST_RECORD_S
+        recorder = BurstRecorder(root=session)
+        threading.Thread(target=recorder.run, args=('starburst', until),
+                         kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S, 'stop': stop},
+                         daemon=True).start()
+
+    def _watch_after_starburst(self, may_return):
+        """What the clicks opened within STARBURST_FOLLOW_S: (kind, frame, minigame family).
+
+        kind: CAPTCHA, VARIANT, JAIL, NOTICE_BACK (only if MAY_RETURN: the
+        notice is on screen again), or None when nothing showed.
+        """
+        deadline = time.perf_counter() + self.STARBURST_FOLLOW_S
+        last, sightings = None, 0
+        while time.perf_counter() < deadline:
+            frame = config.capture.frame if config.capture is not None else None
+            if frame is None or frame is last:
+                time.sleep(self.STARBURST_FOLLOW_POLL_S)
+                continue
+            last = frame
+            if self._captcha_detector.update(frame):
+                return self.CAPTCHA, frame, None
+            family = self._variant_detector.update(frame)
+            if family is not None:
+                return self.VARIANT, frame, family
+            if self._jail_detector.update(frame):
+                return self.JAIL, frame, None
+            sightings = sightings + 1 if may_return and self._starburst_detector.update(frame) else 0
+            if sightings >= self.NOTICE_BACK_FRAMES:   # not on one frame: a window opening can look like it
+                return self.NOTICE_BACK, frame, None
+        return None, None, None
+
+    def _after_starburst(self, opened, resume, stop_recording):
+        """Hand over to whatever the clicks opened: captcha, minigame, jail; else farm again.
+
+        Each of those records itself, so the notice's full-screen recording
+        stops there (it would only take CPU from the figure tracker). When
+        nothing opened it runs on: that is the case least understood.
+        """
+        kind, frame, family = opened
+        if kind is not None:
+            stop_recording.set()
+        if kind == self.CAPTCHA:
+            print("[Starburst] the captcha opened — answering it")
+            self._answer_captcha(frame, resume)
+            return
+        if kind == self.VARIANT:
+            self._on_variant(family, frame, resume=resume)
+            return
+        if kind == self.JAIL:
+            self._stop_jailed(frame)
+            return
+        frame = config.capture.frame if config.capture is not None else None
+        if frame is not None and is_black_screen(frame, threshold=self.room_change_threshold):
+            # a map change under way (into the jail?): wait it out, checking for the jail
+            jailed = []
+            wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed))
+            if jailed:
+                stop_recording.set()
+                self._stop_jailed(jailed[0])
+                return
+        print(f"[Starburst] nothing opened within {self.STARBURST_FOLLOW_S:.0f} s"
+              + (" — farming again" if resume else ""))
+        if resume:
+            config.state_manager.set_state(BotState.ENABLED)
+
+    def _keep_near_miss(self, frame):
+        """A crop of a match close under the threshold: a notice the detector nearly missed, or what fools it.
+
+        At most one every NEAR_MISS_EVERY_S, the newest NEAR_MISS_KEEP kept
+        (logs/debug/starburst_near; the name carries score and position).
+        """
+        best = self._near_miss()
+        if best is None:
+            return
+        now = time.perf_counter()
+        if now - self._near_miss_at < self.NEAR_MISS_EVERY_S:
+            return
+        self._near_miss_at = now
+        label = f'score{round(best.score * 100):03d}_x{best.centre[0]:04d}_y{best.centre[1]:04d}'
+        if best.angle:
+            label += f'_tilt{round(best.angle):+03d}'
+        try:
+            debug_shots.save(self.NEAR_MISS_CATEGORY, label, notice_crop(frame, best.box)[0],
+                             keep=self.NEAR_MISS_KEEP, quiet=True)
+        except Exception as e:
+            print(f'[Starburst] near miss not saved: {e}')
+
+    def _near_miss(self):
+        """The latest check's upright match if it is a near miss, else its turned match if that is one."""
+        upright = self._starburst_detector.best
+        if upright is not None and upright.score >= self.NEAR_MISS_MIN:
+            return upright
+        tilted = getattr(self._starburst_detector, 'best_tilted', None)
+        if tilted is not None and tilted.score >= self.NEAR_MISS_TILTED_MIN:
+            return tilted
+        return None
+
+    def _jail_seen(self, found):
+        """True (and the frame appended to FOUND) when the current frame shows the Room of Truth."""
+        current = config.capture.frame if config.capture is not None else None
+        if current is not None and self._jail_detector.update(current):
+            found.append(current)
+            return True
+        return False
+
+    @staticmethod
+    def _resume_after_human_answer():
+        """A human passed the Lie Detector: resume farming unless someone changed the state meanwhile."""
+        if config.state_manager.state != BotState.IDLE:
+            return
+        print("[LieDetector] Passed by a human — resuming")
+        config.state_manager.set_state(BotState.ENABLED)
 
     # ==================================================================
     #  Death & revival
@@ -279,7 +891,11 @@ class Notifier(Configurable):
             return False
 
         print("[BlackScreen] Detected.")
-        if not wait_black_screen(timeout=30):
+        jailed = []
+        if not wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed)):
+            if jailed:
+                self._stop_jailed(jailed[0])
+                return True
             print("[BlackScreen] Wait timed out, resuming anyway")
             return True
         print("[BlackScreen] Ended.")
@@ -634,7 +1250,14 @@ class Notifier(Configurable):
         """
         try:
             print(f"[{label}] {desc}...")
-            fn()
+            if fn() is False:
+                # Steps such as store_pets/retrieve_pets report failure by
+                # returning False; carrying on swapped characters with the
+                # pets unequipped and unstored (Maple2, midnight 2026-11-30).
+                print(f"[{label}] FAILED at '{desc}'")
+                self._alert('siren', message=f"{label}: '{desc}' failed — swap stopped")
+                self._recover_to_game(label)
+                return False
             return True
         except Exception as e:
             print(f"[{label}] FAILED at '{desc}': {e}")
@@ -857,11 +1480,30 @@ class Notifier(Configurable):
         self.mixer.set_volume(volume)
         self.mixer.play(-1)
         notify_number(message)
-        while not key_state.is_pressed(config.listener.config['Start/stop']):
+        self._wait_for_stop_key()
+
+    def _wait_for_stop_key(self):
+        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back."""
+        config.listener.enabled = False
+        while not self._stop_key_down():
             time.sleep(0.1)
-        self.mixer.stop()
-        time.sleep(2)
+        self._quiet()       # a sound device that fails must not skip the settle below
+        time.sleep(self.KEY_SETTLE_S)
         config.listener.enabled = True
+
+    def _sound_siren(self, message, volume=0.75):
+        """The siren and the SMS of _alert without its wait for a key: the caller goes on working.
+
+        The caller stops the siren (self.mixer.stop()). Neither a sound device
+        that fails nor a slow SMS may hold the caller up.
+        """
+        try:
+            self.mixer.load(get_alert_path('siren'))
+            self.mixer.set_volume(volume)
+            self.mixer.play(-1)
+        except Exception as e:
+            print(f'[Notifier] Siren not started: {e}')
+        threading.Thread(target=notify_number, args=(message,), daemon=True).start()
 
     def _ping(self, name, volume=0.5):
         """A quick notification for non-dangerous events."""
@@ -886,6 +1528,7 @@ def distance_to_rune(point):
 
 _DEBUG_FRAME_DIR = os.path.join('logs', 'debug_frames')
 _BLACK_SCREEN_STD_DEV_THRESHOLD = 8.0  # Below this, frame is "flat" (uniform color, no texture)
+DARK_PIXEL_LEVEL = 15                  # Gray level below which a pixel counts as dark
 _STATUS_LOG_INTERVAL = 2.0             # Seconds between periodic dark_ratio status logs
 _NONE_FRAME_LOG_EVERY = 10             # Log a warning every N consecutive None frames
 
@@ -896,7 +1539,7 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
     Centralized function for consistent black screen detection across the codebase.
 
     :param frame:          Frame to check. If None, uses current capture frame.
-    :param threshold:      Ratio of dark pixels (< 15 brightness) to consider as black screen.
+    :param threshold:      Ratio of dark pixels (below DARK_PIXEL_LEVEL) to consider as black screen.
                            Default 0.9 (90% dark pixels). Use lower values for stricter detection.
     :param require_flat:   If True, also require low pixel variance (std dev below
                            _BLACK_SCREEN_STD_DEV_THRESHOLD) before calling it a black screen.
@@ -911,12 +1554,52 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
 
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    dark_ratio = np.count_nonzero(gray < 15) / height / width
+    dark_ratio = np.count_nonzero(gray < DARK_PIXEL_LEVEL) / height / width
     is_dark = dark_ratio > threshold
 
     if not require_flat:
         return is_dark
     return is_dark and float(np.std(gray)) < _BLACK_SCREEN_STD_DEV_THRESHOLD
+
+
+FIGURE_FAMILY = 'figure'
+VIOLETTA_FAMILY = 'violetta'
+
+
+def _save_notice_evidence(session, frame, before, detection):
+    """What was on screen when a notice was detected, written off the clicking thread.
+
+    Into SESSION: detected.png, detection.json (when, in the clock of the
+    logs' 'captured_at', and where), the frames seen just before
+    (before_NN.png, before.jsonl). Also the usual debug shot and the rolling
+    buffer (logs/debug). BEFORE: (loop time, capture time, frame) per frame.
+    """
+    try:
+        os.makedirs(session, exist_ok=True)
+        with open(os.path.join(session, 'detection.json'), 'w', encoding='utf-8') as f:
+            json.dump(detection, f, indent=1)
+        cv2.imwrite(os.path.join(session, 'detected.png'), frame, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        lines = []
+        for n, (seen_at, captured_at, image) in enumerate(before):
+            name = f'before_{n:02d}.png'
+            cv2.imwrite(os.path.join(session, name), image, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            lines.append({'file': name, 'seen_at': seen_at, 'captured_at': captured_at,
+                          's_before_detection': round(detection['detected_at'] - seen_at, 3)})
+        with open(os.path.join(session, 'before.jsonl'), 'w', encoding='utf-8') as f:
+            for line in lines:
+                f.write(json.dumps(line) + '\n')
+        debug_shots.save(Notifier.STARBURST_CATEGORY, 'detected', frame)
+    except (OSError, cv2.error) as e:
+        print(f'[Starburst] evidence not saved: {e}')
+    _freeze_evidence('lie_starburst')
+
+
+def _freeze_evidence(reason):
+    """Keep the rolling frames that led up to an incident (logs/debug/incident)."""
+    try:
+        debug_shots.freeze(reason)
+    except Exception as e:
+        print(f'[Notifier] Incident frames not kept: {e}')
 
 
 def _save_debug_frame(frame, reason):
@@ -932,7 +1615,7 @@ def _save_debug_frame(frame, reason):
     print(f"[Debug] Saved frame to '{path}'")
 
 
-def wait_black_screen(timeout=None, confirm_frames=3):
+def wait_black_screen(timeout=None, confirm_frames=3, abort=None):
     """
     Waits for the black screen to clear.
     Uses adaptive timing based on system performance.
@@ -941,7 +1624,8 @@ def wait_black_screen(timeout=None, confirm_frames=3):
 
     :param timeout:         Maximum seconds to wait before giving up. Uses adaptive default if None.
     :param confirm_frames:  Number of consecutive non-black frames required to confirm clear.
-    :return:                True if map loaded, False if timed out.
+    :param abort:           Called each poll; True stops the wait at once (returns False).
+    :return:                True if map loaded, False if timed out or aborted.
     """
     if timeout is None:
         # Adaptive timeout based on system performance
@@ -963,6 +1647,11 @@ def wait_black_screen(timeout=None, confirm_frames=3):
         if now - start_time > timeout:
             print(f"[!] Black screen timeout after {timeout}s")
             _save_debug_frame(last_frame, 'black_screen_timeout')
+            _freeze_evidence('black_screen_timeout')
+            return False
+
+        if abort is not None and abort():
+            print("[BlackScreen] wait aborted")
             return False
 
         frame = config.capture.frame
@@ -988,7 +1677,7 @@ def wait_black_screen(timeout=None, confirm_frames=3):
         if now - last_log_time > _STATUS_LOG_INTERVAL:
             height, width = frame.shape[:2]
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            dark_ratio = np.count_nonzero(gray < 15) / height / width
+            dark_ratio = np.count_nonzero(gray < DARK_PIXEL_LEVEL) / height / width
             print(f"[Debug] Waiting for clear... dark_ratio={dark_ratio:.3f} (target < 0.05)")
             last_log_time = now
 

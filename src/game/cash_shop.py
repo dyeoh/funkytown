@@ -20,13 +20,17 @@ Screenshots reference:
 
 import time
 
-from src.common import config, utils
+import cv2
+import numpy as np
+
+from src.common import config, debug_shots, utils
 from src.common.bot_state import BotState
 from src.common.click_verify import verified_interception_click
 from src.common.templates import load_game_asset, load_template, thresholds
 from src.common.timing import adaptive_sleep, timing, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, ScreenInterface
 from src.common.vkeys import operational_click, operational_press, release_all_keys
+from src.game import buff_bar
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -45,6 +49,12 @@ INVENTORY_WINDOW_CASH = load_game_asset('ui.cash_shop.inventory_cash_tab')
 
 # Inventory expand arrow
 INVENTORY_EXPAND = load_template('ui/inventory/expand.png')
+
+# "...pet that you currently have equipped. Are you sure you want to move it to
+# the Cash Storage?": second text line and green OK button of the dialog the game
+# opens when a selected pet is still equipped (Maple2 capture, 2026-12-08)
+EQUIPPED_PET_CONFIRM = load_template('ui/cash_shop/equipped_pet_confirm.png', quiet=True)
+EQUIPPED_PET_OK = load_template('ui/cash_shop/equipped_pet_ok.png', quiet=True)
 
 # Pet tab icon (unselected state) (WZ sprite)
 PET_UNSELECTED_TEMPLATE = load_game_asset('ui.cash_shop.pet_unselected')
@@ -65,15 +75,36 @@ CURSOR_PARK = 'bottom_left'
 # How long to wait between server-sided interactions (mouse move, click)
 # Cash Shop is entirely server-sided — generous delays prevent missed inputs
 _SERVER_DELAY = 1.5     # Base delay for server-registered interactions
+ENTER_BLACK_APPEAR_S = 8.0  # after the Cash Shop click, the loading screen shows within this
+# The loading screen on the way in. First entry of a swap: 9-16 s on both VMs,
+# and twice 25 s or more on Maple2 (2026-12-09, 2026-12-12), which the old
+# 20 s limit turned into a stopped swap.
+ENTER_BLACK_MAX_S = 60.0
+UI_APPEAR_MIN_S = 30.0  # after the loading screen, wait this long for the shop UI
+ABORT_BLACK_WAIT_S = 15.0   # an abort on a loading screen waits this long for it to end
+ABORT_MENU_LOOK_S = 5.0     # then looks this long for the game world's menu icon
+# What an abort finds on screen
+STILL_BLACK, GAME_WORLD, IN_SHOP, UNKNOWN = 'still_black', 'game_world', 'in_shop', 'unknown'
+UI_WAIT_SHOT_S = 5.0    # debug screenshot interval while waiting for it
 _TRANSITION_DELAY = 4.0  # Delay for screen transitions (entering/exiting cash shop)
 _CLICK_MAX_WAIT = 4.0   # Max wait for click verification (server response can be slow)
 _CLICK_MOVE_DELAY = 0.8  # Delay between cursor move and click (ensures cursor arrives)
+_MOVE_CLICK_ATTEMPTS = 3  # "Move to Cash Storage" clicks, each followed by a look for the dialog
+_DIALOG_GONE_TIMEOUT = 10.0  # after OK, wait this long for the equipped-pet dialog to close
 
 # Pet slot geometry, in reference-client pixels (1366x768). Pets sit in a row
 # below and to the left of the pet tab icon. Scaled via utils.scale_offset().
 _PET_ROW_START_X = -205  # X of the first pet, relative to the tab icon
 _PET_SLOT_WIDTH = 100    # X spacing between adjacent pet slots
 _PET_ROW_Y = 95          # Y of the pet row, relative to the tab icon
+
+
+def _image_age():
+    """How old the capture's latest image is, in words (its clock is the performance counter)."""
+    image_time = getattr(config.capture, 'image_time', None)
+    if image_time is None:
+        return 'of unknown age'
+    return f"{time.perf_counter() - image_time:.1f} s old"
 
 
 class CashShop(ScreenInterface):
@@ -189,7 +220,11 @@ class CashShop(ScreenInterface):
             return False
 
         try:
-            # Step 1: Unequip pets in the game world (requires IDLE state)
+            # Step 1: Unequip pets in the game world (requires IDLE state).
+            # A Shadower can still be hidden: Advanced Dark Sight turns Dark
+            # Sight on while attacking, and the game ignores the unequip then.
+            if not buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight'):
+                print(f"[{self.name}] Dark Sight is still on, pets may stay equipped")
             self._unequip_pets()
 
             # Step 2: Enter cash shop (requires IDLE for game_menu access)
@@ -416,8 +451,9 @@ class CashShop(ScreenInterface):
                 print(f"[{self.name}] ⚠ Pet {i + 1} may not have unequipped")
             time.sleep(_SERVER_DELAY)
 
-        # Close equip menu
-        print(f"[{self.name}] Pets unequipped")
+        # Close equip menu. Nothing here shows whether the pets came off; if
+        # they did not, the cash shop asks about it (_confirm_equipped_pets).
+        print(f"[{self.name}] Pet slots double-clicked")
         operational_press('esc', 1, down_time=0.5)
         time.sleep(_SERVER_DELAY)
 
@@ -564,10 +600,7 @@ class CashShop(ScreenInterface):
 
         # Click "Move to Cash Storage" button (verified)
         store_button_pos = (target[0] + 125, target[1] + 65)
-        if not verified_interception_click(
-            store_button_pos, max_wait=_CLICK_MAX_WAIT, move_delay=_CLICK_MOVE_DELAY,
-            label="Move to Cash Storage",
-        ):
+        if not self._click_move_to_storage(store_button_pos):
             print(f"[{self.name}] Move to Cash Storage click failed")
             return False
         time.sleep(_SERVER_DELAY)
@@ -575,6 +608,57 @@ class CashShop(ScreenInterface):
 
         print(f"[{self.name}] Items stored in cash storage")
         return True
+
+    def _click_move_to_storage(self, button_pos) -> bool:
+        """Click "Move to Cash Storage" and answer the equipped-pet question if asked.
+
+        With a selected pet still equipped the game opens a confirm dialog
+        instead of moving the items. The button itself does not change then,
+        so the click reads as not registered, and clicking again under the
+        dialog does nothing (Maple2 2026-12-08). So each click is followed by
+        a look for the dialog, and a dialog that came late is answered
+        before the button is clicked again.
+        """
+        for attempt in range(1, _MOVE_CLICK_ATTEMPTS + 1):
+            if attempt > 1 and self._confirm_equipped_pets():
+                return True
+            moved = verified_interception_click(
+                button_pos, max_attempts=1, max_wait=_CLICK_MAX_WAIT,
+                move_delay=_CLICK_MOVE_DELAY, label="Move to Cash Storage",
+            )
+            if self._confirm_equipped_pets():
+                return True
+            if moved:
+                return True
+            print(f"[{self.name}] Move to Cash Storage: no change and no dialog "
+                  f"({attempt}/{_MOVE_CLICK_ATTEMPTS})")
+        return False
+
+    def _confirm_equipped_pets(self) -> bool:
+        """Click OK when the game asks whether to store pets that are still equipped.
+
+        :return: True when the dialog was there and closed after OK.
+        """
+        if EQUIPPED_PET_CONFIRM is None or EQUIPPED_PET_OK is None:
+            return False
+        if not self._match(EQUIPPED_PET_CONFIRM, _TH_HEADER).found:
+            return False
+        print(f"[{self.name}] Pets are still equipped, confirming the move in the game's dialog")
+        ok_button = self._match(EQUIPPED_PET_OK, _TH_HEADER)
+        if not ok_button.found or ok_button.position is None:
+            print(f"[{self.name}] Equipped-pet dialog: OK button not found")
+            return False
+        verified_interception_click(
+            self._to_screen(ok_button.position), max_wait=_CLICK_MAX_WAIT,
+            move_delay=_CLICK_MOVE_DELAY, label="Equipped pet OK",
+        )
+        closed = wait_with_timeout(
+            lambda: not self._match(EQUIPPED_PET_CONFIRM, _TH_HEADER).found,
+            _DIALOG_GONE_TIMEOUT, _SERVER_DELAY,
+        )
+        if not closed:
+            print(f"[{self.name}] Equipped-pet dialog is still open after OK")
+        return closed
 
     def _retrieve_items_from_cash_storage(self) -> bool:
         """
@@ -653,7 +737,7 @@ class CashShop(ScreenInterface):
     # Internal — Transitions
     # ------------------------------------------------------------------
 
-    def _wait_for_transition_in(self, timeout: float = 20) -> bool:
+    def _wait_for_transition_in(self) -> bool:
         """
         Wait for the transition into the cash shop.
 
@@ -667,10 +751,9 @@ class CashShop(ScreenInterface):
 
         # Phase 1: Wait for black screen to appear (transition starting)
         print(f"[{self.name}] Waiting for loading screen...")
-        appear_timeout = min(timeout * 0.4, 8)
         saw_black = wait_with_timeout(
             lambda: is_black_screen(threshold=0.5, require_flat=True),
-            appear_timeout,
+            ENTER_BLACK_APPEAR_S,
             timing.get('frame_stabilize'),
         )
 
@@ -682,15 +765,17 @@ class CashShop(ScreenInterface):
             return False
 
         # Phase 2: Wait for black screen to clear
-        remaining = max(timeout - (time.time() - start), 5)
-        if not wait_black_screen(timeout=remaining):
+        black_at = time.time()
+        if not wait_black_screen(timeout=ENTER_BLACK_MAX_S):
             print(f"[{self.name}] Loading screen did not clear")
+            self._log_black_evidence(black_at - start, time.time() - black_at)
             return False
 
-        # Phase 3: Wait for cash shop elements to appear
-        remaining = max(timeout - (time.time() - start), 5)
-        if not self._wait_for_element(CASH_STORAGE_BUTTON, _TH_TAB,
-                                       timeout=remaining, label="Cash Shop UI"):
+        # Phase 3: Wait for cash shop elements to appear. Loading after the
+        # black screen can be slow (the midnight reset took longer than the
+        # old 5-10 s); screenshots while waiting show what is in the way.
+        if not self._wait_for_storage_button(UI_APPEAR_MIN_S):
+            debug_shots.save('cashshop', 'enter_ui_missing')
             return False
 
         time.sleep(_SERVER_DELAY)  # Extra settle time for server-sided UI
@@ -783,6 +868,20 @@ class CashShop(ScreenInterface):
             print(f"[{self.name}] Could not find {label}")
         return False
 
+    def _wait_for_storage_button(self, timeout: float) -> bool:
+        """Wait for the Cash Storage button, saving a screenshot every UI_WAIT_SHOT_S."""
+        deadline = time.time() + timeout
+        next_shot = time.time() + UI_WAIT_SHOT_S
+        while time.time() < deadline:
+            if self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
+                return True
+            if time.time() >= next_shot:
+                debug_shots.save('cashshop', 'enter_waiting')
+                next_shot = time.time() + UI_WAIT_SHOT_S
+            time.sleep(_SERVER_DELAY)
+        print(f"[{self.name}] Timed out waiting for Cash Shop UI")
+        return False
+
     def _wait_for_element(self, template, threshold: float, timeout: float = 10,
                            label: str = "") -> bool:
         """Wait until a template is visible on screen."""
@@ -816,12 +915,81 @@ class CashShop(ScreenInterface):
         except Exception:
             return 3
 
+    def _log_black_evidence(self, to_black_s: float, in_black_s: float):
+        """One line on a loading screen that did not clear: a black game, or a capture that stopped?
+
+        The capture hands out its last image until a new one arrives, so a
+        capture that stalled on a black image looks like a black game. The
+        age of that image tells them apart.
+        """
+        # Lazy import to avoid circular dependency (notifier imports cash_shop)
+        from src.modules.notifier import DARK_PIXEL_LEVEL
+
+        frame = getattr(config.capture, 'frame', None)
+        if frame is None:
+            picture = 'no frame'
+        else:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            dark = np.count_nonzero(gray < DARK_PIXEL_LEVEL) / gray.size
+            picture = f"dark share {dark:.2f}, mean {gray.mean():.1f}, spread {gray.std():.1f}"
+        print(f"[{self.name}] Loading screen evidence: black {to_black_s:.1f} s after the wait began, "
+              f"black for {in_black_s:.1f} s, latest image {_image_age()}, {picture}")
+
     def _abort(self, reason: str):
-        """Clean up after a failed operation with verified exit attempts."""
+        """Clean up after a failed operation: look at the screen, then leave the shop if we may be in it."""
         print(f"[{self.name}] Aborting: {reason}")
+        debug_shots.save('cashshop', f'abort_{reason}')
         release_all_keys()
 
-        # Try ESC+Enter up to 3 times, verifying we actually left
+        where = self._where_after_failure()
+        if where == STILL_BLACK:
+            print(f"[{self.name}] Screen still black {ABORT_BLACK_WAIT_S:.0f} s later, no keys sent")
+        elif where == GAME_WORLD:
+            print(f"[{self.name}] Back in the game world, no keys sent")
+        else:
+            self._leave_with_keys()
+
+        debug_shots.save('cashshop', 'abort_after')
+        self._restore_state()
+
+    def _where_after_failure(self) -> str:
+        """What the screen shows after a failure: STILL_BLACK, GAME_WORLD, IN_SHOP or UNKNOWN.
+
+        Esc and Enter leave the shop, but pressed into a loading screen they
+        act on whatever loads next (Maple2 2026-12-12). So a loading screen
+        is waited out first, and the keys are only for a shop that is there
+        or a screen that is neither shop nor game world.
+        """
+        was_loading = self._on_loading_screen()
+        if was_loading and not self._loading_screen_ends():
+            return STILL_BLACK
+        if self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
+            return IN_SHOP
+        if self._wait_for_menu_icon(timeout=ABORT_MENU_LOOK_S):
+            return GAME_WORLD
+        # A shop that finished loading late shows its UI some seconds after
+        # the loading screen. Without one there is nothing to wait for: a
+        # dialog over the shop is answered by the keys right away.
+        if was_loading and self._wait_for_storage_button(UI_APPEAR_MIN_S):
+            return IN_SHOP
+        return UNKNOWN
+
+    def _on_loading_screen(self) -> bool:
+        """True while the screen is the flat black of a loading screen."""
+        # Lazy import to avoid circular dependency (notifier imports cash_shop)
+        from src.modules.notifier import is_black_screen
+
+        return is_black_screen(threshold=0.5, require_flat=True)
+
+    def _loading_screen_ends(self) -> bool:
+        """Wait up to ABORT_BLACK_WAIT_S for the loading screen to clear, by the rule the entry uses."""
+        # Lazy import to avoid circular dependency (notifier imports cash_shop)
+        from src.modules.notifier import wait_black_screen
+
+        return wait_black_screen(timeout=ABORT_BLACK_WAIT_S)
+
+    def _leave_with_keys(self):
+        """Esc and Enter, up to 3 times, until the cash shop is no longer on screen."""
         for attempt in range(3):
             try:
                 operational_press('esc', 1, down_time=0.5)
@@ -831,11 +999,14 @@ class CashShop(ScreenInterface):
             except Exception:
                 pass
 
+            # The way out has a loading screen of its own: the shop is not
+            # on it, but it is not yet the game world either
+            if self._on_loading_screen() and not self._loading_screen_ends():
+                print(f"[{self.name}] Loading screen after abort attempt {attempt + 1}/3 did not clear")
+                break
             if not self.is_active(use_cache=False):
                 break
             print(f"[{self.name}] Still in cash shop after abort attempt {attempt + 1}/3")
-
-        self._restore_state()
 
     def _restore_state(self):
         """Restore bot state to IDLE after leaving the cash shop."""
