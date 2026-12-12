@@ -1528,6 +1528,7 @@ def distance_to_rune(point):
 
 _DEBUG_FRAME_DIR = os.path.join('logs', 'debug_frames')
 _BLACK_SCREEN_STD_DEV_THRESHOLD = 8.0  # Below this, frame is "flat" (uniform color, no texture)
+DARK_PIXEL_LEVEL = 15                  # Gray level below which a pixel counts as dark
 _STATUS_LOG_INTERVAL = 2.0             # Seconds between periodic dark_ratio status logs
 _NONE_FRAME_LOG_EVERY = 10             # Log a warning every N consecutive None frames
 
@@ -1538,7 +1539,7 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
     Centralized function for consistent black screen detection across the codebase.
 
     :param frame:          Frame to check. If None, uses current capture frame.
-    :param threshold:      Ratio of dark pixels (< 15 brightness) to consider as black screen.
+    :param threshold:      Ratio of dark pixels (below DARK_PIXEL_LEVEL) to consider as black screen.
                            Default 0.9 (90% dark pixels). Use lower values for stricter detection.
     :param require_flat:   If True, also require low pixel variance (std dev below
                            _BLACK_SCREEN_STD_DEV_THRESHOLD) before calling it a black screen.
@@ -1553,7 +1554,7 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
 
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    dark_ratio = np.count_nonzero(gray < 15) / height / width
+    dark_ratio = np.count_nonzero(gray < DARK_PIXEL_LEVEL) / height / width
     is_dark = dark_ratio > threshold
 
     if not require_flat:
@@ -1676,7 +1677,7 @@ def wait_black_screen(timeout=None, confirm_frames=3, abort=None):
         if now - last_log_time > _STATUS_LOG_INTERVAL:
             height, width = frame.shape[:2]
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            dark_ratio = np.count_nonzero(gray < 15) / height / width
+            dark_ratio = np.count_nonzero(gray < DARK_PIXEL_LEVEL) / height / width
             print(f"[Debug] Waiting for clear... dark_ratio={dark_ratio:.3f} (target < 0.05)")
             last_log_time = now
 

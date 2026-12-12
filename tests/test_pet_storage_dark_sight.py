@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from src.common import config, utils
+from src.common import config, debug_shots, utils
 from src.game import buff_bar
 
 cs = importlib.import_module('src.game.cash_shop')
@@ -33,6 +33,13 @@ OK_BOX = (520, 445, 679, 486)     # the dialog's OK button, client px
 def fresh_gray_cache():
     """utils caches one grayscale frame by id(frame); ids repeat across test frames."""
     utils._gray_cache['frame_id'] = None
+
+
+@pytest.fixture(autouse=True)
+def debug_pictures(tmp_path, monkeypatch):
+    """The buff bar pictures a check keeps go to a throwaway folder."""
+    monkeypatch.setattr(debug_shots, 'DEBUG_ROOT', str(tmp_path))
+    return tmp_path / buff_bar.SHOT_CATEGORY
 
 
 def _load(name):
@@ -208,6 +215,51 @@ def test_cancel_gives_up_when_the_buff_stays(monkeypatch):
     game = FakeBuffBar(monkeypatch, cancellable=False)
     assert buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight') is False
     assert len(game.right_clicks) == buff_bar.CANCEL_ATTEMPTS
+
+
+# --------------------------------------------------------------------------
+# buff_bar.report: what the check saw
+# --------------------------------------------------------------------------
+
+def _score(line):
+    return float(line.split('best score ')[1].split(',')[0])
+
+
+def test_a_check_that_sees_no_icon_says_so_with_its_score(monkeypatch, capsys, debug_pictures):
+    FakeBuffBar(monkeypatch, hidden=False)
+    assert buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight') is True
+    line = capsys.readouterr().out.strip()
+    assert line.startswith('[BuffBar] Dark Sight is not in the buff bar (best score ')
+    assert _score(line) < buff_bar.ICON_THRESHOLD
+    pictures = list(debug_pictures.iterdir())
+    assert len(pictures) == 1 and pictures[0].name.endswith('Dark_Sight_absent.png')
+    assert cv2.imread(str(pictures[0])).shape[:2] == (buff_bar.BAND_HEIGHT_REF, CLIENT_W)
+
+
+def test_a_check_that_sees_the_icon_says_so_with_its_score(monkeypatch, capsys, debug_pictures):
+    FakeBuffBar(monkeypatch)
+    assert buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight') is True
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith('[BuffBar] Dark Sight is in the buff bar (best score ')
+    assert _score(first) >= buff_bar.ICON_THRESHOLD
+    assert [p.name.split('_', 2)[2] for p in debug_pictures.iterdir()] == ['Dark_Sight_active.png']
+
+
+def test_a_missing_template_is_reported_not_passed_silently(monkeypatch, capsys, debug_pictures):
+    FakeBuffBar(monkeypatch)
+    assert buff_bar.cancel(None, 'Dark Sight') is True
+    assert 'Dark Sight icon template is not loaded' in capsys.readouterr().out
+    assert not debug_pictures.exists()
+
+
+def test_a_check_without_a_frame_is_reported(monkeypatch, capsys):
+    monkeypatch.setattr(config, 'capture', None)
+    assert buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight') is True
+    assert 'No frame to look for Dark Sight in' in capsys.readouterr().out
+
+
+def test_the_dark_sight_template_is_loaded():
+    assert buff_bar.DARK_SIGHT is not None
 
 
 # --------------------------------------------------------------------------
