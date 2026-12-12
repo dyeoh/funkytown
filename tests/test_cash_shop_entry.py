@@ -7,6 +7,7 @@ unequipped and unstored.
 """
 
 import importlib
+import re
 import time
 
 import numpy as np
@@ -107,7 +108,8 @@ def test_a_screen_that_stays_black_fails_with_evidence(monkeypatch, tmp_path, ca
     assert cs.ENTER_BLACK_MAX_S <= game.now - started < cs.ENTER_BLACK_MAX_S + 5
     out = capsys.readouterr().out
     assert 'Loading screen evidence' in out
-    assert 'latest image 42' in out
+    age = float(re.search(r'latest image (\d+\.\d) s old', out).group(1))
+    assert 42.0 <= age < 102.0           # 42 s old when the wait began, plus however long the test ran
     assert 'dark share 1.00' in out
 
 
