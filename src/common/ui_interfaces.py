@@ -120,22 +120,62 @@ class CursorSafety:
         return (x, y)
 
     @staticmethod
-    def move_cursor_safe(corner: str = 'top_left', delay: float = 0.05):
+    def move_cursor_safe(corner: str = 'top_left', delay: float | None = None) -> bool:
         """Move cursor to a safe position that won't cover UI elements.
 
-        Rate-limited to prevent tight loops from spamming cursor moves,
-        which makes it impossible for users to interact with the GUI.
+        Returns True when the cursor was moved; the caller's next frame is
+        then a fresh one (waited for here, up to FRESH_FRAME_MAX_S). No move,
+        no wait: the cursor is already parked there, or a move happened in
+        the last _MIN_INTERVAL (rate limit, so tight loops don't fight the
+        user for the cursor).
+
+        :param delay: fixed sleep after a move instead of the fresh-frame wait.
         """
         now = time.time()
         if now - CursorSafety._last_move_time < CursorSafety._MIN_INTERVAL:
-            return
+            return False
 
-        from src.common.vkeys import mouse_move_to
+        from src.common.vkeys import cursor_position, mouse_blocked, mouse_move_to
+        if mouse_blocked():   # another thread owns the mouse (Lie Detector starburst)
+            return False
         pos = CursorSafety.get_safe_position(corner)
+        if cursor_position() == tuple(pos):
+            return False
+        capture = config.capture
+        before = capture.frame if capture is not None else None   # snapshot BEFORE the move
         mouse_move_to(pos[0], pos[1])
         CursorSafety._last_move_time = time.time()
-        if delay > 0:
-            time.sleep(delay)
+        if delay is not None:
+            if delay > 0:
+                time.sleep(delay)
+        else:
+            time.sleep(MOVE_SETTLE_S)   # let the guest apply the move before its next image
+            wait_fresh_frame(before=before)
+        return True
+
+
+MOVE_SETTLE_S = 0.02         # cursor move -> the guest has applied it
+FRESH_FRAME_MAX_S = 0.15     # the old fixed settle (50 ms + frame_stabilize), now only the cap
+FRESH_FRAME_POLL_S = 0.005
+SLOW_DETECTION_S = 0.3       # log a single template detection slower than this
+
+
+def wait_fresh_frame(max_s: float = FRESH_FRAME_MAX_S, before=None) -> bool:
+    """Wait until the capture holds a newer image than ``before`` (default: now), capped.
+
+    Pass the frame read before an action, so an image captured between the
+    action and this call does not count as new by mistake. True if one came.
+    """
+    capture = config.capture
+    if capture is None:
+        return False
+    current = before if before is not None else capture.frame
+    deadline = time.perf_counter() + max_s
+    while time.perf_counter() < deadline:
+        if capture.frame is not current:
+            return True
+        time.sleep(FRESH_FRAME_POLL_S)
+    return False
 
 
 class UIInterface(ABC):
@@ -221,9 +261,9 @@ class UIInterface(ABC):
             that need it use it for vertical pixel-offset math).
         """
         if move_cursor_safe:
-            CursorSafety.move_cursor_safe()
-            adaptive_sleep(timing.get('frame_stabilize'))
+            CursorSafety.move_cursor_safe()   # waits for a fresh frame only if it moved
 
+        started = time.perf_counter()
         frame = config.capture.frame
         if frame is None:
             return DetectionResult(found=False)
@@ -239,6 +279,11 @@ class UIInterface(ABC):
         # size guard). Letting it scale again would square the scale factor.
         matches = utils._multi_match_scored(frame, template, threshold=threshold,
                                             scale=False)
+
+        elapsed = time.perf_counter() - started
+        if elapsed > SLOW_DETECTION_S:
+            print(f"[{self.name}] slow detection: {elapsed:.2f} s "
+                  f"(template {template.shape[1]}x{template.shape[0]})")
 
         if matches:
             best_x, best_y, best_score = matches[0]  # Best-scoring match (already sorted)
@@ -364,9 +409,8 @@ class WindowInterface(UIInterface):
         if use_cache and (now - self._last_detection_time) < self._detection_cache_ttl:
             return self._is_visible
 
-        # Move cursor to safe position before detection
+        # Park the cursor before detection (waits for a fresh frame only if it moved)
         CursorSafety.move_cursor_safe()
-        adaptive_sleep(timing.get('frame_stabilize'))
 
         result = self._detect()
         self._last_detection_time = now
@@ -563,9 +607,8 @@ class ScreenInterface(UIInterface):
         if use_cache and (now - self._last_detection_time) < self._detection_cache_ttl:
             return self._is_visible
 
-        # Move cursor to safe position before detection
+        # Park the cursor before detection (waits for a fresh frame only if it moved)
         CursorSafety.move_cursor_safe()
-        adaptive_sleep(timing.get('frame_stabilize'))
 
         result = self._detect()
         self._last_detection_time = now

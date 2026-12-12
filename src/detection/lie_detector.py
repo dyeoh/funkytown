@@ -9,7 +9,9 @@ Its colours change on every appearance (blue panel + yellow text, green +
 red, tan + purple, red + blue; strips yellow-green, dark green, cyan, white)
 and so does its position (centre, top-right, right, bottom). The layout
 does not: a 240x220 panel with the 196x44 strip at (25, 132) (Maple and
-Maple2 recordings, 2026-11-29). So it is found by its two rectangles:
+Maple2 recordings, 2026-11-29). Since 2026-12-09 the panel has a countdown
+row on top: its top side lies 23 px higher, everything else is where it
+was. So it is found by its two rectangles:
 
 1. Half-resolution edge map matched against the two outlines: the best spot.
 2. Full-resolution check of that spot. Borders: the strip's four sides and
@@ -19,12 +21,16 @@ Maple2 recordings, 2026-11-29). So it is found by its two rectangles:
    score = 0.7 * borders + 0.3 * flatness. Real panels >= 0.84 (borders
    >= 0.94, flatness >= 0.48 with skill effects behind a translucent panel);
    ordinary frames <= 0.69 (400 frames of the two recordings).
+
+Once found, a panel is followed by its strip alone (strip_score): the
+strip's border is the part of the layout that has never changed.
 """
 
 import cv2
 import numpy as np
 
 PANEL_W, PANEL_H = 240, 220
+TALL_PANEL_EXTRA = 23               # px the panel with the countdown row reaches above the classic one
 STRIP = (25, 132, 196, 44)          # x, y, w, h inside the panel
 INPUT_DY = 20                       # click/typing line under the strip ("Please click and enter.")
 
@@ -32,6 +38,11 @@ SEARCH_SCALE = 0.5
 OUTLINE_PX = 2
 PANEL_OUTLINE_WEIGHT = 0.5          # the strip border is the more reliable of the two
 REFINE_PX = 2                       # full-res search around the half-res hit
+# Frame kept around a checked box. With 2 px the border response of a panel
+# edge 1-2 px outside the assumed box was cut off at the crop (0.0-0.12
+# instead of 0.8-1.0), and one spot scored 0.29 where the search scored 0.87
+# on the same frame (Maple 2026-12-09: the solver gave up on a live panel).
+CHECK_PAD = 4
 CANDIDATES = 3                      # half-res peaks verified at full res
 NMS_PX = 20                         # half-res px suppressed around a taken peak
 MARGIN = (5, 21)                    # px from the panel side: the flat band beside the strip
@@ -43,6 +54,11 @@ MATCH_THRESHOLD = 0.78    # panel still there (solver tracking): fading-in panel
 # A new sighting must clear a higher bar: settled real panels score 0.85+, while
 # the Laboratory map's window lattice once lined up at 0.80 (Maple, 2026-11-29).
 DETECT_THRESHOLD = 0.82
+# strip_score while a panel is followed: 0.90-1.00 on every recorded panel
+# frame (old and new look, the cursor on the strip included), <= 0.53 at a
+# spot the panel has left.
+STRIP_THRESHOLD = 0.75
+STRIP_SLACK_PX = 2                  # the search lands a pixel or two off the true spot
 CONFIRM_CHECKS = 2                  # consecutive positive checks before acting
 
 
@@ -109,12 +125,25 @@ def _margin_flatness(gx, gy, x, y):
     return 1.0 - busy
 
 
-def _borders(gx, gy, x, y):
-    """The strip's weakest side and the panel's second weakest (one may sit on a same-colour scene)."""
+def _borders(gx, gy, x, y, tall):
+    """The strip's weakest side and the panel's second weakest (one may sit on a same-colour scene).
+
+    TALL: the edge maps reach TALL_PANEL_EXTRA px above the box, so the
+    panel's top side may be the classic one or the taller panel's.
+    """
     sx, sy, sw, sh = STRIP
     strip = _sides(gx, gy, x + sx, y + sy, sw, sh)
     panel = _sides(gx, gy, x, y, PANEL_W, PANEL_H)
+    if tall:
+        panel[0] = max(panel[0], _top_side(gx, gy, x, y - TALL_PANEL_EXTRA, PANEL_W))
     return min(min(strip), sorted(panel)[1])
+
+
+def _top_side(gx, gy, x, y, w):
+    """Fraction of the row at Y, from X over W px, that is a sharp horizontal edge."""
+    i = BORDER_INSET
+    top = gy[y - 1:y + 2, x + i:x + w - i].max(axis=0)
+    return float((top > EDGE_THRESHOLD).mean())
 
 
 def layout_score(frame, panel_loc):
@@ -126,20 +155,22 @@ def _best_near(frame, panel_loc, radius):
     """Best (score, loc) within ``radius`` px of ``panel_loc``; edges computed once."""
     x, y = panel_loc
     height, width = frame.shape[:2]
-    pad = radius + 2
+    pad = max(radius + 2, CHECK_PAD)
     x0, y0 = x - pad, y - pad
     if x0 < 0 or y0 < 0 or x + PANEL_W + pad > width or y + PANEL_H + pad > height:
         return 0.0, None
-    gx, gy = _directional_edges(frame[y0:y + PANEL_H + pad, x0:x + PANEL_W + pad])
-    best, best_at = -1.0, (pad, pad)
+    above = min(y0, TALL_PANEL_EXTRA)   # rows kept above the box, for the taller panel's top side
+    tall = above >= TALL_PANEL_EXTRA - pad + radius + 1    # ...enough of them for every spot tried
+    gx, gy = _directional_edges(frame[y0 - above:y + PANEL_H + pad, x0:x + PANEL_W + pad])
+    best, best_at = -1.0, (pad, pad + above)
     for dy in range(-radius, radius + 1):
         for dx in range(-radius, radius + 1):
-            border = _borders(gx, gy, pad + dx, pad + dy)
+            border = _borders(gx, gy, pad + dx, pad + above + dy, tall)
             if border > best:
-                best, best_at = border, (pad + dx, pad + dy)
+                best, best_at = border, (pad + dx, pad + above + dy)
     flat = _margin_flatness(gx, gy, *best_at)
     score = BORDER_WEIGHT * best + (1 - BORDER_WEIGHT) * flat
-    return score, (x0 + best_at[0], y0 + best_at[1])
+    return score, (x0 + best_at[0], y0 - above + best_at[1])
 
 
 def find_panel(frame):
@@ -150,6 +181,35 @@ def find_panel(frame):
         if score > best:
             best, best_loc = score, loc
     return best, best_loc
+
+
+def strip_score(frame, panel_loc):
+    """How well the strip of a panel at ``panel_loc`` shows, 0..1 (the layout score less the outer box).
+
+    The check for a panel that is being read. The outer box changed with
+    the countdown row; the strip's border and the flat margins beside it
+    never have (the margins keep a wall of damage numbers, sharp edges
+    everywhere, from passing for a strip). The best spot within
+    STRIP_SLACK_PX counts.
+    """
+    x, y = panel_loc
+    sx, sy, sw, sh = STRIP
+    pad = CHECK_PAD + STRIP_SLACK_PX
+    top = y + sy - MARGIN_ROWS_ABOVE - pad       # the margins start above the strip
+    height, width = frame.shape[:2]
+    if x - pad < 0 or top < 0 or x + PANEL_W + pad > width or y + sy + sh + pad > height:
+        return 0.0
+    gx, gy = _directional_edges(frame[top:y + sy + sh + pad, x - pad:x + PANEL_W + pad])
+    origin_y = pad - (sy - MARGIN_ROWS_ABOVE)    # the panel's top-left row in the crop (above it)
+    slack = range(-STRIP_SLACK_PX, STRIP_SLACK_PX + 1)
+    best, best_at = -1.0, (pad, origin_y)
+    for dy in slack:
+        for dx in slack:
+            border = min(_sides(gx, gy, pad + dx + sx, origin_y + dy + sy, sw, sh))
+            if border > best:
+                best, best_at = border, (pad + dx, origin_y + dy)
+    flat = _margin_flatness(gx, gy, *best_at)
+    return BORDER_WEIGHT * best + (1 - BORDER_WEIGHT) * flat
 
 
 def strip_box(panel_loc):

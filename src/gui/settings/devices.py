@@ -784,6 +784,16 @@ def _safe_print(msg: str):
         print(msg.encode('ascii', errors='replace').decode('ascii'))
 
 
+def _mark_devices_ready(on_complete):
+    """Wrap on_complete so the VM mouse self-test (vkeys) runs on the applied devices."""
+    def done():
+        from src.common.vkeys import DEVICES_READY
+        DEVICES_READY.set()
+        if on_complete:
+            on_complete()
+    return done
+
+
 def show_startup_calibration(root, on_complete=None):
     """
     Configure Interception devices on startup without user interaction.
@@ -796,6 +806,7 @@ def show_startup_calibration(root, on_complete=None):
 
     Call after the GUI is fully loaded.
     """
+    on_complete = _mark_devices_ready(on_complete)
     if is_frozen():
         _apply_frozen_devices()
         _safe_print('[~] Device settings frozen -- skipping startup calibration')

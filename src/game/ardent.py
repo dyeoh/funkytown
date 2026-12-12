@@ -17,7 +17,8 @@ from src.common import config, utils
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
 from src.common.templates import load_template, thresholds
-from src.common.timing import adaptive_sleep, timing, wait_with_timeout
+from src.common.step_timer import timed
+from src.common.timing import adaptive_sleep, timing, ui_speed, wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
 from src.common.vkeys import operational_click, operational_press, release_all_keys
 
@@ -28,6 +29,10 @@ MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 
 RETURN_TIMEOUT_SEC = 10.0   # Up on the Exit portal -> back on the farming map
 CLOSE_TIMEOUT_SEC = 3.0     # split across close attempts (1.5 s each)
+OPEN_WAIT_SEC = 1.5         # key press -> Ardent window seen, per attempt (the key toggles it)
+OPEN_ATTEMPTS = 2
+OKAY_WAIT_SEC = 1.5         # Ardent button click -> OK dialog seen
+OKAY_POLL_SEC = 0.05
 MINIMAP_CHANGED_DIFF = 25   # mean abs pixel diff: a different map's minimap
 
 
@@ -115,15 +120,19 @@ class Ardent(WindowInterface, Configurable):
         return DetectionResult(found=False)
 
     def _do_open(self) -> bool:
-        """Press the ardent key to open the menu."""
+        """Press the ardent key to open the menu (not when it is up already).
+
+        The key toggles the window: a retry pressing it again after a slow
+        render would close it, so check first. No fixed wait after the
+        press; open() polls for the window.
+        """
+        if self.is_open(use_cache=False):
+            return True
         release_all_keys()
         adaptive_sleep(timing.get('frame_stabilize'))
 
         key_delay = timing.get('key_down') * 3
         operational_press(self.ardent_key, 1, down_time=max(0.2, key_delay))
-
-        # Wait for menu to appear
-        adaptive_sleep(timing.get('menu_open_wait'))
         return True
 
     def _do_close(self) -> bool:
@@ -163,17 +172,29 @@ class Ardent(WindowInterface, Configurable):
 
         return self.click_template(ARDENT_BUTTON, threshold=thresholds.ARDENT_BUTTON)
 
-    def click_ok_button(self) -> bool:
+    def wait_for_okay(self, timeout: float = OKAY_WAIT_SEC) -> DetectionResult:
+        """Poll for the OK confirmation dialog; its detection, or not found after ``timeout``."""
+        deadline = time.perf_counter() + timeout
+        result = DetectionResult(found=False)
+        while time.perf_counter() < deadline:
+            result = self.detect_template(ARDENT_OKAY, threshold=thresholds.ARDENT_OKAY)
+            if result.found:
+                return result
+            time.sleep(OKAY_POLL_SEC)
+        return result
+
+    def click_ok_button(self, result: DetectionResult | None = None) -> bool:
         """
         Click the OK confirmation button.
+
+        Args:
+            result: a fresh ARDENT_OKAY detection to click (detects again if None)
 
         Returns:
             True if button was found and clicked
         """
-        CursorSafety.move_cursor_safe()
-        adaptive_sleep(timing.get('frame_stabilize'))
-
-        result = self.detect_template(ARDENT_OKAY, threshold=thresholds.ARDENT_OKAY, move_cursor_safe=False)
+        if result is None:
+            result = self.detect_template(ARDENT_OKAY, threshold=thresholds.ARDENT_OKAY)
 
         if not result.found or result.position is None:
             return False
@@ -184,7 +205,6 @@ class Ardent(WindowInterface, Configurable):
             round(result.position[1] + window['top'])
         )
 
-        adaptive_sleep(timing.get('click_pre_delay'))
         operational_click(target, button='left')
 
         # Don't wait here - wait_for_map_load handles the teleport
@@ -293,7 +313,9 @@ class Ardent(WindowInterface, Configurable):
             return False
 
         # Open the menu
-        if not self.open():
+        with timed('Ardent: open'):
+            opened = self.open(timeout=OPEN_WAIT_SEC * OPEN_ATTEMPTS, max_attempts=OPEN_ATTEMPTS)
+        if not opened:
             print(f"[{self.name}] Failed to open menu")
             return False
 
@@ -303,14 +325,13 @@ class Ardent(WindowInterface, Configurable):
             self.close()
             return False
 
-        # Click the ardent button
-        if not self.click_ardent_button():
-            print(f"[{self.name}] Failed to click ardent button")
-            self.close()
-            return False
-
-        # Wait for confirmation dialog
-        adaptive_sleep(timing.get('ui_transition'))
+        # Click the ardent button, then wait for the confirmation dialog
+        with timed('Ardent: button -> OK dialog'):
+            if not self.click_ardent_button():
+                print(f"[{self.name}] Failed to click ardent button")
+                self.close()
+                return False
+            okay = self.wait_for_okay()
 
         # Re-check state before OK click (death may have occurred during transition)
         if not config.state_manager.can_visit_ardent():
@@ -319,13 +340,15 @@ class Ardent(WindowInterface, Configurable):
             return False
 
         # Click OK to confirm
-        if not self.click_ok_button():
+        if not self.click_ok_button(okay if okay.found else None):
             print(f"[{self.name}] Failed to click OK button")
             self.close()
             return False
 
         # Wait for map to load
-        if not self.wait_for_map_load():
+        with timed('Ardent: teleport'):
+            loaded = self.wait_for_map_load()
+        if not loaded:
             print(f"[{self.name}] Failed to load map")
             return False
 
@@ -384,6 +407,15 @@ class Ardent(WindowInterface, Configurable):
 
     @utils.run_if_enabled
     def visit_ardent(self) -> bool:
+        """Full Ardentmill visit (see _visit_ardent), its input waits at the UI multiplier.
+
+        The bot stands still on the farming map while it opens the window, so
+        the profile's slack (3.5x on the VMs) was time to die in.
+        """
+        with ui_speed():
+            return self._visit_ardent()
+
+    def _visit_ardent(self) -> bool:
         """
         Execute full Ardentmill visit sequence.
 
@@ -394,6 +426,7 @@ class Ardent(WindowInterface, Configurable):
             True if visit completed successfully
         """
         print(f"[{self.name}] Starting ardent visit")
+        started = time.perf_counter()
 
         # Only set ARDENT if still ENABLED — prevent overwriting REVIVING
         if config.state_manager.state != BotState.ENABLED:
@@ -418,7 +451,9 @@ class Ardent(WindowInterface, Configurable):
             self.ensure_closed()
 
             # Navigate and return
-            if not self.return_from_ardent():
+            with timed('Ardent: return'):
+                returned = self.return_from_ardent()
+            if not returned:
                 print(f"[{self.name}] Failed to return from Ardentmill")
                 self._abort_visit()
                 return False
@@ -429,7 +464,8 @@ class Ardent(WindowInterface, Configurable):
             if config.state_manager.state == BotState.ARDENT:
                 config.state_manager.set_state(BotState.ENABLED)
 
-            print(f"[{self.name}] Successfully completed ardent visit")
+            print(f"[{self.name}] Successfully completed ardent visit "
+                  f"({time.perf_counter() - started:.1f} s)")
             return True
 
         except Exception as e:

@@ -27,6 +27,10 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+DEBUG_CONTENT_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json',
+                       '.jsonl': 'application/x-ndjson',
+                       '.log': 'text/plain; charset=utf-8'}
+
 import cv2
 
 from src.common import config
@@ -35,6 +39,7 @@ from src.modules.server_monitor import server_monitor
 
 LOG_FILE_PATH = os.path.join('logs', 'session.log')
 MAX_LOG_LINES = 5000
+MAX_MEMORY_TOP = 50
 
 
 class _StatusRequestHandler(BaseHTTPRequestHandler):
@@ -57,6 +62,9 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
             '/movement/history': self._get_movement_history,
             '/movement/analysis': self._get_movement_analysis,
             '/version': self._get_version,
+            '/memory': self._get_memory,
+            '/debug': self._get_debug,
+            '/debug/file': self._get_debug_file,
         }
         handler = routes.get(parsed.path)
         if handler is None:
@@ -66,6 +74,27 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
             handler(query)
         except Exception as e:
             self._send_json({'error': str(e)}, status=500)
+
+    def _get_debug(self, query):
+        """Saved debug screenshots and captcha recordings (read-only listing)."""
+        from src.common import debug_shots
+        self._send_json(debug_shots.listing())
+
+    def _get_debug_file(self, query):
+        """One file from the /debug listing: ?path=debug/<category>/<name>."""
+        from src.common import debug_shots
+        path = debug_shots.resolve(query.get('path', ''))
+        if path is None:
+            self._send_json({'error': 'Unknown or disallowed path'}, status=404)
+            return
+        with open(path, 'rb') as fh:
+            body = fh.read()
+        content_type = DEBUG_CONTENT_TYPES.get(os.path.splitext(path)[1], 'application/octet-stream')
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     # ------------------------------------------------------------------
     # Response helpers
@@ -133,6 +162,7 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
                 'length': routine_length,
             },
             'capture_ready': config.capture.ready if config.capture else False,
+            'capture': dict(config.capture.stats.snapshot) if config.capture and hasattr(config.capture, 'stats') else {},
             'current_preset': config.current_preset,
             'daily_limit_reached': daily_limit_reached,
             'window': window,
@@ -207,6 +237,12 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
     def _get_movement_analysis(self, query):
         from src.common.movement_state import movement_state
         self._send_json(movement_state.movement_analysis())
+
+    def _get_memory(self, query):
+        """This machine's memory and the programs holding most of it (?top=N, default 15)."""
+        from src.common import sysinfo
+        top = max(1, min(MAX_MEMORY_TOP, int(query.get('top', '15'))))
+        self._send_json({'memory': sysinfo.memory_status(), 'processes': sysinfo.top_processes(top)})
 
     def _get_version(self, query):
         from src.common.version import get_git_revision, get_version

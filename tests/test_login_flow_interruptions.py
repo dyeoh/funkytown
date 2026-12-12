@@ -15,7 +15,7 @@ from src.login.login_flow import LoginFatalError, login_flow
 
 @pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
-    """_await_interruptions_clear() polls with real time.sleep() calls;
+    """_await_game_load() polls with real time.sleep() calls;
     keep tests fast without changing the timeout/loop logic itself.
 
     Patches the real `time` module directly rather than importing
@@ -113,12 +113,13 @@ def test_wrong_password_raises_fatal_and_does_not_retry(monkeypatch):
         login_flow._check_for_interruptions()
 
 
-def test_await_interruptions_clear_stops_once_handled(monkeypatch):
+def test_await_game_load_clears_a_late_dialog_then_returns_once_in_world(monkeypatch):
     """Simulates the post-PIN-entry/game-load case: the dialog isn't
-    present on the first poll, appears a tick later, and should be
-    dismissed within the polling window rather than needing a fixed
-    sleep to happen to line up.
+    present on the first poll, appears a tick later and is dismissed;
+    the wait then returns as soon as the game world shows instead of
+    sleeping out a fixed settle.
     """
+    from src.game.game_menu import game_menu
     from src.login import character_select
 
     state = {'ticks': 0, 'dismissed': False}
@@ -138,7 +139,7 @@ def test_await_interruptions_clear_stops_once_handled(monkeypatch):
     _patch_handlers(monkeypatch)  # baseline: everything else off
     monkeypatch.setattr(character_select, 'detect_weak_security_dialog', flaky_detect)
     monkeypatch.setattr(character_select, 'dismiss_weak_security_dialog', fake_dismiss)
+    monkeypatch.setattr(game_menu, 'is_in_game_world', lambda: state['dismissed'])
 
-    login_flow._await_interruptions_clear(timeout=1.0)
-
+    assert login_flow._await_game_load(timeout=1.0) is True
     assert dismissed == [True]

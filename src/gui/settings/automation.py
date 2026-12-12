@@ -137,7 +137,7 @@ class Automation(LabelFrame):
         rune_radio_group = Frame(rune_row)
         rune_radio_group.pack(side=tk.LEFT)
 
-        for value, label in [('api', 'API'), ('local', 'Local CV')]:
+        for value, label in [('api', 'API'), ('local', 'Local model')]:
             radio = tk.Radiobutton(
                 rune_radio_group,
                 text=label,

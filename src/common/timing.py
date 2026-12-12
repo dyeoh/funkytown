@@ -12,8 +12,10 @@ FUNKYTOWN_API_HOST/PORT in local_settings.py).
 """
 
 import os
+import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from enum import Enum
 
 from src.common.vm_detect import is_vm_environment
@@ -68,8 +70,8 @@ _PROFILE_NAME_MAP = {
 }
 
 
-def _resolve_profile_and_multiplier() -> tuple[PerformanceProfile, float]:
-    """Resolve the active profile/multiplier once at import time.
+def _resolve_profile_and_multiplier() -> tuple[PerformanceProfile, float, str]:
+    """Resolve the active profile/multiplier once at import time; also says where it came from.
 
     Priority: FUNKYTOWN_TIMING_MULTIPLIER (exact value) >
     FUNKYTOWN_PERFORMANCE_PROFILE (named profile) > auto-detected VM > HIGH_END.
@@ -77,7 +79,7 @@ def _resolve_profile_and_multiplier() -> tuple[PerformanceProfile, float]:
     custom_multiplier = os.environ.get('FUNKYTOWN_TIMING_MULTIPLIER')
     if custom_multiplier:
         try:
-            return PerformanceProfile.VM, float(custom_multiplier)
+            return PerformanceProfile.VM, float(custom_multiplier), 'FUNKYTOWN_TIMING_MULTIPLIER'
         except ValueError:
             print(f"[Timing] Invalid FUNKYTOWN_TIMING_MULTIPLIER={custom_multiplier!r}, ignoring")
 
@@ -85,26 +87,38 @@ def _resolve_profile_and_multiplier() -> tuple[PerformanceProfile, float]:
     if env_profile:
         profile = _PROFILE_NAME_MAP.get(env_profile)
         if profile is not None:
-            return profile, PROFILE_MULTIPLIERS[profile]
+            return profile, PROFILE_MULTIPLIERS[profile], 'FUNKYTOWN_PERFORMANCE_PROFILE'
         print(f"[Timing] Unknown FUNKYTOWN_PERFORMANCE_PROFILE={env_profile!r}, ignoring")
 
     if is_vm_environment():
-        return PerformanceProfile.VM, PROFILE_MULTIPLIERS[PerformanceProfile.VM]
+        return PerformanceProfile.VM, PROFILE_MULTIPLIERS[PerformanceProfile.VM], 'wmic VM check'
 
-    return PerformanceProfile.HIGH_END, PROFILE_MULTIPLIERS[PerformanceProfile.HIGH_END]
+    return PerformanceProfile.HIGH_END, PROFILE_MULTIPLIERS[PerformanceProfile.HIGH_END], 'default'
+
+
+# UI flows (login, Ardent) run their input waits at this multiplier whatever
+# the profile: they wait on the screen itself now, so the profile's slack
+# only made each click 2.6-4.3 s on the VMs (3.5x). Farming keeps the profile.
+UI_TIMING_MULTIPLIER = 1.0
+_override = threading.local()
 
 
 class Timing:
     """Timing accessor — applies the resolved performance-profile multiplier."""
 
     def __init__(self):
-        self._profile, self._multiplier = _resolve_profile_and_multiplier()
-        print(f"[Timing] Profile: {self._profile.value}, multiplier: {self._multiplier}")
+        self._profile, self._multiplier, self._source = _resolve_profile_and_multiplier()
+        print(self.describe())
+
+    def describe(self) -> str:
+        """One log line: the profile, its multiplier, where it came from, the UI flows' one."""
+        return (f"[Timing] Profile: {self._profile.value}, multiplier: {self._multiplier} "
+                f"(from {self._source}); login/Ardent UI input at {UI_TIMING_MULTIPLIER}")
 
     def get(self, timing_key: str, extra_multiplier: float = 1.0) -> float:
         """Return the profile-scaled timing value for *timing_key*."""
         base = TIMINGS.get(timing_key, 0.1)
-        return base * self._multiplier * extra_multiplier
+        return base * self.multiplier * extra_multiplier
 
     def get_key_timing(self, is_direction: bool = False) -> tuple:
         """Return ``(down_time, up_time)`` for key presses."""
@@ -122,7 +136,9 @@ class Timing:
 
     @property
     def multiplier(self) -> float:
-        return self._multiplier
+        """The profile's multiplier, or this thread's ui_speed() override while one is active."""
+        override = getattr(_override, 'multiplier', None)
+        return self._multiplier if override is None else override
 
     @property
     def profile(self) -> PerformanceProfile:
@@ -131,6 +147,21 @@ class Timing:
 
 # Global singleton — import with ``from src.common.timing import timing``
 timing = Timing()
+
+
+@contextmanager
+def ui_speed(multiplier: float = UI_TIMING_MULTIPLIER):
+    """Run this thread's timing.get()/adaptive_sleep() at ``multiplier`` inside the block.
+
+    Thread-local, so a UI flow on one thread never changes another
+    thread's (e.g. the routine's) key timing; nests and restores.
+    """
+    previous = getattr(_override, 'multiplier', None)
+    _override.multiplier = multiplier
+    try:
+        yield
+    finally:
+        _override.multiplier = previous
 
 
 def adaptive_sleep(base_time: float, min_time: float = 0.01, max_time: float = 5.0) -> None:
