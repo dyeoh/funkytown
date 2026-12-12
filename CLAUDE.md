@@ -72,6 +72,7 @@ mutate bot state. Disable with `api_server.enabled: false`.
 | `/movement/history` | Last N completed movements |
 | `/movement/analysis` | Per-type accuracy analysis |
 | `/version` | App version + git revision |
+| `/memory` | Machine memory (free, commit) + top programs by memory (`?top=N`) |
 
 ## Updates (deterministic, no LLM)
 
@@ -99,7 +100,7 @@ Code changes write `.update_pending` and wait for a manual restart
 - **GameInterface ABC** — UI via controllers in `src/game/`, never raw pixel clicks
 - **11 Base Commands** — inherit from `src/routine/components.py`
 - **Mobbing Keys** — `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
-- **3-Tier Capture** — bettercam (DXGI) → windows-capture (WGC) → mss (GDI)
+- **Capture** — WGC window capture only (`windows-capture`, client area, capture-time stamps); GDI/DXGI/monitor capture removed after measurement (`src/modules/capture_bench.py`)
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
 - **Click Verification** — ROI pixel-diff (`click_verify.py`)
 - **Local Settings** — `local_settings.get('presets.1.command_book')` for all config

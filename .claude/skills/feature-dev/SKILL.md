@@ -119,7 +119,7 @@ Execute these phases in order. Use TodoWrite to track progress through each phas
 - [ ] Frame copied before multi-step processing
 
 #### Capture Checklist
-- [ ] 3-tier fallback chain preserved (bettercam -> WGC -> mss)
+- [ ] Capture stays WGC window capture (client area, image capture time); measure with `src/modules/capture_bench.py` before changing it
 - [ ] VM patches intact for Hyper-V GPU-PV
 - [ ] Adaptive FPS maintained (60 active, 15 idle)
 - [ ] BGRA->BGR conversion consistent
@@ -269,7 +269,7 @@ Launch `bot-reviewer` agent on all modified files with the tiered audit:
 - **16 command books** in `resources/command_books/` — each class has skills, movement type, adjust overrides
 - **11 base commands** in `src/routine/components.py` — JumpAttack, FlashJump, DirectionalAttack, Teleport, CooldownSkill, JumpDown, PressUp, UpJump, KeyDownMob, KeyUpMob, Command
 - **10 action types** — SKILL, ATTACK, BUFF, JUMP_ATTACK, FLASH_JUMP, SUMMON, COMBO, DROP, UTILITY, RAW
-- **3-tier capture** — bettercam (DXGI) -> windows-capture (WGC) -> mss (GDI)
+- **Capture** — WGC window capture only (windows-capture); other backends removed after measurement
 - **Movement** — Move (A* pathfinding) -> Adjust (velocity-predicted micro-walk + rope)
 - **Rune solver** — API (172.16.11.230:8001) with local CV fallback (4-strategy cascade)
 - **Event system** — Thread-safe EventBus with ring buffer (1000), JSONL logging

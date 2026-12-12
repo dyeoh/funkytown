@@ -191,26 +191,23 @@ def merge_detection(model, image):
 
 # Script for testing the detection module by itself
 if __name__ == '__main__':
-    from src.common import config, utils
+    # Dev check of the rune-arrow model on the live game, captured the same way
+    # the bot does (WGC window capture; the other backends were removed).
+    from src.common import config
+    from src.login.launcher_screen import launcher_screen
+    from src.modules.capture import Capture
     config.state_manager.set_state(BotState.ENABLED)
     model = load_model()
-    try:
-        import bettercam
-        camera = bettercam.create(output_color="BGRA")
-        _use_bc = True
-    except (ValueError, OSError, ImportError):
-        import mss
-        camera = mss.mss()
-        _use_bc = False
-    region_bc = (0, 0, 1366, 768)
-    region_mss = {'left': 0, 'top': 0, 'width': 1366, 'height': 768}
+    handle = launcher_screen.find_client_window()
+    capture = Capture()
+    if handle is None or not capture._ensure_camera(handle):  # noqa: SLF001 - dev script
+        raise SystemExit('MapleStory window not found / capture failed')
     while True:
-        frame = camera.grab(region=region_bc) if _use_bc else np.array(camera.grab(region_mss))
+        frame = capture.screenshot()
         if frame is not None:
             cv2.imshow('frame', canny(filter_color(frame)))
             arrows = merge_detection(model, frame)
             print(arrows)
         if cv2.waitKey(1) & 0xFF == 27:     # 27 is ASCII for the Esc key
             break
-    if _use_bc:
-        camera.release()
+    capture._release_camera()  # noqa: SLF001 - dev script

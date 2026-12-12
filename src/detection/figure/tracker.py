@@ -1,0 +1,203 @@
+"""Figure-tracking Lie Detector: the pose filter with the motion tracker as a second opinion.
+
+The pose filter (pose_filter.py) always owns the cursor. For a non-round
+shape, while the motion tracker (motion.py) is more than PROPOSE_APART shape
+sizes away, a share of the filter's particles is restarted at the motion
+tracker's point every field, and the evidence of the following fields decides
+whether they live. Round shapes get no proposals (the filter alone held both
+circles, and a motion tracker 200 px off pulled it away), so for them the
+motion tracker is not run at all.
+
+A motion tracker that moves faster than any shape has lost it: it restarts at
+the filter's pose and proposes nothing until it has moved at a plausible speed
+for a while. The other way round too: a confident filter restarts a motion
+tracker that has been elsewhere for a while. Both predict per game frame, not
+per elapsed time (motion.StepClock).
+
+Ported from the research repo (bubut lie_detector/figure_seg/combine.py, same
+author) with identical arithmetic. Scored there on nine recorded rounds with
+this module's lock-on (2026-12-07): on the shape until success 99.3% in easy
+mode and 99.9% in hard mode; the motion tracker alone 75.7% and 93.1%.
+
+    tracker = FigureTracker(lock_xy, lock_mask, t0)     # play px, bool play-area mask
+    x, y = tracker.update(play_bgr, t)                   # play px
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from src.detection.figure.motion import SCALE, MotionTracker
+from src.detection.figure.pose_filter import PoseFilter
+
+ROUND_PERIOD = 15.0                 # symmetry period (deg) up to which a shape is round: no proposals
+PROPOSE_SHARE = 0.15                # of the filter's particles, per field
+PROPOSE_APART = 0.35                # x the shape's size between the two before the motion tracker proposes
+PROPOSE_MAX_SPEED = 300.0           # half px / s: a motion tracker faster than any shape has lost it ...
+PROPOSE_SETTLE = 8                  # ... no proposals until it has moved slower for this many fields in a row
+VISIBLE = 0.2                       # filter's visible share above this: it is sure of itself
+RECOVER = 0.80                      # ... or its after-fade score at least this x its running level
+BASE_KEEP = 0.70                    # the running level only follows scores at least this x itself
+BASE_EMA = 0.10
+RESTART_APART, RESTART_FRAMES = 1.2, 5
+LOGGED_CUES = ('rim', 'lite', 'mot_rim', 'dif_rim')
+
+
+def _now():
+    return time.perf_counter(), time.thread_time()
+
+
+def _since(started):
+    """(wall ms, thread CPU ms) since STARTED (a _now())."""
+    return (time.perf_counter() - started[0]) * 1000, (time.thread_time() - started[1]) * 1000
+
+
+class FigureTracker:
+    """Lock-on shape -> cursor point, frame by frame."""
+
+    def __init__(self, lock_xy, lock_mask, t0):
+        self.pf = PoseFilter(lock_xy, lock_mask, t0)
+        self.round = self.pf.period <= ROUND_PERIOD
+        self.motion = None if self.round else MotionTracker(lock_xy, lock_mask, t0)
+        self.size = self.pf.size                                # half px
+        self.proposals, self.restarts, self.jumps = 0, 0, 0
+        self.base, self.far = None, 0
+        self.motion_prev, self.n_seen, self.quiet = None, 0, 0
+        self.out = self.pf.est
+        self.timings = {}            # the last update's stages: name -> (wall ms, thread CPU ms)
+
+    @property
+    def launched(self):
+        """True once the target has left its lock position."""
+        return self.pf.launched
+
+    @property
+    def fields(self):
+        """Distinct fields consumed (a repeated frame changes nothing)."""
+        return self.pf.n_fields
+
+    def update(self, play_bgr, t):
+        """One frame -> the cursor point (play px)."""
+        self.timings = {}
+        if self.motion is None:
+            started = _now()
+            self.out = self.pf.update(play_bgr, t)
+            self._timed_filter(started)
+            return self.out
+        started = _now()
+        self.motion.update(play_bgr, t)
+        self.timings['motion'] = _since(started)
+        self._check_speed(t)
+        proposal = None
+        if self.pf.p is not None and self._apart() > PROPOSE_APART and not self.quiet:
+            proposal = (self._motion_xy(), (float(self.motion.x[2]), float(self.motion.x[3])), PROPOSE_SHARE)
+            self.proposals += 1
+        started = _now()
+        self.out = self.pf.update(play_bgr, t, proposal, self.motion.shared)
+        self._timed_filter(started)
+        if self.pf.p is not None:
+            self._check_motion_tracker(t)
+        return self.out
+
+    def _timed_filter(self, started):
+        """Split the pose filter's time into its background model and the rest."""
+        whole, background = _since(started), self.pf.background_took
+        self.timings['background'] = background
+        self.timings['filter'] = (whole[0] - background[0], whole[1] - background[1])
+
+    def aim_state(self):
+        """What the cursor needs to follow the shape between frames (play px, degrees, seconds).
+
+        The cursor point, the angle of the pose it was aimed at, the pose's
+        velocity and spin, and the aim point's offset from the shape's centre
+        at angle 0.
+        """
+        pf = self.pf
+        velocity, spin = (0.0, 0.0), 0.0
+        if pf.launched:
+            velocity, spin = (pf.vel[0] / SCALE, pf.vel[1] / SCALE), pf.spin
+        offset = (0.0, 0.0)
+        if pf.p is not None:                                    # before the launch: the lock centre
+            offset = (pf.tpl.aim_off[0] / SCALE, pf.tpl.aim_off[1] / SCALE)
+        return {'xy': self.out, 'angle': pf.led[2], 'vel': velocity, 'spin': spin, 'aim_off': offset}
+
+    def snapshot(self):
+        """This frame's state for the round log (play px)."""
+        pf = self.pf
+        row = {'est': _px(self.out), 'pose': _px(pf.pose[:2]) + [round(float(pf.pose[2]), 1)],
+               'vel': _px(pf.vel), 'spin': round(float(pf.spin), 1), 'mode': pf.mode,
+               'visible': round(float(pf.white_share), 3), 'faded': bool(pf.faded),
+               'outlier': bool(pf.outlier),
+               'n_eff': round(float(pf.n_eff), 1), 'spread': round(float(pf.spread) / SCALE, 1),
+               'step': round(float(pf.dt), 4), 'fields': pf.n_fields,
+               'proposals': self.proposals, 'restarts': self.restarts, 'jumps': self.jumps,
+               'quiet': self.quiet}
+        if pf.here is not None:
+            row['cues'] = {name: round(float(pf.here[name][0]), 3) for name in LOGGED_CUES}
+        if self.motion is not None:
+            row['motion'] = _px(self._motion_xy())
+            row['motion_mode'] = self.motion.mode
+            row['apart'] = round(self._apart() * self.size / SCALE, 1)
+        return row
+
+    # --- the two trackers checking each other ---------------------------------
+
+    def _motion_xy(self):
+        return float(self.motion.x[0]), float(self.motion.x[1])
+
+    def _apart(self):
+        """Distance between the two trackers, in shape sizes."""
+        mx, my = self._motion_xy()
+        return float(np.hypot(self.pf.pose[0] - mx, self.pf.pose[1] - my)) / max(1.0, self.size)
+
+    def _check_speed(self, t):
+        """A motion tracker that moved faster than any shape is not trusted until it has settled.
+
+        At the first such move it restarts at the filter's pose. Not at every
+        one: a filter that is itself behind would then pull it back each
+        field, and its way back to the shape is fast as well.
+        """
+        if self.motion.n_new == self.n_seen:
+            return                                              # a repeated field
+        self.n_seen = self.motion.n_new
+        if not self._jumped():
+            self.quiet = max(0, self.quiet - 1)
+        else:
+            if self.quiet == 0:
+                self._restart_motion(t)
+            self.quiet, self.jumps = PROPOSE_SETTLE, self.jumps + 1
+        self.motion_prev = self._motion_xy()
+
+    def _jumped(self):
+        if self.motion_prev is None or self.pf.p is None:
+            return False
+        mx, my = self._motion_xy()
+        step = float(np.hypot(mx - self.motion_prev[0], my - self.motion_prev[1]))
+        return step / self.motion.dt_used > PROPOSE_MAX_SPEED   # over the time step the motion tracker used
+
+    def _check_motion_tracker(self, t):
+        """A filter that is sure of itself restarts a motion tracker that stayed elsewhere."""
+        pf = self.pf
+        visible = pf.white_share >= VISIBLE and not pf.faded
+        if not visible and not pf.outlier:
+            if self.base is None:
+                self.base = pf.faded_score
+            elif pf.faded_score >= BASE_KEEP * self.base:
+                self.base = (1 - BASE_EMA) * self.base + BASE_EMA * pf.faded_score
+        sure = visible or (self.base is not None and pf.faded_score >= RECOVER * self.base)
+        self.far = self.far + 1 if (sure and self._apart() > RESTART_APART) else 0
+        if self.far >= RESTART_FRAMES:
+            self._restart_motion(t)
+            self.far = 0
+
+    def _restart_motion(self, t):
+        self.motion.restart(self.pf.pose[:2], self.pf.vel, t)
+        self.motion_prev = None                                 # its next step is not a speed
+        self.restarts += 1
+
+
+def _px(pair):
+    """A half-px pair or the cursor point as rounded play px for the log."""
+    return [round(float(pair[0]), 1), round(float(pair[1]), 1)]

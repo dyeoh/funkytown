@@ -8,54 +8,183 @@ import numpy as np
 import pytest
 from src.detection import captcha_solver as cs
 from src.detection.lie_detector import CaptchaDetector
+from src.detection.lie_detector_variants import VariantDetector
+from src.detection.starburst import StarburstDetector
 from src.game import lie_detector as ld
-from src.game.lie_detector import _find_passed_ok
+from src.game.lie_detector import _find_pass_notice
 
 FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
 
 
-def _probs(columns, frames=30, rng=None):
-    """Synthetic per-frame column probabilities: {col: char} vivid in ~half the frames."""
-    rng = rng or np.random.default_rng(0)
-    width = cs.MODEL_W // 4
-    probs = np.zeros((frames, len(cs.CHARSET) + 1, width), np.float32)
-    probs[:, 0, :] = 1.0
-    for t in range(frames):
-        for col, ch in columns.items():
-            if rng.random() < 0.5:
-                probs[t, :, col] = 0.0
-                probs[t, 1 + cs.CHARSET.index(ch), col] = 1.0
-        decoy = int(rng.integers(width))                    # a drifting decoy: a new column every frame
-        probs[t, :, decoy] = 0.0
-        probs[t, 1 + cs.CHARSET.index('x'), decoy] = 1.0
-    return probs
+CHARSET = 'abcdefghijklmnopqrstuvwxyzABDEFGHIJKLMNPQRTY'   # as in the reader's meta file
+WIDTH = cs.MODEL_W // 4
+SMALL_META = '{"charset": "abc", "top_share": 0.25, "models": ["a"]}'   # not the networks' 44 letters
 
 
-def test_decode_keeps_fixed_glyphs_and_drops_drifting_decoys():
-    columns = {3: 'i', 4: 'i', 8: 'n', 13: 'g', 22: 'M', 23: 'M', 26: 'a', 38: 'r', 43: 'k'}
-    text, confidence = cs.decode(_probs(columns))
-    assert text == 'ingMark'
-    assert confidence > 0.3
+def _columns(letters, sure=0.9, width=WIDTH):
+    """W x classes log-probabilities with ``sure`` on each column's class: {col: char}, blank elsewhere."""
+    probs = np.full((width, len(CHARSET) + 1), (1 - sure) / len(CHARSET), np.float64)
+    classes = np.zeros(width, int)
+    for col, ch in letters.items():
+        classes[col] = 1 + CHARSET.index(ch)
+    probs[np.arange(width), classes] = sure
+    return np.log(probs)
 
 
-def test_decode_empty():
-    assert cs.decode(np.zeros((0, len(cs.CHARSET) + 1, 48), np.float32)) == ('', 0.0)
+def test_best_path_merges_repeats_and_drops_blanks():
+    log_probs = _columns({3: 'i', 4: 'i', 8: 'n', 13: 'g', 22: 'M', 23: 'M', 26: 'a', 38: 'r', 43: 'k'})
+    assert cs.best_path(log_probs, CHARSET) == 'ingMark'
+    assert cs.best_path(_columns({5: 'o', 7: 'o'}), CHARSET) == 'oo'      # a blank between: two letters
+    assert cs.best_path(_columns({}), CHARSET) == ''
 
 
-@pytest.mark.skipif(not cs.StripReader().available, reason='model not exported')
-def test_model_reads_recorded_maple2_strip():
-    data = np.load(FIX / 'maple2_ingMark_strips.npz')
-    text, _confidence = cs.decode(cs.StripReader().column_probs(list(data['strips'])))
-    assert text.lower() == 'ingmark'
+def test_ctc_log_likelihood_sums_every_placement():
+    # two columns, classes (blank, 'a'): 'a' can be a-, -a or aa; '' is --; 'aa' needs a blank between
+    probs = np.array([[0.6, 0.4], [0.3, 0.7]])
+    log_probs = np.log(probs)
+    assert np.isclose(cs.ctc_log_likelihood(log_probs, 'a', 'a'), np.log(0.4 * 0.3 + 0.6 * 0.7 + 0.4 * 0.7))
+    assert np.isclose(cs.ctc_log_likelihood(log_probs, '', 'a'), np.log(0.6 * 0.3))
+    assert cs.ctc_log_likelihood(log_probs, 'aa', 'a') == -np.inf
+    three = np.log(np.array([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]]))
+    assert np.isclose(cs.ctc_log_likelihood(three, 'aa', 'a'), np.log(0.125))   # only a-a
 
 
-def test_pass_notice_ok_button_is_found():
+def test_fuse_is_the_mean_and_the_mean_of_the_strongest_frames():
+    features = np.zeros((8, 2, 1, 3), np.float32)
+    features[:, 0, 0, 0] = np.arange(8)            # channel 0, column 0: 0..7 over the frames
+    fused = cs.fuse(features, top_share=0.25)
+    assert fused.shape == (1, 4, 1, 3) and fused.dtype == np.float32
+    assert fused[0, 0, 0, 0] == 3.5                # mean
+    assert fused[0, 2, 0, 0] == 6.5                # mean of the strongest quarter (6 and 7)
+
+
+def test_vote_takes_the_text_the_networks_agree_on():
+    right = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'})
+    wrong = _columns({9: 'u', 15: 'a', 21: 'n'})           # one network misses the first letter
+    reading = cs.vote([right, wrong, right], CHARSET)
+    assert reading.answer == 'duan'
+    assert reading.texts == ('duan', 'uan', 'duan')
+    assert np.isclose(reading.agreement, 2 / 3)
+
+
+def test_vote_compares_networks_that_place_a_letter_in_different_columns():
+    # two networks read 'Mad' two columns apart (no column agrees), a third, surer one reads 'Mbd' in between
+    shifted = [_columns({10: 'M', 20: 'a', 30: 'd'}), _columns({12: 'M', 22: 'a', 32: 'd'})]
+    rival = _columns({11: 'M', 21: 'b', 31: 'd'}, sure=0.95)
+    reading = cs.vote(shifted + [rival], CHARSET)
+    assert reading.texts == ('Mad', 'Mad', 'Mbd')
+    assert reading.answer == 'Mad'
+    # per column the rival would win the middle letter: 'a' has 0.9 in one network at each of its columns
+    assert cs.best_path(np.mean(shifted + [rival], axis=0), CHARSET) != 'Mad'
+
+
+def test_a_network_that_saw_nothing_does_not_win_with_nothing():
+    blind = _columns({}, sure=0.999)                       # very sure of an empty strip
+    seeing = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'}, sure=0.6)
+    reading = cs.vote([blind, seeing, blind], CHARSET)
+    assert reading.answer == 'duan' and np.isclose(reading.agreement, 1 / 3)
+    assert cs.vote([blind, blind], CHARSET).answer == ''   # nobody read an answer: nothing to type
+
+
+def test_networks_with_other_classes_than_the_meta_file_are_not_used(tmp_path):
+    for path in Path(cs.MODEL_DIR).glob('a_*.onnx'):
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    if not list(tmp_path.glob('*.onnx')):
+        pytest.skip('captcha networks not exported')
+    (tmp_path / cs.META_FILE).write_text(SMALL_META, encoding='utf-8')
+    assert not cs.ClipReader(str(tmp_path)).available
+
+
+def test_a_file_that_is_not_a_network_means_no_reader(tmp_path):
+    for part in ('frames', 'head'):
+        (tmp_path / f'a_{part}.onnx').write_bytes(b'not an onnx file')
+    (tmp_path / cs.META_FILE).write_text(SMALL_META, encoding='utf-8')
+    assert not cs.ClipReader(str(tmp_path)).available
+
+
+def test_vote_lets_a_sure_network_outweigh_two_unsure_ones():
+    unsure = _columns({9: 'u', 15: 'a', 21: 'n'}, sure=0.5)
+    unsure[3] = np.log(np.full(len(CHARSET) + 1, 0.01))
+    unsure[3, 0], unsure[3, 1 + CHARSET.index('d')] = np.log(0.52), np.log(0.48)   # 'd' just lost to blank
+    sure = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'}, sure=0.99)
+    reading = cs.vote([unsure, unsure, sure], CHARSET)
+    assert reading.answer == 'duan' and np.isclose(reading.agreement, 1 / 3)
+
+
+def test_no_networks_or_no_frames_is_no_reading(tmp_path):
+    assert cs.vote([], CHARSET) == cs.NO_READING
+    missing = cs.ClipReader(str(tmp_path))                 # no meta file: not available, reads nothing
+    assert not missing.available
+    assert missing.read([np.zeros((cs.MODEL_H, cs.MODEL_W, 3), np.uint8)]) == cs.NO_READING
+    assert cs.ClipReader().read([]) == cs.NO_READING
+
+
+def test_a_meta_file_without_its_networks_is_not_available(tmp_path):
+    meta = '{"charset": "ab", "top_share": 0.25, "models": ["a"]}'
+    (tmp_path / cs.META_FILE).write_text(meta, encoding='utf-8')
+    assert not cs.ClipReader(str(tmp_path)).available
+
+
+@pytest.fixture(scope='module')
+def reader():
+    loaded = cs.ClipReader()
+    if not loaded.available:
+        pytest.skip('captcha networks not exported')
+    return loaded
+
+
+@pytest.mark.parametrize('fixture, answer', [
+    ('maple2_ingMark_strips.npz', 'ingMark'),      # Maple2 2026-11-29, accepted by the game
+    ('real_itmentB_strips.npz', 'itmentB'),        # Maple 2026-12-10
+    ('real_Papyru_strips.npz', 'Papyru'),          # one network drops the 'P' at the left edge
+    ('real_PacPin_strips.npz', 'PacPin'),
+])
+def test_networks_read_recorded_strips(reader, fixture, answer):
+    strips = np.load(FIX / fixture)['strips'][:cs.READ_FRAMES]
+    reading = reader.read(strips)
+    assert reading.answer == answer
+    assert len(reading.texts) == 3 and reading.agreement >= 2 / 3
+
+
+def test_readings_of_any_length_follow_each_other(reader):
+    strips = np.load(FIX / 'real_PacPin_strips.npz')['strips']
+    first = reader.read(strips).answer
+    for frames in (1, 16):                                 # the batch size changes between calls
+        assert len(reader.read(strips[:frames]).texts) == 3
+    assert first == reader.read(strips).answer == 'PacPin'
+
+
+def test_size_only_capitals_are_answered_in_lower_case(reader):
+    assert not set('COSUVWXZ') & set(reader._charset)
+    assert set('cosuvwxz') <= set(reader._charset)
+
+
+def _scene(rng=0):
+    return np.random.default_rng(rng).integers(0, 120, (768, 1366, 3), dtype=np.uint8)
+
+
+def test_pass_notice_found_on_the_real_notice():
+    frame = _scene()
+    notice = cv2.imread(str(FIX / 'passed_notice_real.png'))   # Maple 03:27, crop at (470, 290)
+    frame[290:290 + notice.shape[0], 470:470 + notice.shape[1]] = notice
+    point = _find_pass_notice(frame)
+    assert point is not None and abs(point[0] - 683) <= 2 and abs(point[1] - 427) <= 2
+
+
+def test_pass_notice_needs_the_passed_text():
+    frame = _scene()
+    notice = cv2.imread(str(FIX / 'passed_notice_real.png')).copy()
+    notice[20:75, :] = notice[20:21, :]   # same popup and OK, the message rows blanked to the header colour
+    frame[290:290 + notice.shape[0], 470:470 + notice.shape[1]] = notice
+    assert _find_pass_notice(frame) is None
+
+
+def test_room_of_truth_is_not_a_pass():
     frame = np.zeros((768, 1366, 3), np.uint8)
-    notice = cv2.imread(str(FIX / 'passed_notice.jpg'))
-    frame[330:330 + notice.shape[0], 430:430 + notice.shape[1]] = notice
-    point = _find_passed_ok(frame)
-    assert point is not None and abs(point[0] - 683) <= 3 and abs(point[1] - 426) <= 3
-    assert _find_passed_ok(np.zeros((768, 1366, 3), np.uint8)) is None
+    jail = cv2.imread(str(FIX / 'room_of_truth.jpg'))
+    frame[80:80 + jail.shape[0], 380:380 + jail.shape[1]] = jail
+    assert _find_pass_notice(frame) is None
+    assert _find_pass_notice(_scene(1)) is None
 
 
 def _notifier_with_panel(monkeypatch, calls, outcome):
@@ -63,6 +192,8 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
     fake._frame_counter = 3
     fake._captcha_detector = CaptchaDetector(confirm=1)
+    fake._variant_detector = VariantDetector()
+    fake._starburst_detector = StarburstDetector()
     panel = np.random.default_rng(0).integers(0, 120, (768, 1366, 3), dtype=np.uint8)
     crop = cv2.imread(str(FIX / 'panel_58s.jpg'))
     panel[290:290 + crop.shape[0], 380:380 + crop.shape[1]] = crop
@@ -73,7 +204,7 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'solve',
                         lambda frame, loc: calls.append(('solve', loc)) or outcome)
     monkeypatch.setattr(notifier_mod.lie_detector_solver, 'record_until_gone',
-                        lambda loc: calls.append('recording'))
+                        lambda loc, on_passed=None: calls.append('recording'))
     monkeypatch.setattr(fake, '_alert', lambda name, **k: calls.append(name), raising=False)
     monkeypatch.setattr(fake, '_ping', lambda name, **k: calls.append(name), raising=False)
     return fake, panel
@@ -121,7 +252,7 @@ def test_solver_calls_a_vanished_panel_a_false_alarm(monkeypatch):
 
 def test_solver_fails_when_a_read_panel_then_vanishes(monkeypatch):
     solver = ld.LieDetectorSolver(reader=type('R', (), {'available': True})())
-    reads = iter([('abc', 0.3)])
+    reads = iter([('abc', 0.3, 70, 'frames')])
     monkeypatch.setattr(solver, '_read', lambda *a: next(reads, None))
     monkeypatch.setattr(solver, '_enter', lambda *a, **k: None)
     monkeypatch.setattr(solver, '_outcome', lambda rec: (False, None))  # wrong, no panel after

@@ -157,6 +157,10 @@ ardent: Optional['Ardent'] = None
 # Shares the video capture loop
 capture: Optional['Capture'] = None
 
+# Thread ident that alone may move or click the mouse while set (the Lie
+# Detector starburst clicker); every other mouse call is dropped meanwhile.
+cursor_owner: Optional[int] = None
+
 # Shares the keyboard listener
 listener: Optional['Listener'] = None
 
