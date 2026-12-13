@@ -1,0 +1,69 @@
+# Deploying to a game VM
+
+A VM is not a git checkout and may have no network. Everything reaches it through
+`scripts/vm/Repair-GuestOffline.ps1`, which shuts the VM down, mounts its disk on the host,
+copies files and starts it again. Run it from an elevated PowerShell on the host.
+
+The VM runs the bot from `C:\funkytown` with the environment in `C:\funkytown\.venv`,
+started by a scheduled task at logon.
+
+## 1. Code that needs a new or changed package: environment first
+The legacy bot uses `maple_vision` and its dependencies from the VM's environment. They are
+installed from a wheelhouse, offline, **before** any bot code that imports them is deployed.
+
+```powershell
+# on the host, in the repository: wheels of our packages and of every locked dependency
+.\scripts\vm\Build-Wheelhouse.ps1
+
+# copy it in and run the install once at the next logon; bot code is not touched
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce Invoke-GuestInstall.ps1 `
+    -GuestFolder "$PWD\dist\wheelhouse=wheelhouse"
+```
+
+`Invoke-GuestInstall.ps1` plans the install first and refuses to go on if it would change
+a package that is already installed (the bot may be using it); our own `maple-*` packages
+are always refreshed. It then imports the new packages with the bot's Python and writes
+the result to `C:\funkytown\logs\debug\deploy\install_<time>.json`.
+
+Read the result from the host:
+```
+GET http://<vm>:8377/debug                      # lists debug/deploy/install_*.json
+GET http://<vm>:8377/debug/file?path=debug/deploy/install_<time>.json
+```
+Go on only when it says `"ok": true`. If it does not, the bot is running exactly as before,
+and `stage` says where the install stopped.
+
+## 2. Bot code
+```powershell
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -AllOrNothing -WriteStamp `
+    -BotFile src/modules/capture.py, src/modules/burst_recorder.py `
+    -BaseRef <commits the VM's copies may be at>
+```
+- `-BaseRef` protects a file that was changed on the VM: it is copied only if the VM's copy
+  equals the file at one of the given commits.
+- `-AllOrNothing` copies none of the files if any is refused.
+- `-WriteStamp` writes `C:\funkytown\build_stamp.json`. The bot reports it:
+  `GET http://<vm>:8377/version` gives the version, the commit and what was deployed.
+- The log prints the deploy's stamp (`yyyyMMddHHmmss`): every replaced file has a backup
+  `<file>.bak-<stamp>` beside it.
+
+## 3. Undo
+```powershell
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -Restore <stamp> -WriteStamp
+```
+puts back every file that deploy replaced. Files the deploy added are left in place, and
+installed packages are not removed: the old code does not import them.
+
+## Order for a change that touches both
+1. Wheelhouse and install on the VM; read the result.
+2. Bot code on one VM; compare the bot's per-minute `[Capture] stats` line before and after.
+3. Soak (`docs/roadmap.md`), then the next VM.
+
+## Limits
+- Each deploy restarts the VM and needs the operator at the host for the elevation prompt.
+- The run-once install runs at logon, at about the time the bot starts. It must not be
+  combined with bot code that already imports a package the install is still writing: that
+  is why the environment goes first, on its own.
+- This is the first step towards the bundle of ADR-0011 (a self-contained folder with a
+  pointer switch). That needs our own launcher in place of the scheduled task, which
+  arrives with the agent (roadmap R6).

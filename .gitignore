@@ -512,3 +512,6 @@ scripts/*
 !scripts/vm/
 !scripts/solver/
 !scripts/ci/
+
+# Deploy outputs (scripts/vm): the wheelhouse is under dist/; the stamp is written on the VM
+build_stamp.json
