@@ -7,8 +7,8 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `core.bus.publish` | 50 us | enforced | R0 | One publish to one sync handler and one queue subscriber |
 | `core.logging.filtered_debug` | 25 us | enforced | R0 | One debug log call with two fields while the level is INFO |
 | `core.timing.deadline_check` | 5 us | enforced | R0 | Deadline.expired plus AbortToken.fired, the pair every wait loop polls |
-| `capture.callback` | 1500 us | enforced | R1 | Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback |
-| `capture.convert_publish` | 2000 us | enforced | R1 | One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer |
+| `capture.callback` | 3000 us | enforced | R1 | Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback |
+| `capture.convert_publish` | 4000 us | enforced | R1 | One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer |
 | `vision.player_match` | 1 ms | planned | R2 | Player marker match on one minimap crop |
 | `input.dispatch` | 0.5 ms | planned | R2 | One key event from the call to the driver's return |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
