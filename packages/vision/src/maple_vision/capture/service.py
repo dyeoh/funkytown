@@ -1,0 +1,278 @@
+"""The capture service: runs one backend, turns its images into frames and keeps it healthy.
+
+Two stages (ADR-0003). The backend's callback thread only checks an image
+and hands it over; the worker thread converts it, publishes it and looks
+after the session. A slow consumer or a slow conversion can therefore never
+stall the capture library.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import cv2
+from maple_contracts.api.v1.events import FrameStats
+from maple_contracts.api.v1.status import CaptureInfo
+from maple_core.bus import EventBus
+from maple_core.errors import AbortedError
+from maple_core.logging import get_logger
+from maple_core.timing import SYSTEM_CLOCK, AbortToken, Clock, FakeClock, sleep
+
+from ..frames import FrameBuffer, as_image
+from .backend import CaptureBackend, ClientGeometry, RawImage
+from .stats import CaptureSnapshot, CaptureStats
+from .unwritten import MAX_STREAK, UnwrittenGate
+
+log = get_logger(__name__)
+
+BackendFactory = Callable[[], CaptureBackend | None]  # None: there is no source yet (no game window)
+NO_BACKEND = "none"
+WORKER_NAME = "capture-worker"
+JOIN_TIMEOUT_S = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureSettings:
+    """Timings of the capture service."""
+
+    health_poll_s: float = 0.1  # how long the worker waits for an image before it looks at the backend
+    stall_s: float = 2.0  # no image for this long while the source is delivering: restart the session
+    retry_s: float = 1.0  # pause between attempts to open a source
+    report_every_s: float = 60.0
+
+
+class CaptureService:
+    """Publishes frames from one backend into a ``FrameBuffer``.
+
+    ``open_backend`` is called whenever there is no running backend; it
+    returns a new one, or None while there is nothing to capture. ``start``
+    runs the worker on its own thread; tests drive ``step`` directly.
+    """
+
+    def __init__(
+        self,
+        open_backend: BackendFactory,
+        buffer: FrameBuffer,
+        *,
+        bus: EventBus | None = None,
+        clock: Clock = SYSTEM_CLOCK,
+        settings: CaptureSettings | None = None,
+    ) -> None:
+        self._open_backend = open_backend
+        self._buffer = buffer
+        self._bus = bus
+        self._clock = clock
+        self._settings = settings or CaptureSettings()
+        self._stats = CaptureStats(self._settings.report_every_s, clock)
+        self._abort = AbortToken()
+        self._thread: threading.Thread | None = None
+        self._handed = threading.Condition()
+        self._slot: tuple[RawImage, float] | None = None
+        self._overrun = 0
+        self._gate = UnwrittenGate()
+        self._backend: CaptureBackend | None = None
+        self._geometry: ClientGeometry | None = None
+        self._last_image_at = clock.now()
+        self._last_poll_at = clock.now()
+        self._counted = (0, 0)  # unwritten and overrun totals already given to the statistics
+        self._waiting_for_source = False
+
+    # --- what readers see -------------------------------------------------------------
+
+    @property
+    def geometry(self) -> ClientGeometry | None:
+        """The client area as last measured, or None while it cannot be."""
+        return self._geometry
+
+    @property
+    def snapshot(self) -> CaptureSnapshot | None:
+        """The last finished statistics window."""
+        return self._stats.snapshot
+
+    @property
+    def backend_name(self) -> str:
+        """The running backend's name, or ``none``."""
+        backend = self._backend
+        return backend.name if backend else NO_BACKEND
+
+    def info(self) -> CaptureInfo:
+        """The capture part of the status snapshot."""
+        geometry, snapshot = self._geometry, self._stats.snapshot
+        return CaptureInfo.model_validate(
+            {
+                "backend": self.backend_name,
+                "client_size": (geometry.width, geometry.height) if geometry else None,
+                "fps": snapshot.images_per_s if snapshot else 0.0,
+                "p95_latency_ms": snapshot.age_ms_p95 if snapshot else 0.0,
+            }
+        )
+
+    # --- lifecycle --------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Run the worker on its own thread (no effect if it is running)."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._abort.reset()
+        self._thread = threading.Thread(target=self._run, name=WORKER_NAME, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop the worker and release the backend."""
+        self._abort.fire("capture service stopped")
+        with self._handed:
+            self._handed.notify_all()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(JOIN_TIMEOUT_S)
+        self._release()
+
+    def _run(self) -> None:
+        try:
+            while not self._abort.fired:
+                self.step()
+        except AbortedError:
+            pass
+        except Exception:
+            log.exception("capture.worker_failed")
+        finally:
+            self._release()
+
+    # --- one turn of the worker -------------------------------------------------------
+
+    def step(self) -> None:
+        """One turn: make sure a backend runs, publish an image if one arrived, check health."""
+        backend = self._ensure_backend()
+        if backend is None:
+            sleep(self._settings.retry_s, self._abort, self._clock)
+            return
+        handed = self._take(self._settings.health_poll_s)
+        if handed is not None:
+            self._publish(*handed)
+        self._check_health(backend)
+        self._report(backend)
+
+    def _ensure_backend(self) -> CaptureBackend | None:
+        if self._backend is not None:
+            return self._backend
+        backend = self._open()
+        if backend is None:
+            if not self._waiting_for_source:
+                log.info("capture.source_missing")
+            self._waiting_for_source = True
+            return None
+        backend.start(self._hand_over)
+        now = self._clock.now()
+        self._backend, self._last_image_at, self._last_poll_at = backend, now, now
+        self._geometry = backend.poll().geometry
+        self._waiting_for_source = False
+        geometry = self._geometry
+        log.info(
+            "capture.session_started",
+            backend=backend.name,
+            width_px=geometry.width if geometry else 0,
+            height_px=geometry.height if geometry else 0,
+        )
+        return backend
+
+    def _open(self) -> CaptureBackend | None:
+        try:
+            return self._open_backend()
+        except Exception:
+            log.exception("capture.open_failed")
+            return None
+
+    def _hand_over(self, raw: RawImage) -> None:
+        """The backend's sink, on its thread: reject an unwritten image, else leave it for the worker."""
+        if self._gate.rejects(raw.pixels):
+            return
+        with self._handed:
+            if self._slot is not None:
+                self._overrun += 1
+            self._slot = (raw, self._clock.now())
+            self._handed.notify()
+
+    def _take(self, timeout: float) -> tuple[RawImage, float] | None:
+        with self._handed:
+            if self._slot is None and not self._abort.fired:
+                self._wait(timeout)
+            handed, self._slot = self._slot, None
+        return handed
+
+    def _wait(self, timeout: float) -> None:
+        if isinstance(self._clock, FakeClock):
+            self._clock.advance(timeout)
+        else:
+            self._handed.wait(timeout)
+
+    def _publish(self, raw: RawImage, handed_at: float) -> None:
+        image = as_image(cv2.cvtColor(raw.pixels, cv2.COLOR_BGRA2BGR))
+        self._buffer.publish(image, raw.captured_at)
+        self._stats.published(raw.captured_at, handed_at)
+        self._last_image_at = self._clock.now()
+
+    # --- health -----------------------------------------------------------------------
+
+    def _check_health(self, backend: CaptureBackend) -> None:
+        now = self._clock.now()
+        if now - self._last_poll_at < self._settings.health_poll_s:
+            return
+        self._last_poll_at = now
+        state = backend.poll()
+        self._geometry = state.geometry
+        if state.closed:
+            log.info("capture.source_closed", backend=backend.name)
+            self._release()
+        elif not state.delivering:
+            self._last_image_at = now  # minimised: no images are expected, so none are missing
+        elif now - self._last_image_at > self._settings.stall_s:
+            log.warning("capture.session_stalled", backend=backend.name, idle_s=round(now - self._last_image_at, 1))
+            self._release()
+        elif self._gate.streaks:
+            log.warning("capture.unwritten_run", backend=backend.name, streak_count=MAX_STREAK)
+            self._release()
+
+    def _release(self) -> None:
+        backend, self._backend = self._backend, None
+        with self._handed:
+            self._slot = None
+        self._gate.reset()
+        if backend is None:
+            return
+        try:
+            backend.stop()
+        except Exception:
+            log.exception("capture.stop_failed", backend=backend.name)
+
+    # --- statistics -------------------------------------------------------------------
+
+    def _report(self, backend: CaptureBackend) -> None:
+        unwritten, overrun = self._gate.dropped, self._overrun
+        self._stats.dropped(unwritten=unwritten - self._counted[0], overrun=overrun - self._counted[1])
+        self._counted = (unwritten, overrun)
+        snapshot = self._stats.close_window(backend.name)
+        if snapshot is None:
+            return
+        log.info(
+            "capture.stats",
+            backend=snapshot.backend,
+            images_per_s=snapshot.images_per_s,
+            age_p50_ms=snapshot.age_ms_p50,
+            age_p95_ms=snapshot.age_ms_p95,
+            hop_p95_ms=snapshot.hop_ms_p95,
+            unwritten_count=snapshot.unwritten,
+            overrun_count=snapshot.overrun,
+        )
+        if self._bus is not None:
+            self._bus.publish(
+                FrameStats(
+                    ts=datetime.now(UTC),
+                    backend=snapshot.backend,
+                    fps=snapshot.images_per_s,
+                    p95_latency_ms=snapshot.age_ms_p95,
+                    dropped=snapshot.unwritten + snapshot.overrun,
+                )
+            )

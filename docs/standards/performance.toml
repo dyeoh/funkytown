@@ -28,19 +28,19 @@ what = "Deadline.expired plus AbortToken.fired, the pair every wait loop polls"
 
 [[budget]]
 name = "capture.callback"
-limit = 1.5
-unit = "ms"
-status = "planned"
+limit = 1500
+unit = "us"
+status = "enforced"
 phase = "R1"
 what = "Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback"
 
 [[budget]]
 name = "capture.convert_publish"
-limit = 2
-unit = "ms"
-status = "planned"
+limit = 2000
+unit = "us"
+status = "enforced"
 phase = "R1"
-what = "BGRA to BGR and publish to the frame buffer, from hand-over to waiters woken (p95)"
+what = "One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer"
 
 [[budget]]
 name = "vision.player_match"

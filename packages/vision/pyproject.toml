@@ -1,0 +1,24 @@
+[project]
+name = "maple-vision"
+version = "0.1.0"
+description = "What the bot sees: capture, frame buffer, recorder; later minimap, matching and the asset registry"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "maple-contracts",
+    "maple-core",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "windows-capture>=1.4; sys_platform == 'win32'",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maple_vision"]
+
+[tool.uv.sources]
+maple-contracts = { workspace = true }
+maple-core = { workspace = true }
