@@ -5,10 +5,10 @@ version_provider = "pep621"
 tag_format = "v$version"
 legacy_tag_formats = ["$version"]
 update_changelog_on_bump = true
-# The root version tracks the LEGACY bot only. Commits scoped to a workspace
-# package (feat(core): ..., fix(contracts): ...) are versioned by that
-# package's own Commitizen config and must not bump the legacy version.
-bump_pattern = '^((BREAKING[\-\ ]CHANGE|feat|fix|refactor|perf)(\((?!(contracts|core|vision|input|agent|solver|orchestrator|assets)\))[^)]*\))?(!)?):'
+# The root version tracks the LEGACY bot until the cutover (2.0.0, ADR-0011).
+# Commits scoped to a workspace package (feat(core): ..., fix(vision): ...) do
+# not bump it: packages have no versions or tags of their own.
+bump_pattern = '^((BREAKING[\-\ ]CHANGE|feat|fix|refactor|perf)(\((?!(contracts|core|vision|input|agent|solver|ui|orchestrator|assets|devtools)\))[^)]*\))?(!)?):'
 bump_map = { "BREAKING CHANGE" = "MAJOR", "BREAKING-CHANGE" = "MAJOR", feat = "MINOR", fix = "PATCH", refactor = "PATCH", perf = "PATCH" }
 [build-system]
 requires = ["setuptools>=61.0"]
@@ -58,7 +58,7 @@ dev = [
     "ruff>=0.15.21",
 ]
 
-# Monorepo workspace (ADR-001). The legacy bot stays the root project and
+# Monorepo workspace (ADR-0001). The legacy bot stays the root project and
 # keeps running from src/ + main.py until fleet cutover; new code lives in
 # packages/* (maple-contracts, maple-core, ...).
 [tool.uv.workspace]
@@ -70,6 +70,7 @@ maple-contracts = { workspace = true }
 maple-core = { workspace = true }
 maple-assettools = { workspace = true }
 maple-agent = { workspace = true }
+maple-devtools = { workspace = true }
 
 [tool.ruff]
 line-length = 110
@@ -95,5 +96,6 @@ testpaths = ["tests", "packages"]
 markers = [
     "live: needs the real game client (set MAPLE_LIVE=1)",
     "slow: long-running simulator/accuracy gates (nightly)",
+    "bench: performance budgets (docs/standards/performance.md); run with -m bench",
 ]
-addopts = "-m 'not live and not slow'"
+addopts = "-m 'not live and not slow and not bench'"

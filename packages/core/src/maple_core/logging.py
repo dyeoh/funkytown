@@ -1,7 +1,7 @@
 """Structured logging (structlog over stdlib logging).
 
 * Console: human-readable. File: JSON lines with size-based rotation.
-* A ring buffer keeps the newest records for ``GET /v1/logs``.
+* A ring buffer keeps the newest records for ``GET /v1/logs``; ``configure_logging`` returns it.
 * ``print`` is banned in package code (ruff T20); use ``get_logger(__name__)``.
 """
 
@@ -13,14 +13,22 @@ import threading
 from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import structlog
 
 DEFAULT_RING_SIZE = 2000
 FILE_MAX_BYTES = 10 * 1024 * 1024
 FILE_BACKUPS = 5
-_RESERVED = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+_RESERVED = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+_STRUCTLOG_META = frozenset({"event", "level", "logger", "timestamp"})  # carried by the record itself
+
+
+def _plain(value: object) -> object:
+    """``value`` if JSON can carry it as it is, else its text (a path, an exception, a dataclass)."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
 
 
 class RingBufferHandler(logging.Handler):
@@ -34,10 +42,18 @@ class RingBufferHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         """Store the record as a dict (message formatted, extra fields kept)."""
         fields = {k: v for k, v in record.__dict__.items() if k not in _RESERVED and not k.startswith("_")}
+        event = record.msg
+        if isinstance(event, dict):  # a structlog call: the event dict travels as the record's message
+            structured = cast("dict[str, Any]", event)
+            fields.update({k: v for k, v in structured.items() if k not in _STRUCTLOG_META})
+            event = structured.get("event", "")
+        else:
+            event = record.getMessage()
+        fields = {key: _plain(value) for key, value in fields.items()}  # the ring is served as JSON
         entry = {
             "ts": datetime.fromtimestamp(record.created, tz=UTC),
             "level": record.levelname.lower(),
-            "event": record.getMessage(),
+            "event": str(event),
             "logger": record.name,
             "fields": fields,
         }
@@ -51,11 +67,11 @@ class RingBufferHandler(logging.Handler):
         return items[-lines:] if lines > 0 else []
 
 
-RING = RingBufferHandler()
-
-
-def configure_logging(level: str = "INFO", log_file: Path | None = None, json_console: bool = False) -> None:
-    """Configure stdlib + structlog once at process start."""
+def configure_logging(
+    level: str = "INFO", log_file: Path | None = None, *, json_console: bool = False
+) -> RingBufferHandler:
+    """Configure stdlib + structlog once at process start; returns the ring buffer it installed."""
+    ring = RingBufferHandler()
     shared: list[Any] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
@@ -81,7 +97,7 @@ def configure_logging(level: str = "INFO", log_file: Path | None = None, json_co
     root.handlers.clear()
     root.setLevel(level.upper())
     root.addHandler(console)
-    root.addHandler(RING)
+    root.addHandler(ring)
     if log_file is not None:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         file_handler = logging.handlers.RotatingFileHandler(
@@ -97,6 +113,7 @@ def configure_logging(level: str = "INFO", log_file: Path | None = None, json_co
             )
         )
         root.addHandler(file_handler)
+    return ring
 
 
 def get_logger(name: str) -> structlog.stdlib.BoundLogger:

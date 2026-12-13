@@ -3,7 +3,7 @@
 All on-screen geometry is in **client-area pixels** of the game window
 (origin = top-left of the client rect, excluding title bar and borders).
 Only the input backend converts to screen coordinates, at dispatch time, so
-DPI scaling and window chrome can never shift a click (ADR-004).
+DPI scaling and window chrome can never shift a click (ADR-0004).
 """
 
 from __future__ import annotations

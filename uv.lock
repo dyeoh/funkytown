@@ -13,6 +13,7 @@ members = [
     "maple-assettools",
     "maple-contracts",
     "maple-core",
+    "maple-devtools",
 ]
 
 [[package]]
@@ -1050,6 +1051,11 @@ requires-dist = [
     { name = "structlog", specifier = ">=24.1" },
     { name = "tomli-w", specifier = ">=1.0" },
 ]
+
+[[package]]
+name = "maple-devtools"
+version = "0.1.0"
+source = { editable = "packages/devtools" }
 
 [[package]]
 name = "markdown-it-py"

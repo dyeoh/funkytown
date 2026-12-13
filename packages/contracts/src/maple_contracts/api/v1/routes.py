@@ -3,7 +3,7 @@
 Single source of truth for the agent's HTTP surface: the agent registers
 handlers for exactly these routes, the orchestrator client is generated from
 them, and ``maple_contracts.openapi`` renders them to the committed OpenAPI
-snapshot that CI diffs. Changing a route here is an API change (ADR-011).
+snapshot that CI diffs. Changing a route here is an API change (ADR-0011).
 """
 
 from __future__ import annotations
@@ -60,7 +60,9 @@ AGENT_API_V1: tuple[Route, ...] = (
     Route("GET", "/v1/actions/{command_id}", "Result of a queued action", ActionResult),
     Route("PATCH", "/v1/config", "Validated runtime settings change", CommandAccepted, ConfigPatch),
     Route("POST", "/v1/input/selftest", "Re-run input device auto-detection", InputSelfTestResult),
-    Route("POST", "/v1/debug/record", "Dump the frame/input/event recorder to .mrec", RecordResult, RecordRequest),
+    Route(
+        "POST", "/v1/debug/record", "Dump the frame/input/event recorder to a frame folder", RecordResult, RecordRequest
+    ),
     # --- stream --------------------------------------------------------------
     Route("WS", "/v1/events", "Event stream (EventEnvelope JSON messages)", EventEnvelope),
 )

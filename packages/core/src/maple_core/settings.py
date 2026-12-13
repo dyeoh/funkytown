@@ -5,7 +5,7 @@ with ``load_settings``. Environment variables use a prefix and ``__`` for
 nesting: ``MAPLE_API__PORT=8377`` sets ``api.port``. Values are parsed as
 JSON when possible (``true``, ``8377``, ``["a"]``) and kept as strings
 otherwise. Secrets never live here in clear: fields hold ``SecretRef``
-strings resolved by ``maple_core.secrets`` (ADR-006).
+strings resolved by ``maple_core.secrets`` (ADR-0006).
 """
 
 from __future__ import annotations

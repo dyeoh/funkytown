@@ -19,12 +19,36 @@ select = [
     "C901",          # cyclomatic complexity (single responsibility)
     "PLR1702",       # nested blocks (max indent levels)
     "PLR2004",       # magic numbers -> named constants
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915",  # returns, branches, arguments, statements per function
     "TID251",        # banned APIs (see below)
     "D1",            # public modules/classes/functions documented
+    "D2", "D3", "D4",  # docstring layout
+    "BLE",           # no blind `except Exception`
+    "TRY",           # exception handling
+    "PERF",          # performance idioms
+    "ARG",           # unused arguments
+    "ERA",           # no commented-out code
+    "FBT",           # no positional boolean flags
+    "DTZ",           # no naive datetimes
+    "SLF",           # no access to another object's private members
+    "S",             # security basics (bandit)
+    "A",             # no shadowing of builtins
+    "C4", "RET", "PIE", "ISC",  # comprehensions, returns, small cleanups
+    "PTH",           # pathlib over os.path
+    "G", "LOG",      # logging calls
+    "TD002", "TD003",  # a TODO names its author and cites an issue
 ]
 ignore = [
     "D105", "D107",  # magic methods / __init__ docstrings
+    "D203", "D213",  # the other of each incompatible pair (D211, D212) is on
+    "D401",          # imperative mood: too many false positives on noun-phrase summaries
+    "D413",          # no blank line needed after the last section
     "RUF012",        # mutable class defaults are fine on frozen pydantic models
+    "TRY003",        # a message built at the raise site carries the context we want
+    "TRY300", "TRY301",  # style only: `else` after try, raise inside try
+    "FBT003",        # a positional True/False passed to a library call (OpenCV, Qt) is not ours to change
+    "S311",          # `random` is used for simulation and timing jitter, never for secrets
+    "ISC001",        # conflicts with the formatter
 ]
 
 [lint.mccabe]
@@ -32,10 +56,25 @@ max-complexity = 10
 
 [lint.pylint]
 max-nested-blocks = 3   # CONTRIBUTING: max 3 indent levels inside a function
+max-args = 7            # more than this: pass a dataclass
+max-statements = 40
+max-returns = 6
+max-branches = 10
 
 [lint.flake8-tidy-imports.banned-api]
 "time.sleep".msg = "use maple_core.timing.sleep(seconds, abort) so the step can be preempted"
+"time.time".msg = "use an injected maple_core.timing.Clock (testable, monotonic)"
+"time.perf_counter".msg = "use an injected maple_core.timing.Clock (testable)"
+"time.monotonic".msg = "use an injected maple_core.timing.Clock (testable)"
+"logging.getLogger".msg = "use maple_core.logging.get_logger(__name__) (docs/standards/logging.md)"
+"os.environ".msg = "read configuration through maple_core.settings, secrets through maple_core.secrets"
+"os.getenv".msg = "read configuration through maple_core.settings, secrets through maple_core.secrets"
 
 [lint.per-file-ignores]
-"**/tests/**" = ["D1", "PLR2004", "N802", "TID251"]  # tests may block on real time to simulate slowness
-"**/maple_core/timing.py" = ["TID251"]
+# tests may block on real time, assert, reach into private members and use literal values
+"**/tests/**" = ["D1", "D2", "D4", "PLR2004", "PLR0913", "PLR0915", "N802", "TID251", "S", "SLF", "FBT", "ARG", "BLE"]
+"**/benchmarks/**" = ["D1", "PLR2004", "TID251", "S"]
+"**/maple_core/timing.py" = ["TID251"]    # the one place that reads the real clock
+"**/maple_core/logging.py" = ["TID251"]   # the one place that configures stdlib logging
+"**/maple_core/settings.py" = ["TID251"]  # the one place that reads the environment
+"**/maple_core/secrets.py" = ["TID251"]   # env: secret references

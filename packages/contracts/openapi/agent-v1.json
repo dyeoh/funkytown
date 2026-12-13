@@ -142,13 +142,12 @@
       },
       "CaptureInfo": {
         "additionalProperties": false,
-        "description": "Which capture backend the prober selected and how it is performing.",
+        "description": "Which capture backend is running and how it is performing (ADR-0004).",
         "properties": {
           "backend": {
             "enum": [
               "wgc",
-              "dxgi",
-              "gdi",
+              "replay",
               "fake",
               "none"
             ],
@@ -737,7 +736,7 @@
       },
       "RecordResult": {
         "additionalProperties": false,
-        "description": "Where the ``.mrec`` recording was written.",
+        "description": "Where the recording (a frame folder) was written.",
         "properties": {
           "frames": {
             "title": "Frames",
@@ -1209,7 +1208,7 @@
             "bearer": []
           }
         ],
-        "summary": "Dump the frame/input/event recorder to .mrec"
+        "summary": "Dump the frame/input/event recorder to a frame folder"
       }
     },
     "/v1/events": {

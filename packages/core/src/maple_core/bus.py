@@ -1,4 +1,4 @@
-"""Typed in-process event bus (ADR-002).
+"""Typed in-process event bus (ADR-0002).
 
 * Events are the pydantic classes from ``maple_contracts.api.v1.events`` (or
   any immutable object); subscribers register per event *type*.
@@ -15,15 +15,16 @@
 
 from __future__ import annotations
 
-import logging
 import threading
-import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-log = logging.getLogger(__name__)
+from .logging import get_logger
+from .timing import SYSTEM_CLOCK, Clock
+
+log = get_logger(__name__)
 
 Handler = Callable[[Any], None]
 DEFAULT_QUEUE_SIZE = 256
@@ -75,7 +76,8 @@ class Subscription:
 class EventBus:
     """Thread-safe publish/subscribe keyed by event class (with subclass matching)."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Clock = SYSTEM_CLOCK) -> None:
+        self._clock = clock
         self._lock = threading.Lock()
         self._handlers: list[tuple[type, Handler]] = []
         self._subscriptions: list[Subscription] = []
@@ -121,22 +123,19 @@ class EventBus:
         for sub in subs:
             sub.offer(event)
 
-    @staticmethod
-    def _call(handler: Handler, event: object) -> None:
+    def _call(self, handler: Handler, event: object) -> None:
         """Run one sync handler, isolating failures and reporting slow ones."""
-        start = time.perf_counter()
+        start = self._clock.now()
         try:
             handler(event)
         except Exception:
-            log.exception("event handler failed", extra={"event_type": type(event).__name__})
+            log.exception("bus.handler_failed", event_type=type(event).__name__)
             return
-        elapsed = time.perf_counter() - start
+        elapsed = self._clock.now() - start
         if elapsed > SLOW_HANDLER_S:
             log.warning(
-                "slow sync event handler",
-                extra={
-                    "event_type": type(event).__name__,
-                    "handler": getattr(handler, "__qualname__", repr(handler)),
-                    "elapsed_ms": round(elapsed * 1000, 2),
-                },
+                "bus.handler_slow",
+                event_type=type(event).__name__,
+                handler=getattr(handler, "__qualname__", repr(handler)),
+                elapsed_ms=round(elapsed * 1000, 2),
             )

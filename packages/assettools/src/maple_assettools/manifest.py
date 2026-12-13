@@ -52,8 +52,8 @@ def read_origins(properties_tsv: Path) -> dict[str, tuple[int, int]]:
 def git_sha(repo_root: Path) -> str | None:
     """Short HEAD sha of the extractor's repo (provenance), or None outside git."""
     try:
-        out = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"],
+        out = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+            ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"],  # noqa: S607 (git from PATH)
             capture_output=True,
             text=True,
             check=True,
@@ -101,8 +101,10 @@ def _entry_for(entry: Entry, assets_dir: Path, wz_root: Path, origins: dict[str,
 
 
 def prune_game_dir(assets_dir: Path, keep: set[str]) -> list[Path]:
-    """Delete ``assets/game`` sprites no manifest entry points at (e.g. an entry
-    demoted to legacy_screenshot). Returns the removed files."""
+    """Delete ``assets/game`` sprites no manifest entry points at.
+
+    For example an entry demoted to legacy_screenshot. Returns the removed files.
+    """
     game = assets_dir / GAME_DIR
     if not game.is_dir():
         return []

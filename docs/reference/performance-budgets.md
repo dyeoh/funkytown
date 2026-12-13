@@ -1,0 +1,16 @@
+# Performance budgets
+
+Generated from `docs/standards/performance.toml` by `python -m maple_devtools.checks --write`. Do not edit. The rules are in `docs/standards/performance.md`.
+
+| Budget | Limit | Status | Phase | What is measured |
+|---|---|---|---|---|
+| `core.bus.publish` | 50 us | enforced | R0 | One publish to one sync handler and one queue subscriber |
+| `core.logging.filtered_debug` | 25 us | enforced | R0 | One debug log call with two fields while the level is INFO |
+| `core.timing.deadline_check` | 5 us | enforced | R0 | Deadline.expired plus AbortToken.fired, the pair every wait loop polls |
+| `capture.callback` | 1.5 ms | planned | R1 | Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback |
+| `capture.convert_publish` | 2 ms | planned | R1 | BGRA to BGR and publish to the frame buffer, from hand-over to waiters woken (p95) |
+| `vision.player_match` | 1 ms | planned | R2 | Player marker match on one minimap crop |
+| `input.dispatch` | 0.5 ms | planned | R2 | One key event from the call to the driver's return |
+| `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
+| `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
+| `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |

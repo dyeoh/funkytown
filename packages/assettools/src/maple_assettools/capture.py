@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -81,7 +80,9 @@ class FrameSampler:
 
 
 def _get(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_SEC) as response:
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(f"not an http(s) URL: {url!r}")
+    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_SEC) as response:  # noqa: S310 (scheme checked above)
         return response.read()
 
 
@@ -103,7 +104,7 @@ def frame_name(tag: str, state: str, when: datetime) -> str:
     return f"{tag}_{slug}_{when:%Y%m%dT%H%M%S}.jpg"
 
 
-def capture(
+def capture(  # noqa: PLR0913 (the injected fetch/clock/sleep are test seams of one polling loop)
     base_url: str,
     out_dir: Path,
     tag: str,
@@ -112,7 +113,7 @@ def capture(
     *,
     sampler: FrameSampler | None = None,
     fetch: Callable[[str], tuple[str, np.ndarray | None]] | None = None,
-    clock: Callable[[], float] = time.monotonic,
+    clock: Callable[[], float] = timing.SYSTEM_CLOCK.now,
     sleep: Callable[[float], None] = timing.sleep,
     include_pin: bool = False,
 ) -> list[Path]:

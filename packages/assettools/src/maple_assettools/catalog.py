@@ -147,23 +147,21 @@ def load_catalog(path: Path) -> list[Entry]:
     """Read ``assets/catalog.toml`` back into entries."""
     with path.open("rb") as handle:
         data = tomllib.load(handle)
-    entries: list[Entry] = []
-    for row in data.get("asset", []):
-        entries.append(
-            Entry(
-                id=row["id"],
-                legacy=row["legacy"],
-                status=Status(row["status"]),
-                wz_path=row.get("wz_path"),
-                score=float(row.get("score", 0.0)),
-                color_score=float(row.get("color_score", 0.0)),
-                alternates=list(row.get("alternates", [])),
-                note=row.get("note", ""),
-                roi=_roi(row.get("roi")),
-                legacy_stale=bool(row.get("legacy_stale", False)),
-            )
+    return [
+        Entry(
+            id=row["id"],
+            legacy=row["legacy"],
+            status=Status(row["status"]),
+            wz_path=row.get("wz_path"),
+            score=float(row.get("score", 0.0)),
+            color_score=float(row.get("color_score", 0.0)),
+            alternates=list(row.get("alternates", [])),
+            note=row.get("note", ""),
+            roi=_roi(row.get("roi")),
+            legacy_stale=bool(row.get("legacy_stale", False)),
         )
-    return entries
+        for row in data.get("asset", [])
+    ]
 
 
 def _roi(value: Any) -> tuple[int, int, int, int] | None:

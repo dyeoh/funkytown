@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 
 import cv2
 import numpy as np
@@ -158,7 +159,7 @@ def verdict(wz: Match | None, legacy: Match | None) -> Verdict:
 
 
 # lower rank wins when choosing the deciding frame for an asset
-_RANK = {Verdict.CONFIRMED: 0, Verdict.WZ_MISS: 1, Verdict.WZ_ONLY: 2, Verdict.ABSENT: 3}
+_RANK = MappingProxyType({Verdict.CONFIRMED: 0, Verdict.WZ_MISS: 1, Verdict.WZ_ONLY: 2, Verdict.ABSENT: 3})
 
 
 def _rank_key(item: tuple[Verdict, Match | None, Match | None, str]) -> tuple[int, float]:

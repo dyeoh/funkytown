@@ -44,7 +44,7 @@ SHEET_COLUMNS = 4
 SHEET_MAX_ZOOM = 3.0
 LABEL_CHARS = 26
 # set by the pool initializer so 65k sprites are pickled once per worker, not per task
-_worker_sprites: list[Sprite] = []
+_worker_sprites: list[Sprite] = []  # module-state: per worker process, filled once by the pool initializer
 
 
 def _init_worker(sprites: list[Sprite]) -> None:
@@ -125,7 +125,7 @@ def find_sources_cmd(templates: Path, wz_root: Path, out: Path, workers: int) ->
     return 0
 
 
-def catalog_cmd(report_path: Path, out: Path, force: bool) -> int:
+def catalog_cmd(report_path: Path, out: Path, *, force: bool) -> int:
     """Write ``assets/catalog.toml`` from a find-sources report (never clobbers reviews)."""
     if out.exists() and not force:
         print(f"{out} exists (it holds human review decisions); pass --force to regenerate")  # noqa: T201
@@ -167,7 +167,7 @@ def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo
     return 1 if counts[Verdict.WZ_MISS.value] or failures else 0
 
 
-def capture_cmd(url: str, out: Path, tag: str, seconds: float, interval: float, include_pin: bool) -> int:
+def capture_cmd(url: str, out: Path, tag: str, seconds: float, interval: float, *, include_pin: bool) -> int:
     """Collect state-tagged live frames from a bot's status server."""
     saved = capture(url.rstrip("/"), out, tag, seconds, interval, include_pin=include_pin)
     for path in saved:
@@ -213,11 +213,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.command == "capture":
-        return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval, args.include_pin)
+        return capture_cmd(args.url, args.out, args.tag, args.seconds, args.interval, include_pin=args.include_pin)
     if args.command == "find-sources":
         return find_sources_cmd(args.templates, args.wz, args.out, args.workers)
     if args.command == "catalog":
-        return catalog_cmd(args.report, args.out, args.force)
+        return catalog_cmd(args.report, args.out, force=args.force)
     if args.command == "extract":
         return extract_cmd(args.catalog, args.assets, args.wz, args.game_version)
     if args.command == "verify-live":

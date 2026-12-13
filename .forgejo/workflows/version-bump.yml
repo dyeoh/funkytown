@@ -12,8 +12,8 @@ on:
   push:
     branches:
       - main
-    # Only legacy-bot changes release the root version; workspace packages
-    # (packages/**) are versioned separately (ADR-0011).
+    # Only legacy-bot changes release the root version until the cutover (2.0.0);
+    # workspace packages share that one version and have no tags of their own (ADR-0011).
     paths:
       - "src/**"
       - "main.py"

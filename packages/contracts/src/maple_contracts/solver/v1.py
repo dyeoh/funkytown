@@ -1,6 +1,9 @@
-"""Solver API v1.
+"""Solver API v1: the wire format of central mode (ADR-0008).
 
-Three protocols (ADR-008):
+Solvers are a library inside the agent (local mode). This API is what an
+agent in central mode calls on the host; only the rune route is built.
+
+Three protocols:
 
 1. Single-frame request/response: multipart PNG in, JSON out (rune,
    lie-detector classify, captcha OCR, clicker target).

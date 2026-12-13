@@ -1,6 +1,6 @@
 # ADR-0006: Secrets as references, DPAPI on VMs, Credential Manager on bare metal
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-14 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -13,7 +13,7 @@
   - `credman:<name>`: Windows Credential Manager via `keyring`. The **default on bare metal**.
   - `env:<NAME>`: an environment variable, for CI and tests.
 - **Resolution:** `maple_core.secrets.SecretResolver` resolves references when they're used. Values are never logged or returned by the API.
-- **Provisioning:** the orchestrator pushes secrets to agents over an authenticated, local-only path (`PUT /v1/secrets/{name}`, ADR-0007), which writes them to the agent's store.
+- **Provisioning:** secrets are entered on the machine itself, through the UI or `maple-agent` on the command line, and written to the agent's store.
 - **Migration:** `maple-agent migrate-settings` imports the legacy pickles into the store once, then the legacy files can be deleted.
 
 ## Consequences
@@ -23,3 +23,6 @@
 ## Alternatives considered
 - **A vault service:** too heavy for a single-user fleet.
 - **An encrypted file with a shared key:** the key itself becomes the plaintext secret.
+
+## Amendment, 2026-12-14
+Secrets are no longer pushed by the orchestrator: it is optional, and no command accepted over the API may write a secret (ADR-0007).

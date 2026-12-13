@@ -4,11 +4,12 @@ root_packages =
     maple_core
     maple_assettools
     maple_agent
-include_external_packages = False
+    maple_devtools
+include_external_packages = True
 
-# ADR-001: dependency direction is contracts < core < (vision, input) < agent;
-# solver and orchestrator may only use contracts/core (+ vision for solver).
-# Contracts are added here as each package lands.
+# ADR-0001 (amended 2026-12-14): contracts < core < (vision, input) < solver < agent;
+# ui, orchestrator and assettools may only use contracts and core.
+# A package is added to the layers and to the third-party rules below when it lands.
 
 [importlinter:contract:layers]
 name = Layering: contracts < core < (agent, assettools), never the reverse
@@ -35,3 +36,68 @@ source_modules =
     maple_agent
 forbidden_modules =
     maple_assettools
+
+[importlinter:contract:devtools-not-imported]
+name = No package imports the development tooling
+type = forbidden
+source_modules =
+    maple_core
+    maple_contracts
+    maple_agent
+    maple_assettools
+forbidden_modules =
+    maple_devtools
+
+[importlinter:contract:devtools-standalone]
+name = Development tooling imports no maple package
+type = forbidden
+source_modules =
+    maple_devtools
+forbidden_modules =
+    maple_core
+    maple_contracts
+    maple_agent
+    maple_assettools
+
+# ADR-0010: third-party imports a package must not use. Each rule protects a property:
+# contracts stay pure wire models, core stays free of image and UI libraries, and the
+# bot process never loads a UI toolkit or a web framework it does not serve from.
+[importlinter:contract:contracts-third-party]
+name = Contracts import no runtime libraries (pydantic only)
+type = forbidden
+source_modules =
+    maple_contracts
+forbidden_modules =
+    numpy
+    cv2
+    PIL
+    structlog
+    fastapi
+    requests
+    httpx
+    PySide6
+    tkinter
+
+[importlinter:contract:core-third-party]
+name = Core imports no image, UI or web libraries
+type = forbidden
+source_modules =
+    maple_core
+forbidden_modules =
+    numpy
+    cv2
+    PIL
+    fastapi
+    requests
+    httpx
+    PySide6
+    tkinter
+
+[importlinter:contract:agent-third-party]
+name = The agent never loads a UI toolkit (the UI is its own process, ADR-0002)
+type = forbidden
+source_modules =
+    maple_agent
+forbidden_modules =
+    PySide6
+    tkinter
