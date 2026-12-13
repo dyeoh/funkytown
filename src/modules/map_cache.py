@@ -41,17 +41,19 @@ class MapCache:
                 name = name[:-3]
         return name if name else None
 
-    def load(self, window: dict):
+    def load(self, window: dict, routine_path=None):
         """Load cached minimap borders for the current map.
 
         Args:
             window: The Capture window dict (needs 'width'/'height' to
                     invalidate the cache if the window size changed).
+            routine_path: The routine whose map it is, when that is not the
+                    loaded one (it is about to be loaded).
 
         Returns:
             Tuple of (mm_tl, mm_br) if cache exists and is valid, None otherwise.
         """
-        map_name = self.get_map_name()
+        map_name = self.get_map_name(routine_path)
         if not map_name:
             return None
 
@@ -87,9 +89,9 @@ class MapCache:
         except (json.JSONDecodeError, KeyError, TypeError, ValueError):
             return None
 
-    def save(self, mm_tl, mm_br, window: dict, minimap_img=None):
-        """Save minimap borders and screenshot to cache for the current map."""
-        map_name = self.get_map_name()
+    def save(self, mm_tl, mm_br, window: dict, minimap_img=None, routine_path=None):
+        """Save minimap borders and screenshot to cache for the current map (see load for ROUTINE_PATH)."""
+        map_name = self.get_map_name(routine_path)
         if not map_name:
             return
 
