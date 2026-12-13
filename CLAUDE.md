@@ -16,7 +16,7 @@ and `docs/adr/` before working.
   - every wait takes a `Deadline`, and every sleep is abortable;
   - all coordinates are client-area pixels;
   - assets are extracted from WZ game data, never screenshot crops.
-- **Parity references:** tag `legacy-baseline` (newest legacy: `main` @ `8223feb7`, 2026-12-13, the code the fleet runs; see `docs/port-backlog.md`) and `ref/matching-pre-2026` (template matching before the 2026 changes). The July baseline is kept as `legacy-baseline-2026-07`.
+- **Parity references:** tag `legacy-baseline` (newest legacy: `main` @ `c59e09e6`, 2026-12-13, the code the fleet runs; see `docs/port-backlog.md`) and `ref/matching-pre-2026` (template matching before the 2026 changes). The July baseline is kept as `legacy-baseline-2026-07`.
 
 The sections below describe the **legacy** bot.
 

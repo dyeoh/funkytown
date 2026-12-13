@@ -23,9 +23,32 @@ the frame is also checked turned back by a few degrees (TILTS). Turning the
 full-size frame and then matching as usual scored that notice 0.50-0.71
 (13 frames) against at most 0.48 for 153 frames without one; turned
 templates (0.38-0.55) and lower edge thresholds were worse.
+
+Maple2, 2026-12-13 (jailed): on a busy map many letters had the blob's own
+colour and the monsters and damage numbers behind the blob filled the box
+with edges. The notice scored 0.52-0.58 over scenery and about 0.40 over
+monsters, and was lost after its first jump. The best match's place stayed
+right all the same: for 6 s it sat on the notice, a few px from frame to
+frame, at 0.30-0.50, while a static piece of UI text scored 0.43 on one
+pixel for 380 frames. So a notice that is known to be there is followed
+at lower scores (NoticeTracker): near where it was just seen, and after a
+click by a match that keeps its place and drifts the way the notice does.
+
+That notice had been up for 36 s before it was confirmed at all: the near
+misses kept every 2 s show it from its countdown's 57 on, at 0.48-0.56,
+under the bar every time. What it had, and nothing else that scores so
+does: it stayed at one place, wandering a few px in both directions, with
+something of each of its four text lines. So such a dim match confirms
+the notice too (StarburstDetector, DIM_*). Of the 100 near misses kept on
+both VMs over three days (lossless crops, 0.46-0.61), 58 were on a fixed
+row of the screen (scrolling banners: they move along x only), 11 were the
+game menu (it does not move), 21 were notices (0.45-1.0 of every line) and
+the other 10 had 0.19 or less of some line. JPEG frames score about 0.1
+lower than the capture's own: recordings and screenshots understate it.
 """
 
 import os
+import time
 from dataclasses import dataclass
 
 import cv2
@@ -52,6 +75,30 @@ PIN_CHECKS = 3          # checks a pinned tilt gets to confirm
 PIN_HITS = 2            # ...sightings among them, within SAME_PLACE_PX of each other
 SAME_PLACE_PX = 30
 SWEEP_PER_FRAME = 3     # other tilts the clicker's tracker tries per frame (all of them in ~5 frames)
+# A notice that is known to be on screen (NoticeTracker), below the usual bars:
+HOLD_MIN = 0.45         # still the notice this close to where it was last seen ...
+HOLD_PX = 40            # ... (px between the two sightings' centres)
+HOLD_REACH_PX = 120     # ... and to where it was last seen for sure: frame-to-frame holds must not wander off
+TRACK_MIN = 0.35        # after a click that counted: a match this good may be the notice where it jumped to
+TRACK_AVOID_PX = 60     # ... not this close to the clicked spot (what stayed there is not it)
+TRACK_STEP_PX = 25      # ... each sighting this close to the one before (the notice: 96% under 20 px)
+TRACK_S = 0.5           # ... kept up this long
+TRACK_FRAMES = 4        # ... over at least this many frames
+TRACK_PATH_PX = 12      # ... having moved this far in all (UI text does not move)
+TRACK_RISE_PX = 4       # ... and this far up or down (scrolling text moves along x only)
+TRACK_GAP_S = 0.25      # ... with no hole longer than this (one frame hidden by an effect does not end it)
+TRACK_WINDOW = 1.5      # only the last TRACK_WINDOW x the wanted time counts: old jitter must not add up
+TRACK_EXTENT_PX = 80    # ... all of it within this many px across and down (a panning screen moves text more)
+# ... and with every one of the notice's text lines there: of each line's template edges this share
+# must be found. Notices down to a score of 0.32: 0.25 and more in every line; the COMBO counter and
+# the jail's board (one line of text each, 0.37-0.43) have lines with 0.02 or less.
+LINE_MIN = 0.15
+# The detector's own dim sighting (nothing is known to be there yet, so the bars are higher):
+DIM_MIN = 0.45          # an upright match this good ...
+DIM_S = 1.0             # ... that keeps its place and drifts like the notice (TRACK_*) for this long
+DIM_RISE_PX = 8         # ... moving this far up or down (a banner's row jitters by 2 px; the notice: ~30 px)
+DIM_LINES = 0.3         # ... with this share of every text line
+LINE_GAP_ROWS = 2       # template rows without an edge inside one text line
 NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
 
@@ -101,6 +148,47 @@ def score_frame(frame):
     result[~np.isfinite(result)] = 0
     _, best, _, loc = cv2.minMaxLoc(result)
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
+
+
+def _line_bands():
+    """Row ranges (half-scale template rows) of the template's text lines."""
+    if 'bands' not in _template_cache:
+        small, _ = _template()
+        bands = []
+        if small is not None:
+            for row in np.nonzero((small > 0).any(axis=1))[0]:
+                if bands and row - bands[-1][1] <= LINE_GAP_ROWS:
+                    bands[-1][1] = int(row) + 1
+                else:
+                    bands.append([int(row), int(row) + 1])
+        _template_cache['bands'] = [tuple(band) for band in bands]
+    return _template_cache['bands']
+
+
+def lines_present(frame, found):
+    """The smallest share, over the notice's text lines, of a line's template edges present at FOUND.
+
+    A match of part of the text (one line of some other text) has lines
+    with nothing; the notice has something of every line, also when its
+    score is low. 0.0 when it cannot be measured.
+    """
+    small_tpl, _ = _template()
+    if small_tpl is None or frame is None or found is None:
+        return 0.0
+    centre = np.array([found.centre[0], found.centre[1], 1.0])
+    if found.angle:
+        frame, back = _turned_back(frame, found.angle)
+        centre = np.append(cv2.invertAffineTransform(back) @ centre, 1.0)
+    small = cv2.resize(frame, None, fx=WORK_SCALE, fy=WORK_SCALE, interpolation=cv2.INTER_AREA)
+    edges = cv2.dilate((edge_map(small) > EDGE_MIN).astype(np.uint8), _KERNEL)
+    height, width = small_tpl.shape
+    x = round(float(centre[0]) * WORK_SCALE - width / 2)
+    y = round(float(centre[1]) * WORK_SCALE - height / 2)
+    box = edges[max(0, y):y + height, max(0, x):x + width]
+    if x < 0 or y < 0 or box.shape != small_tpl.shape:
+        return 0.0
+    shares = [float(box[top:bottom][small_tpl[top:bottom] > 0].mean()) for top, bottom in _line_bands()]
+    return min(shares) if shares else 0.0
 
 
 def best_match(frame, tilt=0.0):
@@ -190,6 +278,49 @@ def notice_crop(frame, box):
     return frame[y0:y + h + bottom, x0:x + w + right].copy(), (x0, y0)
 
 
+def _distance(a, b):
+    return float(np.hypot(a[0] - b[0], a[1] - b[1]))
+
+
+def _better(a, b):
+    """The higher scoring of two matches (either may be None)."""
+    if a is None or (b is not None and b.score > a.score):
+        return b
+    return a
+
+
+def _extended(track, found, now, score_min, span):
+    """TRACK [(time, sighting)] with FOUND at NOW added, if FOUND goes on from it; the track to keep.
+
+    A match under SCORE_MIN, or one too far from the track's last place, is
+    left out: the track goes on if the next one fits again within
+    TRACK_GAP_S, and starts anew (from FOUND, if it is good enough) after
+    that. Sightings older than TRACK_WINDOW x SPAN are dropped.
+    """
+    good = found is not None and found.score >= score_min
+    if track and now - track[-1][0] > TRACK_GAP_S:
+        track = []
+    if good and (not track or _distance(found.centre, track[-1][1].centre) <= TRACK_STEP_PX):
+        track = track + [(now, found)]
+    return [(at, sighting) for at, sighting in track if now - at <= TRACK_WINDOW * span]
+
+
+def _drifts_like_the_notice(track, span=TRACK_S, rise_min=TRACK_RISE_PX):
+    """True for a run of sightings [(time, sighting)] of SPAN seconds that wandered as the notice does.
+
+    It moved, and not only sideways (UI text does not move, a banner
+    scrolls along x), but stayed within TRACK_EXTENT_PX (text on a panning
+    screen, or damage numbers floating up, travel further).
+    """
+    if len(track) < TRACK_FRAMES or track[-1][0] - track[0][0] < span:
+        return False
+    centres = [sighting.centre for _time, sighting in track]
+    path = sum(_distance(a, b) for a, b in zip(centres, centres[1:], strict=False))
+    width = max(x for x, _y in centres) - min(x for x, _y in centres)
+    rise = max(y for _x, y in centres) - min(y for _x, y in centres)
+    return path >= TRACK_PATH_PX and rise_min <= rise <= TRACK_EXTENT_PX and width <= TRACK_EXTENT_PX
+
+
 def _sighting(score, top_left, tilt=0.0, back=None):
     """The Starburst for a match at TOP_LEFT; BACK maps a turned frame's px to the real frame's."""
     _, full_tpl = _template()
@@ -227,7 +358,7 @@ class StarburstDetector:
     at its tilt until it has been missed GONE_CHECKS times.
     """
 
-    def __init__(self):
+    def __init__(self, clock=time.perf_counter):
         self.last = None        # the latest Starburst seen
         self.best = None        # the latest check's best upright match, whatever its score
         self.best_tilted = None   # ...and its best turned match
@@ -235,17 +366,40 @@ class StarburstDetector:
         self._streak = 0
         self._next_tilt = 0     # index into TILTS
         self._pin = None
+        self._clock = clock
+        self._dim = []          # [(time, sighting)] of an upright match under the bar that keeps its place
 
     def reset(self):
         """Forget what was seen so far (what looked like a notice turned out to be something else)."""
         self._streak = 0
         self._pin = None
+        self._dim = []
 
     def update(self, frame):
         """True once the notice is confirmed on screen (``last`` is then the sighting)."""
         if self._upright(frame):
+            self._dim = []
+            return True
+        if self._dimly(frame):
             return True
         return self._tilted(frame)
+
+    def _dimly(self, frame):
+        """True while an upright match under the bar has behaved like the notice for the last DIM_S.
+
+        Judged anew on every frame from the last TRACK_WINDOW x DIM_S only:
+        what stops wandering, or loses a text line, stops being the notice.
+        """
+        found = self.best
+        self._dim = _extended(self._dim, found, self._clock(), DIM_MIN, DIM_S)
+        if not self._dim or self._dim[-1][1] is not found:
+            return False
+        if not _drifts_like_the_notice(self._dim, DIM_S, DIM_RISE_PX):
+            return False
+        if lines_present(frame, found) < DIM_LINES:
+            return False
+        self.last = found
+        return True
 
     def _upright(self, frame):
         score, top_left = score_frame(frame)
@@ -313,36 +467,99 @@ class NoticeTracker:
     other tilts are tried SWEEP_PER_FRAME a frame, in turn: turning the
     frame for all of them on every frame took 0.1 s and more, and that
     on every frame of the second the clicker waits to call a notice gone.
+
+    The notice is known to be on screen, so it is also followed under the
+    usual bars (see the module text): from HOLD_MIN near where it was last
+    seen, and, after a click (``clicked``: it jumps when the click
+    registers), by a match from TRACK_MIN away from the clicked spot that
+    keeps its place for TRACK_S and drifts as the notice does. A notice
+    found that way is held from TRACK_MIN.
     """
 
-    def __init__(self, tilt=0.0):
+    def __init__(self, tilt=0.0, seen=None):
         self.tilt = tilt
         self._other = None      # a sighting at another tilt, waiting for its second frame
         self._next = 0          # where the sweep of the other tilts goes on
+        self._last = seen       # the notice as last seen (SEEN: by the detector): a lower score counts there
+        self._anchor = None if seen is None else seen.centre   # where it was last seen for sure
+        self._hold_min = HOLD_MIN
+        self._avoid = None      # the spot of the last click: a low match is followed away from it only
+        self._track = []        # [(time, sighting)] of a low match that may be the notice after its jump
 
-    def find(self, frame):
-        """(best match or None, whether it is the notice) for FRAME."""
+    def clicked(self, spot):
+        """A click was made at SPOT (frame px): the notice may jump away from there now."""
+        self._avoid, self._track = tuple(spot), []
+
+    def jumped(self):
+        """The notice has left the clicked spot: it is not held there any more."""
+        self._last, self._hold_min = None, HOLD_MIN
+
+    def find(self, frame, now=None):
+        """(best match or None, whether it is the notice) for FRAME; NOW (s) times a low-score track."""
         near = tilts_near(self.tilt)
         found = best_of(frame, near)
         if still_notice(found):
-            self.tilt, self._other = found.angle, None
-            return found, True
+            return self._sure(found, HOLD_MIN), True
+        if self._held(found):
+            return self._seen(found), True
+        best, candidate = found, found
         if self._other is not None:
-            return self._second_look(frame, found)
-        other = best_of(frame, self._sweep(near))
-        if is_notice(other):
-            self._other = other
-            return other, False
-        return found, False
+            again = self._second_look(frame)
+            if again is not None:
+                return self._sure(again, HOLD_MIN), True
+        else:
+            other = best_of(frame, self._sweep(near))
+            candidate = _better(found, other)
+            if is_notice(other):
+                self._other, best = other, other
+        # the low track goes on through a look at another tilt: two frames without it and the
+        # drifting notice would be a step too far from where the track left it
+        if self._avoid is not None and now is not None:
+            tracked = self._follow(candidate, now, frame)
+            if tracked is not None:
+                return self._sure(tracked, TRACK_MIN), True
+        return best, False
 
-    def _second_look(self, frame, found):
-        """The frame after a sighting at another tilt: it is the notice if it is there again."""
+    def _sure(self, found, hold_min):
+        """FOUND is the notice beyond doubt (its score, a second look or a track): holds start here."""
+        self._anchor, self._hold_min = found.centre, hold_min
+        return self._seen(found)
+
+    def _seen(self, found):
+        """FOUND is the notice: remember its tilt and where it is."""
+        self.tilt, self._other = found.angle, None
+        self._last, self._track = found, []
+        return found
+
+    def _held(self, found):
+        """True when FOUND, under its bar, is where the notice was last seen (and not far from the anchor)."""
+        if found is None or self._last is None or found.score < self._hold_min:
+            return False
+        if _distance(found.centre, self._anchor) > HOLD_REACH_PX:
+            return False
+        return _distance(found.centre, self._last.centre) <= HOLD_PX
+
+    def _follow(self, found, now, frame):
+        """FOUND once it has kept its place and drifted like the notice since the jump, else None."""
+        if found is not None and _distance(found.centre, self._avoid) < TRACK_AVOID_PX:
+            found = None                     # what stayed at the clicked spot is not it
+        self._track = _extended(self._track, found, now, TRACK_MIN, TRACK_S)
+        if not self._track or self._track[-1][1] is not found:
+            return None
+        if not _drifts_like_the_notice(self._track):
+            return None
+        if lines_present(frame, found) < LINE_MIN:
+            self._track = []                 # part of some other text (the COMBO counter wobbles too)
+            return None
+        return found
+
+    def _second_look(self, frame):
+        """The frame after a sighting at another tilt: that sighting again if it is still there, else None."""
         first, self._other = self._other, None
         again = best_of(frame, tilts_near(first.angle))
         if is_notice(again) and same_place(again, first):
-            self.tilt = again.angle
-            return again, True
-        return found, False
+            return again
+        return None
 
     def _sweep(self, near):
         """The next SWEEP_PER_FRAME tilts other than NEAR."""
