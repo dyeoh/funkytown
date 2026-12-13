@@ -1,54 +1,83 @@
 # Architecture overview
 
+Refreshed 2026-12-14 (ADR-0007 to ADR-0011). The phase plan is in `docs/roadmap.md`.
+
 ```
-                    ┌────────────────────────── host (GPU) ───────────────────────────┐
-                    │  maple-orchestrator (FastAPI :8180, plugins, SQLite)            │
-  operator ──web──▶ │    fleet dashboard, health/backoff, rotation, deploy, VM jobs   │
-                    │  maple-solver (FastAPI, rune + lie detector models, CPU/CUDA)  │
-                    └───────────┬───────────────────────────────▲─────────────────────┘
-                     v1 API +   │ bearer token                  │ solver v1 (frames)
-                     events WS  ▼                               │
-   ┌──────────── Hyper-V VM or bare-metal PC (one per game client) ──────────────────┐
-   │  maple-agent (one process)                                                      │
-   │   asyncio loop ── control API + HTMX web UI + /v1/events + watchdog scheduler   │
-   │   CaptureThread ── WGC|DXGI|GDI (probed) ──▶ FrameBuffer                       │
-   │   BotThread ── FSM, routine, controllers, priority lanes ──▶ InputBackend       │
-   │                                        (Interception auto-detect | SendInput)   │
-   │   Recorder (.mrec) · AssetRegistry (WZ manifest) · local solver child (1 PC)    │
-   └─────────────────────────────────────────────────────────────────────────────────┘
+   ┌──────────── game machine: a Hyper-V VM or a bare-metal PC (one per game client) ───────────┐
+   │  maple-agent (one process, autonomous, runs with or without a UI)                          │
+   │   capture callback ──▶ CaptureWorker ──▶ FrameBuffer ──▶ trackers (minimap, player)        │
+   │   BotThread ── FSM, routine, controllers, priority lanes ──▶ InputBackend (the only sender)│
+   │   solver library (local mode): rune, captcha, entry notice, figure, Violetta               │
+   │   watchdogs: lie detector, death, disconnect, meso rotation, login recovery                │
+   │   control surface: commands in, snapshots and events out                                   │
+   │        └── local API, token protected ◀──┬───────────── optional ───────────┐              │
+   │   Recorder (frame folders) · AssetRegistry (WZ manifest) · model manifest   │              │
+   │                                          │                                  │              │
+   │  maple-ui (own process, PySide6, optional): the operator's window on this machine          │
+   └─────────────────────────────────────────────────────────────────────────────┼──────────────┘
+                                                                                 │ local network
+                    ┌──────────────── host, optional ────────────────────────────┴──────────────┐
+   operator ──web──▶│  maple-orchestrator: fleet page, typed commands, logs and recordings,     │
+                    │  bundle rollout                                                           │
+                    ├───────────────────────────────────────────────────────────────────────────┤
+                    │  maple-solver (its own program, optional): the solver library behind      │
+                    │  HTTP for agents in central mode; the orchestrator does not import it     │
+                    └───────────────────────────────────────────────────────────────────────────┘
 ```
 
+## Ways of running (ADR-0007)
+| Mode | What runs | Status |
+|---|---|---|
+| Standalone | One agent, with `maple-ui` when someone is at the machine. It farms, rotates characters, recovers and solves on its own. | built first |
+| Orchestrated, local network | The same agents plus one orchestrator on the host. If it is down, agents carry on. | after the agent (R8) |
+| Orchestrated remotely, or mixed | Not built. A remote machine runs standalone. | future feature |
+
+The agent never depends on the orchestrator or on the UI for capture, input, rotation, health, login recovery or stopping.
+
+## Packages
 | Package | Role | May import (maple) |
 |---|---|---|
 | `contracts` | Wire models, route table, OpenAPI | nothing |
 | `core` | timing, bus, fsm, settings, secrets, logging | contracts |
-| `vision` *(P2)* | capture + prober, matching, assets, recorder, trackers | contracts, core |
-| `input` *(P2)* | input backends, device auto-detect, KeyGuard, cursor | contracts, core |
-| `agent` *(P5)* | runtime, routines, controllers, watchdogs, API, web UI | contracts, core, vision, input |
-| `solver` *(P3)* | model registry, rune + lie detector solvers, service | contracts, core, vision |
-| `orchestrator` *(P4)* | fleet, VMs, deploys, rotation | contracts, core |
-| `assettools` *(P1)* | WZ extraction, manifest, simulators | contracts, core |
+| `vision` *(R1 to R3)* | capture, frame buffer, minimap and player tracker, matching, asset registry, recorder | contracts, core |
+| `input` *(R2)* | input backends, device auto-detect, KeyGuard, cursor | contracts, core |
+| `solver` *(R4)* | model manifest, rune and lie detector solvers as a library; optional service wrapper | contracts, core, vision |
+| `agent` *(R5 to R7)* | runtime, routines, controllers, watchdogs, control surface, local API | contracts, core, vision, input, solver |
+| `ui` *(R6)* | the desktop window (PySide6), a client of the agent's local API | contracts, core |
+| `orchestrator` *(R8)* | fleet page, commands, collection, bundle rollout | contracts, core |
+| `assettools` *(done)* | WZ extraction, manifest, simulators (offline) | contracts, core |
 
-## Deployment modes
-- **Fleet:**
-  - Hyper-V Gen2 VMs with GPU-PV, one agent each.
-  - The orchestrator and solver run on the host.
-  - Agents bind their API to the NAT IP with a token.
-- **Bare metal:**
-  - A single PC running `maple-agent` alone, with a supervised local solver child process.
-  - Or `maple-orchestrator --profile single-node` to get the dashboard too.
+The order is enforced by import-linter (`.importlinter`). Third-party imports are restricted per package there too.
 
-## Phases
-P0 foundation → P1 assets → P2 vision + input → P3 solver → P4 orchestrator
-→ P5 agent core → P6 watchdogs/login/game → P7 API + web UI cutover
-→ P8 lie detector live → P9 fleet cutover.
+## Threads in the agent (ADR-0003)
+- **Capture callback** (the capture library's thread): crop, copy, reject unwritten images, hand over.
+- **CaptureWorker**: convert, publish to the single-slot `FrameBuffer`, run the trackers, feed burst taps.
+- **BotThread**: the only thread that sends input. Solvers and watchdogs give it intents; a CRITICAL intent preempts gameplay.
+- **API loop**: serves snapshots and events, accepts commands. It never touches bot state.
 
-Each phase is one or more `port/*` branches with exit gates. The full plan and ADRs are in `docs/adr/`.
+## The UI (ADR-0002, amended)
+- `maple-ui` is a separate program. It sees the agent only through the local API: it sends commands and shows snapshots and events.
+- The bot's interpreter therefore never draws anything, a UI crash cannot stop the bot, and a VM can run with no UI at all.
+- The same window can connect to another agent on the local network, when that agent's API is set to listen there (`api.bind_host`, ADR-0007).
+- Toolkit: PySide6 (Qt, LGPL). The legacy tkinter GUI is not ported; it is retired at the cutover.
+
+## Solvers: local and central mode (ADR-0008)
+- **Local** (default): models run inside the agent.
+- **Central** (optional, per solver): the same library run as its own program on the host (`maple-solver`), with fallback to local. Only ask-and-answer solvers qualify (rune, captcha). The entry notice, figure tracker and Violetta follow live frames and always run locally.
+- Solvers return answers or click targets. They never send input.
+
+## Deployment (ADR-0011)
+- A **bundle** is a self-contained folder: the code, its own Python environment with every dependency, and a build stamp (version and commit) that the agent reports. The UI and its Qt libraries are an optional part: a headless VM's bundle leaves them out.
+- Bundles are copied to a machine with the offline VM tool today and rolled out by the orchestrator later. A game machine needs neither git nor internet.
+- One version for the whole workspace. `2.0.0` is the cutover.
 
 ## Legacy
-Until P9 the fleet runs the legacy bot from `src/` and `main.py` on `main`.
+The legacy bot (`src/`, `main.py`) runs the fleet until the cutover (R7). It adopts each finished leaf package (`vision`, `input`, `solver`) through a thin adapter as soon as the package passes parity and a live soak, and the legacy copy is deleted (ADR-0009). The rest of legacy is frozen to bug fixes.
 
 **Parity references:**
 - `legacy-baseline`: the newest legacy code, `main` @ `c59e09e6` (2026-12-13, #30 #31 #32 #34 #35): the code both VMs run. Moved whenever a legacy hotfix lands on `main`; the previous one is kept as `legacy-baseline-2026-07` (`c0d3ecdb`).
 - `docs/port-backlog.md`: the legacy hotfixes each port must carry over, with their parity tests.
 - `ref/matching-pre-2026`: the last commit before the 2026 template-matching changes.
+
+## Standards
+`CONTRIBUTING.md` lists the coding standards and merge gates. `docs/standards/logging.md` and `docs/standards/performance.md` hold the logging rules and the performance budgets. All of them are enforced in CI (ADR-0010).

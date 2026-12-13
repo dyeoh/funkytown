@@ -1,6 +1,6 @@
 # ADR-0003: Thread model, preemption and timing
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-14 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -33,4 +33,10 @@
 
 ## Alternatives considered
 - **Everything asyncio:** awaits on the hot input path add jitter, and the legacy code is synchronous.
-- **Multiprocessing for the bot:** IPC on every frame costs latency for no gain. The solver *does* run out of process (ADR-0008).
+- **Multiprocessing for the bot:** IPC on every frame costs latency for no gain.
+
+## Amendment, 2026-12-14
+- **Capture is two stages.** The capture library's callback only crops, copies and rejects unwritten images. A `CaptureWorker` thread converts, publishes to the `FrameBuffer`, runs the trackers and feeds burst taps (ADR-0004).
+- **Solvers run in the agent** (ADR-0008) and **never send input.** A solver or watchdog returns an intent; the BotThread acts on it. Legacy clicks from its notifier thread; that ends with each solver's port.
+- **Heavy models load on a background thread** at start, never on the BotThread.
+- **The UI has no thread in the agent**: it is its own process (ADR-0002).

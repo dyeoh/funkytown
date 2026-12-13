@@ -5,17 +5,26 @@ No game API — all state from screen captures (template matching, pixel analysi
 
 ## Monorepo rewrite (in progress)
 
-This repo is becoming a uv-workspace monorepo that merges funkytown, bubut (solver)
-and mushroom-world (orchestrator). Read `CONTRIBUTING.md`, `docs/architecture/overview.md`
-and `docs/adr/` before working.
-- **Where code goes:** new code goes in `packages/*`, under strict rules (`packages/ruff.toml`, `packages/pyrightconfig.json`, `.importlinter`). The legacy bot below (`src/`, `main.py`) still runs the fleet until cutover. Don't move it; only make hotfixes to it.
-- **How to work:** each port runs on its own `port/<subsystem>` branch and git worktree, branched from **`develop`** (the integration branch). It merges back into `develop` by PR when CI, parity and its in-game live scenario pass.
-- **`main`:** only takes milestone merges from `develop` after a soak, plus legacy hotfixes (`fix/*` from `main`, then merged back into `develop`). The fleet pulls `main`, so never merge unsoaked work there.
-- **Hard rules:**
-  - no globals, prints or raw `time.sleep`;
-  - every wait takes a `Deadline`, and every sleep is abortable;
+This repo is becoming a uv-workspace monorepo. Read `CONTRIBUTING.md`, `docs/architecture/overview.md`,
+`docs/roadmap.md` and `docs/adr/` before working.
+- **Shape (refreshed 2026-12-14):**
+  - one autonomous agent per game machine; it runs standalone, and an orchestrator on the local network is optional (ADR-0007);
+  - solvers are a library inside the agent, with an optional central mode for rune and captcha (ADR-0008);
+  - the UI is its own process (PySide6), a client of the agent's local API (ADR-0002);
+  - deploys are self-contained bundles with a build stamp; one version, `2.0.0` at the cutover (ADR-0011).
+- **Where code goes:** new code goes in `packages/*`, under strict rules (`packages/ruff.toml`, `packages/pyrightconfig.json`, `.importlinter`, `python -m maple_devtools.checks`). The legacy bot below (`src/`, `main.py`) still runs the fleet until the cutover.
+- **Legacy (ADR-0009):** bug fixes only, each with a fixture and a row in `docs/port-backlog.md`. Legacy adopts each finished leaf package (`vision`, `input`, `solver`) through a thin adapter, and the legacy copy is then deleted.
+- **How to work:** each port runs on its own `port/<subsystem>` branch and git worktree, branched from **`develop`** (the integration branch). It merges back into `develop` by PR when every gate in `CONTRIBUTING.md` passes, including parity and its in-game live check.
+- **`main`:** only takes milestone merges from `develop` after a soak, plus legacy hotfixes (`fix/*` from `main`, then merged back into `develop`). It is what the fleet runs, so never merge unsoaked work there.
+- **Hard rules (each enforced by a tool, ADR-0010):**
+  - no globals, module state, prints or raw `time.sleep`;
+  - every wait takes a `Deadline`, every sleep is abortable, and time comes from an injected `Clock`;
+  - only the bot thread sends input; solvers return intents;
   - all coordinates are client-area pixels;
-  - assets are extracted from WZ game data, never screenshot crops.
+  - log events are fixed dotted names with keyword fields (`docs/standards/logging.md`);
+  - hot paths have budgets and benchmarks (`docs/standards/performance.md`);
+  - assets are extracted from WZ game data, never screenshot crops;
+  - generated references and package READMEs are regenerated with `python -m maple_devtools.checks --write`, never edited by hand.
 - **Parity references:** tag `legacy-baseline` (newest legacy: `main` @ `c59e09e6`, 2026-12-13, the code the fleet runs; see `docs/port-backlog.md`) and `ref/matching-pre-2026` (template matching before the 2026 changes). The July baseline is kept as `legacy-baseline-2026-07`.
 
 The sections below describe the **legacy** bot.

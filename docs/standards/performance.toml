@@ -1,0 +1,83 @@
+# Performance budgets (docs/standards/performance.md, ADR-0010).
+# unit: us (microseconds), ms (milliseconds), mb (megabytes).
+# status: "enforced" needs a benchmark that cites the name; "planned" waits for its phase.
+
+[[budget]]
+name = "core.bus.publish"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R0"
+what = "One publish to one sync handler and one queue subscriber"
+
+[[budget]]
+name = "core.logging.filtered_debug"
+limit = 25
+unit = "us"
+status = "enforced"
+phase = "R0"
+what = "One debug log call with two fields while the level is INFO"
+
+[[budget]]
+name = "core.timing.deadline_check"
+limit = 5
+unit = "us"
+status = "enforced"
+phase = "R0"
+what = "Deadline.expired plus AbortToken.fired, the pair every wait loop polls"
+
+[[budget]]
+name = "capture.callback"
+limit = 1.5
+unit = "ms"
+status = "planned"
+phase = "R1"
+what = "Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback"
+
+[[budget]]
+name = "capture.convert_publish"
+limit = 2
+unit = "ms"
+status = "planned"
+phase = "R1"
+what = "BGRA to BGR and publish to the frame buffer, from hand-over to waiters woken (p95)"
+
+[[budget]]
+name = "vision.player_match"
+limit = 1
+unit = "ms"
+status = "planned"
+phase = "R2"
+what = "Player marker match on one minimap crop"
+
+[[budget]]
+name = "input.dispatch"
+limit = 0.5
+unit = "ms"
+status = "planned"
+phase = "R2"
+what = "One key event from the call to the driver's return"
+
+[[budget]]
+name = "solver.figure_frame"
+limit = 8
+unit = "ms"
+status = "planned"
+phase = "R4"
+what = "One figure-tracker step on one frame"
+
+[[budget]]
+name = "agent.preemption"
+limit = 15
+unit = "ms"
+status = "planned"
+phase = "R6"
+what = "From a CRITICAL intent to every held key released"
+
+[[budget]]
+name = "agent.memory"
+limit = 1200
+unit = "mb"
+status = "planned"
+phase = "R6"
+what = "Private memory of the agent process with every model loaded"

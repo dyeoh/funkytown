@@ -1,0 +1,42 @@
+# Roadmap
+
+The order in which the rewrite replaces the legacy bot. It supersedes the P0 to P9 list of November 2026 (see ADR-0009 for why the order changed).
+
+## Done
+- Foundation: `contracts`, `core`, CI, strict lint and typing.
+- Assets: the WZ asset pipeline with its live parity gate.
+- Movement: the closed-loop horizontal walker (`maple_agent.movement`).
+
+## Phases
+| Phase | Content | Branch | Goes live on the fleet |
+|---|---|---|---|
+| R0 | Architecture refresh: documents, ADRs, enforcement tooling | `docs/architecture-refresh` | no change on the VMs |
+| R1 | `vision`: capture frame path (backend, worker, frame buffer, unwritten-image rule, stats, recorder folders). Bundle deploy. | `port/capture` | yes, behind an adapter |
+| R2 | `vision`: minimap finder, calibration, player tracker. `input`: backends, device self-test, KeyGuard, cursor. | `port/minimap`, `port/input` | yes |
+| R3 | `vision`: matching and the WZ asset registry | `port/matching` | yes |
+| R4 | `solver` library: rune, captcha, entry notice, figure tracker, Violetta | `port/solver-*` | yes |
+| R5 | Control surface: commands, snapshots, events; local API | `port/control` | with R6 |
+| R6 | Agent core (context, lanes, routine engine, command books), watchdogs, game and login controllers. `ui`: the PySide6 window as a client of the local API. | `port/agent-*`, `port/ui` | cutover per VM after a soak |
+| R7 | Remove the legacy shell. Version `2.0.0`. | `port/cutover` | yes |
+| R8 | Orchestrator on the local network, with its web UI | `port/orchestrator` | host only |
+
+## Exit gate of every phase
+1. The merge gates in `CONTRIBUTING.md` are green.
+2. Parity tests against `legacy-baseline` pass and the phase's rows in `docs/port-backlog.md` are deleted.
+3. The live check has run on one VM and its numbers are in the pull request, next to legacy's. R5 has no live part of its own: it is held by contract and integration tests, and goes live with R6.
+4. For R1 to R4: the legacy bot uses the package through its adapter, has soaked on one VM, and the legacy copy is deleted.
+
+## Soaks
+| What | Soak |
+|---|---|
+| A leaf package adopted by legacy (R1 to R4) | 24 h farming on one VM, then the second VM |
+| Agent cutover (R6) | 4 h farm parity, then 48 h unattended on one VM, then 72 h per VM |
+
+## Future features
+Built when a need shows up, not before. Each one gets its own ADR.
+| Feature | What would trigger it | Notes |
+|---|---|---|
+| Remote orchestration (agents outside the orchestrator's network, or a mix) | A machine that cannot run standalone and is not on the local network | The agent opens an outgoing connection over a private VPN; typed commands only (ADR-0007) |
+| Central captcha solving | Model memory per instance competing with the host's RAM, or a model too heavy for a CPU | The captcha solver gains an HTTP back end like the rune solver's (ADR-0008) |
+| A GPUI window (Rust) in place of the Qt one | Wanting a lighter or faster UI than Qt gives, once the Qt UI and the local API have settled | Possible without touching the agent: the UI is a separate process that needs only the agent's API, and a Rust client can be generated from the OpenAPI snapshot (ADR-0002) |
+| Minimap sizes from WZ data | R2, if the manifest gains per-map minimap sizes and routines name their map id | Would replace the on-disk minimap cache |

@@ -1,6 +1,6 @@
-# ADR-0002: AppContext dependency injection and a typed event bus
+# ADR-0002: AppContext dependency injection, a typed event bus, and the UI as a client
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-14 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -34,3 +34,14 @@
 ## Alternatives considered
 - **A DI framework:** unnecessary for a handful of composition roots.
 - **Keeping `config` with locks:** fixes races but not testability or coupling.
+
+## Amendment, 2026-12-14: the UI is a client in its own process
+- **Context:** the legacy GUI is 6,073 lines of tkinter. It reads bot globals directly, draws the minimap from a worker thread into tkinter widgets (tkinter is not thread-safe), carries about 900 lines of its own window, DPI, tray and theme code, and has no tests.
+- **Decision:**
+  - The UI is a separate program, `maple-ui` (package `ui`). It reaches the agent only through the local API (ADR-0007): commands in, snapshots and events out.
+  - The agent runs with or without it. The bot's interpreter never draws, and a UI crash cannot stop the bot.
+  - Toolkit: Qt 6 Widgets styled with QSS, through the PySide6 binding. Qt delivers signals across threads safely, draws only the visible rows of long lists and tables, and has high-DPI handling, frameless windows, the system tray and theming built in. PySide6 is LGPL. PyQt6 has a nearly identical API but is GPL or commercial, which matters only if the program is ever distributed; switching between the two is a change of imports.
+  - The tkinter GUI is not ported. It stays with the legacy bot and is retired at the cutover.
+- **Later options stay open:** because the UI needs only the API, it can be rewritten in another toolkit or language without touching the agent. A GPUI (Rust) window is under consideration for after the Qt one (`docs/roadmap.md`, future features).
+- **Consequences:** the local API must be complete before the UI works (roadmap R5 before R6). The UI can be tested headless in CI. The bundle grows by Qt's size, and the UI process uses more memory than tkinter did, only while a window is open.
+- **Alternatives considered:** refactoring tkinter onto the control surface (keeps the hand-built plumbing and the missing tests); a web page served by the agent (needs a browser open inside a memory-tight VM); the UI in the agent's process (shares the interpreter with the bot thread).
