@@ -646,7 +646,8 @@ class Notifier(Configurable):
             threading.Thread(target=_save_notice_evidence, daemon=True,
                              args=(session, frame, list(self._recent_frames), detection)).start()
             self._record_starburst(session, stop_recording)
-            opened = self._click_starburst(StarburstClicker(log_dir=session, tilt=found.angle))
+            opened = self._click_starburst(StarburstClicker(
+                log_dir=session, tilt=found.angle, seen=found, interrupted=self._something_opened))
         finally:
             config.cursor_owner = None
             self.mixer.stop()   # whatever the clicks opened raises its own alert
@@ -690,9 +691,13 @@ class Notifier(Configurable):
         back while we watch for what opened: then it is clicked again.
         """
         while True:
+            self._opened_while_clicking = None
             summary = clicker.run()
-            print(f"[Starburst] {summary['clicks']} click(s), {summary['stopped']}")
+            print(f"[Starburst] {summary['clicks']} click(s), {summary.get('registered', 0)} counted, "
+                  f"{summary['stopped']}")
             self._park_cursor()
+            if summary['stopped'] == 'opened' and self._opened_while_clicking is not None:
+                return self._opened_while_clicking
             opened = self._watch_after_starburst(may_return=summary['stopped'] == 'gone')
             if opened[0] != self.NOTICE_BACK:
                 return opened
@@ -719,6 +724,28 @@ class Notifier(Configurable):
                          kwargs={'full_frame': True, 'every_s': self.STARBURST_RECORD_EVERY_S, 'stop': stop},
                          daemon=True).start()
 
+    def _what_opened(self, frame):
+        """(kind, FRAME, minigame family) when FRAME shows a captcha, a minigame or the jail, else None."""
+        if self._captcha_detector.update(frame):
+            return self.CAPTCHA, frame, None
+        family = self._variant_detector.update(frame)
+        if family is not None:
+            return self.VARIANT, frame, family
+        if self._jail_detector.update(frame):
+            return self.JAIL, frame, None
+        return None
+
+    def _something_opened(self, frame):
+        """For the clicker, on frames without the notice: True when something has opened.
+
+        What opened is kept for the hand-over.
+        """
+        opened = self._what_opened(frame)
+        if opened is None:
+            return False
+        self._opened_while_clicking = opened
+        return True
+
     def _watch_after_starburst(self, may_return):
         """What the clicks opened within STARBURST_FOLLOW_S: (kind, frame, minigame family).
 
@@ -733,13 +760,9 @@ class Notifier(Configurable):
                 time.sleep(self.STARBURST_FOLLOW_POLL_S)
                 continue
             last = frame
-            if self._captcha_detector.update(frame):
-                return self.CAPTCHA, frame, None
-            family = self._variant_detector.update(frame)
-            if family is not None:
-                return self.VARIANT, frame, family
-            if self._jail_detector.update(frame):
-                return self.JAIL, frame, None
+            opened = self._what_opened(frame)
+            if opened is not None:
+                return opened
             sightings = sightings + 1 if may_return and self._starburst_detector.update(frame) else 0
             if sightings >= self.NOTICE_BACK_FRAMES:   # not on one frame: a window opening can look like it
                 return self.NOTICE_BACK, frame, None
