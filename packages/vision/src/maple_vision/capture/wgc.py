@@ -31,17 +31,26 @@ WGC_NAME = "wgc"
 TIMESPAN_TICKS_PER_S = 10_000_000  # 100 ns units
 
 
+def _new_session(hwnd: int) -> Any:
+    """The capture library's session for ``hwnd`` (Windows only).
+
+    The library is imported here, not at the top of the module: it exists on
+    Windows only, and the package must import anywhere.
+    """
+    if sys.platform != "win32":
+        raise OSError(window.NOT_WINDOWS)
+    from windows_capture import WindowsCapture
+
+    return WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
+
+
 class WgcWindowBackend:
     """Captures one window, cropped to its client area."""
 
     name = WGC_NAME
 
     def __init__(self, hwnd: int, clock: Clock = SYSTEM_CLOCK) -> None:
-        if sys.platform != "win32":
-            raise OSError(window.NOT_WINDOWS)
-        # imported here, not at the top: the library exists on Windows only and the package must import anywhere
-        from windows_capture import WindowsCapture
-
+        capture = _new_session(hwnd)
         self._hwnd = hwnd
         self._clock = clock
         self._geometry: ClientGeometry | None = window.measure(hwnd)
@@ -49,7 +58,6 @@ class WgcWindowBackend:
         self._image_size: tuple[int, int] | None = None  # of the last window image seen
         self._closed = False
         self._control: Any = None
-        capture: Any = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
         capture.frame_handler = self._on_frame_arrived
         capture.closed_handler = self._on_closed
         self._capture = capture
