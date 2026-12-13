@@ -76,6 +76,6 @@ $manifest = [ordered]@{
     lock_sha256 = (Get-FileHash -Algorithm SHA256 (Join-Path $repo 'uv.lock')).Hash.ToLower()
     wheels     = $files
 }
-$manifest | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $OutDir 'wheelhouse.json')
+[System.IO.File]::WriteAllText((Join-Path $OutDir 'wheelhouse.json'), ($manifest | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
 $total = ($files | ForEach-Object { $_.bytes } | Measure-Object -Sum).Sum
 Write-Host ("wheelhouse: {0} wheels, {1:N1} MB -> {2}" -f $files.Count, ($total / 1MB), $OutDir)

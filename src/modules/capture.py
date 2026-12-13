@@ -638,18 +638,13 @@ class Capture:
                 # Window geometry on every turn (not just at calibration), so a
                 # dragged or closed window is never stale.
                 size_changed = self._refresh_window()
-                if size_changed is None:
-                    # Window is gone or minimised: fall back to the outer loop,
-                    # which waits for it to reappear.
-                    self.calibrated = False
-                    break
-                if size_changed:
-                    # Cached minimap corners are pixel coordinates from the
-                    # old size and no longer apply: re-run calibration.
-                    self.calibrated = False
-                    break
-                if self.service.sessions != self._session:
-                    self._stale_seq = self._seq  # window recreated (client restart): calibrate on the new capture
+                if size_changed is None or size_changed or self.service.sessions != self._session:
+                    # The window is gone or minimised, changed size (cached minimap
+                    # corners are pixels of the old size), or was recreated (client
+                    # restart): fall back to the outer loop and calibrate again, on an
+                    # image newer than any taken so far. The buffer still holds the
+                    # last image from before, which must not be used for it.
+                    self._stale_seq = max(self._seq, frame.seq if frame else 0)
                     self.calibrated = False
                     break
 

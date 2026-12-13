@@ -144,8 +144,9 @@ function Copy-GuestFolders([string]$Vm, [string]$Root) {
 }
 
 function Write-BuildStamp([string]$Vm, [string]$Root) {
-    # what is on this VM, answerable from the bot's /version alone
-    if (-not $WriteStamp) { return }
+    # what is on this VM, answerable from the bot's /version alone; always after a restore,
+    # so the stamp never goes on describing files that were put back
+    if (-not $WriteStamp -and -not $Restore) { return }
     $version = ((Select-String -Path (Join-Path $BotSource 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -Last 1).Matches.Groups[1].Value)
     $stamp = [ordered]@{
         version     = $version
@@ -156,8 +157,10 @@ function Write-BuildStamp([string]$Vm, [string]$Root) {
         lock_sha256 = (Get-FileHash -Algorithm SHA256 (Join-Path $BotSource 'uv.lock')).Hash.ToLower()
         files       = @($BotFile)
         folders     = @($GuestFolder | ForEach-Object { ($_ -split '=', 2)[1] })
+        restored    = $Restore  # set when this run put back the files of that earlier deploy
     }
-    $stamp | ConvertTo-Json -Depth 3 | Out-File -Encoding utf8 (Join-Path $Root 'funkytown\build_stamp.json')
+    $json = $stamp | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText((Join-Path $Root 'funkytown\build_stamp.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Step $Vm "wrote build stamp ($version @ $($stamp.commit))"
 }
 

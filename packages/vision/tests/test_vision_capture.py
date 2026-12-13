@@ -204,6 +204,61 @@ def test_a_factory_that_fails_is_retried_not_fatal():
     assert service.backend_name == "none"
 
 
+def test_a_backend_that_cannot_start_is_stopped_and_another_is_tried():
+    rig = Rig()
+
+    class Unstartable(FakeBackend):
+        def start(self, sink: object) -> None:
+            raise OSError("the window closed while the session was being created")
+
+    first = Unstartable(GEOMETRY)
+    queue: list[FakeBackend] = [first, FakeBackend(GEOMETRY)]
+    service = CaptureService(lambda: queue.pop(0), rig.buffer, clock=rig.clock)
+    service.step()
+    assert first.stopped
+    assert (service.backend_name, service.sessions) == ("none", 0)
+
+    service.step()
+    assert (service.backend_name, service.sessions) == ("fake", 1)
+
+
+def test_a_source_opened_while_the_service_was_being_stopped_is_not_started():
+    rig = Rig()
+    opened: list[FakeBackend] = []
+
+    def open_slowly() -> FakeBackend:
+        service.stop()  # stop() arrives while the window is still being looked up
+        opened.append(FakeBackend(GEOMETRY))
+        return opened[0]
+
+    service = CaptureService(open_slowly, rig.buffer, clock=rig.clock)
+    service._ensure_backend()
+    assert opened[0].stopped
+    assert not opened[0].started
+    assert service.backend_name == "none"
+
+
+def test_an_unexpected_error_in_one_turn_costs_the_session_not_the_capture():
+    rig = Rig()
+    rig.service.step()
+    broken = rig.backend
+
+    def poll() -> BackendState:
+        raise RuntimeError("the driver went away")
+
+    broken.poll = poll  # type: ignore[method-assign]
+    rig.clock.advance(0.2)
+    rig.service._guarded_step()
+    assert broken.stopped
+    assert rig.service.backend_name == "none"
+
+    rig.service._guarded_step()  # the worker is still turning: a new session
+    assert rig.backend is not broken
+    rig.backend.emit(_bgra(), captured_at=rig.clock.now())
+    rig.service._guarded_step()
+    assert rig.buffer.latest() is not None
+
+
 def test_statistics_are_published_once_a_window_and_reported_in_the_status():
     rig = Rig(CaptureSettings(report_every_s=60.0, stall_s=10.0))
     events = rig.bus.subscribe_queue(FrameStats)

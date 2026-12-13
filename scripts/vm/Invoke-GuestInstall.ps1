@@ -8,10 +8,12 @@
     Repair-GuestOffline.ps1 -RunOnce Invoke-GuestInstall.ps1. It:
       1. plans the install into the bot's environment from C:\funkytown\wheelhouse only
          (no index, no network);
-      2. refuses to go on if the plan would change or remove a package that is already
-         installed: the bot may be running and using it. Our own packages (maple-*)
-         are the exception: they are always reinstalled, because their version number
-         does not change between deploys;
+      2. refuses to go on if the plan would replace a COMPILED package that is already
+         installed (numpy, opencv, ...): the bot may be running with its files loaded,
+         and a half-replaced one would stop the bot from starting. Pure-Python packages
+         may be upgraded (their files are not locked and the running bot keeps what it
+         has loaded), and our own packages (maple-*) are always reinstalled, because
+         their version number does not change between deploys;
       3. installs, then imports the new packages with the bot's own Python;
       4. writes the result to C:\funkytown\logs\debug\deploy\install_<time>.json, which
          the bot's status server serves under /debug (key debug/deploy).
@@ -37,7 +39,14 @@ $result = [ordered]@{ started = (Get-Date).ToString('o'); ok = $false; stage = '
 
 function Save-Result {
     $result.finished = (Get-Date).ToString('o')
-    $result | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $outDir "install_$stamp.json")
+    # without a byte-order mark: the status server serves the file as it is
+    $json = $result | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText((Join-Path $outDir "install_$stamp.json"), $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Get-PackageName([string]$WheelFile) {
+    # distribution name as pip and uv print it: lower case, runs of - _ . as one -
+    return (($WheelFile -split '-')[0] -replace '[-_.]+', '-').ToLower()
 }
 
 function Invoke-Tool([string]$Exe, [string[]]$Arguments) {
@@ -55,7 +64,10 @@ try {
     if (-not $uv) { $result.stage = 'no uv on this machine'; return }
     $result.uv = (Invoke-Tool $uv @('--version')) -join ' '
 
-    $ours = @((Get-Content -Raw (Join-Path $wheelhouse 'wheelhouse.json') | ConvertFrom-Json).packages)
+    $manifest = Get-Content -Raw (Join-Path $wheelhouse 'wheelhouse.json') | ConvertFrom-Json
+    $ours = @($manifest.packages)
+    # wheels tagged none-any hold no compiled code
+    $pure = @($manifest.wheels | Where-Object { $_.file -match '-none-any\.whl$' } | ForEach-Object { Get-PackageName $_.file })
     $common = @('pip', 'install', '--python', $python, '--offline', '--no-index', '--find-links', $wheelhouse)
     foreach ($name in $ours) { $common += @('--reinstall-package', $name) }
     $common += $Install
@@ -64,8 +76,10 @@ try {
     $result.plan = $plan
     if ($LASTEXITCODE -ne 0) { $result.stage = 'plan failed'; return }
     # a line " - name==version" is a package that would be removed or replaced
-    $changed = @($plan | Where-Object { $_ -match '^\s*-\s+(\S+)==' -and ($ours -notcontains $Matches[1]) })
-    if ($changed.Count -gt 0) { $result.stage = 'refused: the plan changes installed packages'; $result.changed = $changed; return }
+    $replaced = @($plan | Where-Object { $_ -match '^\s*-\s+(\S+)==' } | ForEach-Object { ($_ -replace '^\s*-\s+', '') })
+    $refused = @($replaced | Where-Object { $name = ($_ -split '==')[0]; ($ours -notcontains $name) -and ($pure -notcontains $name) })
+    $result.replaced = $replaced
+    if ($refused.Count -gt 0) { $result.stage = 'refused: the plan replaces compiled packages the bot may be using'; $result.refused = $refused; return }
 
     $result.stage = 'install'
     $result.output = Invoke-Tool $uv $common

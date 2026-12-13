@@ -231,7 +231,25 @@ def test_a_window_that_went_away_or_changed_size_drops_the_calibration(loop):
     loop.service.geometry = None                     # minimised or closed
     _until(lambda: not loop.calibrated, 'not calibrated without a window')
 
+    loop.service.geometry = GEOMETRY                 # it is back; the buffer still holds the image from before
+    time.sleep(0.3)
+    assert not loop.calibrated                       # that image is not used to calibrate
+
+    fresh = loop.frames.publish(_game_frame(), 30.0)
+    _until(lambda: loop.calibrated, 'calibrated on an image from after it came back')
+    assert loop.frame is fresh.image
+
+
+def test_a_window_that_changed_size_is_recalibrated_on_a_newer_image(loop):
+    loop.frames.publish(_game_frame(), 10.0)
+    _until(lambda: loop.calibrated, 'calibrated')
+
     loop.service.geometry = ClientGeometry(width=1280, height=720, screen_left=0, screen_top=0)
+    _until(lambda: not loop.calibrated, 'the old corners are dropped')
+    time.sleep(0.3)
+    assert not loop.calibrated                       # not on the image of the old size
+
+    loop.frames.publish(_game_frame(), 31.0)
     _until(lambda: loop.calibrated and loop.window['width'] == 1280,
            'calibrated again at the new size')
 

@@ -46,6 +46,7 @@ class WgcWindowBackend:
         self._clock = clock
         self._geometry: ClientGeometry | None = window.measure(hwnd)
         self._sink: Sink | None = None
+        self._image_size: tuple[int, int] | None = None  # of the last window image seen
         self._closed = False
         self._control: Any = None
         capture: Any = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
@@ -55,10 +56,16 @@ class WgcWindowBackend:
 
     def _on_frame_arrived(self, frame: Any, _control: Any) -> None:
         """The capture library's callback: crop, copy, hand over."""
+        window_image = as_image(frame.frame_buffer)
+        size = (window_image.shape[1], window_image.shape[0])
+        if size != self._image_size:
+            # the window was resized: its client area is elsewhere now, and the next poll is up to 100 ms away
+            self._image_size = size
+            self._geometry = window.measure(self._hwnd)
         sink, geometry = self._sink, self._geometry
         if sink is None or geometry is None:
             return
-        client = crop_client(as_image(frame.frame_buffer), geometry)
+        client = crop_client(window_image, geometry)
         if client is not None:
             sink(RawImage(client, min(frame.timespan / TIMESPAN_TICKS_PER_S, self._clock.now())))
 

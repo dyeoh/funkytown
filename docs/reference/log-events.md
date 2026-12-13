@@ -12,8 +12,9 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `capture.session_stop_failed` | exception | `packages/vision/src/maple_vision/capture/wgc.py` | `backend` |
 | `capture.source_closed` | info | `packages/vision/src/maple_vision/capture/service.py` | `backend` |
 | `capture.source_missing` | info | `packages/vision/src/maple_vision/capture/service.py` |  |
+| `capture.start_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` | `backend` |
 | `capture.stats` | info | `packages/vision/src/maple_vision/capture/service.py` | `age_p50_ms`, `age_p95_ms`, `backend`, `hop_p95_ms`, `images_per_s`, `overrun_count`, `unwritten_count` |
 | `capture.stop_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` | `backend` |
+| `capture.turn_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |
 | `capture.unwritten_run` | warning | `packages/vision/src/maple_vision/capture/service.py` | `backend`, `streak_count` |
-| `capture.worker_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |
 | `fsm.listener_failed` | exception | `packages/core/src/maple_core/fsm.py` | `trigger` |

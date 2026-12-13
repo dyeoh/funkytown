@@ -20,9 +20,10 @@ installed from a wheelhouse, offline, **before** any bot code that imports them 
     -GuestFolder "$PWD\dist\wheelhouse=wheelhouse"
 ```
 
-`Invoke-GuestInstall.ps1` plans the install first and refuses to go on if it would change
-a package that is already installed (the bot may be using it); our own `maple-*` packages
-are always refreshed. It then imports the new packages with the bot's Python and writes
+`Invoke-GuestInstall.ps1` plans the install first and refuses to go on if it would replace
+a compiled package that is already installed (numpy, opencv: the bot may have its files
+loaded). Pure-Python packages may be upgraded, and our own `maple-*` packages are always
+refreshed. It then imports the new packages with the bot's Python and writes
 the result to `C:\funkytown\logs\debug\deploy\install_<time>.json`.
 
 Read the result from the host:
@@ -51,8 +52,9 @@ and `stage` says where the install stopped.
 ```powershell
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -Restore <stamp> -WriteStamp
 ```
-puts back every file that deploy replaced. Files the deploy added are left in place, and
-installed packages are not removed: the old code does not import them.
+puts back every file that deploy replaced and rewrites the build stamp, marked as a
+restore. Files the deploy added are left in place, and installed packages are not removed:
+the old code does not import them.
 
 ## Order for a change that touches both
 1. Wheelhouse and install on the VM; read the result.

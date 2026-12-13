@@ -144,13 +144,22 @@ class CaptureService:
     def _run(self) -> None:
         try:
             while not self._abort.fired:
-                self.step()
+                self._guarded_step()
         except AbortedError:
             pass
-        except Exception:
-            log.exception("capture.worker_failed")
         finally:
             self._release()
+
+    def _guarded_step(self) -> None:
+        """One turn that cannot end the worker: an unexpected error costs the session, not the capture."""
+        try:
+            self.step()
+        except AbortedError:
+            raise
+        except Exception:
+            log.exception("capture.turn_failed")
+            self._release()
+            sleep(self._settings.retry_s, self._abort, self._clock)
 
     # --- one turn of the worker -------------------------------------------------------
 
@@ -175,7 +184,8 @@ class CaptureService:
                 log.info("capture.source_missing")
             self._waiting_for_source = True
             return None
-        backend.start(self._hand_over)
+        if not self._started(backend):
+            return None
         now = self._clock.now()
         self._backend, self._last_image_at, self._last_poll_at = backend, now, now
         self._geometry = backend.poll().geometry
@@ -196,6 +206,17 @@ class CaptureService:
         except Exception:
             log.exception("capture.open_failed")
             return None
+
+    def _started(self, backend: CaptureBackend) -> bool:
+        """Start ``backend``; False (and the backend stopped) if it cannot start or the service was stopped."""
+        try:
+            if not self._abort.fired:  # stop() may have come while the source was being opened
+                backend.start(self._hand_over)
+                return True
+        except Exception:
+            log.exception("capture.start_failed", backend=backend.name)
+        self._stop_backend(backend)
+        return False
 
     def _hand_over(self, raw: RawImage) -> None:
         """The backend's sink, on its thread: reject an unwritten image, else leave it for the worker."""
@@ -252,8 +273,11 @@ class CaptureService:
         with self._handed:
             self._slot = None
         self._gate.reset()
-        if backend is None:
-            return
+        if backend is not None:
+            self._stop_backend(backend)
+
+    @staticmethod
+    def _stop_backend(backend: CaptureBackend) -> None:
         try:
             backend.stop()
         except Exception:

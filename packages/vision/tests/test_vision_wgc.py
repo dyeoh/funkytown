@@ -50,7 +50,8 @@ def game_window(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from maple_vision.capture import window
 
     state: dict[str, Any] = {"geometry": GEOMETRY, "exists": True, "minimised": False, "hwnd": 4242}
-    monkeypatch.setattr(window, "measure", lambda hwnd: state["geometry"])
+    # as the real one: a minimised window has no client area to measure
+    monkeypatch.setattr(window, "measure", lambda hwnd: None if state["minimised"] else state["geometry"])
     monkeypatch.setattr(window, "exists", lambda hwnd: state["exists"])
     monkeypatch.setattr(window, "is_minimised", lambda hwnd: state["minimised"])
     monkeypatch.setattr(window, "find_game_window", lambda title="MapleStory": state["hwnd"])
@@ -103,6 +104,28 @@ def test_the_callback_hands_over_the_client_area_with_the_images_own_capture_tim
 
     session.frame_handler(_library_frame(_window_image()[:35], timespan=0), None)  # mid-resize
     assert len(received) == 2  # nothing handed over for an image the client area does not fit in
+
+
+@windows_only
+def test_a_resized_window_is_measured_again_before_its_first_image_is_cut(
+    library: type[FakeLibraryCapture], game_window: dict[str, Any]
+):
+    from maple_vision.capture.wgc import WgcWindowBackend
+
+    backend = WgcWindowBackend(4242)
+    received: list[RawImage] = []
+    backend.start(received.append)
+    session = library.instances[0]
+    session.frame_handler(_library_frame(_window_image(), 0), None)
+    assert received[-1].pixels.shape == (10, 20, 4)
+
+    # the window grew; the next poll is still to come, but the image itself shows it
+    bigger = np.zeros((70, 60, 4), dtype=np.uint8)
+    bigger[31:61, 8:48] = (1, 2, 3, 255)
+    game_window["geometry"] = ClientGeometry(width=40, height=30, offset_x=8, offset_y=31)
+    session.frame_handler(_library_frame(bigger, 0), None)
+    assert received[-1].pixels.shape == (30, 40, 4)
+    assert received[-1].pixels[0, 0].tolist() == [1, 2, 3, 255]
 
 
 @windows_only
