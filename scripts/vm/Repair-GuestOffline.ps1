@@ -41,6 +41,9 @@ param(
     [string[]]$BaseRef,
     # where to save guest copies of -BotFile that differ from -BaseRef (for review)
     [string]$ExportDir,
+    # folders (relative to C:\funkytown on the guest) copied as they are to -ExportDir\<vm>\,
+    # e.g. resources\routines: what was edited on the VM, to bring back into the repo
+    [string[]]$ExportFolder = @(),
     # copy the -BotFile set only if EVERY file passes the -BaseRef check (files
     # that depend on each other, e.g. a caller and the function it now expects)
     [switch]$AllOrNothing,
@@ -97,6 +100,24 @@ function Export-GuestFile([string]$Vm, [string]$Root, [string]$Rel) {
     New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
     Copy-Item $target $out -Force
     Write-Step $Vm "exported guest copy to $out"
+}
+
+function Export-GuestFolders([string]$Vm, [string]$Root) {
+    # read-only on the guest: whole folders out to the host, compiled caches left behind
+    foreach ($rel in $ExportFolder) {
+        $source = Join-Path $Root (Join-Path 'funkytown' $rel)
+        if (-not (Test-Path $source)) { Write-Warning "[$Vm] no $rel on the guest"; continue }
+        if (-not $ExportDir) { throw '-ExportFolder needs -ExportDir' }
+        $out = Join-Path (Join-Path $ExportDir $Vm) $rel
+        New-Item -ItemType Directory -Force $out | Out-Null
+        $files = @(Get-ChildItem -Path $source -Recurse -File | Where-Object { $_.FullName -notmatch '\\__pycache__\\' })
+        foreach ($file in $files) {
+            $target = Join-Path $out $file.FullName.Substring($source.Length).TrimStart('\')
+            New-Item -ItemType Directory -Force (Split-Path $target -Parent) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+        }
+        Write-Step $Vm "exported $($files.Count) file(s) of $rel to $out"
+    }
 }
 
 function Copy-BotFiles([string]$Vm, [string]$Root) {
@@ -254,6 +275,7 @@ foreach ($vm in $VMName) {
         $dest = Join-Path $root $guestDir
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item $payload $dest -Force
+        Export-GuestFolders $vm $root
         Copy-BotFiles $vm $root
         Set-OfflineRegistry $root
         Write-Step $vm "copied fix scripts and set RDP + RunOnce ($RunOnce)"
