@@ -1,4 +1,4 @@
-"""Secret references and stores (ADR-006).
+"""Secret references and stores (ADR-0006).
 
 Settings never contain secrets, only references::
 
@@ -72,7 +72,7 @@ class EnvStore:
         source = os.environ if self._environ is None else self._environ
         return source.get(name)
 
-    def set(self, name: str, value: str) -> None:
+    def set(self, name: str, value: str) -> None:  # noqa: ARG002 (the SecretStore signature)
         """Not supported: environment secrets are provided by the host."""
         raise SecretUnavailableError(f"env secret {name!r} is read-only")
 
@@ -104,7 +104,7 @@ def _blob(data: bytes) -> _DataBlob:
     return _DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
 
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, *, protect: bool) -> bytes:
     """CryptProtectData / CryptUnprotectData (current-user scope)."""
     if sys.platform != "win32":
         raise SecretUnavailableError("DPAPI is only available on Windows")

@@ -37,9 +37,9 @@ class BotState(StrEnum):
 
 
 class CaptureInfo(Contract):
-    """Which capture backend the prober selected and how it is performing."""
+    """Which capture backend is running and how it is performing (ADR-0004)."""
 
-    backend: Literal["wgc", "dxgi", "gdi", "fake", "none"]
+    backend: Literal["wgc", "replay", "fake", "none"]
     client_size: tuple[int, int] | None = None
     fps: float = 0.0
     p95_latency_ms: float = 0.0

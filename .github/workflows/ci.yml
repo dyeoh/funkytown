@@ -41,7 +41,7 @@ jobs:
 
       - name: Sync new packages only
         run: |
-          uv sync --package maple-core --package maple-contracts --package maple-assettools --package maple-agent
+          uv sync --package maple-core --package maple-contracts --package maple-assettools --package maple-agent --package maple-devtools
           uv pip install "pytest>=8.3" "pytest-cov>=6.0" "ruff>=0.15.21" "pyright>=1.1.411" "import-linter>=2.1"
 
       - name: Lint (ruff)
@@ -56,13 +56,17 @@ jobs:
       - name: Import boundaries (import-linter)
         run: uv run --no-sync lint-imports
 
-      - name: API contract snapshot (v1 frozen)
+      - name: Repository checks (standards, generated references)
+        run: uv run --no-sync python -m maple_devtools.checks
+
+      - name: API contract snapshot
         run: uv run --no-sync python -m maple_contracts.openapi --check
 
       - name: Tests + coverage
         run: >
           uv run --no-sync pytest packages -p no:cacheprovider
-          --cov=maple_contracts --cov=maple_core --cov=maple_assettools --cov=maple_agent --cov-fail-under=80
+          --cov=maple_contracts --cov=maple_core --cov=maple_assettools --cov=maple_agent --cov=maple_devtools
+          --cov-fail-under=80
 
   windows:
     runs-on: windows-latest
@@ -84,3 +88,6 @@ jobs:
 
       - name: Tests (legacy + packages, incl. Windows-only)
         run: uv run pytest
+
+      - name: Performance budgets (docs/standards/performance.md)
+        run: uv run pytest packages -m bench -p no:cacheprovider

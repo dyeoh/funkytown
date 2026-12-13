@@ -1,4 +1,4 @@
-"""Deadlines, abort tokens and interruptible waits (ADR-003).
+"""Deadlines, abort tokens and interruptible waits (ADR-0003).
 
 Rules enforced by this module and by lint:
 
@@ -58,7 +58,7 @@ class FakeClock:
             self._t += seconds
 
 
-SYSTEM_CLOCK = PerfClock()
+SYSTEM_CLOCK = PerfClock()  # module-state: stateless, the default for an injected clock
 
 
 class AbortToken:
@@ -145,7 +145,7 @@ class _NeverToken(AbortToken):
         """No-op: NEVER is never fired."""
 
 
-NEVER: AbortToken = _NeverToken()  # for call sites that cannot be preempted
+NEVER: AbortToken = _NeverToken()  # module-state: cannot fire or reset; for call sites that cannot be preempted
 
 
 @dataclass

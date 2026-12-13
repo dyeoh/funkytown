@@ -101,7 +101,7 @@ def test_slow_sync_handler_is_reported(caplog: pytest.LogCaptureFixture):
     bus.subscribe(int, lambda _: time.sleep(0.02))
     with caplog.at_level("WARNING", logger="maple_core.bus"):
         bus.publish(1)
-    assert any("slow sync event handler" in r.message for r in caplog.records)
+    assert any("bus.handler_slow" in r.getMessage() for r in caplog.records)
 
 
 # --- FSM: notifications in commit order, re-entrant fire ----------------------

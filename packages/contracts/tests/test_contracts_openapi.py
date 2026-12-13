@@ -1,8 +1,8 @@
 """The v1 agent API is frozen: the rendered OpenAPI must match the committed snapshot.
 
 If this fails because you changed a route or model on purpose, regenerate
-with ``uv run python -m maple_contracts.openapi`` and review the diff: only
-additive changes are allowed in v1 (ADR-011).
+with ``uv run python -m maple_contracts.openapi`` and review the diff: once an
+agent serves v1, only additive changes are allowed (ADR-0011).
 """
 
 import json

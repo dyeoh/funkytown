@@ -2,7 +2,7 @@
 
 Every mutation of a running agent goes through these. The agent turns them
 into ``ControlCommand``s on the BotThread queue; nothing mutates settings
-in place from the API thread (ADR-002).
+in place from the API thread (ADR-0002).
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class RecordRequest(Contract):
 
 
 class RecordResult(Contract):
-    """Where the ``.mrec`` recording was written."""
+    """Where the recording (a frame folder) was written."""
 
     path: str
     frames: int

@@ -215,7 +215,7 @@ PublishScripts/
 # NuGet Packages
 *.nupkg
 # NOTE: the VS template's "**/[Pp]ackages/*" rule was removed - packages/ holds
-# the monorepo's Python workspace members (ADR-001), not NuGet restores.
+# the monorepo's Python workspace members (ADR-0001), not NuGet restores.
 # NuGet v3's project.json files produces more ignorable files
 *.nuget.props
 *.nuget.targets

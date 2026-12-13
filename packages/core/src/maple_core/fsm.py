@@ -8,7 +8,6 @@ change in the system is declared in exactly one place and is testable.
 
 from __future__ import annotations
 
-import logging
 import threading
 from collections import deque
 from collections.abc import Callable, Hashable, Mapping
@@ -17,9 +16,10 @@ from enum import Enum
 from typing import Generic, TypeVar
 
 from .errors import IllegalTransitionError
+from .logging import get_logger
 from .timing import SYSTEM_CLOCK, Clock
 
-log = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 S = TypeVar("S", bound=Enum)
 Guard = Callable[[], bool]
@@ -125,7 +125,7 @@ class StateMachine(Generic[S]):
                 try:
                     listener(change)
                 except Exception:
-                    log.exception("state listener failed", extra={"trigger": change.trigger})
+                    log.exception("fsm.listener_failed", trigger=change.trigger)
 
     def triggers(self) -> list[str]:
         """Triggers valid from the current state (ignoring guards)."""

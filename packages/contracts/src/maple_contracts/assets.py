@@ -1,4 +1,4 @@
-"""Asset manifest schema (ADR-005).
+"""Asset manifest schema (ADR-0005).
 
 UI templates and sprites are extracted directly from the game's WZ data
 (``tools/wzdump``), never cut from screenshots. ``assets/catalog.toml`` maps

@@ -21,10 +21,3 @@ packages = ["src/maple_core"]
 
 [tool.uv.sources]
 maple-contracts = { workspace = true }
-
-[tool.commitizen]
-name = "cz_conventional_commits"
-version = "0.1.0"
-version_provider = "pep621"
-tag_format = "core-v$version"
-update_changelog_on_bump = true

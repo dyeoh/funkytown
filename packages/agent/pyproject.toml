@@ -19,10 +19,3 @@ packages = ["src/maple_agent"]
 [tool.uv.sources]
 maple-contracts = { workspace = true }
 maple-core = { workspace = true }
-
-[tool.commitizen]
-name = "cz_conventional_commits"
-version = "0.1.0"
-version_provider = "pep621"
-tag_format = "agent-v$version"
-update_changelog_on_bump = true
