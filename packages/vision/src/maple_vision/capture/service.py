@@ -39,7 +39,11 @@ class CaptureSettings:
     """Timings of the capture service."""
 
     health_poll_s: float = 0.1  # how long the worker waits for an image before it looks at the backend
-    stall_s: float = 2.0  # no image for this long while the source is delivering: restart the session
+    # No image for this long while the window is visible: start a new session, in case this
+    # one died. It must be long: WGC delivers an image only when the window is redrawn, so a
+    # static screen (a launcher, a loading screen) is silent and healthy. At 2 s the session
+    # was restarted every 2 s while the game launched (Maple2, 2026-12-14).
+    stall_s: float = 30.0
     retry_s: float = 1.0  # pause between attempts to open a source
     report_every_s: float = 60.0
 
@@ -80,6 +84,7 @@ class CaptureService:
         self._counted = (0, 0)  # unwritten and overrun totals already given to the statistics
         self._waiting_for_source = False
         self._sessions = 0
+        self._failed_starts = 0  # in a row: a window that exists but cannot be captured yet
 
     # --- what readers see -------------------------------------------------------------
 
@@ -197,7 +202,9 @@ class CaptureService:
             backend=backend.name,
             width_px=geometry.width if geometry else 0,
             height_px=geometry.height if geometry else 0,
+            failed_start_count=self._failed_starts,
         )
+        self._failed_starts = 0
         return backend
 
     def _open(self) -> CaptureBackend | None:
@@ -213,8 +220,12 @@ class CaptureService:
             if not self._abort.fired:  # stop() may have come while the source was being opened
                 backend.start(self._hand_over)
                 return True
-        except Exception:
-            log.exception("capture.start_failed", backend=backend.name)
+        except Exception as error:  # noqa: BLE001 (any failure to start means: try again)
+            # A game window exists for about 20 s before it can be captured (Maple2,
+            # 2026-12-14), and the service retries every second: say so once, not each time.
+            if self._failed_starts == 0:
+                log.warning("capture.start_failed", backend=backend.name, error=str(error))
+            self._failed_starts += 1
         self._stop_backend(backend)
         return False
 

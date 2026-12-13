@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import structlog
 from maple_contracts.api.v1.events import FrameStats
 from maple_core.bus import EventBus
 from maple_core.timing import Deadline, FakeClock, wait_until
@@ -150,6 +151,17 @@ def test_a_closed_source_is_released_and_a_new_session_opened():
     assert rig.service.sessions == 2  # readers see that the source was reopened
 
 
+def test_a_static_screen_is_not_taken_for_a_dead_session():
+    # WGC delivers only when the window is redrawn: ten quiet seconds on a launch screen are normal
+    rig = Rig()
+    rig.service.step()
+    rig.backend.emit(_bgra(), captured_at=rig.clock.now())
+    for _ in range(100):
+        rig.service.step()
+    assert not rig.backend.stopped
+    assert rig.service.sessions == 1
+
+
 def test_a_session_that_stops_delivering_is_restarted():
     rig = Rig(CaptureSettings(stall_s=2.0))
     rig.service.step()
@@ -211,15 +223,25 @@ def test_a_backend_that_cannot_start_is_stopped_and_another_is_tried():
         def start(self, sink: object) -> None:
             raise OSError("the window closed while the session was being created")
 
-    first = Unstartable(GEOMETRY)
-    queue: list[FakeBackend] = [first, FakeBackend(GEOMETRY)]
+    first, second = Unstartable(GEOMETRY), Unstartable(GEOMETRY)
+    queue: list[FakeBackend] = [first, second, FakeBackend(GEOMETRY)]
     service = CaptureService(lambda: queue.pop(0), rig.buffer, clock=rig.clock)
-    service.step()
-    assert first.stopped
-    assert (service.backend_name, service.sessions) == ("none", 0)
-
-    service.step()
+    with structlog.testing.capture_logs() as logs:
+        service.step()
+        assert first.stopped
+        assert (service.backend_name, service.sessions) == ("none", 0)
+        service.step()
+        assert second.stopped
+        service.step()
     assert (service.backend_name, service.sessions) == ("fake", 1)
+
+    # a window that cannot be captured yet is retried every second: said once, not each time
+    failed = [entry for entry in logs if entry["event"] == "capture.start_failed"]
+    assert len(failed) == 1
+    assert failed[0]["log_level"] == "warning"
+    assert "window closed" in failed[0]["error"]
+    started = [entry for entry in logs if entry["event"] == "capture.session_started"]
+    assert started[0]["failed_start_count"] == 2
 
 
 def test_a_source_opened_while_the_service_was_being_stopped_is_not_started():

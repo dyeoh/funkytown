@@ -50,6 +50,10 @@ param(
     # host folders to mirror into the guest's bot folder, 'C:\host\path=relative\guest\path'
     # (e.g. the wheelhouse); the guest folder is replaced
     [string[]]$GuestFolder = @(),
+    # our own pure-Python wheels (maple_*-py3-none-any.whl) to put into the guest's
+    # environment while the VM is off: the package is replaced on disk, with no install
+    # step on the guest that could race the bot's start
+    [string[]]$GuestWheel = @(),
     # write build_stamp.json (version, commit, what was deployed) into the guest's bot
     # folder; the bot reports it in /version
     [switch]$WriteStamp,
@@ -143,6 +147,28 @@ function Copy-GuestFolders([string]$Vm, [string]$Root) {
     }
 }
 
+function Install-GuestWheels([string]$Vm, [string]$Root) {
+    # A pure-Python wheel is a zip of the package folder and its .dist-info: unpacking it
+    # into site-packages is the whole install. Third-party and compiled wheels are not
+    # handled here (they may carry scripts or data): those go through Invoke-GuestInstall.
+    if (-not $GuestWheel) { return }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $site = Join-Path $Root 'funkytown\.venv\Lib\site-packages'
+    if (-not (Test-Path $site)) { throw "no environment at $site" }
+    foreach ($wheel in $GuestWheel) {
+        $file = Split-Path -Leaf $wheel
+        if ($file -notmatch '^(maple_[a-z_]+)-[^-]+-py3-none-any\.whl$') { throw "-GuestWheel takes our own pure-Python wheels only, not $file" }
+        $dist = $Matches[1]
+        $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $wheel).Path)
+        try { $tops = @($zip.Entries | ForEach-Object { ($_.FullName -split '/')[0] } | Sort-Object -Unique) }
+        finally { $zip.Dispose() }
+        $old = @($tops | ForEach-Object { Join-Path $site $_ }) + @(Get-ChildItem -Path $site -Directory -Filter "$dist-*.dist-info" | ForEach-Object { $_.FullName })
+        foreach ($path in ($old | Sort-Object -Unique)) { if (Test-Path $path) { Remove-Item -Recurse -Force $path } }
+        [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $wheel).Path, $site)
+        Write-Step $Vm "installed wheel $file ($($tops -join ', '))"
+    }
+}
+
 function Write-BuildStamp([string]$Vm, [string]$Root) {
     # what is on this VM, answerable from the bot's /version alone; always after a restore,
     # so the stamp never goes on describing files that were put back
@@ -157,6 +183,7 @@ function Write-BuildStamp([string]$Vm, [string]$Root) {
         lock_sha256 = (Get-FileHash -Algorithm SHA256 (Join-Path $BotSource 'uv.lock')).Hash.ToLower()
         files       = @($BotFile)
         folders     = @($GuestFolder | ForEach-Object { ($_ -split '=', 2)[1] })
+        wheels      = @($GuestWheel | ForEach-Object { Split-Path -Leaf $_ })
         restored    = $Restore  # set when this run put back the files of that earlier deploy
     }
     $json = $stamp | ConvertTo-Json -Depth 3
@@ -337,6 +364,7 @@ foreach ($vm in $VMName) {
         }
         else {
             Copy-GuestFolders $vm $root
+            Install-GuestWheels $vm $root
             Copy-BotFiles $vm $root
         }
         Write-BuildStamp $vm $root

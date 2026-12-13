@@ -34,6 +34,18 @@ GET http://<vm>:8377/debug/file?path=debug/deploy/install_<time>.json
 Go on only when it says `"ok": true`. If it does not, the bot is running exactly as before,
 and `stage` says where the install stopped.
 
+### Updating our own packages afterwards
+Once the bot imports `maple_vision`, a run-once install at logon would race the bot's start.
+A new build of our own packages therefore goes in while the VM is off:
+```powershell
+.\scripts\vm\Build-Wheelhouse.ps1
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -WriteStamp `
+    -GuestWheel (Get-ChildItem dist\wheelhouse\maple_*.whl).FullName
+```
+This replaces the package folders in the VM's environment directly. It takes our own
+pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
+the bot code that imports it deployed afterwards.
+
 ## 2. Bot code
 ```powershell
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -AllOrNothing -WriteStamp `
