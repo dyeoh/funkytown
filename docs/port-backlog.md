@@ -4,7 +4,7 @@ Every fix that lands on the legacy bot (`main`) after a phase's port started mus
 carried into the rewrite, with a parity test that runs legacy and new code on the same
 input (CONTRIBUTING: "each hotfix also gets a port-backlog issue and a parity test").
 
-Legacy reference: tag `legacy-baseline` = `main` @ `3c97c34a` (2026-12-13, #30, #31, #32, #34), the
+Legacy reference: tag `legacy-baseline` = `main` @ `c59e09e6` (2026-12-13, #30, #31, #32, #34, #35), the
 code the VMs run. Read legacy sources at that tag, not at a branch.
 
 | Hotfix (legacy commits) | Legacy code | Target | Parity test needed |

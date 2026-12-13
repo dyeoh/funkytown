@@ -6,7 +6,7 @@
 *, x=0.525, y=0.328, frequency=1, skip=False, adjust=False
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.710, y=0.328, frequency=1, skip=False, adjust=False
-    Walk, direction=left, duration=0.3
+    Walk, direction=left, duration=0.6
     FlashJumpCruelStab, direction=right, cs_direction=None
 *, x=0.902, y=0.328, frequency=1, skip=False, adjust=True
     ShadowAssault, direction=up, jump=False
