@@ -53,7 +53,8 @@ def test_the_constants_were_carried_over():
     assert (new.ALPHA_STRIDE, new.MAX_STREAK) == (legacy.TORN_STRIDE, legacy.TORN_MAX_STREAK)
     assert (new.TILE_W, new.TILE_H) == (legacy.TILE_W, legacy.TILE_H)
     assert (new.TILE_CONTENT_MIN, new.FADE_SHARE) == (legacy.TILE_CONTENT_MIN, legacy.FADE_SHARE)
-    assert legacy.DROP_BLACK_TILES is False  # legacy only counted black tiles; the new path does not run the rule
+    # legacy only counted black tiles; the new path does not run the rule per image
+    assert legacy.DROP_BLACK_TILES is False
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -83,8 +84,10 @@ def test_the_same_tiles_are_judged_torn_on_real_images(name: str, torn: int):
     # Maple that the black-tile rule flags although nothing is wrong (why it only ever counted).
     before, flagged = _pair(name)
     for x, y in ((0, 0), (1, 7), (8, 31), (5, 3)):  # the client area's place in the window image
-        old = legacy.torn_tiles(flagged, x, y, legacy.tile_centres(flagged, x, y), legacy.tile_centres(before, x, y))
-        ours = new.torn_tiles(flagged, x, y, new.tile_centres(flagged, x, y), new.tile_centres(before, x, y))
+        old = legacy.torn_tiles(flagged, x, y, legacy.tile_centres(flagged, x, y),
+                                legacy.tile_centres(before, x, y))
+        ours = new.torn_tiles(flagged, x, y, new.tile_centres(flagged, x, y),
+                              new.tile_centres(before, x, y))
         assert ours == old, (x, y)
         assert np.array_equal(new.tile_centres(flagged, x, y), legacy.tile_centres(flagged, x, y))
     aligned = new.torn_tiles(flagged, 0, 0, new.tile_centres(flagged, 0, 0), new.tile_centres(before, 0, 0))

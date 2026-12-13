@@ -119,7 +119,7 @@ Execute these phases in order. Use TodoWrite to track progress through each phas
 - [ ] Frame copied before multi-step processing
 
 #### Capture Checklist
-- [ ] Capture stays WGC window capture (client area, image capture time); measure with `src/modules/capture_bench.py` before changing it
+- [ ] Capture stays WGC window capture through `maple_vision` (client area, image capture time); its budgets are in `docs/standards/performance.toml`, measure before changing it
 - [ ] VM patches intact for Hyper-V GPU-PV
 - [ ] Adaptive FPS maintained (60 active, 15 idle)
 - [ ] BGRA->BGR conversion consistent

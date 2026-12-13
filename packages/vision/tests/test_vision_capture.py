@@ -99,6 +99,7 @@ def test_an_unwritten_image_is_never_published():
     rig.backend.emit(_unwritten(), captured_at=100.0)
     rig.service.step()
     assert rig.buffer.latest() is None
+    assert rig.service.unwritten_dropped == 1
 
     rig.backend.emit(_bgra(), captured_at=100.1)
     rig.service.step()
@@ -142,9 +143,11 @@ def test_a_closed_source_is_released_and_a_new_session_opened():
     assert first.stopped
     assert rig.service.backend_name == "none"
 
+    assert rig.service.sessions == 1
     rig.service.step()
     assert rig.backend is not first
     assert rig.backend.started
+    assert rig.service.sessions == 2  # readers see that the source was reopened
 
 
 def test_a_session_that_stops_delivering_is_restarted():

@@ -164,12 +164,11 @@ class BurstRecorder:
                     continue
                 crop = crop.copy()
                 last_saved, last_crop = time.perf_counter(), crop
-                camera = getattr(config.capture, 'camera', None)
                 line = {'file': name, 'seq': seq, 'captured_at': captured_at,
                         'queued_at': time.perf_counter(), 'window': list(region),
                         'whole_screen': whole,
                         'client': _client_origin(), 'cursor': cursor_pos(),
-                        'torn': dict(getattr(camera, 'torn', {}))}
+                        'torn': _torn_counts()}
                 try:
                     self._queue.put_nowait((line, crop) if raw else (name, crop))
                 except queue.Full:
@@ -335,6 +334,12 @@ def convert_leftovers(root, pause_s=CONVERT_PAUSE_S):
         print(f'[Burst] {name}: {written} raw image(s) from an earlier run converted')
         converted += 1
     return converted
+
+
+def _torn_counts():
+    """The capture's running counts of unwritten images ({} before the capture exists)."""
+    counts = getattr(config.capture, 'torn_counts', None)
+    return dict(counts()) if counts else {}
 
 
 def _client_origin():

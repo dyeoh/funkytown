@@ -4,211 +4,42 @@ import atexit
 import ctypes
 import threading
 import time
-from ctypes import wintypes
 
 import cv2
 import numpy as np
+from maple_core.timing import Deadline
+from maple_vision.capture.service import CaptureService
+from maple_vision.capture.wgc import WgcWindowBackend
+from maple_vision.frames import FrameBuffer
 
 from src.common import config, utils
 from src.common.bot_state import BotState
 from src.login.launcher_screen import launcher_screen
-from src.modules import capture_bench
 from src.modules.capture_stats import CaptureStats
 from src.modules.map_cache import MapCache
 
-# Capture backend: WGC window capture only (windows-capture, CreateForWindow).
+# Capture is done by maple_vision's capture service (WGC window capture, ADR-0004):
+# it finds nothing itself, drops unwritten images, converts to BGR and publishes
+# read-only frames into a FrameBuffer. The Capture class below is the legacy bot's
+# adapter over it (ADR-0009): it waits on that buffer and keeps what the rest of the
+# legacy bot reads (frame, image_time, window, stats) plus the minimap calibration and
+# the player match, which move to maple_vision in roadmap R2.
 #
-# Measured 2026-11-30 with src/modules/capture_bench.py on Maple2 (Hyper-V
-# GPU-PV, headless 1920x1080) — the other backends were removed:
+# Why WGC window capture only, measured 2026-11-30 on Maple2 (Hyper-V GPU-PV):
 #   WGC window   30 images/s (all that DWM composes, ~32 Hz), ~3 ms capture->us,
 #                1.2 ms copy, lowest CPU (9%)            <- kept
 #   WGC monitor  26 images/s, copied the whole monitor per image (2.1 ms, 19% CPU)
-#                and put the game at a screen offset (monitor_index, DPI, origins)
 #   GDI (mss)    ~30-34 ms per BitBlt even for the 240x72 minimap: too slow
-#   DXGI dup     fails on GPU-PV ("access lost"); bettercam crashed there before
-# Frames are the game's client area in client pixels, cropped in the callback.
-from windows_capture import Frame, InternalCaptureControl, WindowsCapture
-
-_CAPTURE_BACKEND = 'wgc_window'
-QPC_TICKS_PER_S = 10_000_000  # Frame.timespan: SystemRelativeTime (QPC) in 100 ns units
+#   DXGI dup     fails on GPU-PV ("access lost")
+_CAPTURE_BACKEND = 'wgc_window'  # the name the per-minute report has always used
+FRAME_WAIT_S = 0.1    # the loop waits this long for a new image, then runs its timers anyway
+WINDOW_WAIT_S = 1.0   # pause while there is no game window (or it is minimised)
 
 user32 = ctypes.windll.user32
 user32.SetProcessDPIAware()
-dwmapi = ctypes.windll.dwmapi
-DWMWA_EXTENDED_FRAME_BOUNDS = 9
-
-# Torn images: on GPU-PV (Maple, Maple2) ~15% of WGC images arrive with 16x8
-# tiles of black (on the window image's own grid) — the buffer is read before
-# the cross-adapter copy filled it. They broke the menu icon match (stray-window
-# ESC presses) and the Lie Detector panel score. Two kinds were seen on Maple
-# (2026-11-30): tiles with zero alpha (unwritten memory; a composed window is
-# opaque) and opaque (0,0,0) tiles. A tile is torn when it is exactly black now
-# but had content in the last accepted image: dark maps stay black in both. If
-# most of the image went black at once it is a fade, not a torn copy.
-TORN_STRIDE = 4          # alpha check: every 4th pixel in x and y
-TILE_W, TILE_H = 16, 8   # GPU tile, aligned to the window image's top-left
-TILE_CONTENT_MIN = 16    # brightest channel in a tile that counts as content
-FADE_SHARE = 0.5         # more than this share of content tiles black at once: a fade, keep it
-TORN_MAX_STREAK = 10     # this many dropped in a row: let one through (never starve the bot)
-# The black-tile rule also fired on ~45% of normal farming images on Maple
-# (2026-11-30, 15 images/s left): count only, and save samples to logs/debug/torn
-# (the flagged image and the one before it) until the rule is narrowed down.
-DROP_BLACK_TILES = False
-TORN_SAMPLE_EVERY_S = 20.0
-
-
-def has_unwritten_pixels(client):
-    """True if some, not all, pixels of the BGRA image have zero alpha."""
-    grid = client[::TORN_STRIDE, ::TORN_STRIDE]
-    if grid.size == 0:
-        return False
-    unwritten = (grid[..., 3] == 0).mean()
-    return 0 < unwritten < 1  # all-zero alpha is the window's own convention, not a torn copy
-
-
-def tile_centres(client, x, y):
-    """Brightest channel at the centre pixel of each whole TILE_W x TILE_H tile (rows x cols).
-
-    The tiles sit on the window image's grid; the client starts at (x, y) in it.
-    A torn tile is black all over, so its centre is too: only those are checked in full.
-    """
-    ox, oy = (-x) % TILE_W, (-y) % TILE_H
-    rows = (client.shape[0] - oy) // TILE_H
-    cols = (client.shape[1] - ox) // TILE_W
-    centres = client[oy + TILE_H // 2:oy + rows * TILE_H:TILE_H, ox + TILE_W // 2:ox + cols * TILE_W:TILE_W, :3]
-    return centres.max(axis=2)
-
-
-def torn_tiles(client, x, y, centres, previous):
-    """Number of tiles exactly black now that had content in ``previous`` (0 for a fade or no history)."""
-    if previous is None or previous.shape != centres.shape:
-        return 0
-    had_content = previous > TILE_CONTENT_MIN
-    candidates = np.argwhere((centres == 0) & had_content)
-    if len(candidates) > FADE_SHARE * max(1, int(had_content.sum())):
-        return 0
-    ox, oy = (-x) % TILE_W, (-y) % TILE_H
-    went_black = 0
-    for row, col in candidates:
-        top, left = oy + row * TILE_H, ox + col * TILE_W
-        if not client[top:top + TILE_H, left:left + TILE_W, :3].any():
-            went_black += 1
-    return went_black
-
-
-class _WGCWindowCamera:
-    """WGC capture of one game window (CreateForWindow).
-
-    WGC delivers an image whenever DWM composes the window. The callback crops
-    the client area out of the window image (the frame includes the title bar
-    and borders) and keeps it with an id and its capture time
-    (``Frame.timespan``, the same QPC clock as ``time.perf_counter``).
-    ``latest()`` hands back all three under one lock, so an image can never be
-    paired with another image's id or time.
-    """
-
-    def __init__(self, hwnd):
-        self.hwnd = hwnd
-        self.closed = False
-        self._lock = threading.Lock()
-        self._frame = None
-        self._frame_id = 0
-        self._frame_at = None
-        self._client = (0, 0, 0, 0)  # x, y, width, height of the client inside the window image
-        self._control = None
-        self.torn = {'alpha': 0, 'tiles': 0}  # zero-alpha images (dropped) / tiles gone black (counted)
-        self._torn_streak = 0
-        self._tiles = None  # tile_centres of the last accepted image
-        self._last_client = None
-        self._last_torn_sample = {}
-
-        capture = WindowsCapture(cursor_capture=False, draw_border=False, window_hwnd=hwnd)
-
-        @capture.event
-        def on_frame_arrived(frame: Frame, capture_control: InternalCaptureControl):
-            x, y, w, h = self._client
-            buf = frame.frame_buffer
-            if w <= 0 or h <= 0 or buf.shape[0] < y + h or buf.shape[1] < x + w:
-                return  # window mid-resize/move: wait for geometry and the next image
-            # the buffer is only valid during this callback: copy the client area only
-            client = buf[y:y + h, x:x + w].copy()
-            if self._skip_torn(client, x, y):
-                return  # unwritten tiles: keep the previous image, wait for the next one
-            with self._lock:
-                self._frame = client
-                self._frame_id += 1
-                self._frame_at = frame.timespan / QPC_TICKS_PER_S
-
-        @capture.event
-        def on_closed():
-            self.closed = True
-
-        self._capture = capture
-
-    def _skip_torn(self, client, x, y):
-        """True if the image is torn and should be dropped (counted in ``torn``)."""
-        tiles = tile_centres(client, x, y)
-        kind = None
-        if has_unwritten_pixels(client):
-            kind = 'alpha'
-            self._sample_torn(client, 'torn_alpha')
-        elif torn_tiles(client, x, y, tiles, self._tiles):
-            kind = 'tiles'
-        if kind == 'tiles' and not DROP_BLACK_TILES:
-            self.torn['tiles'] += 1
-            self._sample_torn(client)
-            kind = None
-        if kind is not None and self._torn_streak < TORN_MAX_STREAK:
-            self.torn[kind] += 1
-            self._torn_streak += 1
-            return True
-        self._torn_streak = 0
-        self._tiles = tiles
-        self._last_client = client
-        return False
-
-    def _sample_torn(self, client, category='torn'):
-        """Save a flagged image and the accepted one before it, at most every TORN_SAMPLE_EVERY_S per category.
-
-        'torn': black tiles (count-only rule); 'torn_alpha': zero-alpha images, certainly
-        torn, to compare the black-tile geometry of real tears against the flags.
-        """
-        now = time.perf_counter()
-        if now - self._last_torn_sample.get(category, 0.0) < TORN_SAMPLE_EVERY_S or self._last_client is None:
-            return
-        self._last_torn_sample[category] = now
-        from src.common import debug_shots
-        stamp = int(now * 1000) % 100000
-        debug_shots.save(category, f'{stamp}_b_flagged', np.ascontiguousarray(client[..., :3]), quiet=True)
-        debug_shots.save(category, f'{stamp}_a_before', np.ascontiguousarray(self._last_client[..., :3]), quiet=True)
-
-    def set_client(self, x, y, width, height):
-        """Where the client area sits inside the window image (set from the window geometry)."""
-        self._client = (max(0, x), max(0, y), width, height)
-
-    def start(self):
-        """Start the capture on its own thread."""
-        if self._control is None:
-            self._control = self._capture.start_free_threaded()
-
-    def latest(self):
-        """(client BGRA image or None, image id, capture time) as one consistent snapshot."""
-        with self._lock:
-            return self._frame, self._frame_id, self._frame_at
-
-    def release(self):
-        """Stop the capture session."""
-        if self._control is not None:
-            try:
-                self._control.stop()
-            except Exception:
-                pass
-            self._control = None
-
 
 
 FRESH_POS_TIMEOUT_S = 0.5
-FRESH_POS_POLL_S = 0.005
 
 # The distance between the top of the minimap and the top of the screen
 MINIMAP_TOP_BORDER = 3
@@ -299,7 +130,7 @@ def find_player(minimap):
 # offsets in login_screen.py, etc.) is captured/measured against — and, per
 # live GetClientRect measurement, the game's actual constant render size.
 # scale_x/scale_y (computed against this reference in
-# _refresh_window_geometry) should be ~1.0 on any machine now that geometry
+# _refresh_window) should be ~1.0 on any machine now that geometry
 # is measured from the client area rather than the outer window rect; they
 # stay in place as a safety net for genuine differences (e.g. an actual
 # different render resolution on another machine) rather than the window
@@ -549,7 +380,11 @@ class Capture:
         self.minimap_ratio = 1
         self.minimap_sample = None
         self._fresh_box = None  # last fresh in-game measurement, cached once a second one agrees
-        self.camera = None
+        self.frames = FrameBuffer()  # every frame: wait on it for the next one instead of polling
+        self.service = CaptureService(self._open_backend, self.frames)
+        self._seq = 0        # seq of the frame in self.frame
+        self._stale_seq = 0  # frames up to this seq came from a capture session that has ended
+        self._session = 0    # the capture session the current calibration was made in
         self.window = {
             'left': 0,
             'top': 0,
@@ -563,8 +398,7 @@ class Capture:
         self._last_frame_time = 0
         self._frame_count = 0
         self._sample_seq = 0
-        self._last_image_id = None  # camera image id of the previous grab (WGC)
-        self.image_time = None      # arrival time of the current image (WGC), else None
+        self.image_time = None      # capture time of the current image (the bot's clock), else None
         self.stats = CaptureStats()  # per-minute images/s and image age (logged, /status 'capture')
 
         self.ready = False
@@ -579,32 +413,35 @@ class Capture:
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
-        # Release the capture session before interpreter shutdown
-        atexit.register(self._release_camera)
+        # End the capture session before interpreter shutdown
+        atexit.register(self.service.stop)
 
-    def _release_camera(self):
-        """Explicitly release the capture backend camera.
+    def _open_backend(self):
+        """A capture of the game window for the service, or None while there is no game window."""
+        handle = launcher_screen.find_client_window()  # not its same-titled error boxes
+        if not handle:
+            return None
+        return WgcWindowBackend(handle)
 
-        Registered with atexit so the camera is released cleanly before
-        Python's interpreter shutdown tears down object attributes.
-        Forces immediate GC so __del__ runs while interpreter is alive.
+    def torn_counts(self):
+        """{'alpha': unwritten images dropped so far, 'tiles': 0}.
+
+        The keys are the per-minute report's. The black-tile rule is no longer run per
+        image (it misjudged 45% of normal images), so 'tiles' stays 0.
         """
-        import gc
-        camera = self.camera
-        self.camera = None
-        if camera is None:
-            return
-        try:
-            camera.release()
-        except Exception:
-            pass
-        del camera
-        gc.collect()
+        return {'alpha': self.service.unwritten_dropped, 'tiles': 0}
+
+    def _take(self, frame):
+        """Make FRAME the current image: the same array object until the next new one."""
+        self.frame = frame.image
+        self.image_time = frame.captured_at
+        self._seq = frame.seq
 
     def start(self):
         """Starts this Capture's thread."""
 
         print('\n[~] Started video capture')
+        self.service.start()
         self.thread.start()
 
     @staticmethod
@@ -649,119 +486,54 @@ class Capture:
             return None
         return _inside_border(*bounds)
 
-    def _ensure_camera(self, handle):
-        """A running window capture of ``handle``; (re)created for a new or closed window.
+    def _refresh_window(self) -> bool | None:
+        """Update self.window from the capture service's measurement of the client area.
 
-        Returns False if WGC could not start (retried on the next pass)."""
-        camera = self.camera
-        if camera is not None and camera.hwnd == handle and not camera.closed:
-            return True
-        self._release_camera()
-        try:
-            camera = _WGCWindowCamera(handle)
-            self._set_camera_client(camera, handle)
-            camera.start()
-        except Exception as e:
-            print(f'[Capture] WGC window capture could not start ({e}); retrying')
-            return False
-        self.camera = camera
-        self._last_image_id = None
-        print(f'[Capture] Using WGC window capture (hwnd {handle})')
-        return True
-
-    @staticmethod
-    def _set_camera_client(camera, handle):
-        """Tell the camera where the client area is inside the captured window image.
-
-        WGC window capture covers the window's visible frame (DWM extended
-        frame bounds); the client area starts at the client origin minus that
-        frame's origin.
-        """
-        frame = wintypes.RECT()
-        got = dwmapi.DwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS,
-                                           ctypes.byref(frame), ctypes.sizeof(frame))
-        if got != 0:
-            user32.GetWindowRect(handle, ctypes.byref(frame))
-        client = wintypes.RECT()
-        user32.GetClientRect(handle, ctypes.byref(client))
-        origin = wintypes.POINT(0, 0)
-        user32.ClientToScreen(handle, ctypes.byref(origin))
-        camera.set_client(origin.x - frame.left, origin.y - frame.top,
-                          client.right - client.left, client.bottom - client.top)
-
-    def _refresh_window_geometry(self, handle) -> bool | None:
-        """Re-measure the live window's client area and update self.window.
-
-        Uses GetClientRect (the actual render area) + ClientToScreen for
-        the origin, NOT GetWindowRect — GetWindowRect includes the title
-        bar and borders, which vary in thickness independently of the
-        game's actual render resolution. Confirmed live: GetWindowRect
-        reported 1392x839 on this host while GetClientRect reported
-        exactly 1366x768 (the game's real, constant render size) — the
-        "resolution drift" chased earlier this session was largely this
-        measurement bug, not the game actually rendering at different
-        sizes. The window's screen *position* can still change mid-session
-        (user drags it), so left/top are re-measured every call regardless.
+        The service measures the client area itself (GetClientRect + ClientToScreen,
+        never the outer window rect, whose borders vary). The window's screen
+        position can change mid-session (the user drags it), so it is taken anew
+        on every call. self.window is replaced as a whole, never changed key by
+        key: other threads read it.
 
         Returns:
             True if width/height changed since the last measurement
             (callers should treat cached minimap corners as stale and
-            re-calibrate), False if unchanged, None if the window is gone
-            (degenerate rect — caller should not trust self.window and
-            should fall back to waiting for the window again).
+            re-calibrate), False if unchanged, None while there is no client
+            area (window gone or minimised: the caller should fall back to
+            waiting for the window again).
         """
-        client_rect = wintypes.RECT()
-        if not user32.GetClientRect(handle, ctypes.pointer(client_rect)):
+        geometry = self.service.geometry
+        if geometry is None:
             return None
-        width = client_rect.right - client_rect.left
-        height = client_rect.bottom - client_rect.top
-        if width <= 0 or height <= 0:
-            return None
-
-        origin = wintypes.POINT(0, 0)
-        if not user32.ClientToScreen(handle, ctypes.pointer(origin)):
-            return None
-        left = max(0, origin.x)
-        top = max(0, origin.y)
-
-        width = max(width, _MINIMAP_BORDER_MIN_SIZE)
-        height = max(height, _MINIMAP_BORDER_MIN_SIZE)
+        width = max(geometry.width, _MINIMAP_BORDER_MIN_SIZE)
+        height = max(geometry.height, _MINIMAP_BORDER_MIN_SIZE)
         size_changed = (width != self.window['width']
-                         or height != self.window['height'])
-
-        self.window['left'] = left
-        self.window['top'] = top
-        self.window['width'] = width
-        self.window['height'] = height
-        self.window['scale_x'] = width / REFERENCE_WIDTH
-        self.window['scale_y'] = height / REFERENCE_HEIGHT
-        if self.camera is not None and self.camera.hwnd == handle:
-            self._set_camera_client(self.camera, handle)
-
+                        or height != self.window['height'])
+        self.window = {
+            'left': max(0, geometry.screen_left),
+            'top': max(0, geometry.screen_top),
+            'width': width,
+            'height': height,
+            'scale_x': width / REFERENCE_WIDTH,
+            'scale_y': height / REFERENCE_HEIGHT,
+        }
         return size_changed
 
     def _main(self):
         """Constantly monitors the player's position and in-game events."""
 
         while True:
-            # Wait for the MapleStory game window (not its same-titled error boxes)
-            handle = launcher_screen.find_client_window()
-            if not handle:
-                time.sleep(1)
+            # Wait for the game window: the capture service looks for it and measures it
+            if self._refresh_window() is None:
+                time.sleep(WINDOW_WAIT_S)
                 continue
 
-            # Calibrate screen capture
-            if self._refresh_window_geometry(handle) is None:
-                time.sleep(1)
+            # Calibrate by finding the minimap corners, on an image of this capture session
+            frame = self.frames.wait_newer(self._stale_seq, Deadline.after(WINDOW_WAIT_S))
+            if frame is None:
                 continue
-            if not self._ensure_camera(handle):
-                time.sleep(1)
-                continue
-
-            # Calibrate by finding the minimap corners
-            self.frame = self.screenshot()
-            if self.frame is None:
-                continue
+            self._take(frame)
+            self._session = self.service.sessions
 
             # Not in game yet: calibrate provisionally (capture must run for
             # login) without touching the map cache; redo it once in game.
@@ -840,9 +612,7 @@ class Capture:
                 if not self.calibrated:
                     break
                 self.stats.tick()
-                self.stats.maybe_report(_CAPTURE_BACKEND, torn=getattr(self.camera, 'torn', None))
-                if not provisional:
-                    capture_bench.launch_once_if_requested()  # FUNKYTOWN_CAPTURE_BENCH=<seconds>
+                self.stats.maybe_report(_CAPTURE_BACKEND, torn=self.torn_counts())
                 if provisional and in_game():
                     in_game_since = in_game_since or time.perf_counter()
                     if time.perf_counter() - in_game_since >= IN_GAME_SETTLE_S:
@@ -859,45 +629,33 @@ class Capture:
                     self.calibrated = False
                     break
 
-                # Adaptive frame rate based on bot state (CPU optimization)
-                # Use perf_counter (100ns resolution) instead of time.time
-                # (15.6ms resolution) for precise frame pacing.
-                # One rate in every state: the Lie Detector solve, login and
-                # calibration need fresh frames as much as farming does. A tick
-                # without a new image is cheap (no copy, no template match).
-                now = time.perf_counter()
-                target_interval = 1.0 / self.TARGET_FPS
+                # Wait for the next image. On a timeout the timers above have still run: a
+                # minimised or covered window delivers nothing, and they must not stall.
+                # One wait in every state: the Lie Detector solve, login and calibration
+                # need fresh frames as much as farming does.
+                frame = self.frames.wait_newer(self._seq, Deadline.after(FRAME_WAIT_S))
 
-                elapsed = now - self._last_frame_time
-                if elapsed < target_interval:
-                    time.sleep(target_interval - elapsed)
-                self._last_frame_time = time.perf_counter()
-
-                # Re-measure window geometry every tick (not just at
-                # calibration) so a dragged/closed window is never stale.
-                size_changed = self._refresh_window_geometry(handle)
+                # Window geometry on every turn (not just at calibration), so a
+                # dragged or closed window is never stale.
+                size_changed = self._refresh_window()
                 if size_changed is None:
-                    # Window is gone — fall back to the outer loop, which
-                    # waits for it to reappear.
+                    # Window is gone or minimised: fall back to the outer loop,
+                    # which waits for it to reappear.
                     self.calibrated = False
                     break
                 if size_changed:
                     # Cached minimap corners are pixel coordinates from the
-                    # old size and no longer apply — re-run calibration.
+                    # old size and no longer apply: re-run calibration.
                     self.calibrated = False
                     break
-                if self.camera is None or self.camera.closed or self.camera.hwnd != handle:
-                    self.calibrated = False  # window recreated (client restart): new capture
+                if self.service.sessions != self._session:
+                    self._stale_seq = self._seq  # window recreated (client restart): calibrate on the new capture
+                    self.calibrated = False
                     break
 
-                # Latest image (the same object while WGC has no new image: not a new sample)
-                previous_frame = self.frame
-                self.frame = self.screenshot()
-                if self.frame is None:
-                    continue
-                new_frame = self.frame is not previous_frame
-                if not new_frame:
-                    continue  # same image as last tick: nothing new to find
+                if frame is None:
+                    continue  # no new image this turn: nothing new to find
+                self._take(frame)
                 grabbed_at = self.image_time  # when WGC captured it (QPC clock)
                 self.stats.image(grabbed_at)
 
@@ -910,11 +668,10 @@ class Capture:
                 player = find_player(minimap)
                 if player is not None:
                     config.player_pos = utils.convert_to_relative(player, minimap)
-                    if new_frame:
-                        self.stats.sample()
-                        self._sample_seq += 1
-                        config.player_sample = (float(player[0]), float(player[1]),
-                                                self._sample_seq, grabbed_at, minimap.shape[1])
+                    self.stats.sample()
+                    self._sample_seq += 1
+                    config.player_sample = (float(player[0]), float(player[1]),
+                                            self._sample_seq, grabbed_at, minimap.shape[1])
 
                 # Package display information to be polled by GUI
                 self.minimap = {
@@ -931,21 +688,13 @@ class Capture:
     def screenshot(self, delay=1):
         """The latest client image as BGR, or None before the first image.
 
-        Returns the same array object while WGC has no new image, so "new
-        frame" checks (identity) and position timestamps stay honest; a new
-        image is converted once and stamped with its capture time in
-        ``self.image_time``.
+        The array is shared and read-only: copy it before drawing on it. It is the
+        same object until the capture publishes a new image.
         """
-        if self.camera is None:
-            return None
-        frame, image_id, captured_at = self.camera.latest()
+        frame = self.frames.latest()
         if frame is None:
             return None
-        if image_id == self._last_image_id and self.frame is not None:
-            return self.frame
-        self._last_image_id = image_id
-        self.image_time = captured_at
-        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+        return frame.image
 
     def get_fresh_player_pos(self, timeout_s=FRESH_POS_TIMEOUT_S):
         """The player's position on an image newer than the current one.
@@ -953,8 +702,7 @@ class Capture:
         config.player_pos keeps its last value when a match fails; callers
         that need the *current* position for a one-off action (recording a
         routine point) use this. It waits for the capture thread to publish
-        a newer image instead of grabbing one itself from this thread (which
-        used to consume image ids the capture loop then skipped).
+        a newer image (FrameBuffer.wait_newer) instead of polling.
 
         Returns:
             (x, y) in relative [0, 1] coordinates, or None if not calibrated,
@@ -962,13 +710,10 @@ class Capture:
         """
         if not self.calibrated or self.mm_tl is None or self.mm_br is None:
             return None
-        current = self.frame
-        deadline = time.perf_counter() + timeout_s
-        while self.frame is current and time.perf_counter() < deadline:
-            time.sleep(FRESH_POS_POLL_S)
-        frame = self.frame
-        if frame is None or frame is current:
+        newer = self.frames.wait_newer(self._seq, Deadline.after(timeout_s))
+        if newer is None:
             return None
+        frame = newer.image
 
         minimap = frame[self.mm_tl[1]:self.mm_br[1], self.mm_tl[0]:self.mm_br[0]]
         if minimap.size == 0:

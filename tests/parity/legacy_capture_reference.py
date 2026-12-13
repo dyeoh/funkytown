@@ -1,3 +1,4 @@
+# ruff: noqa: E501 (verbatim legacy lines)
 """Frozen copy of the legacy capture's pure rules, for parity tests only.
 
 Copied verbatim from ``legacy-baseline`` (main @ c59e09e6): ``src/modules/capture.py``

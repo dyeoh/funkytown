@@ -11,7 +11,7 @@ The order in which the rewrite replaces the legacy bot. It supersedes the P0 to 
 | Phase | Content | Branch | Goes live on the fleet |
 |---|---|---|---|
 | R0 | Architecture refresh: documents, ADRs, enforcement tooling | `docs/architecture-refresh` | no change on the VMs |
-| R1 | `vision`: capture frame path (backend, worker, frame buffer, unwritten-image rule, stats, recorder folders). Bundle deploy. | `port/capture` | yes, behind an adapter |
+| R1 | `vision`: capture frame path (backend, worker, frame buffer, unwritten-image rule, stats, recorder folders), adopted by the legacy `Capture`. Offline delivery of dependencies and a build stamp. | `port/capture` | yes, behind an adapter |
 | R2 | `vision`: minimap finder, calibration, player tracker. `input`: backends, device self-test, KeyGuard, cursor. | `port/minimap`, `port/input` | yes |
 | R3 | `vision`: matching and the WZ asset registry | `port/matching` | yes |
 | R4 | `solver` library: rune, captcha, entry notice, figure tracker, Violetta | `port/solver-*` | yes |

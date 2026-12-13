@@ -79,6 +79,7 @@ class CaptureService:
         self._last_poll_at = clock.now()
         self._counted = (0, 0)  # unwritten and overrun totals already given to the statistics
         self._waiting_for_source = False
+        self._sessions = 0
 
     # --- what readers see -------------------------------------------------------------
 
@@ -91,6 +92,16 @@ class CaptureService:
     def snapshot(self) -> CaptureSnapshot | None:
         """The last finished statistics window."""
         return self._stats.snapshot
+
+    @property
+    def sessions(self) -> int:
+        """How many capture sessions have been started: a change means the source was reopened."""
+        return self._sessions
+
+    @property
+    def unwritten_dropped(self) -> int:
+        """Images dropped as unwritten since the service was created."""
+        return self._gate.dropped
 
     @property
     def backend_name(self) -> str:
@@ -169,6 +180,7 @@ class CaptureService:
         self._backend, self._last_image_at, self._last_poll_at = backend, now, now
         self._geometry = backend.poll().geometry
         self._waiting_for_source = False
+        self._sessions += 1
         geometry = self._geometry
         log.info(
             "capture.session_started",
