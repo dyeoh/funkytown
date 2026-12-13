@@ -33,9 +33,22 @@ frame, at 0.30-0.50, while a static piece of UI text scored 0.43 on one
 pixel for 380 frames. So a notice that is known to be there is followed
 at lower scores (NoticeTracker): near where it was just seen, and after a
 click by a match that keeps its place and drifts the way the notice does.
+
+That notice had been up for 36 s before it was confirmed at all: the near
+misses kept every 2 s show it from its countdown's 57 on, at 0.48-0.56,
+under the bar every time. What it had, and nothing else that scores so
+does: it stayed at one place, wandering a few px in both directions, with
+something of each of its four text lines. So such a dim match confirms
+the notice too (StarburstDetector, DIM_*). Of the 100 near misses kept on
+both VMs over three days (lossless crops, 0.46-0.61), 58 were on a fixed
+row of the screen (scrolling banners: they move along x only), 11 were the
+game menu (it does not move), 21 were notices (0.45-1.0 of every line) and
+the other 10 had 0.19 or less of some line. JPEG frames score about 0.1
+lower than the capture's own: recordings and screenshots understate it.
 """
 
 import os
+import time
 from dataclasses import dataclass
 
 import cv2
@@ -73,10 +86,18 @@ TRACK_S = 0.5           # ... kept up this long
 TRACK_FRAMES = 4        # ... over at least this many frames
 TRACK_PATH_PX = 12      # ... having moved this far in all (UI text does not move)
 TRACK_RISE_PX = 4       # ... and this far up or down (scrolling text moves along x only)
+TRACK_GAP_S = 0.25      # ... with no hole longer than this (one frame hidden by an effect does not end it)
+TRACK_WINDOW = 1.5      # only the last TRACK_WINDOW x the wanted time counts: old jitter must not add up
+TRACK_EXTENT_PX = 80    # ... all of it within this many px across and down (a panning screen moves text more)
 # ... and with every one of the notice's text lines there: of each line's template edges this share
 # must be found. Notices down to a score of 0.32: 0.25 and more in every line; the COMBO counter and
 # the jail's board (one line of text each, 0.37-0.43) have lines with 0.02 or less.
 LINE_MIN = 0.15
+# The detector's own dim sighting (nothing is known to be there yet, so the bars are higher):
+DIM_MIN = 0.45          # an upright match this good ...
+DIM_S = 1.0             # ... that keeps its place and drifts like the notice (TRACK_*) for this long
+DIM_RISE_PX = 8         # ... moving this far up or down (a banner's row jitters by 2 px; the notice: ~30 px)
+DIM_LINES = 0.3         # ... with this share of every text line
 LINE_GAP_ROWS = 2       # template rows without an edge inside one text line
 NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
@@ -268,14 +289,36 @@ def _better(a, b):
     return a
 
 
-def _drifts_like_the_notice(track):
-    """True for a run of sightings [(time, sighting)] long enough that moved, and not only sideways."""
-    if len(track) < TRACK_FRAMES or track[-1][0] - track[0][0] < TRACK_S:
+def _extended(track, found, now, score_min, span):
+    """TRACK [(time, sighting)] with FOUND at NOW added, if FOUND goes on from it; the track to keep.
+
+    A match under SCORE_MIN, or one too far from the track's last place, is
+    left out: the track goes on if the next one fits again within
+    TRACK_GAP_S, and starts anew (from FOUND, if it is good enough) after
+    that. Sightings older than TRACK_WINDOW x SPAN are dropped.
+    """
+    good = found is not None and found.score >= score_min
+    if track and now - track[-1][0] > TRACK_GAP_S:
+        track = []
+    if good and (not track or _distance(found.centre, track[-1][1].centre) <= TRACK_STEP_PX):
+        track = track + [(now, found)]
+    return [(at, sighting) for at, sighting in track if now - at <= TRACK_WINDOW * span]
+
+
+def _drifts_like_the_notice(track, span=TRACK_S, rise_min=TRACK_RISE_PX):
+    """True for a run of sightings [(time, sighting)] of SPAN seconds that wandered as the notice does.
+
+    It moved, and not only sideways (UI text does not move, a banner
+    scrolls along x), but stayed within TRACK_EXTENT_PX (text on a panning
+    screen, or damage numbers floating up, travel further).
+    """
+    if len(track) < TRACK_FRAMES or track[-1][0] - track[0][0] < span:
         return False
     centres = [sighting.centre for _time, sighting in track]
     path = sum(_distance(a, b) for a, b in zip(centres, centres[1:], strict=False))
+    width = max(x for x, _y in centres) - min(x for x, _y in centres)
     rise = max(y for _x, y in centres) - min(y for _x, y in centres)
-    return path >= TRACK_PATH_PX and rise >= TRACK_RISE_PX
+    return path >= TRACK_PATH_PX and rise_min <= rise <= TRACK_EXTENT_PX and width <= TRACK_EXTENT_PX
 
 
 def _sighting(score, top_left, tilt=0.0, back=None):
@@ -315,7 +358,7 @@ class StarburstDetector:
     at its tilt until it has been missed GONE_CHECKS times.
     """
 
-    def __init__(self):
+    def __init__(self, clock=time.perf_counter):
         self.last = None        # the latest Starburst seen
         self.best = None        # the latest check's best upright match, whatever its score
         self.best_tilted = None   # ...and its best turned match
@@ -323,17 +366,40 @@ class StarburstDetector:
         self._streak = 0
         self._next_tilt = 0     # index into TILTS
         self._pin = None
+        self._clock = clock
+        self._dim = []          # [(time, sighting)] of an upright match under the bar that keeps its place
 
     def reset(self):
         """Forget what was seen so far (what looked like a notice turned out to be something else)."""
         self._streak = 0
         self._pin = None
+        self._dim = []
 
     def update(self, frame):
         """True once the notice is confirmed on screen (``last`` is then the sighting)."""
         if self._upright(frame):
+            self._dim = []
+            return True
+        if self._dimly(frame):
             return True
         return self._tilted(frame)
+
+    def _dimly(self, frame):
+        """True while an upright match under the bar has behaved like the notice for the last DIM_S.
+
+        Judged anew on every frame from the last TRACK_WINDOW x DIM_S only:
+        what stops wandering, or loses a text line, stops being the notice.
+        """
+        found = self.best
+        self._dim = _extended(self._dim, found, self._clock(), DIM_MIN, DIM_S)
+        if not self._dim or self._dim[-1][1] is not found:
+            return False
+        if not _drifts_like_the_notice(self._dim, DIM_S, DIM_RISE_PX):
+            return False
+        if lines_present(frame, found) < DIM_LINES:
+            return False
+        self.last = found
+        return True
 
     def _upright(self, frame):
         score, top_left = score_frame(frame)
@@ -475,12 +541,11 @@ class NoticeTracker:
 
     def _follow(self, found, now, frame):
         """FOUND once it has kept its place and drifted like the notice since the jump, else None."""
-        if found is None or found.score < TRACK_MIN or _distance(found.centre, self._avoid) < TRACK_AVOID_PX:
-            self._track = []
+        if found is not None and _distance(found.centre, self._avoid) < TRACK_AVOID_PX:
+            found = None                     # what stayed at the clicked spot is not it
+        self._track = _extended(self._track, found, now, TRACK_MIN, TRACK_S)
+        if not self._track or self._track[-1][1] is not found:
             return None
-        if self._track and _distance(found.centre, self._track[-1][1].centre) > TRACK_STEP_PX:
-            self._track = []
-        self._track.append((now, found))
         if not _drifts_like_the_notice(self._track):
             return None
         if lines_present(frame, found) < LINE_MIN:

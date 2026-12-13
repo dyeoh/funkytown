@@ -998,7 +998,7 @@ def test_without_a_click_a_low_match_is_never_followed(monkeypatch):
 @pytest.mark.parametrize('sightings', [
     [(700, 200, 0.43)] * 30,                                        # UI text: the same pixel every frame
     [(500 + 6 * k, 152, 0.45) for k in range(30)],                  # scrolling text: along x only
-    [(300 + (k % 2) * 400, 200 + 3 * k, 0.45) for k in range(30)],  # two things in turn, far apart
+    [(200 + (k * 37) % 9 * 110, 150 + (k * 53) % 5 * 90, 0.45) for k in range(30)],   # here and there
     _drifting(330, 320, 0.45, frames=8),                            # what stayed at the clicked spot
     _drifting(700, 200, sb.TRACK_MIN - 0.02, frames=30),            # too weak
 ])
@@ -1208,3 +1208,118 @@ def test_nothing_opened_means_the_usual_watch(monkeypatch, tmp_path):
     notice.clicker(monkeypatch, stopped=('opened',))                # says so, but nothing was noted
     assert notice.fake._handle_starburst(_FRAME) is True
     assert notice.watched == [False]
+
+
+# --- a dim notice is confirmed by how it behaves (Maple2 2026-12-13: 36 s under the bar) ---------
+
+class _Now:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _dim_updates(monkeypatch, sightings, lines=1.0, every_s=0.06, detector=None):
+    """Feed SIGHTINGS [(x, y, score)] to a detector one frame apart; (the update results, the detector)."""
+    now = _Now()
+    feed = iter(sightings)
+
+    def score_frame(frame):
+        x, y, score = next(feed)
+        return score, (x - 84, y - 72)
+    monkeypatch.setattr(sb, 'score_frame', score_frame)
+    monkeypatch.setattr(sb, 'best_match', lambda frame, tilt=0.0: _sighting(84, 72, 0.2))   # no tilt scores
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: lines)
+    if detector is None:
+        detector = sb.StarburstDetector(clock=now)
+    else:
+        detector._clock = now                                       # an earlier call's detector, on this clock
+    results = []
+    for _ in sightings:
+        results.append(detector.update(_FRAME))
+        now.t += every_s
+    return results, detector
+
+
+def _wandering(x, y, score, frames=30):
+    """A match that wanders down and to the right by a couple of px a frame."""
+    return [(x + 2 * k, y + 2 * k, score) for k in range(frames)]
+
+
+def test_a_dim_match_that_behaves_like_the_notice_is_confirmed_after_a_second(monkeypatch):
+    results, detector = _dim_updates(monkeypatch, _wandering(330, 330, 0.52))
+    first = results.index(True)
+    assert sb.DIM_S <= first * 0.06 < sb.DIM_S + 0.2
+    assert all(results[first:])                                     # and stays so while it keeps its place
+    assert detector.last.score == 0.52 and detector.last.centre[0] > 330
+
+
+@pytest.mark.parametrize('sightings, lines', [
+    ([(500, 224, 0.52)] * 40, 1.0),                                 # the game menu: it does not move
+    ([(900 - 12 * k, 224 + (k % 2) * 2, 0.52) for k in range(40)], 1.0),    # a banner: along x, 2 px jitter
+    (_wandering(330, 330, 0.52, frames=40), sb.DIM_LINES - 0.05),   # wanders, but a text line is missing
+    (_wandering(330, 330, sb.DIM_MIN - 0.02, frames=40), 1.0),      # too weak
+    ([(200 + (k * 37) % 9 * 110, 150 + (k * 53) % 5 * 90, 0.52) for k in range(40)], 1.0),   # here and there
+    ([(500, 224, 0.50)] * 50 + [(500, 233, 0.50)] * 3, 1.0),        # still for 3 s, then one 9 px step
+    ([(330 + 9 * k, 330 + 7 * k, 0.52) for k in range(40)], 1.0),   # text on a panning screen: 190 px/s
+    ([(500 + k % 3, 400 - 9 * k, 0.52) for k in range(40)], 1.0),   # damage numbers floating up
+])
+def test_what_is_not_the_notice_is_never_confirmed_dimly(monkeypatch, sightings, lines):
+    results, _detector = _dim_updates(monkeypatch, sightings, lines)
+    assert not any(results)
+
+
+def test_one_frame_hidden_by_an_effect_does_not_start_the_second_over(monkeypatch):
+    feed = _wandering(330, 330, 0.52, frames=30)
+    feed[8] = (900, 120, 0.50)                                      # something else is the best match once
+    feed[12] = (354, 354, 0.30)                                     # and once the notice dips under DIM_MIN
+    results, _detector = _dim_updates(monkeypatch, feed)
+    first = results.index(True)
+    assert first * 0.06 < sb.DIM_S + 0.2
+
+
+def test_a_dim_notice_that_stops_wandering_is_no_longer_confirmed(monkeypatch):
+    feed = _wandering(330, 330, 0.52, frames=25) + [(378, 378, 0.52)] * 40
+    results, _detector = _dim_updates(monkeypatch, feed)
+    assert results[24] is True
+    assert not any(results[-10:])                                   # still for longer than the window
+
+
+def test_a_dim_confirmation_ends_when_the_match_goes(monkeypatch):
+    gone = [(84, 72, 0.2)] * 3
+    feed = _wandering(330, 330, 0.52, frames=25) + gone + _wandering(330, 330, 0.52, frames=10)
+    results, _detector = _dim_updates(monkeypatch, feed)
+    assert results[24] is True and results[25:28] == [False] * 3
+    assert not any(results[28:])                                    # back for 0.6 s only: not confirmed again
+
+
+def test_reset_forgets_a_dim_track(monkeypatch):
+    results, detector = _dim_updates(monkeypatch, _wandering(330, 330, 0.52, frames=15))
+    assert not any(results)                                         # 0.9 s: nearly there
+    detector.reset()
+    results, _detector = _dim_updates(monkeypatch, _wandering(360, 360, 0.52, frames=10), detector=detector)
+    assert not any(results)
+
+
+@pytest.mark.parametrize('behind', [None, 'starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg'])
+def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
+    # the bot's lossless crops of that notice's first second, each put back where it was on the
+    # screen: on a plain one, and on farming frames full of effects (what else could match best)
+    folder = FIX / 'starburst_dim_sequence'
+    index = json.loads((folder / 'index.json').read_text())
+    now = _Now()
+    detector = sb.StarburstDetector(clock=now)
+    results = []
+    plain = np.full((768, 1366, 3), 40, np.uint8)
+    background = plain if behind is None else cv2.resize(cv2.imread(str(FIX / behind)), (1366, 768))
+    for row in index:
+        screen = background.copy()
+        piece = cv2.imread(str(folder / row['file']))
+        x, y = row['at']
+        screen[y:y + piece.shape[0], x:x + piece.shape[1]] = piece
+        now.t = row['t']
+        results.append(detector.update(screen))
+        assert sb.DIM_MIN <= detector.best.score < sb.MIN_SCORE      # under the bar on every frame, as live
+    assert results[-1] is True and not any(results[:-1])            # confirmed once it has been there for 1 s
+    assert index[-1]['t'] - index[0]['t'] < 1.2
