@@ -234,6 +234,15 @@ _MINIMAP_BORDER_MIN_SIZE = 30      # px, rejects icon-sized false positives
 _MINIMAP_BORDER_ASPECT_RANGE = (0.1, 10.0)  # reject only degenerate matches;
                                              # wide enough for legitimately
                                              # long/thin corridor-map minimaps
+# The border found from its straight sides, when it is not a closed ring: the
+# mouse cursor parked at the top-left lies on its top line, and the cursor's
+# dark outline cuts the line in two (Maple2 2026-12-13: no box found, and the
+# bot farmed on the previous map's cached one).
+_SIDE_MIN_PX = 40          # a left or right side: a bright column run this long
+_SIDE_ALIGN_PX = 3         # the two sides end within this of each other ...
+_SIDE_TOP_SLACK_PX = 20    # ... and start within this: the cursor may cover the top of one of them
+_LINE_REACH_PX = 3         # the top/bottom line starts within this beyond the sides' ends (rounded corners)
+_LINE_COVER_MIN = 0.6      # share of a top/bottom line that must be bright (the rest may be covered)
 
 # The player's symbol on the minimap
 PLAYER_TEMPLATE = cv2.imread('assets/detection/minimap/player.png', 0)
@@ -426,10 +435,86 @@ def _detect_minimap_bounds(search_area, accept=None):
             best = (x, y, w, h)
 
     if best is None:
-        return None
+        return _bounds_by_sides(mask > 0, accept)
 
     x, y, w, h = best
     return (x, y), (x + w, y + h)
+
+
+def _bounds_by_sides(bright, accept=None):
+    """The largest box whose left and right sides and most of whose top and bottom lines are bright.
+
+    For a border that is not a closed ring because something lies on one of
+    its lines. Same outer-edge coordinates as the contour's bounding box.
+    Only for the docked minimap: its left side is within MINIMAP_MAX_LEFT.
+    A side covered in its middle (neither part _SIDE_MIN_PX long) is not found.
+    """
+    sides = [(x, top, bottom) for x in range(bright.shape[1])
+             for top, bottom in _runs(bright[:, x]) if bottom - top >= _SIDE_MIN_PX]
+    best, best_area = None, 0
+    for left, left_top, left_bottom in sides:
+        if left > MINIMAP_MAX_LEFT:
+            break                              # sides are in x order: no docked left side further right
+        for right, right_top, right_bottom in sides:
+            if right - left < MINIMAP_MIN_W or abs(left_bottom - right_bottom) > _SIDE_ALIGN_PX:
+                continue
+            if abs(left_top - right_top) > _SIDE_TOP_SLACK_PX:
+                continue
+            box = _box_between(bright, left, right, min(left_top, right_top), max(left_bottom, right_bottom))
+            if box is None or (accept is not None and not accept(*box)):
+                continue
+            area = (box[1][0] - box[0][0]) * (box[1][1] - box[0][1])
+            if area > best_area:
+                best, best_area = box, area
+    return best
+
+
+def _box_between(bright, left, right, top, bottom):
+    """((left, top line), (right + 1, bottom line + 1)) for sides from TOP to BOTTOM (exclusive), or None.
+
+    Each line is the bright rows that begin within _LINE_REACH_PX beyond
+    the sides' ends, out to the last such row in a row: a bright row
+    further out that is not part of the line is not taken.
+    """
+    top_line = _line_edge(bright, top - 1, -1, left, right)
+    bottom_line = _line_edge(bright, bottom, 1, left, right)
+    if top_line is None or bottom_line is None:
+        return None
+    return (left, top_line), (right + 1, bottom_line + 1)
+
+
+def _line_edge(bright, start, step, left, right):
+    """The outermost row of the bright line met going from START by STEP, or None if none begins in reach."""
+    row = start
+    for _ in range(_LINE_REACH_PX):
+        if _covered(bright, row, left, right):
+            break
+        row += step
+    else:
+        return None
+    while _covered(bright, row + step, left, right):
+        row += step
+    return row
+
+
+def _covered(bright, row, left, right):
+    if not 0 <= row < bright.shape[0]:
+        return False
+    return bright[row, left:right + 1].mean() >= _LINE_COVER_MIN
+
+
+def _runs(line):
+    """[(start, end)] of the runs of True in a 1-D array (end exclusive)."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], line.astype(np.int8), [0]))))
+    return list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=True))
+
+
+def _inside_border(border_tl, border_br):
+    """The minimap picture's box inside the border whose outer edge is BORDER_TL..BORDER_BR."""
+    mm_tl = (border_tl[0] + MINIMAP_BOTTOM_BORDER, border_tl[1] + MINIMAP_TOP_BORDER)
+    mm_br = (max(mm_tl[0] + PT_WIDTH, border_br[0] - MINIMAP_BOTTOM_BORDER),
+             max(mm_tl[1] + PT_HEIGHT, border_br[1] - MINIMAP_BOTTOM_BORDER))
+    return mm_tl, mm_br
 
 
 def _unsaved_reason(unsaved, doubtful, fresh):
@@ -488,6 +573,9 @@ class Capture:
         self.mm_br = None
         self.force_recalibrate = False
         self._map_cache = MapCache()
+        # The routine about to be loaded (a character swap, a reload): until it is, the
+        # map cache is read and written under ITS map, not under the one still loaded.
+        self.pending_routine = None
         self.thread = threading.Thread(target=self._main)
         self.thread.daemon = True
 
@@ -530,11 +618,36 @@ class Capture:
         Returns:
             Tuple of (mm_tl, mm_br) if cache exists and is valid, None otherwise.
         """
-        return self._map_cache.load(self.window)
+        self._cache_routine = self.pending_routine     # one map for this pass's read and write
+        return self._map_cache.load(self.window, self._cache_routine)
 
     def save_map_cache(self, mm_tl, mm_br, minimap_img=None):
-        """Save minimap borders and screenshot to cache for the current map."""
-        self._map_cache.save(mm_tl, mm_br, self.window, minimap_img)
+        """Save minimap borders and screenshot to cache, for the map load_map_cache last looked up."""
+        self._map_cache.save(mm_tl, mm_br, self.window, minimap_img, getattr(self, '_cache_routine', None))
+
+    def _cache_on_screen(self, cached, frame):
+        """CACHED (a box or None) if the screen does not show another minimap, else None.
+
+        The cache is trusted only while the screen agrees: a box saved for
+        another map, or from before the game changed the panel, shows here.
+        A screen on which no minimap can be measured (covered) keeps it.
+        """
+        if not cached or frame is None:
+            return cached
+        measured = self._measured_minimap(frame)
+        if measured is None or same_box(measured, cached):
+            return cached
+        print(f"[Capture] Cached minimap {cached} is not the one on screen {measured}: measuring anew")
+        return None
+
+    def _measured_minimap(self, frame):
+        """The minimap box (inside its border) measured on FRAME, only if it can be a minimap; else None."""
+        frame_height, frame_width = frame.shape[:2]
+        search_area = frame[:frame_height // MINIMAP_SEARCH_H_DIV, :frame_width // MINIMAP_SEARCH_W_DIV]
+        bounds = _detect_minimap_bounds(search_area, accept=plausible_minimap)
+        if bounds is None:
+            return None
+        return _inside_border(*bounds)
 
     def _ensure_camera(self, handle):
         """A running window capture of ``handle``; (re)created for a new or closed window.
@@ -662,6 +775,7 @@ class Capture:
             if cached and not plausible_minimap(*cached):
                 print(f"[Capture] Ignoring an implausible cached minimap {cached}")
                 cached = None
+            cached = self._cache_on_screen(cached, self.frame)
 
             if cached:
                 mm_tl, mm_br = cached
@@ -681,16 +795,7 @@ class Capture:
                     self.force_recalibrate = False
                     time.sleep(CALIBRATION_RETRY_S)  # not a busy loop while the window is moved/covered
                     continue
-                border_tl, border_br = bounds
-
-                mm_tl = (
-                    border_tl[0] + MINIMAP_BOTTOM_BORDER,
-                    border_tl[1] + MINIMAP_TOP_BORDER
-                )
-                mm_br = (
-                    max(mm_tl[0] + PT_WIDTH, border_br[0] - MINIMAP_BOTTOM_BORDER),
-                    max(mm_tl[1] + PT_HEIGHT, border_br[1] - MINIMAP_BOTTOM_BORDER)
-                )
+                mm_tl, mm_br = _inside_border(*bounds)
 
             self.force_recalibrate = False
 

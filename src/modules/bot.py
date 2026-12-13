@@ -349,14 +349,23 @@ class Bot(Configurable):
             print(f'[Bot] Preset {preset_num} has no command book/routine — not loading')
             return
         if config.routine is not None and config.routine.path                 and os.path.normcase(os.path.abspath(config.routine.path))                 == os.path.normcase(os.path.abspath(paths[1])):
+            if config.capture is not None:
+                config.capture.pending_routine = None   # an earlier request for another preset is off
+            self.pending_content = None
             return
         self.pending_content = paths
+        # From now on the minimap is the new routine's map's: a recalibration before the
+        # routine is loaded must not read the old map's cached box (Maple2 2026-12-13).
+        if config.capture is not None:
+            config.capture.pending_routine = paths[1]
         print(f'[Bot] Preset {preset_num} load requested: {os.path.basename(paths[1])}')
 
     def _reload_content(self, command_book_path=None, routine_path=None):
         """(Re)load a command book and routine on the bot thread; the current
         ones when no paths are given."""
         print('[Bot] Reloading content...')
+        if routine_path:
+            config.capture.pending_routine = routine_path
         config.capture.force_recalibrate = True
         config.capture.calibrated = False
         deadline = time.perf_counter() + self.RELOAD_RECALIBRATE_TIMEOUT
@@ -375,9 +384,13 @@ class Bot(Configurable):
         routine_path = routine_path or config.routine.path
         command_book_path = command_book_path or self.command_book_path
 
-        if command_book_path:
-            self.load_commands(command_book_path)
-        config.routine.load(routine_path)
+        try:
+            if command_book_path:
+                self.load_commands(command_book_path)
+            config.routine.load(routine_path)
+        finally:
+            if config.capture.pending_routine == routine_path:   # not a newer request's
+                config.capture.pending_routine = None            # the loaded routine names the map again
 
         winsound.Beep(523, 200)     # C5
         winsound.Beep(659, 200)     # E5

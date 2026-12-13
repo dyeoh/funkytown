@@ -4,7 +4,7 @@ Every fix that lands on the legacy bot (`main`) after a phase's port started mus
 carried into the rewrite, with a parity test that runs legacy and new code on the same
 input (CONTRIBUTING: "each hotfix also gets a port-backlog issue and a parity test").
 
-Legacy reference: tag `legacy-baseline` = `main` @ `8223feb7` (2026-12-13, #30, #31, #32), the
+Legacy reference: tag `legacy-baseline` = `main` @ `3c97c34a` (2026-12-13, #30, #31, #32, #34), the
 code the VMs run. Read legacy sources at that tag, not at a branch.
 
 | Hotfix (legacy commits) | Legacy code | Target | Parity test needed |
@@ -30,5 +30,7 @@ code the VMs run. Read legacy sources at that tag, not at a branch.
 | Rune: the YOLO network inside the bot as ONNX, API as the other mode (`770a98a4`) | `src/detection/rune_model.py`, `src/modules/rune_solver.py`, `assets/detection/rune/` (model in Git LFS) | P3 solver | saved crops: the same directions |
 | Login: post-login dialogs routed, login screen confirmed gone, login and Ardent input at 1.0x (#30) | `src/login/*`, `src/game/ardent.py` | P6 login controllers | replay of recorded login screens: same screen decisions |
 | Status server: memory readout, debug listing and files, session logs kept on restart (#30, `22a14db3`) | `src/modules/status_server.py`, `src/common/debug_shots.py` | P7 `/v1/status` and debug endpoints | contract fields present with the same values |
+| Lie Detector entry notice on busy maps (#34, `72d3b3a4`, `cf2d3359`): a notice just seen is held at a lower score near its place; a click counts when the notice has left the spot; after a click a low match is followed if it keeps its place, drifts in two dimensions and shows all four text lines; no farming with clicks owed; a dim notice that behaves so for a second is confirmed | `src/detection/starburst.py` (`NoticeTracker`, `StarburstDetector._dimly`, `lines_present`), `src/modules/starburst_clicker.py`, `Notifier._click_starburst` | P3 solver | the recorded round of 2026-12-13 (scores in `tests/fixtures/lie_detector/starburst_lost_20261213_notice.jsonl`, lossless crops in `starburst_dim_sequence/`): held, followed 0.6 s after the jump, confirmed after 1.05 s; banners, the menu and the COMBO counter never confirmed |
+| Minimap after a character swap (#34, `748ccfa2`): the border found from its straight sides when the cursor cuts it; the map cache read and written under the routine about to be loaded; a cached box dropped when the screen shows another minimap | `src/modules/capture.py` (`_bounds_by_sides`, `_cache_on_screen`, `pending_routine`), `src/modules/map_cache.py`, `Bot.request_preset` | P2 `port/capture` | `tests/fixtures/minimap/`: the same box with and without the cursor on the border; the previous map's cached box is not used |
 
 When an entry is ported, its parity test merged and green, delete the row in the same PR.

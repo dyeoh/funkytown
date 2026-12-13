@@ -12,8 +12,18 @@ human lost it that way).
   (starburst.NoticeTracker). Every log line carries the tilt ('angle').
 * Then wait for the click's effect (the notice moved, changed or went) for at
   least MIN_CLICK_GAP_S and at most CLICK_WAIT_S: never a quick second click.
+* A click counts once the notice has left the clicked spot (it jumps after
+  each one that registers). The tracker is told, and looks for it where it
+  jumped to, also at scores under the usual bar (Maple2 2026-12-13: over
+  monsters and damage numbers it scored 0.40 and was taken for gone after
+  one click; the character was jailed).
 * Stops when it has been gone for GONE_S (and GONE_FRAMES frames), after
-  MAX_CLICKS, or after MAX_RUN_S (the notice's own 60 s).
+  MAX_CLICKS, or after MAX_RUN_S (the notice's own 60 s). With clicks still
+  owed (one made, fewer than CLICKS_NEEDED counted) "gone" takes much
+  longer: the countdown may still be running, and farming again would bury
+  the notice under new damage numbers. ``interrupted`` ends the run at once
+  when something else has opened; it is asked on every frame in which the
+  notice is not seen at its full score.
 * ``run`` can be called again on the same clicker when the notice turns out
   not to be gone (it was only hidden): the limits and the gap since the last
   click carry over.
@@ -37,7 +47,14 @@ import numpy as np
 
 from src.common import config
 from src.common.vkeys import release_all_keys, smooth_click
-from src.detection.starburst import NoticeTracker, edge_map, notice_crop
+from src.detection.starburst import (
+    TRACK_AVOID_PX,
+    TRACK_MIN,
+    NoticeTracker,
+    edge_map,
+    notice_crop,
+    still_notice,
+)
 from src.modules.burst_recorder import cursor_pos
 
 LOG_DIR = os.path.join('logs', 'debug', 'starburst')   # when no round folder is given
@@ -47,6 +64,10 @@ MIN_CLICK_GAP_S = 0.8     # never two clicks closer than this
 CLICK_WAIT_S = 2.0        # after a click with no visible effect, click again
 GONE_FRAMES = 6           # new frames without the notice, and ...
 GONE_S = 1.0              # ... this long without it: it has gone (damage numbers hide it for less)
+CLICKS_NEEDED = 5         # what the notice asks for ("Click 5 times")
+LEFT_SPOT_S = 0.4         # not at the clicked spot for this long: the click counted, the notice jumped
+OWED_FIRST_S = 35.0       # with clicks owed it is looked for until this long after it was first seen ...
+OWED_LAST_S = 25.0        # ... and this long after it was last seen
 MOVED_PX = 40             # the text centre moved this far: the click took effect
 TEXT_CHANGED = 0.08       # share of the text box's edge pixels that changed (e.g. "Click 4" -> "3")
 POLL_S = 0.01
@@ -64,11 +85,16 @@ CLICK, WAITING, MISSING = 'click', 'waiting', 'missing'   # what a frame led to 
 class StarburstClicker:
     """One notice: click it until it goes; ``run`` blocks and returns the summary."""
 
-    def __init__(self, log_dir=LOG_DIR, click=None, clock=time.perf_counter, tilt=0.0):
+    def __init__(self, log_dir=LOG_DIR, click=None, clock=time.perf_counter, tilt=0.0, seen=None,
+                 interrupted=None):
         self._log_dir = log_dir
-        self._tracker = NoticeTracker(tilt)   # TILT: degrees clockwise the notice was detected at
+        # TILT: degrees clockwise the notice was detected at; SEEN: that sighting (it is held from there)
+        self._tracker = NoticeTracker(tilt, seen)
         self._click = click or (lambda xy: smooth_click(xy, speed='fast'))
         self._clock = clock
+        self._interrupted = interrupted   # (frame) -> True when something else opened: stop looking
+        self._first_seen = None  # when this clicker first / last had the notice in a frame
+        self._last_seen = None
         self._crops = None       # this run's image writer
         self._writers = []       # every run's (see finish_writing)
         self._started = None     # the first run: the limits count over the whole notice
@@ -76,7 +102,7 @@ class StarburstClicker:
         self._last_box = None    # where the text was last found
         self.lines = []          # one per click
         self.frames = []         # one per frame looked at
-        self.summary = {'clicks': 0, 'gone_after_s': None, 'stopped': None, 'runs': 0,
+        self.summary = {'clicks': 0, 'registered': 0, 'gone_after_s': None, 'stopped': None, 'runs': 0,
                         'frames': 0, 'crops': 0, 'crops_dropped': 0, 'started_at': None}
 
     def run(self):
@@ -107,24 +133,33 @@ class StarburstClicker:
             writer.join(timeout)
 
     def _click_until_gone(self):
-        """The click loop; returns why it stopped: 'gone', 'max_clicks' or 'timeout'."""
+        """The click loop; returns why it stopped: 'gone', 'opened', 'max_clicks' or 'timeout'."""
         last_frame, misses, missing_since = None, 0, None
         while self._clock() - self._started < MAX_RUN_S:
             frame = self._next_frame(last_frame)
             if frame is None:   # no new image (capture stalled): never click an old one
                 continue
             last_frame = frame
-            best, found = self._tracker.find(frame)
+            now = self._clock()
+            best, found = self._tracker.find(frame, now)
+            # A low sighting may be something else that has opened where the notice was
+            unsure = not (found and still_notice(best))
+            if unsure and self._interrupted is not None and self._interrupted(frame):
+                self._log_frame(frame, best, MISSING)
+                return 'opened'
             if not found:
                 misses += 1
-                missing_since = self._clock() if missing_since is None else missing_since
+                missing_since = now if missing_since is None else missing_since
                 self._log_frame(frame, best, MISSING)
-                if misses >= GONE_FRAMES and self._clock() - missing_since >= GONE_S:
-                    self.summary['gone_after_s'] = round(self._clock() - self._started, 2)
+                self._count_if_left(now, missing_since, best)
+                if misses >= GONE_FRAMES and self._has_gone(now, missing_since):
+                    self.summary['gone_after_s'] = round(now - self._started, 2)
                     return 'gone'
                 time.sleep(POLL_S)
                 continue
             misses, missing_since = 0, None
+            self._first_seen = now if self._first_seen is None else self._first_seen
+            self._last_seen = now
             self._last_box = best.box
             if self._pending is not None and not self._may_click_again(self._pending, best, frame):
                 self._log_frame(frame, best, WAITING)
@@ -135,6 +170,46 @@ class StarburstClicker:
             self._log_frame(frame, best, CLICK)
             self._pending = self._click_once(best, frame)
         return 'timeout'
+
+    def _has_gone(self, now, missing_since):
+        """True when the notice has been missing long enough to give it up."""
+        if now - missing_since < GONE_S:
+            return False
+        if not self.clicks_owed:
+            return True
+        first = self._started if self._first_seen is None else self._first_seen
+        last = first if self._last_seen is None else self._last_seen
+        return now - first >= OWED_FIRST_S and now - last >= OWED_LAST_S
+
+    @property
+    def clicks_owed(self):
+        """True once a click was made while fewer have counted than the notice asks for."""
+        return self.summary['clicks'] > 0 and self.summary['registered'] < CLICKS_NEEDED
+
+    def _count_if_left(self, now, missing_since, best):
+        """The last click counts once the notice has stayed away from its spot for LEFT_SPOT_S.
+
+        BEST: this frame's best match. One that is still at the clicked spot,
+        even too weak to be held, may be the notice that has not jumped: the
+        click is not counted while it is there.
+        """
+        pending = self._pending
+        if pending is None or pending['line'].get('effect') is not None:
+            return
+        if best is not None and best.score >= TRACK_MIN and _near(best.centre, pending['found'].centre):
+            pending['at_spot'] = now
+        away_since = max(pending['at'], missing_since, pending.get('at_spot', 0.0))
+        if now - away_since < LEFT_SPOT_S:
+            return
+        pending['line'].update(effect='left', effect_after_s=round(now - pending['at'], 2),
+                               effect_frame=len(self.frames))
+        self._counted(pending['line'])
+        self._tracker.jumped()
+
+    def _counted(self, line):
+        self.summary['registered'] += 1
+        print(f"[Starburst] click {line['n']} counted ({line['effect']}): "
+              f"{self.summary['registered']} of {CLICKS_NEEDED}")
 
     def _may_click_again(self, pending, found, frame):
         """After a click: wait for its effect (MIN_CLICK_GAP_S..CLICK_WAIT_S); log the effect once seen."""
@@ -148,6 +223,7 @@ class StarburstClicker:
             self._crops.put(f"click{line['n']:02d}_after.png", crop, always=True)
             line.update(effect=effect, effect_after_s=round(waited, 2), effect_frame=len(self.frames),
                         effect_box=list(found.box), effect_crop_at=list(origin))
+            self._counted(line)
         return bool(effect) or waited >= CLICK_WAIT_S
 
     def _click_once(self, found, frame):
@@ -166,6 +242,7 @@ class StarburstClicker:
                 'frame': len(self.frames) - 1, 'cursor_before': cursor_before,
                 'cursor_after': cursor_pos(), 'click_took_s': round(took, 3), 'crop_at': list(origin)}
         self.lines.append(line)
+        self._tracker.clicked(found.centre)
         print(f'[Starburst] click {n} at {target} (score {found.score:.2f})')
         return {'at': at, 'found': found, 'frame': frame, 'line': line}
 
@@ -271,6 +348,11 @@ def _write_jsonl(path, lines):
     with open(path, 'w', encoding='utf-8') as f:
         for line in lines:
             f.write(json.dumps(line) + '\n')
+
+
+def _near(a, b):
+    """True when two points (frame px) are closer than the tracker's clicked-spot radius."""
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5 < TRACK_AVOID_PX
 
 
 def _effect(before, before_frame, after, after_frame):

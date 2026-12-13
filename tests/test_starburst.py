@@ -265,12 +265,19 @@ def _clicker(monkeypatch, tmp_path, script):
 def _track_with(monkeypatch, where, nothing=None):
     """The clicker's tracker finds the notice where WHERE(frame) says (None: not there, NOTHING matched)."""
     class Tracker:
-        def __init__(self, tilt=0.0):
+        def __init__(self, tilt=0.0, seen=None):
             self.tilt = tilt
+            self.jumps = []
 
-        def find(self, frame):
+        def find(self, frame, now=None):
             found = where(frame)
             return (found or nothing), found is not None
+
+        def clicked(self, spot):
+            self.jumps.append(tuple(spot))
+
+        def jumped(self):
+            pass
     monkeypatch.setattr(sc, 'NoticeTracker', Tracker)
 
 
@@ -356,6 +363,8 @@ def test_a_short_drop_out_is_not_gone(monkeypatch, tmp_path):
 
 def test_a_second_run_keeps_the_gap_and_the_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(sc, 'GONE_S', 0.2)                  # "gone" before the click gap is over
+    monkeypatch.setattr(sc, 'OWED_FIRST_S', 0.0)            # ... also with a click made (no long search here)
+    monkeypatch.setattr(sc, 'OWED_LAST_S', 0.0)
 
     def script(n, t):
         return None if 0.1 <= t < 0.4 or t >= 5.0 else _sighting(400, 300)
@@ -487,14 +496,17 @@ class _Notice:
         """Replace the clicker: each run notes itself and stops for the next reason of STOPPED."""
         reasons, events, events_tilt = list(stopped), self.events, self.tilts
 
+        notice = self
+
         class Clicker:
-            def __init__(self, log_dir, tilt=0.0):
+            def __init__(self, log_dir, tilt=0.0, seen=None, interrupted=None):
                 self.log_dir = log_dir
                 events_tilt.append(tilt)
+                notice.seen, notice.interrupted = seen, interrupted
 
             def run(self):
                 events.append(('clicking', config.cursor_owner == threading.get_ident()))
-                return {'clicks': 5, 'stopped': reasons.pop(0)}
+                return {'clicks': 5, 'registered': 5, 'stopped': reasons.pop(0)}
         monkeypatch.setattr(self.mod, 'StarburstClicker', Clicker)
 
     note_states = False
@@ -575,7 +587,7 @@ def test_a_failing_clicker_gives_the_mouse_back_and_stops_the_siren(monkeypatch,
     notice = _Notice(monkeypatch, tmp_path)
 
     class Clicker:
-        def __init__(self, log_dir, tilt=0.0):
+        def __init__(self, log_dir, **kwargs):
             pass
 
         def run(self):
@@ -845,3 +857,469 @@ def test_a_failing_cursor_park_does_not_lose_the_hand_over(monkeypatch, tmp_path
     monkeypatch.setattr(notice.mod, 'mouse_move_to', broken)
     assert notice.fake._handle_starburst(_FRAME) is True
     assert notice.events[-1] == ('hand over', None)
+
+
+# --- a notice that scores under the bar: held, and followed after a click (Maple2 2026-12-13) ----
+
+def _matches_at(monkeypatch, where, lines=1.0):
+    """best_match answers WHERE() -> (x, y, score) for the upright frame, nothing much at any tilt.
+
+    LINES: what lines_present says of any match (the frames here are black).
+    """
+    def best_match(frame, tilt=0.0):
+        if tilt:
+            return sb.Starburst(score=0.2, box=(0, 0, 168, 144), centre=(84, 72), angle=float(tilt))
+        x, y, score = where()
+        return _sighting(x, y, score)
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: lines)
+
+
+def _follow(monkeypatch, sightings, tracker, every_s=0.06):
+    """Feed SIGHTINGS [(x, y, score)] to TRACKER one frame apart; the list of found flags."""
+    feed = iter(sightings)
+    _matches_at(monkeypatch, lambda: next(feed))
+    return [tracker.find(_FRAME, now=k * every_s)[1] for k in range(len(sightings))]
+
+
+def _drifting(x, y, score, frames=12):
+    """A match that wanders a few px a frame, down and to the right, as the notice does."""
+    return [(x + 3 * k, y + 2 * k, score) for k in range(frames)]
+
+
+def test_a_notice_just_seen_is_held_under_the_bar_near_its_place(monkeypatch):
+    seen = _sighting(400, 300)
+    assert _follow(monkeypatch, [(410, 305, 0.52)], sb.NoticeTracker(seen=seen)) == [True]
+    assert _follow(monkeypatch, [(410, 305, sb.HOLD_MIN - 0.01)], sb.NoticeTracker(seen=seen)) == [False]
+    assert _follow(monkeypatch, [(400 + sb.HOLD_PX + 5, 300, 0.52)], sb.NoticeTracker(seen=seen)) == [False]
+    assert _follow(monkeypatch, [(410, 305, 0.52)], sb.NoticeTracker()) == [False]       # never seen: no hold
+
+
+def test_the_hold_follows_the_notice_as_it_drifts(monkeypatch):
+    tracker = sb.NoticeTracker(seen=_sighting(400, 300))
+    drift = [(400 + 25 * k, 300, 0.50) for k in range(1, 5)]        # 100 px in all, 25 px a frame
+    assert _follow(monkeypatch, drift, tracker) == [True] * 4
+
+
+def test_a_chain_of_low_matches_cannot_wander_off(monkeypatch):
+    # each step is small, but the notice was last seen for sure at (400, 300)
+    tracker = sb.NoticeTracker(seen=_sighting(400, 300))
+    walk = [(400 + 35 * k, 300, 0.50) for k in range(1, 8)]
+    found = _follow(monkeypatch, walk, tracker)
+    assert found[:3] == [True] * 3 and not any(found[4:])
+    reach = max(400 + 35 * (k + 1) for k, ok in enumerate(found) if ok) - 400
+    assert reach <= sb.HOLD_REACH_PX
+
+
+def test_a_sure_sighting_moves_the_anchor(monkeypatch):
+    tracker = sb.NoticeTracker(seen=_sighting(400, 300))
+    steps = [(430, 300, 0.50), (460, 300, 0.50), (490, 300, 0.80), (520, 300, 0.50), (550, 300, 0.50),
+             (580, 300, 0.50)]
+    assert _follow(monkeypatch, steps, tracker) == [True] * 6       # 180 px from the start, 90 from the 0.80
+
+
+def test_a_look_at_another_tilt_does_not_break_the_low_track(monkeypatch):
+    # while a low match drifts upright, something scores like a notice at a swept tilt for one frame
+    upright = iter(_drifting(700, 200, 0.40, frames=40))
+    calls = {'n': 0}
+
+    def best_match(frame, tilt=0.0):
+        if not tilt:
+            return _sighting(*next(upright))
+        calls['n'] += 1
+        score = 0.6 if calls['n'] == 4 else 0.2                     # one stray hit, gone on the second look
+        return sb.Starburst(score=score, box=(916, 28, 168, 144), centre=(1000, 100), angle=float(tilt))
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: 1.0)
+    tracker = sb.NoticeTracker(seen=_sighting(300, 300))
+    tracker.clicked((300, 300))
+    tracker.jumped()
+    found = [tracker.find(_FRAME, now=k * 0.06)[1] for k in range(14)]
+    first = found.index(True)
+    assert first * 0.06 < sb.TRACK_S + 0.2                          # no restart of the track
+
+
+def test_a_low_match_is_followed_after_a_click_once_it_has_drifted_for_a_while(monkeypatch):
+    tracker = sb.NoticeTracker(seen=_sighting(300, 300))
+    tracker.clicked((300, 300))
+    tracker.jumped()
+    found = _follow(monkeypatch, _drifting(700, 200, 0.40), tracker)
+    first = found.index(True)
+    assert first * 0.06 >= sb.TRACK_S and first + 1 >= sb.TRACK_FRAMES
+    assert all(found[first:])                                       # then held, still at 0.40
+
+
+def test_a_drifting_match_without_all_the_text_lines_is_not_followed(monkeypatch):
+    # the COMBO counter wobbles like the notice and scored 0.38 (Maple 2026-12-08), but it is one line
+    feed = iter(_drifting(700, 200, 0.40, frames=30))
+    _matches_at(monkeypatch, lambda: next(feed), lines=sb.LINE_MIN - 0.05)
+    tracker = sb.NoticeTracker(seen=_sighting(300, 300))
+    tracker.clicked((300, 300))
+    tracker.jumped()
+    assert not any(tracker.find(_FRAME, now=k * 0.06)[1] for k in range(30))
+
+
+@pytest.mark.parametrize('name', POSITIVES + TILTED)
+def test_every_text_line_of_a_real_notice_is_there(name):
+    frame = cv2.imread(str(FIX / name))
+    found = sb.best_match(frame, TILT_SEEN if name in TILTED else 0.0)
+    assert sb.lines_present(frame, found) >= 0.85
+
+
+@pytest.mark.parametrize('name', ['starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg',
+                                  'starburst_neg_effects3.jpg', 'starburst_neg_jail.jpg',
+                                  'starburst_combo_counter.jpg'])
+def test_what_else_scores_like_a_dim_notice_lacks_a_line(name):
+    frame = cv2.imread(str(FIX / name))
+    found = sb.best_match(frame)
+    assert found.score >= sb.TRACK_MIN                              # as good as the notice over monsters
+    assert sb.lines_present(frame, found) < sb.LINE_MIN
+
+
+@pytest.mark.parametrize('name', ['starburst_lost_over_scenery.jpg', 'starburst_lost_over_monsters.jpg'])
+def test_the_lost_notice_has_every_line_at_a_low_score(name):
+    frame = cv2.imread(str(FIX / name))
+    found = sb.best_match(frame)
+    assert found.score < sb.MIN_SCORE
+    assert sb.lines_present(frame, found) >= sb.LINE_MIN + 0.1
+
+
+def test_lines_cannot_be_measured_off_the_frame_or_without_a_match():
+    frame = cv2.imread(str(FIX / POSITIVES[0]))
+    assert sb.lines_present(frame, None) == 0.0
+    assert sb.lines_present(frame, _sighting(10, 10)) == 0.0        # the box hangs over the edge
+
+
+def test_without_a_click_a_low_match_is_never_followed(monkeypatch):
+    tracker = sb.NoticeTracker(seen=_sighting(300, 300))
+    assert not any(_follow(monkeypatch, _drifting(700, 200, 0.40), tracker))
+
+
+@pytest.mark.parametrize('sightings', [
+    [(700, 200, 0.43)] * 30,                                        # UI text: the same pixel every frame
+    [(500 + 6 * k, 152, 0.45) for k in range(30)],                  # scrolling text: along x only
+    [(200 + (k * 37) % 9 * 110, 150 + (k * 53) % 5 * 90, 0.45) for k in range(30)],   # here and there
+    _drifting(330, 320, 0.45, frames=8),                            # what stayed at the clicked spot
+    _drifting(700, 200, sb.TRACK_MIN - 0.02, frames=30),            # too weak
+])
+def test_what_does_not_move_like_the_notice_is_not_followed(monkeypatch, sightings):
+    tracker = sb.NoticeTracker(seen=_sighting(300, 300))
+    tracker.clicked((300, 300))
+    tracker.jumped()
+    assert not any(_follow(monkeypatch, sightings, tracker))
+
+
+def test_the_lost_notice_of_2026_12_13_is_held_and_followed(monkeypatch):
+    # the live scores and places of the round that ended in the jail (notice.jsonl of that round)
+    log = (FIX / 'starburst_lost_20261213_notice.jsonl').read_text()
+    rows = [json.loads(line) for line in log.splitlines()]
+    feed = iter(rows)
+
+    def best_match(frame, tilt=0.0):
+        if tilt:
+            return sb.Starburst(score=0.2, box=(0, 0, 168, 144), centre=(84, 72), angle=float(tilt))
+        row = next(feed)
+        x, y, w, h = row['box']
+        return sb.Starburst(score=row['score'], box=(x, y, w, h), centre=(x + w // 2, y + h // 2))
+    monkeypatch.setattr(sb, 'best_match', best_match)
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: 0.4)    # as measured on that round's frames
+    tracker = sb.NoticeTracker(seen=_sighting(322, 334, 0.585))     # where the detector confirmed it
+    found = {}
+    for row in rows:
+        if row['state'] == 'click':                                 # the one click the bot made
+            tracker.clicked((row['box'][0] + 84, row['box'][1] + 72))
+        found[row['i']] = tracker.find(_FRAME, now=row['t'])[1]
+    assert all(found[i] for i in range(19))                         # 0.52-0.57 at its place: held, not "gone"
+    after_jump = [i for i in range(24, 38) if found[i]]             # 0.39-0.45 over the monsters
+    assert after_jump and rows[after_jump[0]]['t'] - rows[24]['t'] <= 0.7
+    assert all(found[i] for i in range(after_jump[0], 38))
+
+
+def _low_after_jumps(spots, low=0.40):
+    """A clicker script: the notice at SPOTS[n] after n clicks; low and drifting after a jump."""
+    def script(n, t):
+        if n >= len(spots):
+            return None
+        x, y = spots[n]
+        if n == 0:
+            return (x, y, 0.8)
+        return (x + int(20 * t) % 40, y + int(12 * t) % 24, low)
+    return script
+
+
+def _real_clicker(monkeypatch, tmp_path, script, **kwargs):
+    """A clicker on the real tracker: the best match is where SCRIPT(clicks so far, time) says."""
+    clock, clicks = _Clock(), []
+    monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
+    monkeypatch.setattr(sc.time, 'sleep', clock.sleep)
+    monkeypatch.setattr(sc, '_text_change', lambda *a: 0.0)
+    monkeypatch.setattr(sc, 'release_all_keys', lambda: None)
+    _matches_at(monkeypatch, lambda: script(len(clicks), clock.t) or (84, 72, 0.2))
+    clicker = sc.StarburstClicker(log_dir=str(tmp_path), click=lambda xy: clicks.append((clock.t, xy)),
+                                  clock=clock, **kwargs)
+    return clicker, clock, clicks
+
+
+def test_a_notice_that_scores_low_after_every_jump_gets_all_its_clicks(monkeypatch, tmp_path):
+    spots = [(400, 300), (800, 200), (300, 500), (900, 450), (600, 150)]
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, _low_after_jumps(spots))
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['clicks'] == 5 and summary['registered'] == 5 and summary['stopped'] == 'gone'
+    assert clicks[-1][0] < 15                                       # five clicks well inside the countdown
+    assert summary['gone_after_s'] - clicks[-1][0] < 3              # all counted: gone is believed quickly
+
+
+def test_a_click_that_did_not_register_is_not_counted_and_is_made_again(monkeypatch, tmp_path):
+    # the first click does nothing (the notice stays); the second moves it; then it goes
+    def script(n, t):
+        return {0: (400, 300, 0.8), 1: (400, 300, 0.8), 2: (800, 200, 0.8)}.get(n)
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['clicks'] == 3 and summary['registered'] == 2
+    assert clicks[1][0] - clicks[0][0] >= sc.CLICK_WAIT_S           # no effect: the full wait, then again
+    effects = [line['effect'] for line in clicker.lines]
+    assert effects == [None, 'moved', 'left']
+
+
+def test_a_missed_click_whose_notice_dims_is_not_counted(monkeypatch, tmp_path):
+    # the click does nothing; clutter then dims the notice at the same spot to 0.40: it has not left
+    def script(n, t):
+        if n == 0:
+            return (400, 300, 0.8)
+        return (402, 301, 0.40) if t < 20 else None
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert clicker.lines[0]['effect'] == 'left'
+    assert clicker.lines[0]['effect_after_s'] >= 20                 # counted when it went, not while dim
+    assert summary['registered'] == 1
+
+
+def test_a_jump_is_counted_once_when_the_notice_is_then_found_by_a_low_track(monkeypatch, tmp_path, capsys):
+    spots = [(400, 300), (800, 200)]
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, _low_after_jumps(spots))
+    monkeypatch.setattr(sc, 'MAX_CLICKS', 2)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert clicker.lines[0]['effect'] == 'left'                     # gone from its spot first ...
+    assert summary['clicks'] == 2                                   # ... then found by the track and clicked
+    assert capsys.readouterr().out.count('click 1 counted') == 1    # the jump is not counted again as "moved"
+
+
+def test_the_wait_counts_from_the_last_sighting_too(monkeypatch, tmp_path):
+    # one click counts at once; the notice is then in sight (far away, unclickable gap) until 20 s
+    def script(n, t):
+        if n == 0:
+            return (400, 300, 0.8)
+        return (900, 500, 0.8) if t < 20 and n < 2 else None
+    monkeypatch.setattr(sc, 'MAX_CLICKS', 2)
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['stopped'] == 'gone'
+    last_seen = clicks[-1][0]
+    assert summary['gone_after_s'] >= last_seen + sc.OWED_LAST_S - 1
+    assert summary['gone_after_s'] >= sc.OWED_FIRST_S
+
+
+def test_a_low_sighting_does_not_keep_the_clicks_going_once_something_opened(monkeypatch, tmp_path):
+    # after the first click a panel opens where the notice was and matches at 0.50 there
+    asked = []
+
+    def script(n, t):
+        return (400, 300, 0.8) if n == 0 else (405, 302, 0.50)
+
+    def interrupted(frame):
+        asked.append(len(clicks))
+        return len(clicks) >= 1
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script, interrupted=interrupted)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['stopped'] == 'opened' and len(clicks) == 1
+    assert asked == [1]                                             # never asked while it was seen at 0.8
+
+
+def test_with_clicks_owed_the_notice_is_not_given_up_for_a_long_time(monkeypatch, tmp_path):
+    # one click counts, then nothing anywhere: the countdown may still be running
+    def script(n, t):
+        return (400, 300, 0.8) if n == 0 else None
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['clicks'] == 1 and summary['registered'] == 1 and summary['stopped'] == 'gone'
+    assert summary['gone_after_s'] >= max(sc.OWED_FIRST_S, sc.OWED_LAST_S)
+    assert clicker.clicks_owed is True
+
+
+def test_a_notice_never_clicked_is_given_up_quickly(monkeypatch, tmp_path):
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, lambda n, t: None)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert clicks == [] and summary['stopped'] == 'gone' and summary['gone_after_s'] < 3
+
+
+def test_the_search_ends_at_once_when_something_opens(monkeypatch, tmp_path):
+    asked = []
+
+    def script(n, t):
+        return (400, 300, 0.8) if n == 0 else None
+
+    def interrupted(frame):
+        asked.append(len(clicks))
+        return len(asked) >= 5                                      # the captcha panel shows on the 5th look
+    clicker, _clock, clicks = _real_clicker(monkeypatch, tmp_path, script, interrupted=interrupted)
+    summary = clicker.run()
+    clicker.finish_writing()
+    assert summary['stopped'] == 'opened' and summary['gone_after_s'] is None
+    assert asked == [1] * 5                                         # only asked with the notice out of sight
+
+
+def test_opened_is_forgotten_before_every_run(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path, followed_by=[(None, None, None)])
+    notice.clicker(monkeypatch, stopped=('opened',))
+    notice.fake._opened_while_clicking = ('captcha', _FRAME, None)  # left over from an earlier notice
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert notice.watched == [False]                                # not handed over: nothing opened now
+
+
+def test_what_opened_during_the_clicks_is_handed_over_without_another_watch(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch, stopped=('opened',))
+    notice.fake._captcha_detector = SimpleNamespace(update=lambda frame: True)
+    stand_in = notice.mod.StarburstClicker
+
+    class AsksFirst(stand_in):
+        """Asks whether something opened, as the real clicker does on a frame without the notice."""
+
+        def run(self):
+            assert notice.interrupted(_FRAME) is True
+            return super().run()
+    monkeypatch.setattr(notice.mod, 'StarburstClicker', AsksFirst)
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert notice.watched == []                                     # no 15 s watch: it is already known
+    assert notice.events[-1] == ('hand over', notice.mod.Notifier.CAPTCHA)
+    assert notice.seen is notice.fake._starburst_detector.last      # it starts from the detector's sighting
+
+
+def test_nothing_opened_means_the_usual_watch(monkeypatch, tmp_path):
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch, stopped=('opened',))                # says so, but nothing was noted
+    assert notice.fake._handle_starburst(_FRAME) is True
+    assert notice.watched == [False]
+
+
+# --- a dim notice is confirmed by how it behaves (Maple2 2026-12-13: 36 s under the bar) ---------
+
+class _Now:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _dim_updates(monkeypatch, sightings, lines=1.0, every_s=0.06, detector=None):
+    """Feed SIGHTINGS [(x, y, score)] to a detector one frame apart; (the update results, the detector)."""
+    now = _Now()
+    feed = iter(sightings)
+
+    def score_frame(frame):
+        x, y, score = next(feed)
+        return score, (x - 84, y - 72)
+    monkeypatch.setattr(sb, 'score_frame', score_frame)
+    monkeypatch.setattr(sb, 'best_match', lambda frame, tilt=0.0: _sighting(84, 72, 0.2))   # no tilt scores
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: lines)
+    if detector is None:
+        detector = sb.StarburstDetector(clock=now)
+    else:
+        detector._clock = now                                       # an earlier call's detector, on this clock
+    results = []
+    for _ in sightings:
+        results.append(detector.update(_FRAME))
+        now.t += every_s
+    return results, detector
+
+
+def _wandering(x, y, score, frames=30):
+    """A match that wanders down and to the right by a couple of px a frame."""
+    return [(x + 2 * k, y + 2 * k, score) for k in range(frames)]
+
+
+def test_a_dim_match_that_behaves_like_the_notice_is_confirmed_after_a_second(monkeypatch):
+    results, detector = _dim_updates(monkeypatch, _wandering(330, 330, 0.52))
+    first = results.index(True)
+    assert sb.DIM_S <= first * 0.06 < sb.DIM_S + 0.2
+    assert all(results[first:])                                     # and stays so while it keeps its place
+    assert detector.last.score == 0.52 and detector.last.centre[0] > 330
+
+
+@pytest.mark.parametrize('sightings, lines', [
+    ([(500, 224, 0.52)] * 40, 1.0),                                 # the game menu: it does not move
+    ([(900 - 12 * k, 224 + (k % 2) * 2, 0.52) for k in range(40)], 1.0),    # a banner: along x, 2 px jitter
+    (_wandering(330, 330, 0.52, frames=40), sb.DIM_LINES - 0.05),   # wanders, but a text line is missing
+    (_wandering(330, 330, sb.DIM_MIN - 0.02, frames=40), 1.0),      # too weak
+    ([(200 + (k * 37) % 9 * 110, 150 + (k * 53) % 5 * 90, 0.52) for k in range(40)], 1.0),   # here and there
+    ([(500, 224, 0.50)] * 50 + [(500, 233, 0.50)] * 3, 1.0),        # still for 3 s, then one 9 px step
+    ([(330 + 9 * k, 330 + 7 * k, 0.52) for k in range(40)], 1.0),   # text on a panning screen: 190 px/s
+    ([(500 + k % 3, 400 - 9 * k, 0.52) for k in range(40)], 1.0),   # damage numbers floating up
+])
+def test_what_is_not_the_notice_is_never_confirmed_dimly(monkeypatch, sightings, lines):
+    results, _detector = _dim_updates(monkeypatch, sightings, lines)
+    assert not any(results)
+
+
+def test_one_frame_hidden_by_an_effect_does_not_start_the_second_over(monkeypatch):
+    feed = _wandering(330, 330, 0.52, frames=30)
+    feed[8] = (900, 120, 0.50)                                      # something else is the best match once
+    feed[12] = (354, 354, 0.30)                                     # and once the notice dips under DIM_MIN
+    results, _detector = _dim_updates(monkeypatch, feed)
+    first = results.index(True)
+    assert first * 0.06 < sb.DIM_S + 0.2
+
+
+def test_a_dim_notice_that_stops_wandering_is_no_longer_confirmed(monkeypatch):
+    feed = _wandering(330, 330, 0.52, frames=25) + [(378, 378, 0.52)] * 40
+    results, _detector = _dim_updates(monkeypatch, feed)
+    assert results[24] is True
+    assert not any(results[-10:])                                   # still for longer than the window
+
+
+def test_a_dim_confirmation_ends_when_the_match_goes(monkeypatch):
+    gone = [(84, 72, 0.2)] * 3
+    feed = _wandering(330, 330, 0.52, frames=25) + gone + _wandering(330, 330, 0.52, frames=10)
+    results, _detector = _dim_updates(monkeypatch, feed)
+    assert results[24] is True and results[25:28] == [False] * 3
+    assert not any(results[28:])                                    # back for 0.6 s only: not confirmed again
+
+
+def test_reset_forgets_a_dim_track(monkeypatch):
+    results, detector = _dim_updates(monkeypatch, _wandering(330, 330, 0.52, frames=15))
+    assert not any(results)                                         # 0.9 s: nearly there
+    detector.reset()
+    results, _detector = _dim_updates(monkeypatch, _wandering(360, 360, 0.52, frames=10), detector=detector)
+    assert not any(results)
+
+
+@pytest.mark.parametrize('behind', [None, 'starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg'])
+def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
+    # the bot's lossless crops of that notice's first second, each put back where it was on the
+    # screen: on a plain one, and on farming frames full of effects (what else could match best)
+    folder = FIX / 'starburst_dim_sequence'
+    index = json.loads((folder / 'index.json').read_text())
+    now = _Now()
+    detector = sb.StarburstDetector(clock=now)
+    results = []
+    plain = np.full((768, 1366, 3), 40, np.uint8)
+    background = plain if behind is None else cv2.resize(cv2.imread(str(FIX / behind)), (1366, 768))
+    for row in index:
+        screen = background.copy()
+        piece = cv2.imread(str(folder / row['file']))
+        x, y = row['at']
+        screen[y:y + piece.shape[0], x:x + piece.shape[1]] = piece
+        now.t = row['t']
+        results.append(detector.update(screen))
+        assert sb.DIM_MIN <= detector.best.score < sb.MIN_SCORE      # under the bar on every frame, as live
+    assert results[-1] is True and not any(results[:-1])            # confirmed once it has been there for 1 s
+    assert index[-1]['t'] - index[0]['t'] < 1.2
