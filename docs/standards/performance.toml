@@ -46,13 +46,29 @@ status = "enforced"
 phase = "R1"
 what = "One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer"
 
+# The minimap tracker runs on the capture worker after each frame is published, so the
+# marker match adds to every worker turn. Measured on the development PC (2026-12-14):
+# 0.65 ms on a 237x72 picture, 2.9 ms on the widest map (368x147). The match is the
+# legacy one, unchanged, so the VMs already pay this. 1 ms was planned before it was
+# measured; a shared CI runner is about three times slower than the development PC.
 [[budget]]
 name = "vision.player_match"
-limit = 1
+limit = 3
 unit = "ms"
-status = "planned"
+status = "enforced"
 phase = "R2"
-what = "Player marker match on one minimap crop"
+what = "Player marker match on one 237x72 minimap picture"
+
+# A border search runs only when the minimap is calibrated, not per frame. The closed
+# ring takes 0.5 ms; the straight-sides method, used when the cursor cuts the border,
+# takes 4 ms on the development PC (a Python loop over bright column runs).
+[[budget]]
+name = "vision.minimap_find"
+limit = 20
+unit = "ms"
+status = "enforced"
+phase = "R2"
+what = "One border search of a 683x256 area whose border the cursor has cut (the slow path)"
 
 [[budget]]
 name = "input.dispatch"
