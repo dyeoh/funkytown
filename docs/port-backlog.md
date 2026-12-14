@@ -6,6 +6,7 @@ names the phase in `docs/roadmap.md` that owes it.
 
 Legacy reference: tag `legacy-baseline` = `main` @ `c59e09e6` (2026-12-13, #30, #31, #32, #34, #35), the
 code the VMs run. Read legacy sources at that tag, not at a branch.
+`main` has since gained #40 (`487a9eb4`, 2026-12-15), which both VMs run; the tag has not been moved.
 
 | Hotfix (legacy commits) | Legacy code | Target | Parity test needed |
 |---|---|---|---|
@@ -26,6 +27,7 @@ code the VMs run. Read legacy sources at that tag, not at a branch.
 | Pet storage with a hidden Shadower: Dark Sight cancelled, equipped-pet dialog answered (#32, `8d00d341`); the check logs its score and a buff bar picture; cash shop loading screen gets 60 s; an abort looks before it presses keys (`f410cbe3`) | `src/game/buff_bar.py`, `src/game/cash_shop.py` | R6 `watchdogs/meso_rotation` (pet step) | recorded buff bars: same clicks; a faked slow load is waited out; no keys on a black screen or in the game world |
 | Lie Detector minigames: starburst notice clicker, figure tracker, Violetta shuffle fit, round recording and watch, resume after a pass (#30) | `src/detection/starburst.py`, `src/detection/figure/`, `src/detection/violetta_fit.py`, `src/detection/violetta_tracker.py`, `src/modules/figure_solver.py`, `src/modules/violetta_solver.py`, `src/modules/starburst_clicker.py`, `src/modules/round_watch.py` | R4 solver | recorded rounds: the same clicks and answers |
 | Captcha: three networks read 70 frames and vote by joint CTC likelihood (`6c6dc686`) | `src/detection/captcha_solver.py`, `src/game/lie_detector.py`, `assets/detection/lie_detector/captcha_clip/` | R4 solver | recorded strips: the same answers and agreement |
+| Lie Detector pass notice under the cursor (#40, `22736631`): the notice is found by its text line first, and the OK button is taken from the text's place when the cursor hides its sprite; after an answer the cursor is parked off the panel | `src/game/lie_detector.py` (`_find_pass_notice`, `_find_passed_text`, `_park_cursor`) | R4 solver (captcha) | `tests/fixtures/lie_detector/passed_notice_cursor_on_ok.png`: the notice found at the same point; the saved frames with and without the notice: the same verdicts |
 | Rune: the YOLO network inside the bot as ONNX, API as the other mode (`770a98a4`) | `src/detection/rune_model.py`, `src/modules/rune_solver.py`, `assets/detection/rune/` (model in Git LFS) | R4 solver | saved crops: the same directions |
 | Login: post-login dialogs routed, login screen confirmed gone, login and Ardent input at 1.0x (#30) | `src/login/*`, `src/game/ardent.py` | R6 login controllers | replay of recorded login screens: same screen decisions |
 | Status server: memory readout, debug listing and files, session logs kept on restart (#30, `22a14db3`) | `src/modules/status_server.py`, `src/common/debug_shots.py` | R5 `/v1/status` and debug endpoints | contract fields present with the same values |
