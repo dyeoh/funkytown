@@ -72,6 +72,7 @@ maple-assettools = { workspace = true }
 maple-agent = { workspace = true }
 maple-devtools = { workspace = true }
 maple-vision = { workspace = true }
+maple-input = { workspace = true }
 
 [tool.ruff]
 line-length = 110

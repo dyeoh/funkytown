@@ -6,6 +6,7 @@ root_packages =
     maple_agent
     maple_devtools
     maple_vision
+    maple_input
 include_external_packages = True
 
 # ADR-0001 (amended 2026-12-14): contracts < core < (vision, input) < solver < agent;
@@ -13,11 +14,11 @@ include_external_packages = True
 # A package is added to the layers and to the third-party rules below when it lands.
 
 [importlinter:contract:layers]
-name = Layering: contracts < core < vision < agent (assettools beside vision), never the reverse
+name = Layering: contracts < core < (vision, input) < agent (assettools beside them), never the reverse
 type = layers
 layers =
     maple_agent
-    maple_vision | maple_assettools
+    maple_vision | maple_input | maple_assettools
     maple_core
     maple_contracts
 
@@ -37,6 +38,7 @@ source_modules =
     maple_contracts
     maple_agent
     maple_vision
+    maple_input
 forbidden_modules =
     maple_assettools
 
@@ -49,6 +51,7 @@ source_modules =
     maple_agent
     maple_assettools
     maple_vision
+    maple_input
 forbidden_modules =
     maple_devtools
 
@@ -63,6 +66,7 @@ forbidden_modules =
     maple_agent
     maple_assettools
     maple_vision
+    maple_input
 
 # ADR-0010: third-party imports a package must not use. Each rule protects a property:
 # contracts stay pure wire models, core stays free of image and UI libraries, and the
@@ -110,6 +114,22 @@ forbidden_modules =
     PySide6
     tkinter
     interception
+
+[importlinter:contract:input-third-party]
+name = Input imports no image, capture, web or UI libraries
+type = forbidden
+source_modules =
+    maple_input
+forbidden_modules =
+    numpy
+    cv2
+    PIL
+    windows_capture
+    fastapi
+    requests
+    httpx
+    PySide6
+    tkinter
 
 [importlinter:contract:agent-third-party]
 name = The agent never loads a UI toolkit (the UI is its own process, ADR-0002)

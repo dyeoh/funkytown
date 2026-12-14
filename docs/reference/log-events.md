@@ -19,6 +19,13 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `capture.turn_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |
 | `capture.unwritten_run` | warning | `packages/vision/src/maple_vision/capture/service.py` | `backend`, `streak_count` |
 | `fsm.listener_failed` | exception | `packages/core/src/maple_core/fsm.py` | `trigger` |
+| `input.backend_failed` | exception | `packages/input/src/maple_input/guard.py` | `backend`, `key` |
+| `input.cursor_not_restored` | warning | `packages/input/src/maple_input/devices.py` | `x_px`, `y_px` |
+| `input.key_up_failed` | warning | `packages/input/src/maple_input/guard.py` | `backend`, `error`, `key` |
+| `input.released_all` | info | `packages/input/src/maple_input/guard.py` | `key_count`, `swept` |
+| `input.selftest_failed` | error | `packages/input/src/maple_input/devices.py` | `configured_slot`, `working_slots` |
+| `input.selftest_slot` | info | `packages/input/src/maple_input/devices.py` | `configured`, `hardware_id`, `moves`, `slot` |
+| `input.swept_key` | warning | `packages/input/src/maple_input/guard.py` | `key` |
 | `minimap.box_doubtful` | warning | `packages/vision/src/maple_vision/minimap/calibration.py` | `bottom_px`, `left_px`, `right_px`, `top_px` |
 | `minimap.cache_rejected` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `map_key`, `reason` |
 | `minimap.cache_save_failed` | exception | `packages/vision/src/maple_vision/minimap/cache.py` | `map_key` |
