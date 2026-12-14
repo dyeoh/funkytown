@@ -32,6 +32,12 @@ The order in which the rewrite replaces the legacy bot. It supersedes the P0 to 
 | A leaf package adopted by legacy (R1 to R4) | 24 h farming on one VM, then the second VM |
 | Agent cutover (R6) | 4 h farm parity, then 48 h unattended on one VM, then 72 h per VM |
 
+## After the rewrite
+Work that is planned but waits for R7, with what would pull it forward.
+| Work | Why it waits | Pulled forward by | Plan |
+|---|---|---|---|
+| Figure tracker: trustworthy labels, then fewer lapses | It passes (seven of seven live rounds to 2026-12-15); legacy takes bug fixes only | A failed figure round, or a measured lapse over 0.5 s on the grey look | `docs/plans/figure-tracker.md` |
+
 ## Future features
 Built when a need shows up, not before. Each one gets its own ADR.
 | Feature | What would trigger it | Notes |
