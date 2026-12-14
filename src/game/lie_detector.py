@@ -82,8 +82,13 @@ CLICK_SETTLE_S = 0.25
 # 2026-12-09: the last click on the notice was where the strip then opened).
 CURSOR_CORNERS = ('top_left', 'top_right', 'bottom_left', 'bottom_right')
 CURSOR_PARK_SETTLE_S = 0.05   # cursor moved -> the next frames show the strip without it
-PASSED_OK_THRESHOLD = 0.98    # masked match of the game's OK sprite (0.998 on the real notice, <= 0.95 elsewhere)
-PASSED_TEXT_THRESHOLD = 0.85  # the "successfully passed" line above it
+# The pass notice is known by its text line: 1.000 on the real notice, 0.49 at most on 62
+# frames without it (both VMs, 2026-12-08 to 2026-12-14). The OK button under it only gives
+# the place to click. It cannot be what decides: the mouse cursor resting on it lowers its
+# match from 0.998 to 0.974 (Maple 2026-12-14: the notice went unseen at the old 0.98 limit
+# and a passed test was counted as failed) and, lying across its middle, to 0.88.
+PASSED_TEXT_THRESHOLD = 0.85  # the "successfully passed" line
+PASSED_OK_THRESHOLD = 0.88    # the OK sprite under it; below this the button is taken to be where the text puts it
 PASSED_TEXT_OFFSET = (-121, -91)  # text line top-left from the OK button's top-left (real notice)
 PASSED_TEXT_SLACK = 30            # px around that offset: the box is sized to its text
 FULL_SHOT_EVERY_S = 1.0
@@ -202,6 +207,7 @@ class LieDetectorSolver:
                 continue
             attempt += 1
             self._enter(answer, panel_loc, clear=this_attempt > 1)
+            _park_cursor(panel_loc)   # the answer box is where the pass notice appears: leave nothing on it
             passed, panel_loc = self._outcome(recorder)
             if passed:
                 recorder.event('passed_answer', attempt=this_attempt, answer=answer)  # a verified training label
@@ -414,20 +420,28 @@ def _type_char(ch):
 def _find_pass_notice(frame, region=None):
     """Centre of the OK button of the "successfully passed" notice, or None.
 
-    Only that notice is a pass: the game's own OK sprite (masked by its alpha)
-    with the "You have successfully passed the Lie Detector test" line above it.
-    The same popup and button carry other messages, which are not a pass.
+    Only that notice is a pass: it is known by its line "You have successfully
+    passed the Lie Detector test". The same popup and button carry other
+    messages, which are not a pass. The OK button is then looked for where the
+    notice puts it under that line; a cursor lying on the button can hide it
+    from the match, and then that place itself is the answer.
 
-    REGION (x0, y0, x1, y1): look for the OK button only there (a full frame
-    costs ~115 ms, the middle of the screen a quarter of that).
+    REGION (x0, y0, x1, y1): only a notice whose OK button lies there counts
+    (a full frame costs ~85 ms, the middle of the screen a quarter of that).
     """
-    ok = _find_ok_sprite(frame, region)
-    if ok is None:
+    text = _find_passed_text(frame, region)
+    if text is None:
         return None
-    (x, y), (w, h) = ok
-    if not _passed_text_above(frame, x, y):
+    width, height = _OK_SIZE
+    ok_x, ok_y = text[0] - PASSED_TEXT_OFFSET[0], text[1] - PASSED_TEXT_OFFSET[1]
+    seen = _find_ok_sprite(frame, (ok_x - PASSED_TEXT_SLACK, ok_y - PASSED_TEXT_SLACK,
+                                   ok_x + width + PASSED_TEXT_SLACK, ok_y + height + PASSED_TEXT_SLACK))
+    if seen is not None:
+        (ok_x, ok_y), (width, height) = seen
+    if region is not None and not (region[0] <= ok_x and ok_x + width <= region[2]
+                                   and region[1] <= ok_y and ok_y + height <= region[3]):
         return None
-    return x + w // 2, y + h // 2
+    return ok_x + width // 2, ok_y + height // 2
 
 
 def find_pass_notice(frame, region=None):
@@ -453,6 +467,36 @@ def pass_notice_at(frame, ok_centre):
 # (BGR, 3-channel alpha mask) of each OK sprite, built once
 _OK_SPRITES = [(np.ascontiguousarray(sprite[..., :3]), cv2.merge([sprite[..., 3]] * 3))
                for sprite in LIE_DETECTOR_OK_SPRITES]
+
+
+_OK_SIZE = max(((bgr.shape[1], bgr.shape[0]) for bgr, _mask in _OK_SPRITES), default=(83, 26))   # width, height
+
+
+def _find_passed_text(frame, region=None):
+    """Top-left of the "successfully passed" line in FRAME, or None.
+
+    REGION (x0, y0, x1, y1) is where the notice's OK button may lie; the line
+    is looked for where such a button would have it.
+    """
+    if LIE_DETECTOR_PASSED_TEXT is None:
+        return None
+    th, tw = LIE_DETECTOR_PASSED_TEXT.shape[:2]
+    left, top, area = 0, 0, frame
+    if region is not None:
+        ok_w, ok_h = _OK_SIZE
+        left = max(0, region[0] + PASSED_TEXT_OFFSET[0] - PASSED_TEXT_SLACK)
+        top = max(0, region[1] + PASSED_TEXT_OFFSET[1] - PASSED_TEXT_SLACK)
+        right = region[2] - ok_w + PASSED_TEXT_OFFSET[0] + tw + PASSED_TEXT_SLACK
+        bottom = region[3] - ok_h + PASSED_TEXT_OFFSET[1] + th + PASSED_TEXT_SLACK
+        area = frame[top:max(top, bottom), left:max(left, right)]
+    if area.shape[0] < th or area.shape[1] < tw:
+        return None
+    result = cv2.matchTemplate(area, LIE_DETECTOR_PASSED_TEXT, cv2.TM_CCOEFF_NORMED)
+    result[~np.isfinite(result)] = 0
+    _, score, _, loc = cv2.minMaxLoc(result)
+    if score < PASSED_TEXT_THRESHOLD:
+        return None
+    return loc[0] + left, loc[1] + top
 
 
 def _find_ok_sprite(frame, region=None):
