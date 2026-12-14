@@ -125,7 +125,8 @@ Code changes write `.update_pending` and wait for a manual restart
 - **Action Types** — `ACTION_TYPE` per skill, centralized timing (`action_types.py`)
 - **GameInterface ABC** — UI via controllers in `src/game/`, never raw pixel clicks
 - **11 Base Commands** — inherit from `src/routine/components.py`
-- **Mobbing Keys** — `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
+- **Input** — every key and mouse event goes through `maple_input` (the Interception backend and its `KeyGuard`); `src/common/vkeys.py` is the legacy adapter and keeps the function names. New code calls `vkeys`, never the `interception` package
+- **Mobbing Keys** — `vkeys.hold_mobbing_key` / `release_mobbing_key`; lifted around buffs and runes with `release_all_mobbing_keys` / `restore_all_mobbing_keys`
 - **Capture** — done by `maple_vision` (WGC window capture, client area, capture-time stamps, read-only frames in a `FrameBuffer`); `src/modules/capture.py` is the legacy adapter over it. Wait on `config.capture.frames` for a new frame, never poll; copy a frame before drawing on it
 - **Minimap and player position** — also `maple_vision` (`maple_vision.minimap`: border finder, calibration rules, per-map cache in `resources/maps`, marker match), run on the capture worker for every frame. The adapter copies the result into `config.player_pos`, `config.player_sample` and `config.capture.minimap`. Ask for a new calibration with `config.capture.calibrated = False` (set `force_recalibrate = True` first to measure instead of reading the cache) and wait until it reads True
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
