@@ -25,7 +25,7 @@ This repo is becoming a uv-workspace monorepo. Read `CONTRIBUTING.md`, `docs/arc
   - hot paths have budgets and benchmarks (`docs/standards/performance.md`);
   - assets are extracted from WZ game data, never screenshot crops;
   - generated references and package READMEs are regenerated with `python -m maple_devtools.checks --write`, never edited by hand.
-- **Parity references:** tag `legacy-baseline` (newest legacy: `main` @ `c59e09e6`, 2026-12-13, the code the fleet runs; see `docs/port-backlog.md`) and `ref/matching-pre-2026` (template matching before the 2026 changes). The July baseline is kept as `legacy-baseline-2026-07`.
+- **Parity references:** tag `legacy-baseline` (newest legacy: `main` @ `1d3b7a9b`, 2026-12-15, the code the fleet runs; see `docs/port-backlog.md`) and `ref/matching-pre-2026` (template matching before the 2026 changes). The July baseline is kept as `legacy-baseline-2026-07`.
 
 The sections below describe the **legacy** bot.
 

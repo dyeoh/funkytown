@@ -4,9 +4,8 @@ Every fix that lands on the legacy bot (`main`) must be carried into the rewrite
 parity test that runs legacy and new code on the same input (ADR-0009). The Target column
 names the phase in `docs/roadmap.md` that owes it.
 
-Legacy reference: tag `legacy-baseline` = `main` @ `c59e09e6` (2026-12-13, #30, #31, #32, #34, #35), the
+Legacy reference: tag `legacy-baseline` = `main` @ `1d3b7a9b` (2026-12-15, #40 and the Aran command book), the
 code the VMs run. Read legacy sources at that tag, not at a branch.
-`main` has since gained #40 (`487a9eb4`, 2026-12-15), which both VMs run; the tag has not been moved.
 
 | Hotfix (legacy commits) | Legacy code | Target | Parity test needed |
 |---|---|---|---|
@@ -20,6 +19,7 @@ code the VMs run. Read legacy sources at that tag, not at a branch.
 | Status reports `daily_limit_reached` (`d0b5ae07`) | `src/modules/status_server.py` | R5 `/v1/status` | contract field present with the same value |
 | Minimap calibration: provisional before game, cached only while farming, plausibility, wider search, never stall capture (`d4f82dea`, `b909f4ed`, `2e7f5a25`, `95d2269e`) | `src/modules/capture.py` (`in_game`, `farming`, `plausible_minimap`), `src/modules/map_cache.py` | R2 `port/minimap` | login, Henesys, covered-corner frames: same accept/reject as legacy |
 | Adjust trusts the closed-loop walker: one more X walk at most, WALK_FAILED, fresh allowance after a rope (`037bb5d0`, `f4c412ea`) | `src/routine/components.py` `Adjust`, `src/common/closed_loop/legacy.py` | R6 routine engine (Adjust) | Adjust on HYPERV_HAYATO: one walk median, no drift |
+| Aran command book (`1d3b7a9b`) | `resources/command_books/aran.py` | R6 command books | book loads and its commands resolve |
 | Hayato remastered command book + `lockeddoorvac` (#27) | `resources/command_books/hayato.py`, `resources/routines/hayato/` | R6 command books | book loads and its commands resolve |
 | Page up/down sent under the driver's key names (#31, `b2c014d1`) | `src/common/vkeys.py` | R2 `port/input` | the same key names give the same scan codes |
 | Input: VM detection from BIOS, per-device self-test, mouse always through Interception, input latency test (#30) | `src/common/vm_detect.py`, `src/common/vkeys.py`, `src/modules/input_latency.py` | R2 `port/input` | the same BIOS strings give the same verdict; the self-test reports the same devices |
