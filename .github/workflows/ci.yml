@@ -41,7 +41,7 @@ jobs:
 
       - name: Sync new packages only
         run: |
-          uv sync --package maple-core --package maple-contracts --package maple-assettools --package maple-agent --package maple-devtools
+          uv sync --package maple-core --package maple-contracts --package maple-assettools --package maple-agent --package maple-devtools --package maple-vision
           uv pip install "pytest>=8.3" "pytest-cov>=6.0" "ruff>=0.15.21" "pyright>=1.1.411" "import-linter>=2.1"
 
       - name: Lint (ruff)
@@ -65,7 +65,7 @@ jobs:
       - name: Tests + coverage
         run: >
           uv run --no-sync pytest packages -p no:cacheprovider
-          --cov=maple_contracts --cov=maple_core --cov=maple_assettools --cov=maple_agent --cov=maple_devtools
+          --cov=maple_contracts --cov=maple_core --cov=maple_assettools --cov=maple_agent --cov=maple_devtools --cov=maple_vision
           --cov-fail-under=80
 
   windows:

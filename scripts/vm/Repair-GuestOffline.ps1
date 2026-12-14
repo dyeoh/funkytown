@@ -32,7 +32,7 @@ param(
     [Parameter(Mandatory)][string[]]$VMName,
     [int]$ShutdownTimeoutSec = 120,
     # script (in scripts/vm) to run once, elevated, at the next autologon
-    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
     # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
     [string[]]$BotFile = @(),
     [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
@@ -47,6 +47,19 @@ param(
     # copy the -BotFile set only if EVERY file passes the -BaseRef check (files
     # that depend on each other, e.g. a caller and the function it now expects)
     [switch]$AllOrNothing,
+    # host folders to mirror into the guest's bot folder, 'C:\host\path=relative\guest\path'
+    # (e.g. the wheelhouse); the guest folder is replaced
+    [string[]]$GuestFolder = @(),
+    # our own pure-Python wheels (maple_*-py3-none-any.whl) to put into the guest's
+    # environment while the VM is off: the package is replaced on disk, with no install
+    # step on the guest that could race the bot's start
+    [string[]]$GuestWheel = @(),
+    # write build_stamp.json (version, commit, what was deployed) into the guest's bot
+    # folder; the bot reports it in /version
+    [switch]$WriteStamp,
+    # put back the backups of an earlier deploy (its yyyyMMddHHmmss stamp, from the log
+    # or the .bak-<stamp> files); copies nothing else
+    [string]$Restore,
     # machine env vars to set on the guest, NAME=value (NAME= removes it)
     [string[]]$GuestEnv = @(),
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
@@ -55,7 +68,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
+$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
 $guestDir = 'ProgramData\Maple\setup'
 $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
@@ -120,6 +133,75 @@ function Export-GuestFolders([string]$Vm, [string]$Root) {
     }
 }
 
+function Copy-GuestFolders([string]$Vm, [string]$Root) {
+    # whole folders that are build outputs, not repository files (no base check applies)
+    foreach ($pair in $GuestFolder) {
+        $source, $rel = $pair -split '=', 2
+        if (-not $rel -or -not (Test-Path $source)) { throw "-GuestFolder '$pair': want 'existing host folder=guest relative path'" }
+        $target = Join-Path $Root (Join-Path 'funkytown' $rel)
+        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+        New-Item -ItemType Directory -Force $target | Out-Null
+        Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+        $count = @(Get-ChildItem -Path $target -Recurse -File).Count
+        Write-Step $Vm "copied folder $rel ($count files)"
+    }
+}
+
+function Install-GuestWheels([string]$Vm, [string]$Root) {
+    # A pure-Python wheel is a zip of the package folder and its .dist-info: unpacking it
+    # into site-packages is the whole install. Third-party and compiled wheels are not
+    # handled here (they may carry scripts or data): those go through Invoke-GuestInstall.
+    if (-not $GuestWheel) { return }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $site = Join-Path $Root 'funkytown\.venv\Lib\site-packages'
+    if (-not (Test-Path $site)) { throw "no environment at $site" }
+    foreach ($wheel in $GuestWheel) {
+        $file = Split-Path -Leaf $wheel
+        if ($file -notmatch '^(maple_[a-z_]+)-[^-]+-py3-none-any\.whl$') { throw "-GuestWheel takes our own pure-Python wheels only, not $file" }
+        $dist = $Matches[1]
+        $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $wheel).Path)
+        try { $tops = @($zip.Entries | ForEach-Object { ($_.FullName -split '/')[0] } | Sort-Object -Unique) }
+        finally { $zip.Dispose() }
+        $old = @($tops | ForEach-Object { Join-Path $site $_ }) + @(Get-ChildItem -Path $site -Directory -Filter "$dist-*.dist-info" | ForEach-Object { $_.FullName })
+        foreach ($path in ($old | Sort-Object -Unique)) { if (Test-Path $path) { Remove-Item -Recurse -Force $path } }
+        [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $wheel).Path, $site)
+        Write-Step $Vm "installed wheel $file ($($tops -join ', '))"
+    }
+}
+
+function Write-BuildStamp([string]$Vm, [string]$Root) {
+    # what is on this VM, answerable from the bot's /version alone; always after a restore,
+    # so the stamp never goes on describing files that were put back
+    if (-not $WriteStamp -and -not $Restore) { return }
+    $version = ((Select-String -Path (Join-Path $BotSource 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -Last 1).Matches.Groups[1].Value)
+    $stamp = [ordered]@{
+        version     = $version
+        commit      = (& git -C $BotSource rev-parse --short HEAD).Trim()
+        branch      = (& git -C $BotSource rev-parse --abbrev-ref HEAD).Trim()
+        dirty       = [bool](& git -C $BotSource status --porcelain --untracked-files=no)
+        deployed_at = (Get-Date).ToUniversalTime().ToString('o')
+        lock_sha256 = (Get-FileHash -Algorithm SHA256 (Join-Path $BotSource 'uv.lock')).Hash.ToLower()
+        files       = @($BotFile)
+        folders     = @($GuestFolder | ForEach-Object { ($_ -split '=', 2)[1] })
+        wheels      = @($GuestWheel | ForEach-Object { Split-Path -Leaf $_ })
+        restored    = $Restore  # set when this run put back the files of that earlier deploy
+    }
+    $json = $stamp | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText((Join-Path $Root 'funkytown\build_stamp.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Step $Vm "wrote build stamp ($version @ $($stamp.commit))"
+}
+
+function Restore-BotFiles([string]$Vm, [string]$Root) {
+    # every file an earlier deploy replaced has a copy beside it: <file>.bak-<stamp>
+    $backups = @(Get-ChildItem -Path (Join-Path $Root 'funkytown') -Recurse -File -Filter "*.bak-$Restore")
+    if (-not $backups) { throw "no backups with stamp $Restore on $Vm" }
+    foreach ($backup in $backups) {
+        $target = $backup.FullName.Substring(0, $backup.FullName.Length - ".bak-$Restore".Length)
+        Copy-Item -LiteralPath $backup.FullName -Destination $target -Force
+    }
+    Write-Step $Vm "restored $($backups.Count) file(s) from the deploy of $Restore (files that deploy added are left in place)"
+}
+
 function Copy-BotFiles([string]$Vm, [string]$Root) {
     if (-not $BotFile) { return }
     if ($AllOrNothing) {
@@ -132,6 +214,7 @@ function Copy-BotFiles([string]$Vm, [string]$Root) {
         }
     }
     $stamp = Get-Date -Format yyyyMMddHHmmss
+    Write-Step $Vm "backups of this deploy carry the stamp $stamp (undo with -Restore $stamp)"
     $done = @()  # (target, backup or $null) of files already written, for rollback
     try {
         foreach ($rel in $BotFile) {
@@ -276,7 +359,15 @@ foreach ($vm in $VMName) {
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item $payload $dest -Force
         Export-GuestFolders $vm $root
-        Copy-BotFiles $vm $root
+        if ($Restore) {
+            Restore-BotFiles $vm $root
+        }
+        else {
+            Copy-GuestFolders $vm $root
+            Install-GuestWheels $vm $root
+            Copy-BotFiles $vm $root
+        }
+        Write-BuildStamp $vm $root
         Set-OfflineRegistry $root
         Write-Step $vm "copied fix scripts and set RDP + RunOnce ($RunOnce)"
         $ok = $true

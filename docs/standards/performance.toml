@@ -26,21 +26,25 @@ status = "enforced"
 phase = "R0"
 what = "Deadline.expired plus AbortToken.fired, the pair every wait loop polls"
 
+# The two capture budgets together must stay well under one frame interval (16.7 ms at
+# 60 images a second, 33 ms on the VMs). Measured for the callback: 0.6 ms on the
+# development PC, 1.2 ms for the copy alone on Maple2 (2026-11-30), 1.7 ms on a shared
+# CI runner. 1.5 and 2 ms were first set from the development PC and failed on CI.
 [[budget]]
 name = "capture.callback"
-limit = 1.5
-unit = "ms"
-status = "planned"
+limit = 3000
+unit = "us"
+status = "enforced"
 phase = "R1"
 what = "Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback"
 
 [[budget]]
 name = "capture.convert_publish"
-limit = 2
-unit = "ms"
-status = "planned"
+limit = 4000
+unit = "us"
+status = "enforced"
 phase = "R1"
-what = "BGRA to BGR and publish to the frame buffer, from hand-over to waiters woken (p95)"
+what = "One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer"
 
 [[budget]]
 name = "vision.player_match"

@@ -126,7 +126,7 @@ Code changes write `.update_pending` and wait for a manual restart
 - **GameInterface ABC** — UI via controllers in `src/game/`, never raw pixel clicks
 - **11 Base Commands** — inherit from `src/routine/components.py`
 - **Mobbing Keys** — `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
-- **Capture** — WGC window capture only (`windows-capture`, client area, capture-time stamps); GDI/DXGI/monitor capture removed after measurement (`src/modules/capture_bench.py`)
+- **Capture** — done by `maple_vision` (WGC window capture, client area, capture-time stamps, read-only frames in a `FrameBuffer`); `src/modules/capture.py` is the legacy adapter over it. Wait on `config.capture.frames` for a new frame, never poll; copy a frame before drawing on it
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
 - **Click Verification** — ROI pixel-diff (`click_verify.py`)
 - **Local Settings** — `local_settings.get('presets.1.command_book')` for all config

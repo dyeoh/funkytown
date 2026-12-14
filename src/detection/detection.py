@@ -194,14 +194,11 @@ if __name__ == '__main__':
     # Dev check of the rune-arrow model on the live game, captured the same way
     # the bot does (WGC window capture; the other backends were removed).
     from src.common import config
-    from src.login.launcher_screen import launcher_screen
     from src.modules.capture import Capture
     config.state_manager.set_state(BotState.ENABLED)
     model = load_model()
-    handle = launcher_screen.find_client_window()
     capture = Capture()
-    if handle is None or not capture._ensure_camera(handle):  # noqa: SLF001 - dev script
-        raise SystemExit('MapleStory window not found / capture failed')
+    capture.service.start()  # frames only: the minimap loop is not needed here
     while True:
         frame = capture.screenshot()
         if frame is not None:
@@ -210,4 +207,4 @@ if __name__ == '__main__':
             print(arrows)
         if cv2.waitKey(1) & 0xFF == 27:     # 27 is ASCII for the Esc key
             break
-    capture._release_camera()  # noqa: SLF001 - dev script
+    capture.service.stop()

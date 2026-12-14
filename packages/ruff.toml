@@ -73,7 +73,7 @@ max-branches = 10
 [lint.per-file-ignores]
 # tests may block on real time, assert, reach into private members and use literal values
 "**/tests/**" = ["D1", "D2", "D4", "PLR2004", "PLR0913", "PLR0915", "N802", "TID251", "S", "SLF", "FBT", "ARG", "BLE"]
-"**/benchmarks/**" = ["D1", "PLR2004", "TID251", "S"]
+"**/benchmarks/**" = ["D1", "PLR2004", "TID251", "S", "SLF"]
 "**/maple_core/timing.py" = ["TID251"]    # the one place that reads the real clock
 "**/maple_core/logging.py" = ["TID251"]   # the one place that configures stdlib logging
 "**/maple_core/settings.py" = ["TID251"]  # the one place that reads the environment

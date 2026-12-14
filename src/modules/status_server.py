@@ -245,10 +245,13 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
         self._send_json({'memory': sysinfo.memory_status(), 'processes': sysinfo.top_processes(top)})
 
     def _get_version(self, query):
-        from src.common.version import get_git_revision, get_version
+        from src.common.version import get_build_stamp, get_git_revision, get_version
+        build = get_build_stamp()
         self._send_json({
             'version': get_version(),
-            'revision': get_git_revision(),
+            # a deployed VM is not a git checkout: its commit is the build stamp's
+            'revision': get_git_revision() or (build or {}).get('commit'),
+            'build': build,
         })
 
 

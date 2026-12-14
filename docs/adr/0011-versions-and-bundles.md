@@ -17,6 +17,8 @@
 - **Delivery:** the offline VM tool copies a bundle next to the previous one and switches a pointer, so a rollback is switching back. The orchestrator will trigger the same steps later (ADR-0007). A game machine needs neither git nor internet.
 - **The git-pull updater is not carried into the rewrite.** Hot reload of routines and command books stays, fed by a bundle's `resources/`.
 
+- **First step, roadmap R1 (2026-12-14):** the VMs keep their existing environment and scheduled task. New dependencies are installed into that environment from a wheelhouse, offline, by a run-once script that refuses to change a package already installed; the deploy writes the build stamp and can restore the files of an earlier deploy (`docs/runbooks/vm-deploy.md`). The self-contained bundle with a pointer switch needs our own launcher, which arrives with the agent (R6).
+
 ## Consequences
 - Every deploy is identifiable and reversible.
 - Bundles are large (the rune model alone is 244 MB): the tool copies only what changed between two bundles.
