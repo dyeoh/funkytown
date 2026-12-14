@@ -12,16 +12,13 @@ Two answers, kept apart on purpose:
   where it says "not a VM" even inside Hyper-V; the bots have farmed at
   bare-metal timing that way, so it is left as is.
 * ``detected_vm()`` — what the machine really is, from the BIOS strings in the
-  registry (no subprocess). Gates the Interception mouse self-test in vkeys;
+  registry (no subprocess; read by maple_input.devices). Gates the Interception mouse self-test in vkeys;
   logged at start-up.
 """
 
 import subprocess
-import winreg
 
-_VM_MANUFACTURER_MARKERS = ('virtual', 'hyper-v', 'vmware', 'virtualbox')
-_BIOS_KEY = r'HARDWARE\DESCRIPTION\System\BIOS'
-_BIOS_VALUES = ('SystemManufacturer', 'SystemProductName')
+from maple_input.devices import bios_strings, looks_virtual
 
 
 def _wmic_model():
@@ -34,29 +31,12 @@ def _wmic_model():
         return None
 
 
-def _bios_strings():
-    """'Manufacturer / Product' from the registry, or None."""
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _BIOS_KEY) as key:
-            parts = [str(winreg.QueryValueEx(key, name)[0]).strip() for name in _BIOS_VALUES]
-    except OSError:
-        return None
-    return ' / '.join(parts)
-
-
-def _looks_virtual(text):
-    if not text:
-        return False
-    lowered = text.lower()
-    return any(marker in lowered for marker in _VM_MANUFACTURER_MARKERS)
-
-
 # Computed once at import — a VM's manufacturer/model string doesn't change
 # mid-session, so there's no need to re-run the checks per call.
 _WMIC = _wmic_model()
-_BIOS = _bios_strings()
-_IS_VM = _looks_virtual(_WMIC)
-_DETECTED_VM = _looks_virtual(_BIOS)
+_BIOS = bios_strings()
+_IS_VM = looks_virtual(_WMIC)
+_DETECTED_VM = looks_virtual(_BIOS)
 
 
 def is_vm_environment() -> bool:

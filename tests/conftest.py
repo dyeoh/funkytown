@@ -55,3 +55,31 @@ def wait_until(predicate, timeout=2.0, interval=0.01, message='condition not met
             return
         time.sleep(interval)
     raise AssertionError(message)
+
+
+@pytest.fixture(autouse=True)
+def no_real_input(monkeypatch):
+    """No test opens the Interception driver: a test that sends input must ask for ``fake_input``."""
+    from src.common import vkeys
+
+    def refuse():
+        raise AssertionError('a test tried to open the real Interception driver; use the fake_input fixture')
+
+    from maple_input import driver
+
+    monkeypatch.setattr(vkeys, 'InterceptionBackend', refuse)
+    monkeypatch.setattr(driver, '_load_inputs', refuse)   # also for a test that builds the backend itself
+    monkeypatch.setattr(vkeys, '_input', None)
+
+
+@pytest.fixture
+def fake_input(monkeypatch):
+    """The legacy key and mouse functions sending into a FakeBackend, without the driver's pauses."""
+    from maple_input.backend import FakeBackend
+    from src.common import vkeys
+
+    backend = FakeBackend()
+    monkeypatch.setattr(vkeys, '_input', vkeys._Input(backend, vkeys._key_state))
+    for pause in ('KEY_PAUSE_S', 'BUTTON_PAUSE_S', 'CLICK_INTERVAL_S'):
+        monkeypatch.setattr(vkeys, pause, 0)
+    return backend
