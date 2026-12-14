@@ -289,6 +289,21 @@ def test_the_cursor_is_parked_far_from_the_panel_before_the_first_reading(monkey
     assert order[1] == ('read',)
 
 
+def test_the_cursor_is_parked_again_after_the_answer_before_the_outcome_is_watched(monkeypatch, cursor_moves):
+    # Maple 2026-12-14: the answer box is where the pass notice appears; the cursor left on it hid the notice
+    window = {'left': 100, 'top': 50, 'width': 1366, 'height': 768}
+    monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': window})())
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = type('R', (), {'available': True})()
+    order = []
+    monkeypatch.setattr(ld, 'mouse_move_to', lambda x, y: order.append('park'))
+    monkeypatch.setattr(solver, '_read', lambda *a: order.append('read') or ('abcd', 0.3, 70, 'frames'))
+    monkeypatch.setattr(solver, '_enter', lambda answer, loc, clear: order.append('enter'))
+    monkeypatch.setattr(solver, '_outcome', lambda rec: order.append('outcome') or (True, None))
+    assert solver._attempts((580, 205), _Recorder()) == ld.PASSED
+    assert order == ['park', 'read', 'enter', 'park', 'outcome']
+
+
 def test_no_window_no_cursor_move(monkeypatch, cursor_moves):
     monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': None})())
     ld._park_cursor((372, 440))
