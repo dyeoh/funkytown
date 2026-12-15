@@ -301,6 +301,11 @@ def test_the_marker_is_found_at_its_centre_even_next_to_another_marker():
         assert abs(found[1] - 35) < 0.5
 
 
+def test_a_sprite_with_nothing_visible_is_refused():
+    with pytest.raises(ValueError, match="transparent"):
+        PlayerMatcher(np.zeros((10, 10, 4), np.uint8))
+
+
 def test_no_marker_is_no_position():
     matcher = PlayerMatcher(marker_sprite())
     assert matcher.match(minimap_with_marker(None)) is None
@@ -312,6 +317,141 @@ def test_a_picture_smaller_than_the_marker_is_no_position():
     matcher = PlayerMatcher(marker_sprite())
     assert matcher.match(np.full((8, 40, 3), 40, np.uint8)) is None
     assert matcher.match(np.full((40, 8, 3), 40, np.uint8)) is None
+
+
+# The marker of minimap_with_marker((60, 30)) covers columns 60..69 and rows 30..39; its centre is (65, 35).
+CUTS = range(1, 6)  # hidden columns or rows, up to half the marker
+TOO_DEEP = range(6, 10)
+
+
+def _cut(picture: np.ndarray, left: int = 0, right: int = 0, top: int = 0, bottom: int = 0) -> np.ndarray:
+    """``picture`` cropped so that its edges hide that many columns or rows of the marker at (60, 30)."""
+    rows = slice(30 + top if top else 0, 40 - bottom if bottom else picture.shape[0])
+    columns = slice(60 + left if left else 0, 70 - right if right else picture.shape[1])
+    return np.ascontiguousarray(picture[rows, columns])
+
+
+def _centre_after(left: int = 0, top: int = 0) -> tuple[float, float]:
+    """Where the marker's centre lies on a picture cropped by ``_cut``."""
+    x = 5.0 - left if left else 65.0
+    y = 5.0 - top if top else 35.0
+    return x, y
+
+
+@pytest.mark.parametrize("cut", CUTS)
+def test_a_marker_cut_by_one_edge_is_found_at_its_true_centre(cut: int):
+    matcher = PlayerMatcher(marker_sprite())
+    picture = minimap_with_marker((60, 30))
+    assert matcher.match(_cut(picture, right=cut)) == _centre_after()
+    assert matcher.match(_cut(picture, bottom=cut)) == _centre_after()
+    assert matcher.match(_cut(picture, left=cut)) == _centre_after(left=cut)
+    assert matcher.match(_cut(picture, top=cut)) == _centre_after(top=cut)
+
+
+@pytest.mark.parametrize("across", CUTS)
+@pytest.mark.parametrize("down", CUTS)
+def test_a_marker_cut_by_a_corner_is_found_at_its_true_centre(across: int, down: int):
+    matcher = PlayerMatcher(marker_sprite())
+    picture = minimap_with_marker((60, 30))
+    assert matcher.match(_cut(picture, right=across, bottom=down)) == _centre_after()
+    assert matcher.match(_cut(picture, left=across, bottom=down)) == _centre_after(left=across)
+    assert matcher.match(_cut(picture, right=across, top=down)) == _centre_after(top=down)
+    assert matcher.match(_cut(picture, left=across, top=down)) == _centre_after(left=across, top=down)
+
+
+def test_a_marker_cut_in_half_lies_on_the_edge_itself():
+    picture = _cut(minimap_with_marker((60, 30)), right=5)
+    found = PlayerMatcher(marker_sprite()).match(picture)
+    assert found == (65.0, 35.0)
+    assert found[0] == picture.shape[1]  # one past the last column: the position is not pulled inside
+    assert relative(found[0], found[1], picture, Box(10, 71, 10 + picture.shape[1], 71 + 72)).rel_x == 1.0
+
+
+@pytest.mark.parametrize("cut", TOO_DEEP)
+def test_a_marker_hidden_by_more_than_half_is_no_position(cut: int):
+    matcher = PlayerMatcher(marker_sprite())
+    picture = minimap_with_marker((60, 30))
+    for hidden in ({"right": cut}, {"left": cut}, {"top": cut}, {"bottom": cut}, {"right": cut, "bottom": 2}):
+        assert matcher.match(_cut(picture, **hidden)) is None
+
+
+def test_a_whole_marker_is_found_by_the_whole_search_as_before():
+    picture = minimap_with_marker((60, 30))
+    no_edge_search = PlayerMatcher(marker_sprite(), MatchSettings(edge_match_min=2.0))
+    assert PlayerMatcher(marker_sprite()).match(picture) == no_edge_search.match(picture)
+    assert no_edge_search.match(_cut(picture, right=3)) is None  # the edge search is what finds a cut marker
+
+
+def test_only_the_true_place_of_a_cut_marker_is_accepted():
+    matcher = PlayerMatcher(marker_sprite())
+    for hidden in ({"right": 4}, {"left": 5}, {"top": 1}, {"right": 5, "bottom": 5}):
+        neighbour = (55, 35) if "right" in hidden else (73, 35)  # another marker on the side that stays visible
+        picture = _cut(minimap_with_marker((60, 30), neighbour), **hidden)
+        assert matcher.match(picture) is not None
+        image = picture.astype(np.float32)
+        height, width = picture.shape[:2]
+        places = [(x, y) for x in range(-5, width - 4) for y in range(-5, height - 4)]
+        over_an_edge = [(x, y) for x, y in places if x < 0 or y < 0 or x + 10 > width or y + 10 > height]
+        accepted = [p for p in over_an_edge if matcher._accepted_at(image, matcher._template, matcher._mask, p)]
+        assert len(accepted) == 1, hidden
+
+
+def test_a_cut_look_alike_that_differs_in_brightness_is_rejected():
+    sprite = marker_sprite()
+    picture = minimap_with_marker(None)
+    dim = (sprite[..., :3] * 0.3).astype(np.uint8)
+    patch = picture[30:40, 60:70]
+    patch[sprite[..., 3] > 0] = dim[sprite[..., 3] > 0]
+    cut = _cut(picture, right=4)
+    assert PlayerMatcher(sprite).match(cut) is None
+    assert PlayerMatcher(sprite, MatchSettings(edge_error_max=1e12)).match(cut) == (65.0, 35.0)
+
+
+def test_a_look_alike_on_one_edge_does_not_hide_the_marker_on_another():
+    sprite = marker_sprite()
+    opaque = sprite[..., 3] > 0
+    picture = minimap_with_marker((60, 30))
+    noise = np.random.default_rng(11).integers(-12, 13, size=(10, 10, 3))
+    marker = picture[30:40, 60:70]
+    marker[opaque] = np.clip(marker.astype(np.int32) + noise, 0, 255).astype(np.uint8)[
+        opaque
+    ]  # a real one is not exact
+    picture[30:40, 20:30][opaque] = (sprite[..., :3] * 0.5).astype(np.uint8)[opaque]  # the same pattern, far darker
+    cut = np.ascontiguousarray(picture[:, 24:66])  # 4 columns of each hidden: look-alike left, marker right
+    matcher = PlayerMatcher(sprite)
+    assert matcher.match(cut) == (65.0 - 24, 35.0)
+    proposals = matcher._overhangs(cut.astype(np.float32))
+    assert len(proposals) == 2
+    assert proposals[0][0] < 0  # the look-alike over the left edge scores higher, and is refused for its colours
+
+
+def test_another_marker_at_the_edge_is_not_the_player():
+    picture = minimap_with_marker(None)
+    cv2.circle(picture, (65, 35), 4, (255, 120, 255), -1)  # a summon's marker, cut by the edge below
+    matcher = PlayerMatcher(marker_sprite())
+    for cut in CUTS:
+        assert matcher.match(_cut(picture, right=cut)) is None
+
+
+def test_a_cut_marker_on_a_larger_client_is_found():
+    sprite = marker_sprite()
+    scale = (1.5, 1.5)
+    big = cv2.resize(sprite, None, fx=scale[0], fy=scale[1], interpolation=cv2.INTER_LINEAR)
+    picture = np.full((108, 356, 3), 40, np.uint8)
+    picture[40:55, 90:105][big[..., 3] > 0] = big[..., :3][big[..., 3] > 0]
+    found = PlayerMatcher(sprite).match(np.ascontiguousarray(picture[:, :100]), scale)  # 5 of 15 columns hidden
+    assert found is not None
+    assert abs(found[0] - 97) <= 1
+    assert abs(found[1] - 47) <= 1
+
+
+def test_pictures_barely_larger_than_the_marker_and_thin_markers_do_not_raise():
+    matcher = PlayerMatcher(marker_sprite())
+    rng = np.random.default_rng(5)
+    for shape in ((10, 10, 3), (10, 40, 3), (40, 10, 3), (12, 13, 3)):
+        assert matcher.match(rng.integers(20, 90, size=shape, dtype=np.uint8)) is None
+    tiny = np.zeros((8, 24, 3), np.uint8)  # nothing for the whole search to find
+    assert matcher.match(tiny, (0.1, 0.1)) is None  # a 1x1 marker has no half to hang over an edge
 
 
 def test_a_look_alike_that_scores_well_but_differs_in_brightness_is_rejected():

@@ -77,6 +77,17 @@ def test_player_marker_match_on_a_minimap_picture():
     assert micros_per_call(match, calls=CALLS) / MICROS_PER_MS <= budget_limit("vision.player_match")
 
 
+def test_player_marker_match_when_the_whole_marker_is_not_there():
+    matcher = PlayerMatcher(_marker())
+    picture = np.random.default_rng(7).integers(20, 90, size=(72, 237, 3), dtype=np.uint8)
+    assert matcher.match(picture) is None  # the whole search, then the search along the edges
+
+    def match() -> None:
+        matcher.match(picture)
+
+    assert micros_per_call(match, calls=CALLS) / MICROS_PER_MS <= budget_limit("vision.player_match_edge")
+
+
 def test_border_search_when_the_cursor_has_cut_the_border():
     area = np.random.default_rng(7).integers(0, 120, size=(256, 683, 3), dtype=np.uint8)
     cv2.rectangle(area, (7, 68), (250, 146), (230, 230, 230), 2)
