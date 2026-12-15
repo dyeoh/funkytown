@@ -31,8 +31,11 @@
 param(
     [Parameter(Mandatory)][string[]]$VMName,
     [int]$ShutdownTimeoutSec = 120,
+    # how long to wait for a guest that is still shutting down after that (e.g. installing
+    # updates) and cannot be turned off
+    [int]$ShutdownGraceSec = 900,
     # script (in scripts/vm) to run once, elevated, at the next autologon
-    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'Invoke-GuestDebloat.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
     # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
     [string[]]$BotFile = @(),
     [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
@@ -68,12 +71,14 @@ param(
     [ValidateRange(2, 64)][int]$MemoryGB,
     # fixed page file on the guest's C:, from its next start. With less memory the automatic
     # page file can end up smaller than what the game reserves.
-    [ValidateRange(1024, 65536)][int]$PageFileMb
+    [ValidateRange(1024, 65536)][int]$PageFileMb,
+    # room that must stay free on the guest's C: beside the new page file
+    [ValidateRange(1, 100)][int]$PageFileHeadroomGB = 5
 )
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
+$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'Invoke-GuestDebloat.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
 $guestDir = 'ProgramData\Maple\setup'
 $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
@@ -261,10 +266,21 @@ function Stop-VMWithTimeout([string]$Vm) {
     Stop-VM -Name $Vm -AsJob | Out-Null
     $deadline = (Get-Date).AddSeconds($ShutdownTimeoutSec)
     while ((Get-VM $Vm).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
-    if ((Get-VM $Vm).State -ne 'Off') {
-        Write-Step $Vm 'guest shutdown timed out; turning off'
-        Stop-VM -Name $Vm -TurnOff -Force
-    }
+    if ((Get-VM $Vm).State -eq 'Off') { return }
+    Write-Step $Vm 'guest shutdown timed out; turning off'
+    # a guest that installs updates while it shuts down refuses to be turned off: wait
+    try { Stop-VM -Name $Vm -TurnOff -Force -ErrorAction Stop }
+    catch { Write-Step $Vm "cannot be turned off while it is $((Get-VM $Vm).State); waiting for its shutdown to finish" }
+    $deadline = (Get-Date).AddSeconds($ShutdownGraceSec)
+    while ((Get-VM $Vm).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+    if ((Get-VM $Vm).State -ne 'Off') { throw "$Vm is still $((Get-VM $Vm).State) after $($ShutdownTimeoutSec + $ShutdownGraceSec) s" }
+}
+
+function Start-VMWhenOff([string]$Vm) {
+    # the VM must come back whatever happened: also when it is still shutting down
+    $deadline = (Get-Date).AddSeconds($ShutdownGraceSec)
+    while ((Get-VM $Vm).State -notin 'Off', 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+    if ((Get-VM $Vm).State -eq 'Off') { Start-VM -Name $Vm }
 }
 
 function Invoke-DiskPart([string[]]$Commands) {
@@ -354,14 +370,15 @@ function Set-OfflineRegistry([string]$Root) {
 foreach ($vm in $VMName) {
     $vhd = (Get-VMHardDiskDrive -VMName $vm | Select-Object -First 1).Path
     if (-not $PSCmdlet.ShouldProcess("$vm ($vhd)", 'shut down, edit disk offline, start')) { continue }
-    Stop-VMWithTimeout $vm
-    if ($Resolution) {
-        $w, $h = $Resolution -split 'x'
-        Set-VMVideo -VMName $vm -ResolutionType Single -HorizontalResolution ([int]$w) -VerticalResolution ([int]$h)
-        Write-Step $vm "video pinned to $Resolution"
-    }
     $ok = $false
     try {
+        # inside the try: if the shutdown fails, the finally below still starts the VM
+        Stop-VMWithTimeout $vm
+        if ($Resolution) {
+            $w, $h = $Resolution -split 'x'
+            Set-VMVideo -VMName $vm -ResolutionType Single -HorizontalResolution ([int]$w) -VerticalResolution ([int]$h)
+            Write-Step $vm "video pinned to $Resolution"
+        }
         $root = Get-WindowsDrive $vhd
         Write-Step $vm "mounted Windows volume at $root"
         $dest = Join-Path $root $guestDir
@@ -377,6 +394,18 @@ foreach ($vm in $VMName) {
             Copy-BotFiles $vm $root
         }
         Write-BuildStamp $vm $root
+        if ($PageFileMb) {
+            # a page file that does not fit makes Windows fall back to a temporary one
+            $existing = Get-Item -LiteralPath (Join-Path $root 'pagefile.sys') -Force -ErrorAction SilentlyContinue
+            $existingBytes = 0
+            if ($existing) { $existingBytes = $existing.Length }
+            $freeBytes = (New-Object IO.DriveInfo ($root.Substring(0, 1))).AvailableFreeSpace
+            $neededBytes = $PageFileMb * 1MB + $PageFileHeadroomGB * 1GB
+            Write-Step $vm ('guest volume: {0:N1} GB free, page file now {1:N1} GB' -f ($freeBytes / 1GB), ($existingBytes / 1GB))
+            if ($freeBytes + $existingBytes -lt $neededBytes) {
+                throw ('not enough room on the guest for a {0} MB page file ({1:N1} GB free, {2:N1} GB page file now)' -f $PageFileMb, ($freeBytes / 1GB), ($existingBytes / 1GB))
+            }
+        }
         Set-OfflineRegistry $root
         if ($PageFileMb) { Write-Step $vm "page file fixed at $PageFileMb MB from this start" }
         if ($MemoryGB) {
@@ -393,7 +422,7 @@ foreach ($vm in $VMName) {
     finally {
         if ((Get-VHD -Path $vhd).Attached) { Dismount-VHD -Path $vhd }
         # always bring the VM back, repaired or not
-        Start-VM -Name $vm
+        Start-VMWhenOff $vm
     }
     if ($ok) {
         Write-Step $vm 'started; the fix runs at the next autologon (log: C:\ProgramData\Maple\setup\guest-fix.log)'

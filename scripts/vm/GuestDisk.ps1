@@ -56,16 +56,30 @@ function Mount-WindowsDrive([string]$VhdPath, [bool]$ReadOnly, [int]$TimeoutSec 
     throw "no Windows volume in $VhdPath after ${TimeoutSec}s (disk=$number)"
 }
 
-function Stop-VMWithTimeout([string]$Vm, [int]$TimeoutSec = 120) {
+function Stop-VMWithTimeout([string]$Vm, [int]$TimeoutSec = 120, [int]$GraceSec = 900) {
+    # Guest shutdown, then turn off. A guest that installs updates while it shuts down
+    # can take many minutes and refuses to be turned off meanwhile: wait for it
+    # (-GraceSec) and never leave without knowing the VM is off.
     if ((Get-VM $Vm).State -eq 'Off') { return }
     Write-Host "[$Vm] shutting down guest"
     Stop-VM -Name $Vm -AsJob | Out-Null
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-VM $Vm).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
-    if ((Get-VM $Vm).State -ne 'Off') {
-        Write-Host "[$Vm] guest shutdown timed out; turning off"
-        Stop-VM -Name $Vm -TurnOff -Force
-    }
+    if ((Get-VM $Vm).State -eq 'Off') { return }
+    Write-Host "[$Vm] guest shutdown timed out; turning off"
+    try { Stop-VM -Name $Vm -TurnOff -Force -ErrorAction Stop }
+    catch { Write-Host "[$Vm] cannot be turned off while it is $((Get-VM $Vm).State); waiting for its shutdown to finish" }
+    $deadline = (Get-Date).AddSeconds($GraceSec)
+    while ((Get-VM $Vm).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+    if ((Get-VM $Vm).State -ne 'Off') { throw "$Vm is still $((Get-VM $Vm).State) after $($TimeoutSec + $GraceSec) s" }
+}
+
+function Start-VMWhenOff([string]$Vm, [int]$WaitSec = 900) {
+    # start a VM that is off, or that is still on its way there
+    $deadline = (Get-Date).AddSeconds($WaitSec)
+    while ((Get-VM $Vm).State -notin 'Off', 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+    if ((Get-VM $Vm).State -eq 'Off') { Start-VM -Name $Vm }
+    return (Get-VM $Vm).State
 }
 
 function Get-VolumeFreeGB([string]$Root) {

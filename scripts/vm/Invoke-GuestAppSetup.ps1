@@ -30,7 +30,8 @@ $ImportModules = @('numpy', 'cv2', 'interception', 'maple_vision')
 $MaxValueChars = 900
 $RestartDelaySec = 15
 $InstallTimeoutSec = 180
-$NextAllowed = @('Invoke-GuestInputFix.ps1', 'Invoke-GuestDiag.ps1')
+$NextAllowed = @('Invoke-GuestInputFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestDebloat.ps1')
+$StatusApi = 'https://maplestatus.info/api/games/maplestory/sea/worlds/servers'
 Start-Transcript -Path (Join-Path $setup 'app-setup.log') -Append | Out-Null
 
 function Set-HostVisible([string]$Name, [string]$Value) {
@@ -92,6 +93,24 @@ function Install-Runtimes() {
     return ($results -join '; ')
 }
 
+function Test-StatusApi() {
+    # The bot asks this page whether the game servers are up before it starts the game.
+    # Python checks the site's certificate against the Windows certificate store, and a
+    # new Windows fetches a site's root certificate only when Windows itself first meets
+    # it (Edge has its own list, so opening the page there does not help). One request
+    # through Windows fetches it.
+    if (-not (Test-Path $venvPython)) { return "FAILED: no $venvPython" }
+    $code = "import urllib.request as u; print(u.urlopen(u.Request('$StatusApi', headers={'User-Agent': 'Mozilla/5.0'}), timeout=10).status)"
+    $before = ((& $venvPython -c $code 2>&1 | Out-String).Trim() -split "`n")[-1].Trim()
+    if ($before -eq '200') { return 'python reaches the status page' }
+    $windows = 'ok'
+    try { Invoke-WebRequest $StatusApi -UseBasicParsing -TimeoutSec 20 | Out-Null }
+    catch { $windows = "FAILED: $($_.Exception.Message)" }
+    $after = ((& $venvPython -c $code 2>&1 | Out-String).Trim() -split "`n")[-1].Trim()
+    if ($after -eq '200') { return "python reaches the status page after Windows fetched the certificate (before: $before)" }
+    return "FAILED: python before: $before; windows: $windows; python after: $after"
+}
+
 function Register-BotTask() {
     if (-not (Test-Path $taskXml)) { return "FAILED: no $taskXml" }
     # the bot's task has one action; if a copy ever has more, the first is the bot
@@ -144,6 +163,11 @@ try {
     $task = Register-BotTask
     "bot task: $task"
     Set-HostVisible 'MapleBotTask' $task
+
+    Set-HostVisible 'MapleSetupStage' 'app setup: status page'
+    $statusApi = Test-StatusApi
+    "status page: $statusApi"
+    Set-HostVisible 'MapleStatusApi' $statusApi
 
     Set-HostVisible 'MapleSetupStage' 'app setup: imports'
     $imports = Test-BotImports
