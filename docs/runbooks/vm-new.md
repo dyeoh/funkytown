@@ -68,7 +68,35 @@ Windows is installed without activation. Activating it is the owner's to do.
   the switch saves its image to the Windows volume and deletes it, and refuses any other
   partition layout.
 
-## 4. Bot and Python from an existing VM (elevated; the source VM is down for a few minutes)
+## 4. Bot and Python from the host (how Maple3 got them; no other VM is touched)
+Build the bot folder on the host at the paths it has on the guest, then copy it in.
+The environment is built from `uv.lock`, offline from uv's cache, so it has the same
+package versions as a VM whose `/version` shows the same `lock_sha256`.
+```powershell
+# a clean Python at a path that exists on both machines (no site-packages, no Scripts)
+robocopy "$env:LOCALAPPDATA\Programs\Python\Python311" C:\ProgramData\Maple\python311 /E /XD site-packages Doc Scripts __pycache__
+# the tracked files of the commit to deploy -> C:\funkytown (without tests, docs, packages)
+# then, in that commit's worktree:
+$env:UV_PROJECT_ENVIRONMENT = 'C:\funkytown\.venv'
+uv sync --frozen --offline --no-dev --no-editable --package funkytown --package maple-vision `
+    --python C:\ProgramData\Maple\python311\python.exe
+uv pip uninstall --python C:\funkytown\.venv funkytown   # the bot runs from its folder, not as a package
+# elevated, new VM off:
+.\scripts\vm\Copy-HostFolderToGuest.ps1 -VMName Maple3 -Folder C:\funkytown, C:\ProgramData\Maple\python311, `
+    '<folder with Funkytown.task.xml and Start-Bot.cmd>=ProgramData\Maple\setup'
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestAppSetup.ps1 -WriteStamp -BotSource <worktree>
+```
+- `Funkytown.task.xml` needs one `Exec` action; on Maple3 it runs `Start-Bot.cmd`, which
+  starts `C:\funkytown\.venv\Scripts\python.exe main.py` with the environment first on
+  `PATH`. `uv run` is not used there: the bot folder has no workspace packages to resolve.
+- A file `next-run-once.txt` in the setup folder naming `Invoke-GuestInputFix.ps1` makes the
+  app setup queue the input self-test for the logon after its restart.
+- Known rough edges, seen on Maple3: after the input self-test the bot was not running
+  until the next restart (the self-test stops the bot and its restart of the task did not
+  take), and the diagnostics page on port 8378 did not come up (it was started with the
+  Windows Store's `python.exe` stub). Restart the VM once after the self-test.
+
+## 4b. Or: bot and Python from an existing VM (elevated; the source VM is down for a few minutes)
 ```powershell
 .\scripts\vm\Copy-GuestAppLayer.ps1 -From Maple2 -To Maple3 -SkipGame -ReportDir C:\temp\maple3
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestAppSetup.ps1
@@ -80,7 +108,9 @@ Windows is installed without activation. Activating it is the owner's to do.
   runtime, registers the task that starts the bot at logon, imports the bot's compiled
   packages as a check, and restarts the VM.
 - **Go on only when** `MapleInputDriver`, `MapleRuntimes`, `MapleBotTask` and
-  `MapleImports` show no `FAILED`. A failed import usually means a missing Microsoft runtime; ask the owner
+  `MapleImports` show no `FAILED`.
+- The Visual C++ packages install only with `VSEXTUI=1` on the `msiexec` line; without it
+  they stop with exit 1603 ("please run Setup.exe"). A failed import usually means a missing Microsoft runtime; ask the owner
   before downloading an installer.
 - After the restart the bot's status page answers: `GET http://<address>:8377/status`.
 

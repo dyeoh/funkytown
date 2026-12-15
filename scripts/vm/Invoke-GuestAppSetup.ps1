@@ -29,6 +29,8 @@ $TaskName = 'Funkytown'
 $ImportModules = @('numpy', 'cv2', 'interception', 'maple_vision')
 $MaxValueChars = 900
 $RestartDelaySec = 15
+$InstallTimeoutSec = 180
+$NextAllowed = @('Invoke-GuestInputFix.ps1', 'Invoke-GuestDiag.ps1')
 Start-Transcript -Path (Join-Path $setup 'app-setup.log') -Append | Out-Null
 
 function Set-HostVisible([string]$Name, [string]$Value) {
@@ -52,7 +54,14 @@ function Install-InputDriver() {
     # the installer's exit code says little, so look at what it left behind
     if (Test-InputDriver) { return 'already installed' }
     if (-not (Test-Path $installer)) { return "FAILED: no installer at $installer" }
-    $process = Start-Process -FilePath $installer -ArgumentList '/install' -Wait -PassThru -WindowStyle Hidden
+    # a downloaded file carries a mark that makes Windows ask before running it; nobody
+    # is there to answer
+    Get-ChildItem (Split-Path $installer -Parent) -File | Unblock-File -ErrorAction SilentlyContinue
+    $process = Start-Process -FilePath $installer -ArgumentList '/install' -PassThru -WindowStyle Hidden
+    if (-not $process.WaitForExit($InstallTimeoutSec * 1000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        return "FAILED: installer still running after $InstallTimeoutSec s"
+    }
     if (Test-InputDriver) { return "installed (exit $($process.ExitCode)); loads at the next start" }
     return "FAILED: installer exit $($process.ExitCode), services or driver files missing"
 }
@@ -69,7 +78,13 @@ function Install-Runtimes() {
         $packages = @(Get-ChildItem $folder -Recurse -Filter "*_$($arch.Name).msi" | Sort-Object Name -Descending)
         if ($packages.Count -eq 0) { $results += "$($arch.Name) MISSING, no package"; continue }
         foreach ($package in $packages) {
-            $process = Start-Process msiexec.exe -ArgumentList '/i', "`"$($package.FullName)`"", '/qn', '/norestart' -Wait -PassThru
+            # VSEXTUI=1: without it the package says "please run Setup.exe" and stops (exit 1603)
+            $process = Start-Process msiexec.exe -ArgumentList '/i', "`"$($package.FullName)`"", '/qn', '/norestart', 'VSEXTUI=1' -PassThru
+            if (-not $process.WaitForExit($InstallTimeoutSec * 1000)) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $results += "$($package.BaseName) FAILED: still running after $InstallTimeoutSec s"
+                continue
+            }
             $results += "$($package.BaseName) exit $($process.ExitCode)"
         }
         if (-not (Test-Path (Join-Path $env:SystemRoot $arch.Dll))) { $results += "$($arch.Name) FAILED: still missing" }
@@ -144,6 +159,27 @@ try {
     Set-HostVisible 'MapleGame' $gameText
 }
 finally {
+    # an optional follow-up for the logon after the restart, named in next-run-once.txt
+    # (put there with Copy-HostFolderToGuest.ps1): e.g. the input self-test, which needs
+    # the driver this script installed to be loaded
+    $nextFile = Join-Path $setup 'next-run-once.txt'
+    if (Test-Path $nextFile) {
+        $next = (Get-Content $nextFile -Raw).Trim()
+        Remove-Item $nextFile -Force
+        if (($NextAllowed -contains $next) -and (Test-Path (Join-Path $setup $next))) {
+            $command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $setup\$next"
+            New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name "Maple-$($next -replace '\.ps1$', '')" `
+                -Value $command -PropertyType String -Force | Out-Null
+            "after the restart: $next"
+            Set-HostVisible 'MapleNextRunOnce' $next
+        }
+        else {
+            "next-run-once.txt names '$next', which is not allowed or not there"
+            Set-HostVisible 'MapleNextRunOnce' "refused: $next"
+        }
+    }
+    # lets the host tell this run from an earlier one
+    Set-HostVisible 'MapleSetupRun' (Get-Date).ToString('s')
     Set-HostVisible 'MapleSetupStage' 'app setup: done, restarting'
     Stop-Transcript | Out-Null
 }
