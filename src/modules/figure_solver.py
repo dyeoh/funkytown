@@ -8,9 +8,11 @@ already stopped, the siren sounded).
   target during the countdown (src/detection/figure/lock.py); then tracks it
   every frame (src/detection/figure/tracker.py).
 * Cursor thread (~100 Hz): the tracker's point, carried on by the shape's
-  travel and turn for the age of the frame it came from (capped), lightly
-  smoothed, clamped inside the play area, through vkeys.mouse_move_to. No
-  clicks or keys, ever.
+  travel and turn for the age of the frame it came from (capped, turned back
+  at the walls), lightly smoothed, clamped inside the play area, through
+  vkeys.mouse_move_to. No clicks or keys, ever. It also keeps the last few
+  captured frames (RecentFrames): a slow tracker measures motion against one
+  of those and not against the last one it had time for.
 * Stops when the game window is gone for GONE_FRAMES frames, ROUND_S after the
   lock, NO_LOCK_GIVE_UP_S without a lock, or after MAX_RUN_S.
 * Log: solver.jsonl (one line per solved frame), lock_mask.png and
@@ -39,6 +41,7 @@ already stopped, the siren sounded).
   normal, and OpenCV on CV_THREADS thread(s) while the round lasts.
 """
 
+import collections
 import contextlib
 import json
 import math
@@ -52,6 +55,7 @@ import numpy as np
 from src.common import config, sysinfo, thread_priority
 from src.common.vkeys import mouse_move_to
 from src.detection.figure.lock import PLAY_RECT, LockFinder, is_standby
+from src.detection.figure.pose_filter import WALL
 from src.detection.figure.template import aim_point
 from src.detection.figure.tracker import FigureTracker
 from src.modules.burst_recorder import cursor_pos, window_rect
@@ -59,8 +63,13 @@ from src.modules.burst_recorder import cursor_pos, window_rect
 LOG_DIR = os.path.join('logs', 'debug', 'figure_solver')
 FAMILY = 'figure'
 CURSOR_HZ = 100
-MAX_AGE_S = 0.065           # the tracker's point is carried on for at most this much frame age
-MAX_AHEAD_PX = 18.0         # ... and at most this far
+# The tracker's point is carried on for its frame's age: in full up to FULL_AGE_S, then less and
+# less (DAMP_TAU_S), and no further than MAX_AGE_S or MAX_AHEAD_PX. Replayed at 75 / 100 ms an
+# update (2026-12-16) the mouse was on the shape 1.6 / 3.6 points more often than with the old
+# 65 ms and 18 px, and no longer carry did worse; a shape may turn, so it still ends.
+FULL_AGE_S, MAX_AGE_S, DAMP_TAU_S = 0.120, 0.160, 0.045
+MAX_AHEAD_PX = 50.0
+WALL_PX = 2 * WALL          # the shape's centre turns back this far inside the play area
 SMOOTH_TAU_S = 0.015        # cursor low-pass time constant
 EDGE_MARGIN = 12            # px kept inside the play area
 GONE_FRAMES = 3
@@ -82,6 +91,7 @@ BANNER_PAD = 8              # px kept around it: the play area was found to +-3 
 BANNER_RING_FRAMES = 150    # ~5 s of frames, 27 MB: the banner ends ~1.3 s before the loop does
 BANNER_RUN = 4              # frames in a row (~150 ms of its 600 ms) before it counts
 POLL_S = 0.002
+RECENT_FRAMES = 8           # ~130 ms at 60 fps: what motion is measured against reaches 50-100 ms back
 CLOCK_SLACK_S = 1.0         # a capture time further than this from now is not on the solver's clock
 RESULT_SPRITES = {SUCCESS: 'assets/game/ui.figure.success.png', FAIL: 'assets/game/ui.figure.fail.png'}
 # OpenCV's own threads while a round runs (restored after). On the host one thread was faster
@@ -111,6 +121,7 @@ class FigureSolver:
         self._rect, self._last_frame, self._gone, self._window_gone = None, None, 0, False
         self._game_since, self._fields, self._lock_mask = None, -1, None
         self._banner = None                  # BannerRing, from the lock on
+        self._recent = RecentFrames()        # what the capture delivered lately, solved or not
         self.lines = []
         self.summary = {'lock': None, 'lock_at': None, 'frames': 0, 'fields': 0, 'solve_ms': [],
                         'result': None}
@@ -140,6 +151,7 @@ class FigureSolver:
         finally:
             self._stop.set()
             cursor.join(timeout=2)
+            self._recent.clear()
             if priority_before is not None:      # matters when run() was called on a thread that lives on
                 thread_priority.set_current(priority_before)
             self.summary['free_mb_end'] = sysinfo.free_memory_mb()
@@ -173,7 +185,7 @@ class FigureSolver:
             self._seen.append(t)
             clocks = Clocks()
             age_start_ms = (time.perf_counter() - t) * 1000
-            tracker.update(play, t)
+            tracker.update(play, t, self._earlier(t, play.shape))
             took = clocks.ms()
             new_field = self._publish(tracker, t, origin, play.shape)
             self._log_frame(t, tracker, origin, took, age_start_ms, new_field)
@@ -204,6 +216,11 @@ class FigureSolver:
             return None
         self._game_since = self._game_since or time.perf_counter()
         return play, origin, _capture_time()
+
+    def _earlier(self, t, shape):
+        """[(play area, capture time), ...] of the frames captured shortly before T, oldest first."""
+        views = [(self._play_area(frame, self._rect)[0], at) for frame, at in self._recent.before(t)]
+        return [(play, at) for play, at in views if play is not None and play.shape == shape]
 
     def _lock_on(self, lock_finder, play, t, started):
         """The tracker once the still white shape is found, else None."""
@@ -294,6 +311,7 @@ class FigureSolver:
         while not self._stop.is_set():
             now = time.perf_counter()
             self._ticks.append(now - last_tick)
+            self._recent.look()
             with self._lock:
                 state = dict(self._state) if self._state else None
             if state is not None:
@@ -510,12 +528,37 @@ def aim_shift(state, age):
 
 def cursor_target(state, now):
     """Where the cursor should be now (screen px): the tracker's point carried on, inside the play area."""
-    age = min(max(now - state['t'], 0.0), MAX_AGE_S)
-    dx, dy = aim_shift(state, age)
-    x = state['origin'][0] + state['xy'][0] + dx
-    y = state['origin'][1] + state['xy'][1] + dy
+    dx, dy = aim_shift(state, carried_age(now - state['t']))
+    x, y = state['origin'][0] + state['xy'][0], state['origin'][1] + state['xy'][1]
     left, top, right, bottom = state['bounds']
+    inset = WALL_PX - EDGE_MARGIN
+    x = bounce(x, dx, left + inset, right - inset)
+    y = bounce(y, dy, top + inset, bottom - inset)
     return min(max(x, left), right), min(max(y, top), bottom)
+
+
+def carried_age(age):
+    """The seconds of travel to add for a frame AGE seconds old."""
+    age = min(max(age, 0.0), MAX_AGE_S)
+    if age <= FULL_AGE_S:
+        return age
+    return FULL_AGE_S + DAMP_TAU_S * (1.0 - math.exp(-(age - FULL_AGE_S) / DAMP_TAU_S))
+
+
+def bounce(start, step, low, high):
+    """START moved by STEP, turned back at the walls LOW and HIGH as the shape is.
+
+    A point that is already beyond a wall (the edge of a shape that touches it)
+    is only moved: the wall is the centre's, not its own.
+    """
+    end = start + step
+    if not low <= start <= high:
+        return end
+    if end < low:
+        return min(2 * low - end, high)
+    if end > high:
+        return max(2 * high - end, low)
+    return end
 
 
 def _capture_time():
@@ -525,6 +568,49 @@ def _capture_time():
     if captured is None or abs(now - captured) > CLOCK_SLACK_S:      # missing, or not on this clock
         return now
     return captured
+
+
+class RecentFrames:
+    """The last few frames the capture delivered, whether the solver had time for them or not.
+
+    The cursor loop looks at every tick (~100 Hz), so it sees nearly every frame
+    of a 60 fps capture. Only references are kept: the capture makes a new array
+    for every frame and never writes to an old one.
+    """
+
+    def __init__(self, size=RECENT_FRAMES):
+        self._lock = threading.Lock()                     # the cursor thread adds, the solver thread reads
+        self._frames = collections.deque(maxlen=size)
+        self._last = None
+
+    def look(self):
+        """Keep the current frame if it is new and its capture time is certain."""
+        capture = config.capture
+        if capture is None:
+            return
+        at = getattr(capture, 'image_time', None)
+        frame = capture.frame
+        if frame is None or frame is self._last or at is None:
+            return
+        if getattr(capture, 'image_time', None) != at:     # the next frame is arriving: whose time is this?
+            return
+        self._last = frame
+        if abs(time.perf_counter() - at) > CLOCK_SLACK_S:  # not on the solver's clock: no gap could be told
+            return
+        with self._lock:
+            if not self._frames or at > self._frames[-1][1]:
+                self._frames.append((frame, at))
+
+    def before(self, t):
+        """[(frame, capture time), ...] older than T, oldest first."""
+        with self._lock:
+            return [(frame, at) for frame, at in self._frames if at < t]
+
+    def clear(self):
+        """Let go of the frames (about 3 MB each)."""
+        with self._lock:
+            self._frames.clear()
+        self._last = None
 
 
 class BannerRing:

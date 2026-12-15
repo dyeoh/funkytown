@@ -20,16 +20,17 @@ this module's lock-on (2026-12-07): on the shape until success 99.3% in easy
 mode and 99.9% in hard mode; the motion tracker alone 75.7% and 93.1%.
 
     tracker = FigureTracker(lock_xy, lock_mask, t0)     # play px, bool play-area mask
-    x, y = tracker.update(play_bgr, t)                   # play px
+    x, y = tracker.update(play_bgr, t, earlier)          # play px; earlier: the last few fields captured
 """
 
 from __future__ import annotations
 
 import time
 
+import cv2
 import numpy as np
 
-from src.detection.figure.motion import SCALE, MotionTracker
+from src.detection.figure.motion import DUP_DIFF, SCALE, MotionTracker, prepare
 from src.detection.figure.pose_filter import PoseFilter
 
 ROUND_PERIOD = 15.0                 # symmetry period (deg) up to which a shape is round: no proposals
@@ -42,6 +43,11 @@ RECOVER = 0.80                      # ... or its after-fade score at least this 
 BASE_KEEP = 0.70                    # the running level only follows scores at least this x itself
 BASE_EMA = 0.10
 RESTART_APART, RESTART_FRAMES = 1.2, 5
+# Motion is measured against a field PAIR_S ago (the gap of the clips the cues were fitted on) and
+# never less than PAIR_MIN_S. The game draws at its own frame rate and the field moves with the
+# time: 1.1 half px in 17 ms, 3.0 in 50, 6.1 in 100 (live rounds, 2026-12-13).
+PAIR_S, PAIR_MIN_S = 0.05, 0.035
+PAIR_TRIES = 3                      # fields compared with this one: each costs a grey conversion
 LOGGED_CUES = ('rim', 'lite', 'mot_rim', 'dif_rim')
 
 
@@ -78,16 +84,23 @@ class FigureTracker:
         """Distinct fields consumed (a repeated frame changes nothing)."""
         return self.pf.n_fields
 
-    def update(self, play_bgr, t):
-        """One frame -> the cursor point (play px)."""
+    def update(self, play_bgr, t, earlier=()):
+        """One frame -> the cursor point (play px).
+
+        earlier: [(play area, capture time), ...] captured shortly before this
+        one, solved or not. Without them motion is measured against the last
+        field solved.
+        """
         self.timings = {}
+        started = _now()
+        prepared = prepare(play_bgr)
+        self._pair(earlier, prepared[0], t)
         if self.motion is None:
-            started = _now()
-            self.out = self.pf.update(play_bgr, t)
+            shared = {'gray': prepared[0], 'cross': prepared[1], 'flow': None, 'prev': None}
+            self.out = self.pf.update(play_bgr, t, None, shared)
             self._timed_filter(started)
             return self.out
-        started = _now()
-        self.motion.update(play_bgr, t)
+        self.motion.update(play_bgr, t, prepared)
         self.timings['motion'] = _since(started)
         self._check_speed(t)
         proposal = None
@@ -100,6 +113,40 @@ class FigureTracker:
         if self.pf.p is not None:
             self._check_motion_tracker(t)
         return self.out
+
+    def _pair(self, earlier, gray, t):
+        """Choose the field motion is measured against: the one closest to PAIR_S ago.
+
+        A slow solver skips fields that were captured all the same. Motion
+        against its own last field grows with its update time; against a field
+        shortly before this one it looks as it does to a fast solver. Only the
+        measurement changes: both trackers still predict over the whole time.
+
+        The capture repeats fields when the game draws slowly (13 new ones a
+        second in 43 captured, 2026-12-14): a repeat of this one shows no
+        motion, so the next closest is tried; a repeat of the last field
+        solved is no news, so everything stays as without a pair.
+        """
+        pf, fields = self.pf, self.pf.fields
+        trackers = [pf] if self.motion is None else [pf, self.motion]
+        for tracker in trackers:
+            tracker.pair_dt = None
+        if pf.p is None or fields.prev is None or float(cv2.absdiff(gray, fields.prev).mean()) < DUP_DIFF:
+            return                                          # before the launch, or a repeat of the last one solved
+        usable = [(play, at) for play, at in earlier if at > pf.t_prev and t - at >= PAIR_MIN_S]
+        for play, at in sorted(usable, key=lambda field: abs(t - field[1] - PAIR_S))[:PAIR_TRIES]:
+            before, cross, _ = prepare(play)
+            if float(cv2.absdiff(gray, before).mean()) < DUP_DIFF:
+                continue
+            if float(cv2.absdiff(before, fields.prev).mean()) < DUP_DIFF:
+                return
+            fields.prev, fields.prev_cross = before, cross
+            pf.prev_gray = before.astype(np.float32)
+            if self.motion is not None:
+                self.motion.prev, self.motion.prev_mask = before, cross
+            for tracker in trackers:
+                tracker.pair_dt = max(1e-3, t - at)
+            return
 
     def _timed_filter(self, started):
         """Split the pose filter's time into its background model and the rest."""
@@ -131,7 +178,8 @@ class FigureTracker:
                'visible': round(float(pf.white_share), 3), 'faded': bool(pf.faded),
                'outlier': bool(pf.outlier),
                'n_eff': round(float(pf.n_eff), 1), 'spread': round(float(pf.spread) / SCALE, 1),
-               'step': round(float(pf.dt), 4), 'fields': pf.n_fields,
+               'step': round(float(pf.step), 4), 'fields': pf.n_fields,
+               'pair': None if pf.pair_dt is None else round(float(pf.pair_dt), 4),
                'proposals': self.proposals, 'restarts': self.restarts, 'jumps': self.jumps,
                'quiet': self.quiet}
         if pf.here is not None:

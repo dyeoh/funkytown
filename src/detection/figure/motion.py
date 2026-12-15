@@ -204,6 +204,7 @@ class MotionTracker:
         self.P = np.diag(P_INIT)
         self.t, self.t_lock = t0, t0
         self.clock, self.released = StepClock(), False
+        self.pair_dt = None     # s from the field motion is measured against, if not the last one solved
         self.dt_used, self.n_new = 0.05, 0                     # for the tracker judging this one's speed
         self.prev, self.prev_mask = None, None                 # last different field and its crosshair mask
         self.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
@@ -219,11 +220,11 @@ class MotionTracker:
         self.lost_since = None
         self.reacq = None                                      # (x, y, count): a far peak being confirmed
         self.shared = None                                     # this field, prepared, for the pose filter
-        self._grid = None
+        self._grid = self._fit = None
 
-    def update(self, play_bgr, t):
-        """Process one frame."""
-        gray, cross, self.neutral = prepare(play_bgr)
+    def update(self, play_bgr, t, prepared=None):
+        """Process one frame. prepared: prepare(play_bgr), if the caller has it already."""
+        gray, cross, self.neutral = prepared or prepare(play_bgr)
         self.shared = {'gray': gray, 'cross': cross, 'flow': None, 'prev': None}
         dt = max(1e-3, t - self.t)
         if self.prev is not None and float(cv2.absdiff(gray, self.prev).mean()) < DUP_DIFF:
@@ -232,7 +233,8 @@ class MotionTracker:
         flow = None
         if self.released and self.prev is not None:           # the countdown's gaps say nothing
             flow = self.dis.calc(gray, self.prev, None)
-            dt = self.clock.dt(dt, field_shift(flow))
+            if self.pair_dt is None:
+                dt = self.clock.dt(dt, field_shift(flow))
         self.dt_used, self.n_new = dt, self.n_new + 1
         self._predict(dt)
         self._clamp(gray.shape)
@@ -271,7 +273,7 @@ class MotionTracker:
         h, w = gray.shape
         yy, xx = np.ogrid[0:h, 0:w]
         near = (xx - self.x[0]) ** 2 + (yy - self.x[1]) ** 2 <= (CROSS_KEEP_R * self.radius) ** 2
-        self._measure(gray, res, base & sourced & (~grown | near), t, dt, sourced)
+        self._measure(gray, res, base & sourced & (~grown | near), t, self.pair_dt or dt, sourced)
 
     def _holding(self, gray, t):
         """Countdown: hold on the lock footprint until it loses its white or LAUNCH_TIMEOUT_S passes."""
