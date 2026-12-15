@@ -77,8 +77,9 @@ def bg_field(coef):
 
 
 # The same for every field: every FIT_STEP-th pixel, and the two regularisers of the fit
-_FIT_SAMPLES = np.zeros((HALF_H, HALF_W), bool)
-_FIT_SAMPLES[::FIT_STEP, ::FIT_STEP] = True
+_FIT_INSIDE = np.zeros((HALF_H, HALF_W), bool)
+_FIT_INSIDE[FIT_BORDER_PX:-FIT_BORDER_PX, FIT_BORDER_PX:-FIT_BORDER_PX] = True
+_FIT_INSIDE, _FIT_BASIS, _FIT_X, _FIT_Y = (a[::FIT_STEP, ::FIT_STEP].copy() for a in (_FIT_INSIDE, GRID_BASIS, _XX, _YY))
 _GRID_SMOOTH = GRID_D.T @ GRID_D
 _GRID_RIDGE = 1e-6 * np.eye(GRID_NODES)
 
@@ -90,13 +91,10 @@ def fit_background(flow, valid, exclude_xy, exclude_r):
     the nodes are coupled, so a target-sized patch of other motion cannot pull
     the field (and the target's surroundings are left out).
     """
-    keep = valid.copy()
-    keep[:FIT_BORDER_PX] = keep[-FIT_BORDER_PX:] = False
-    keep[:, :FIT_BORDER_PX] = keep[:, -FIT_BORDER_PX:] = False
+    keep = valid[::FIT_STEP, ::FIT_STEP] & _FIT_INSIDE
     if exclude_r > 0:
-        keep &= np.hypot(_XX - exclude_xy[0], _YY - exclude_xy[1]) > exclude_r
-    keep &= _FIT_SAMPLES
-    samples, values = GRID_BASIS[keep], flow[keep]
+        keep &= np.hypot(_FIT_X - exclude_xy[0], _FIT_Y - exclude_xy[1]) > exclude_r
+    samples, values = _FIT_BASIS[keep], flow[::FIT_STEP, ::FIT_STEP][keep]
     if len(samples) < 40:
         return np.zeros((GRID_NODES, 2), np.float32)
     weights = np.ones(len(samples), np.float32)

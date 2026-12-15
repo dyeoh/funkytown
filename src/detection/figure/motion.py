@@ -166,18 +166,19 @@ def remove_layer2(res, valid, exclude_xy, exclude_r):
     spread out, so the target itself cannot pass for it).
     """
     h, w = res.shape[:2]
-    yy, xx = np.ogrid[0:h, 0:w]
     mag = np.hypot(res[..., 0], res[..., 1])
-    cand = valid & (mag > LAYER2_MIN_RES)
-    cand &= np.hypot(xx - exclude_xy[0], yy - exclude_xy[1]) > exclude_r
-    if int(cand.sum()) < LAYER2_MIN_PX:
+    ys, xs = np.nonzero(valid & (mag > LAYER2_MIN_RES))
+    if len(ys) < LAYER2_MIN_PX:
         return res
-    vectors = res[cand]
+    away = np.hypot(xs - exclude_xy[0], ys - exclude_xy[1]) > exclude_r
+    ys, xs = ys[away], xs[away]
+    if len(ys) < LAYER2_MIN_PX:
+        return res
+    vectors = res[ys, xs]
     median = np.median(vectors, axis=0)
     close = np.hypot(*(vectors - median).T) < LAYER2_TOL
     if close.mean() < LAYER2_AGREE:
         return res
-    ys, xs = np.nonzero(cand)
     cells = np.unique((ys[close] * 3 // h) * 3 + xs[close] * 3 // w).size     # of the 3x3 cells of the field
     if cells < LAYER2_CELLS:
         return res
@@ -316,15 +317,14 @@ class MotionTracker:
             xn, yn = xx / w, yy / h
             basis = np.stack([np.ones_like(xn), xn, yn, xn * xn, xn * yn, yn * yn], -1)
             self._grid = (basis, xx, yy)
-        basis, xx, yy = self._grid
-        keep = valid.copy()
-        keep[:FIT_BORDER_PX] = keep[-FIT_BORDER_PX:] = False
-        keep[:, :FIT_BORDER_PX] = keep[:, -FIT_BORDER_PX:] = False
-        keep &= np.hypot(xx - self.x[0], yy - self.x[1]) > FIT_EXCLUDE * self.size
-        sub = np.zeros_like(keep)
-        sub[::FIT_STEP, ::FIT_STEP] = True
-        keep &= sub
-        samples, values = basis[keep], flow[keep]
+            inside = np.zeros((h, w), bool)
+            inside[FIT_BORDER_PX:-FIT_BORDER_PX, FIT_BORDER_PX:-FIT_BORDER_PX] = True
+            self._fit = tuple(a[::FIT_STEP, ::FIT_STEP].copy() for a in (inside, basis, xx, yy))
+        basis = self._grid[0]
+        fit_inside, fit_basis, fit_x, fit_y = self._fit
+        keep = valid[::FIT_STEP, ::FIT_STEP] & fit_inside
+        keep &= np.hypot(fit_x - self.x[0], fit_y - self.x[1]) > FIT_EXCLUDE * self.size
+        samples, values = fit_basis[keep], flow[::FIT_STEP, ::FIT_STEP][keep]
         if len(samples) < 20:
             return np.zeros_like(flow)
         weights = np.ones(len(samples), np.float32)
