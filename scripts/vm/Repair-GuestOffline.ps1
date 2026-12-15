@@ -32,7 +32,7 @@ param(
     [Parameter(Mandatory)][string[]]$VMName,
     [int]$ShutdownTimeoutSec = 120,
     # script (in scripts/vm) to run once, elevated, at the next autologon
-    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
+    [ValidateSet('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'None')][string]$RunOnce = 'Invoke-GuestFix.ps1',
     # bot files (paths relative to -BotSource) to copy into C:unkytown on the guest
     [string[]]$BotFile = @(),
     [string]$BotSource = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
@@ -63,12 +63,17 @@ param(
     # machine env vars to set on the guest, NAME=value (NAME= removes it)
     [string[]]$GuestEnv = @(),
     # e.g. '1920x1080': GPU-PV guests keep the UEFI GOP mode unless the VM video is pinned
-    [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution
+    [ValidatePattern('^\d{3,4}x\d{3,4}$')][string]$Resolution,
+    # fixed memory for the VM, set while it is off (GPU-PV needs fixed memory)
+    [ValidateRange(2, 64)][int]$MemoryGB,
+    # fixed page file on the guest's C:, from its next start. With less memory the automatic
+    # page file can end up smaller than what the game reserves.
+    [ValidateRange(1024, 65536)][int]$PageFileMb
 )
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
+$payload = @('Invoke-GuestFix.ps1', 'Invoke-GuestDiag.ps1', 'Invoke-GuestInputFix.ps1', 'Invoke-GuestInstall.ps1', 'Invoke-GuestNewVm.ps1', 'Invoke-GuestAppSetup.ps1', 'guest_input_probe.py', 'Set-HeadlessDisplay.ps1') | ForEach-Object { Join-Path $here $_ }
 $guestDir = 'ProgramData\Maple\setup'
 $runOnceCmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\Maple\setup\$RunOnce"
 
@@ -332,6 +337,10 @@ function Set-OfflineRegistry([string]$Root) {
                 reg delete $envKey /v $name /f | Out-Null  # only if set: reg.exe failing is fatal under Stop
             }
         }
+        if ($PageFileMb) {
+            $memoryKey = "$sys\$cs\Control\Session Manager\Memory Management"
+            reg add $memoryKey /v PagingFiles /t REG_MULTI_SZ /d "C:\pagefile.sys $PageFileMb $PageFileMb" /f | Out-Null
+        }
         if ($RunOnce -ne 'None') { reg add "$soft\Microsoft\Windows\CurrentVersion\RunOnce" /v "Maple-$($RunOnce -replace '\.ps1$','')" /t REG_SZ /d $runOnceCmd /f | Out-Null }
     }
     finally {
@@ -369,6 +378,12 @@ foreach ($vm in $VMName) {
         }
         Write-BuildStamp $vm $root
         Set-OfflineRegistry $root
+        if ($PageFileMb) { Write-Step $vm "page file fixed at $PageFileMb MB from this start" }
+        if ($MemoryGB) {
+            # after the disk edits: a failed repair starts the VM with the memory it had
+            Set-VMMemory -VMName $vm -DynamicMemoryEnabled $false -StartupBytes ($MemoryGB * 1GB)
+            Write-Step $vm "memory fixed at $MemoryGB GB"
+        }
         Write-Step $vm "copied fix scripts and set RDP + RunOnce ($RunOnce)"
         $ok = $true
     }
