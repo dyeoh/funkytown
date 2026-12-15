@@ -11,7 +11,8 @@
     Copied to the same place on -To:
       C:\funkytown          the bot and its .venv, without per-VM state (-BotExcludeDir)
       the Python the .venv points at (home in .venv\pyvenv.cfg), and uv.exe
-      the folder holding the game's exe (found by name near the disk's root)
+      the folder holding the game's exe (found by name near the disk's root),
+      unless -SkipGame is given
     Written for the one-time guest script Invoke-GuestAppSetup.ps1 to use:
       C:\ProgramData\Maple\setup\Funkytown.task.xml   -From's bot start task
       C:\ProgramData\Maple\setup\Interception\        the input driver's installer (from the host)
@@ -44,6 +45,8 @@ param(
     [string[]]$SettingsKey = @('api_server', 'rune_solver', 'updater'),
     [int]$ShutdownTimeoutSec = 120,
     [switch]$LeaveFromOff,
+    # the game is already on -To (Copy-HostFolderToGuest.ps1 put the host's copy there)
+    [switch]$SkipGame,
     # mount -From read-only, write the reports, copy nothing
     [switch]$ProbeOnly
 )
@@ -55,88 +58,9 @@ $SetupDir = 'ProgramData\Maple\setup'
 
 function Write-Step([string]$Message) { Write-Host "[$From -> $To] $Message" }
 
-# --- disk helpers (the same method as Repair-GuestOffline.ps1) -------------------------
-function Invoke-DiskPart([string[]]$Commands) {
-    # diskpart instead of Get-Disk/Set-Disk: the Storage cmdlets can't see mounted VHDs here
-    $script = Join-Path $env:TEMP "maple-diskpart-$PID.txt"
-    Set-Content -Path $script -Value $Commands -Encoding ASCII
-    try { return (& diskpart.exe /s $script) -join "`n" }
-    finally { Remove-Item $script -ErrorAction SilentlyContinue }
-}
-
-function Get-DiskVolumes([int]$Number) {
-    $detail = Invoke-DiskPart @("select disk $Number", 'detail disk')
-    $volumes = @()
-    foreach ($line in ($detail -split "`n")) {
-        if ($line -match '^\s*Volume\s+(\d+)\s+([A-Z])?\s+.*?\b(NTFS|FAT32|ReFS|RAW)\b') {
-            $volumes += [pscustomobject]@{ Volume = [int]$Matches[1]; Letter = $Matches[2]; Fs = $Matches[3] }
-        }
-    }
-    return $volumes
-}
-
-function Mount-WindowsDrive([string]$VhdPath, [bool]$ReadOnly, [int]$TimeoutSec = 60) {
-    # mount, bring the disk online, and return the root of its Windows volume
-    Mount-VHD -Path $VhdPath -ReadOnly:$ReadOnly
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    $onlined = $false
-    $number = $null
-    while ((Get-Date) -lt $deadline) {
-        $number = (Get-VHD -Path $VhdPath).DiskNumber
-        if ($null -eq $number) { Start-Sleep -Seconds 2; continue }
-        if (-not $onlined) {
-            $commands = @("select disk $number", 'online disk noerr')
-            # a read-only mount keeps the disk's read-only attribute
-            if (-not $ReadOnly) { $commands += 'attributes disk clear readonly noerr' }
-            Invoke-DiskPart $commands | Out-Null
-            $onlined = $true
-        }
-        foreach ($volume in (Get-DiskVolumes $number | Where-Object Fs -eq 'NTFS')) {
-            if (-not $volume.Letter) {
-                Invoke-DiskPart @("select volume $($volume.Volume)", 'assign') | Out-Null
-                continue
-            }
-            $root = "$($volume.Letter):\"
-            if (Test-Path (Join-Path $root 'Windows\System32\config\SYSTEM')) { return $root }
-        }
-        Start-Sleep -Seconds 2
-    }
-    throw "no Windows volume in $VhdPath after ${TimeoutSec}s (disk=$number)"
-}
-
-function Stop-VMWithTimeout([string]$Vm) {
-    if ((Get-VM $Vm).State -eq 'Off') { return }
-    Write-Step "shutting down $Vm"
-    Stop-VM -Name $Vm -AsJob | Out-Null
-    $deadline = (Get-Date).AddSeconds($ShutdownTimeoutSec)
-    while ((Get-VM $Vm).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
-    if ((Get-VM $Vm).State -ne 'Off') {
-        Write-Step "$Vm did not shut down in time; turning off"
-        Stop-VM -Name $Vm -TurnOff -Force
-    }
-}
+. (Join-Path $PSScriptRoot 'GuestDisk.ps1')   # mount, shut down, copy and size helpers
 
 # --- copy and report helpers -----------------------------------------------------------
-function Copy-Tree([string]$Source, [string]$Target, [string[]]$ExcludeDir = @(), [string[]]$ExcludeFile = @()) {
-    # /E whole tree, /COPY:DAT no ACLs (they name the other guest's accounts),
-    # /XJ no junctions, /R:1 /W:1 no long retries on a read-only source
-    $arguments = @($Source, $Target, '/E', '/COPY:DAT', '/DCOPY:DAT', '/XJ', '/R:1', '/W:1', '/MT:16', '/NFL', '/NDL', '/NJH', '/NP')
-    if ($ExcludeDir.Count -gt 0) { $arguments += '/XD'; $arguments += $ExcludeDir }
-    if ($ExcludeFile.Count -gt 0) { $arguments += '/XF'; $arguments += $ExcludeFile }
-    $summary = & robocopy @arguments
-    if ($LASTEXITCODE -ge 8) { throw "copy of $Source failed (robocopy $LASTEXITCODE)`n$($summary -join "`n")" }
-    $bytes = ($summary | Where-Object { $_ -match '^\s*Bytes\s*:' }) -join ' '
-    Write-Step "copied $Source -> $Target ($($bytes.Trim()))"
-}
-
-function Get-TreeBytes([string]$Path) {
-    # robocopy in list mode: far faster than Get-ChildItem on hundreds of thousands of files
-    $summary = & robocopy $Path 'NUL' /L /E /XJ /BYTES /R:0 /W:0 /NFL /NDL /NJH /NP
-    $line = $summary | Where-Object { $_ -match '^\s*Bytes\s*:\s*(\d+)' } | Select-Object -First 1
-    if ($line -and $line -match '^\s*Bytes\s*:\s*(\d+)') { return [long]$Matches[1] }
-    return 0
-}
-
 function Write-SizeReport([string]$Root, [string]$Vm) {
     # what fills the disk: the root's folders, then one level into the largest ones
     $lines = @("Disk use on $Vm, largest first (GB)")
@@ -277,7 +201,7 @@ if (-not $ProbeOnly) { $toVhd = (Get-VMHardDiskDrive -VMName $To | Select-Object
 $fromWasRunning = (Get-VM $From).State -ne 'Off'
 $ok = $false
 
-Stop-VMWithTimeout $From
+Stop-VMWithTimeout $From $ShutdownTimeoutSec
 try {
     $fromRoot = Mount-WindowsDrive $fromVhd $true
     Write-Step "$From mounted read-only at $fromRoot"
@@ -297,8 +221,13 @@ try {
         $uvFolder = "Users\$Account\.local\bin"
         if (Test-Path (Join-Path $fromRoot $uvFolder)) { Copy-Tree (Join-Path $fromRoot $uvFolder) (Join-Path $toRoot $uvFolder) }
 
-        if (-not $gameFolder) { throw "no $GameExe found on $From" }
-        Copy-Tree $gameFolder (Join-Path $toRoot $gameFolder.Substring($fromRoot.Length))
+        if ($SkipGame) {
+            Write-Step 'game not copied (-SkipGame)'
+        }
+        else {
+            if (-not $gameFolder) { throw "no $GameExe found on $From" }
+            Copy-Tree $gameFolder (Join-Path $toRoot $gameFolder.Substring($fromRoot.Length))
+        }
 
         $setup = Join-Path $toRoot $SetupDir
         New-Item -ItemType Directory -Force $setup | Out-Null

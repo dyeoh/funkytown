@@ -11,11 +11,11 @@ Measure with the existing VMs farming.
 | Resource | What to check |
 |---|---|
 | Memory | Each VM holds its memory for itself (GPU-PV needs fixed memory). The host must keep enough for its own programs after every VM has taken its share. |
-| Disk | A new VM is about 25 GB after Windows, plus the game and the bot. The existing disks keep growing up to their maximum size. |
+| Disk | A new VM is about 25 GB after Windows and about 100 GB with the game. The existing disks keep growing up to their maximum size. |
 | CPU, GPU | One game client used about 10% of 4 vCPUs and a sixth of the GTX 1070 Ti when Maple3 was added. |
 
-Sizes in use: 4 vCPU, 6 GB fixed memory, a fixed 12 GB page file, a 100 GB disk that grows
-as used. The page file is fixed because the game reserves about 6 GB it never touches,
+Sizes in use: 4 vCPU, 6 GB fixed memory, a fixed 12 GB page file, a 160 GB disk that grows
+as used (the game alone is 75 GB). The page file is fixed because the game reserves about 6 GB it never touches,
 and with 6 GB of memory the automatic page file can end up too small for that.
 
 Every VM needs its own name, address on the Funkytown switch and MAC:
@@ -50,23 +50,41 @@ use, or if the disk has too little room.
 
 Windows is installed without activation. Activating it is the owner's to do.
 
-## 3. Bot, Python and game from an existing VM (elevated; the source VM is down meanwhile)
+## 3. The game from the host (elevated; the new VM is off, no other VM is touched)
 ```powershell
-.\scripts\vm\Copy-GuestAppLayer.ps1 -From Maple2 -To Maple3 -ReportDir C:\temp\maple3
+.\scripts\vm\Copy-HostFolderToGuest.ps1 -VMName Maple3 `
+    -Folder 'C:\Program Files (x86)\Wizet\MapleStorySEA' -ExcludeDir '*.$$$' -ExcludeFile '*.jpg', '*.log'
+```
+- The host's own install is the same client. Copying 75 GB took 8 minutes.
+- Do not run it while the game or its patcher runs on the host.
+- The game's registry entries are not copied: they hold the host's last login, and the
+  game writes its own.
+- A new Windows has no Microsoft Visual C++ runtime, which the game and the bot's compiled
+  packages need. Add the host's cached packages to the same call and step 4 installs them:
+  `-Folder '<Package Cache folder of vc_runtimeMinimum_x64.msi>=ProgramData\Maple\setup\runtimes\vcRuntimeMinimum_amd64'`,
+  and the same for `vcRuntimeAdditional_amd64` and the two `x86` packages.
+- For a VM made with a smaller disk, `-GrowDiskGB 160 -RemoveRecoveryPartition` grows the
+  disk first. Windows Setup puts a recovery partition right behind the Windows volume;
+  the switch saves its image to the Windows volume and deletes it, and refuses any other
+  partition layout.
+
+## 4. Bot and Python from an existing VM (elevated; the source VM is down for a few minutes)
+```powershell
+.\scripts\vm\Copy-GuestAppLayer.ps1 -From Maple2 -To Maple3 -SkipGame -ReportDir C:\temp\maple3
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestAppSetup.ps1
 .\scripts\vm\Get-GuestSetupState.ps1 -VMName Maple3 -WaitFor 'app setup: done' -TimeoutMin 20
 ```
 - The source VM's disk is opened read-only. Its logins, presets and device settings are
   not copied; the new VM gets only the shared parts of `config.json`.
-- `Invoke-GuestAppSetup.ps1` installs the Interception input driver, registers the task
-  that starts the bot at logon, imports the bot's compiled packages as a check, and
-  restarts the VM.
-- **Go on only when** `MapleInputDriver`, `MapleBotTask` and `MapleImports` show no
-  `FAILED`. A failed import usually means a missing Microsoft runtime; ask the owner
+- `Invoke-GuestAppSetup.ps1` installs the Interception input driver and the Visual C++
+  runtime, registers the task that starts the bot at logon, imports the bot's compiled
+  packages as a check, and restarts the VM.
+- **Go on only when** `MapleInputDriver`, `MapleRuntimes`, `MapleBotTask` and
+  `MapleImports` show no `FAILED`. A failed import usually means a missing Microsoft runtime; ask the owner
   before downloading an installer.
 - After the restart the bot's status page answers: `GET http://<address>:8377/status`.
 
-## 4. With the owner at the VM
+## 5. With the owner at the VM
 1. Input devices: `Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestInputFix.ps1`
    finds the working Interception slots. It presses F24 and moves the mouse a few pixels
    inside that VM.

@@ -7,12 +7,14 @@
     disk (Repair-GuestOffline.ps1 -RunOnce Invoke-GuestAppSetup.ps1). Downloads nothing.
       1. Installs the Interception keyboard/mouse filter driver from
          C:\ProgramData\Maple\setup\Interception, unless it is already installed.
-      2. Registers the 'Funkytown' task that starts the bot at logon, with the same
+      2. Installs the Microsoft Visual C++ runtime from C:\ProgramData\Maple\setup\runtimes
+         (the host's own cached packages), if the VM does not have it.
+      3. Registers the 'Funkytown' task that starts the bot at logon, with the same
          command as on the VM the bot was copied from (Funkytown.task.xml), for this
          VM's own account.
-      3. Imports the bot's compiled packages with the bot's Python, to catch a missing
+      4. Imports the bot's compiled packages with the bot's Python, to catch a missing
          runtime before anyone needs the bot.
-      4. Restarts the VM: the driver loads at start, and the task starts the bot.
+      5. Restarts the VM: the driver loads at start, and the task starts the bot.
     The result goes to the host through the Hyper-V key-value exchange
     (scripts/vm/Get-GuestSetupState.ps1) and to C:\ProgramData\Maple\setup\app-setup.log.
 #>
@@ -55,6 +57,26 @@ function Install-InputDriver() {
     return "FAILED: installer exit $($process.ExitCode), services or driver files missing"
 }
 
+function Install-Runtimes() {
+    # Microsoft Visual C++ runtime packages from the host's own cache, put under
+    # setup\runtimes by Copy-HostFolderToGuest.ps1. Installed only when the runtime is
+    # missing: the game and the bot's compiled packages need it.
+    $folder = Join-Path $setup 'runtimes'
+    if (-not (Test-Path $folder)) { return 'no runtime packages on this VM' }
+    $results = @()
+    foreach ($arch in @{ Name = 'x64'; Dll = 'System32\msvcp140.dll' }, @{ Name = 'x86'; Dll = 'SysWOW64\msvcp140.dll' }) {
+        if (Test-Path (Join-Path $env:SystemRoot $arch.Dll)) { $results += "$($arch.Name) present"; continue }
+        $packages = @(Get-ChildItem $folder -Recurse -Filter "*_$($arch.Name).msi" | Sort-Object Name -Descending)
+        if ($packages.Count -eq 0) { $results += "$($arch.Name) MISSING, no package"; continue }
+        foreach ($package in $packages) {
+            $process = Start-Process msiexec.exe -ArgumentList '/i', "`"$($package.FullName)`"", '/qn', '/norestart' -Wait -PassThru
+            $results += "$($package.BaseName) exit $($process.ExitCode)"
+        }
+        if (-not (Test-Path (Join-Path $env:SystemRoot $arch.Dll))) { $results += "$($arch.Name) FAILED: still missing" }
+    }
+    return ($results -join '; ')
+}
+
 function Register-BotTask() {
     if (-not (Test-Path $taskXml)) { return "FAILED: no $taskXml" }
     # the bot's task has one action; if a copy ever has more, the first is the bot
@@ -90,6 +112,18 @@ try {
     $driver = Install-InputDriver
     "input driver: $driver"
     Set-HostVisible 'MapleInputDriver' $driver
+
+    Set-HostVisible 'MapleSetupStage' 'app setup: runtimes'
+    $runtimes = Install-Runtimes
+    "runtimes: $runtimes"
+    Set-HostVisible 'MapleRuntimes' $runtimes
+
+    # after Copy-HostFolderToGuest.ps1 -RemoveRecoveryPartition the recovery image waits in
+    # System32\Recovery; this puts Windows' recovery menu back, on the Windows volume
+    & reagentc.exe /enable 2>&1 | Out-Null
+    $recovery = ((& reagentc.exe /info 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'status' } | Select-Object -First 1)
+    "recovery: $recovery"
+    Set-HostVisible 'MapleRecovery' "$recovery".Trim()
 
     Set-HostVisible 'MapleSetupStage' 'app setup: bot task'
     $task = Register-BotTask

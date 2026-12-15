@@ -30,7 +30,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{12}$')][string]$FunkytownMac,
     [ValidateRange(2, 64)][int]$MemoryGB = 6,
     [ValidateRange(1, 16)][int]$Cores = 4,
-    [ValidateRange(40, 500)][int]$DiskGB = 100,
+    # Windows, a 12 GB page file and the 75 GB game, with room for a patch
+    [ValidateRange(40, 500)][int]$DiskGB = 160,
     [string]$IsoPath = (Join-Path $env:USERPROFILE 'Downloads\Win11_25H2_Pro_x64.iso'),
     [string]$VhdDir = 'C:\Users\Public\Documents\Hyper-V\Virtual Hard Disks',
     [string]$InternetSwitch = 'Default Switch',
