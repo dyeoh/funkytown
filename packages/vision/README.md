@@ -15,7 +15,7 @@ What the bot sees: the capture frame path (R1) and the minimap with the player's
 | `minimap.calibration` | `MinimapCalibrator`: which box is the minimap and when to decide again (before the game, cached, doubtful, confirm before saving); `request()` asks for a new calibration from any thread |
 | `minimap.finder` | `find_border`: the minimap's border as a closed ring, or by its straight sides when the cursor cuts it; `plausible`, `picture_box`; every threshold in `FinderSettings` |
 | `minimap.cache` | `MapBoxStore`: the measured box of each map on disk, in the legacy bot's file format |
-| `minimap.player` | `PlayerMatcher`: the player's marker on the minimap picture, by the game's own sprite; `PlayerPosition` |
+| `minimap.player` | `PlayerMatcher`: the player's marker on the minimap picture, by the game's own sprite, also when the minimap's edge cuts it by up to half (its centre then lies up to the edge itself); `PlayerPosition` |
 | `minimap.box` | `Box`, a rectangle in client-area pixels |
 
 ## Rules
