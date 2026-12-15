@@ -1,0 +1,91 @@
+# Adding a game VM
+
+How Maple3 was built, and how to build the next one. Everything runs on the Hyper-V host.
+The scripts are in `scripts/vm/`. Nothing is downloaded, and the host never logs on to a
+guest: files go in on DVDs or through the guest's disk while it is off, and the guest
+reports back through the Hyper-V key-value exchange.
+
+## Before you start: capacity
+Measure with the existing VMs farming.
+
+| Resource | What to check |
+|---|---|
+| Memory | Each VM holds its memory for itself (GPU-PV needs fixed memory). The host must keep enough for its own programs after every VM has taken its share. |
+| Disk | A new VM is about 25 GB after Windows, plus the game and the bot. The existing disks keep growing up to their maximum size. |
+| CPU, GPU | One game client used about 10% of 4 vCPUs and a sixth of the GTX 1070 Ti when Maple3 was added. |
+
+Sizes in use: 4 vCPU, 6 GB fixed memory, a fixed 12 GB page file, a 100 GB disk that grows
+as used. The page file is fixed because the game reserves about 6 GB it never touches,
+and with 6 GB of memory the automatic page file can end up too small for that.
+
+Every VM needs its own name, address on the Funkytown switch and MAC:
+
+| VM | Address | MAC |
+|---|---|---|
+| Maple | 10.0.100.10 | 00155D640A0A |
+| Maple2 | 10.0.100.11 | 00155D640A0B |
+| Maple3 | 10.0.100.12 | 00155D640A0C |
+
+## 1. Create the VM (no elevation)
+```powershell
+.\scripts\vm\New-GameVm.ps1 -VMName Maple3 -StaticIP 10.0.100.12 -FunkytownMac 00155D640A0C
+```
+Creates the VM switched off, with two extra DVDs: the answer file with the setup scripts,
+and the host's NVIDIA driver files. It refuses if the name, the MAC or the address is in
+use, or if the disk has too little room.
+
+## 2. Install Windows (no elevation, about 25 minutes)
+```powershell
+.\scripts\vm\Start-GameVmInstall.ps1 -VMName Maple3
+.\scripts\vm\Get-GuestSetupState.ps1 -VMName Maple3 -WaitFor ready -TimeoutMin 60
+```
+- `Start-GameVmInstall.ps1` refuses to start when the host has less memory available than
+  the VM's share plus 1 GB. It sends Enter to the VM's own boot screen, which waits for a
+  key before it boots the Windows DVD.
+- The install is unattended. At first logon `answer/Invoke-FirstLogon.ps1` sets the
+  address, the firewall rules, the page file and the power settings, copies the GPU driver
+  files in, and restarts. After the restart `Invoke-GuestNewVm.ps1` reports the result.
+- **Go on only when** the state shows `MapleSetupStage = ready`, `MapleSetupFailed = none`,
+  and `MapleGpu` names the NVIDIA card with status OK and code 0.
+
+Windows is installed without activation. Activating it is the owner's to do.
+
+## 3. Bot, Python and game from an existing VM (elevated; the source VM is down meanwhile)
+```powershell
+.\scripts\vm\Copy-GuestAppLayer.ps1 -From Maple2 -To Maple3 -ReportDir C:\temp\maple3
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestAppSetup.ps1
+.\scripts\vm\Get-GuestSetupState.ps1 -VMName Maple3 -WaitFor 'app setup: done' -TimeoutMin 20
+```
+- The source VM's disk is opened read-only. Its logins, presets and device settings are
+  not copied; the new VM gets only the shared parts of `config.json`.
+- `Invoke-GuestAppSetup.ps1` installs the Interception input driver, registers the task
+  that starts the bot at logon, imports the bot's compiled packages as a check, and
+  restarts the VM.
+- **Go on only when** `MapleInputDriver`, `MapleBotTask` and `MapleImports` show no
+  `FAILED`. A failed import usually means a missing Microsoft runtime; ask the owner
+  before downloading an installer.
+- After the restart the bot's status page answers: `GET http://<address>:8377/status`.
+
+## 4. With the owner at the VM
+1. Input devices: `Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestInputFix.ps1`
+   finds the working Interception slots. It presses F24 and moves the mouse a few pixels
+   inside that VM.
+2. The owner starts the game, logs in and sets the presets in the bot's window.
+3. Display with nobody watching: `docs/runbooks/hyperv-headless-display.md`.
+
+## Changing memory later
+```powershell
+.\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce None -MemoryGB 6 -PageFileMb 12288
+```
+shuts the VM down, sets both, and starts it again.
+
+## After a host GPU driver update
+The guests use copies of the host's driver files, and GPU-PV fails in every guest when
+the versions differ. Keep automatic driver updates off on the host. After a deliberate
+update, each guest needs the new files in `C:\Windows\System32\HostDriverStore\FileRepository`
+and the new `nv*` files in `System32` and `SysWOW64` (what `New-GameVm.ps1` puts on the
+driver DVD), copied in while the VM is off.
+
+## What is deliberately not done
+- No Windows activation script, no change to Windows Defender, no blank-password logon
+  over the network, no downloads on the guest.
