@@ -358,7 +358,7 @@ class Command(Component):
 #         FlashJump as BaseFlashJump,
 #         JumpAttack, DirectionalAttack, Teleport as BaseTeleport,
 #         CooldownSkill, JumpDown as BaseJumpDown,
-#         PressUp as BasePressUp, UpJump as BaseUpJump,
+#         UpJump as BaseUpJump,
 #         KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
 #     )
 #
@@ -668,11 +668,41 @@ class JumpDown(Command):
 
 
 class PressUp(Command):
-    """Press up key briefly (for ladders/portals)."""
+    """Take the portal (or ladder) the character stands at: press Up until it has moved, then let go.
+
+    Shared by every command book (registered in introspect_command_book). A second Up at the other
+    end of a portal comes straight back, so Up is released as soon as the position changes, and
+    pressed again only when the press moved nothing.
+    """
     ACTION_TYPE = ActionType.RAW
+    MAX_PRESSES = 2
+    MOVED_MIN = 0.05    # relative minimap distance; settling on the portal is 0.01, the portals in use 0.12 and more
+    ARRIVE_S = 0.8      # after letting go: how long a portal may take to show the new position
+    POLL_S = 0.01
 
     def main(self):
-        press('up', 2, down_time=t.skill_delay())
+        start = config.player_pos
+        for attempt in range(1, self.MAX_PRESSES + 1):
+            try:
+                key_down('up')
+                moved = self._wait_moved(start, t.skill_delay())
+            finally:
+                key_up('up')
+            if moved or self._wait_moved(start, self.ARRIVE_S):
+                print(f'    [PressUp] moved {start} -> {config.player_pos} on press {attempt}')
+                return
+            if config.state_manager.state != BotState.ENABLED:
+                return
+        print(f'    [PressUp] still at {config.player_pos} after {self.MAX_PRESSES} presses')
+
+    def _wait_moved(self, start, timeout_s):
+        """True once the character is MOVED_MIN away from START; False after TIMEOUT_S or when the bot stops."""
+        deadline = time.perf_counter() + timeout_s
+        while time.perf_counter() < deadline and config.state_manager.state == BotState.ENABLED:
+            if math.dist(config.player_pos, start) >= self.MOVED_MIN:
+                return True
+            time.sleep(self.POLL_S)
+        return False
 
 
 class UpJump(Command):

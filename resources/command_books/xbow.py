@@ -24,7 +24,7 @@ import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
-    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    CooldownSkill, JumpDown as BaseJumpDown,
 )
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
@@ -182,11 +182,6 @@ class ArrowIllusion(Command):
             > 30:
             press(Key.ARROW_ILLUSION, 2, down_time=utils.rand_float(0.15, 0.25))
             self.cd = now
-
-class PressUp(BasePressUp):
-    """Uses 'Up' once."""
-    pass
-
 
 class JumpDown(BaseJumpDown):
     """Drops down through a platform."""

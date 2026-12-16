@@ -26,7 +26,7 @@ from src.routine.components import (
     Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
     CooldownSkill, CooldownBuff, BuffEntry,
-    JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    JumpDown as BaseJumpDown,
 )
 from src.common.vkeys import press
 from src.common.action_types import ActionType
@@ -147,11 +147,6 @@ class ErdaShower(CooldownSkill):
 class SolJanus(CooldownSkill):
     SKILL_KEY = Key.SOL_JANUS
     COOLDOWN = 60
-
-class PressUp(BasePressUp):
-    """Uses 'Up' once."""
-    pass
-
 
 class JumpDown(BaseJumpDown):
     """Drops down through a platform."""
