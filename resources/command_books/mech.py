@@ -30,7 +30,7 @@ import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
-    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    CooldownSkill, JumpDown as BaseJumpDown,
 )
 from src.common.vkeys import press, key_down, key_up
 
@@ -279,11 +279,6 @@ class Infantry(Command):
 
     def main(self):
         press(Key.LINE_INFANTRY, 2, down_time=t.skill_delay())
-
-class PressUp(BasePressUp):
-    """Uses 'Up' once."""
-    pass
-
 
 class JumpDown(BaseJumpDown):
     """Drops through the current platform."""

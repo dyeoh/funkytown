@@ -25,7 +25,7 @@ from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, CooldownBuff, BuffEntry,
     JumpAttack, DirectionalAttack,
-    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    CooldownSkill, JumpDown as BaseJumpDown,
 )
 from src.common.vkeys import press
 
@@ -107,10 +107,6 @@ class SolJanus(CooldownSkill):
     COOLDOWN = 60
     SKILL_PRESSES = 1
     ACTION_TYPE = ActionType.SKILL
-
-class PressUp(BasePressUp):
-    """Uses 'Up' once."""
-    pass
 
 class JumpDown(BaseJumpDown):
     """Drops down through a platform."""

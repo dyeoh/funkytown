@@ -51,16 +51,16 @@ from src.detection.starburst import StarburstDetector, find_starburst, notice_cr
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
+from src.game import location
 from src.game.character_swap import character_swap
 from src.game.character_swap import _MAX_PRESETS as MAX_PRESETS
 from src.game.lie_detector import FAILED, FALSE_ALARM, lie_detector_solver
 from src.game.game_guide import game_guide
 from src.game.scheduler import dailies
 from src.game.storage import storage
-from src.game.world_map import world_map
 from src.modules.burst_recorder import BurstRecorder, convert_leftovers, convert_raw
+from src.modules.farm_start import Started, farm_start
 from src.modules.figure_solver import FigureSolver, benchmark
-from src.modules.listener import Listener
 from src.modules.round_watch import (BY_ASSUMED, BY_BANNER, JAILED, PASSED, RoundWatch, SolverThread,
                                      write_outcome)
 from src.modules.starburst_clicker import StarburstClicker
@@ -390,7 +390,7 @@ class Notifier(Configurable):
             self._quiet()
             self._ding()
             print(f"[LieDetector] {family}: {passed} — farming again")
-            config.state_manager.set_state(BotState.ENABLED)
+            self.farm_again('LieDetector')
             return
         if kind == PASSED and outcome['held_by'] is None:
             self._quiet()
@@ -593,7 +593,7 @@ class Notifier(Configurable):
         else:
             self._ping('ding')
         if resume:
-            config.state_manager.set_state(BotState.ENABLED)
+            self.farm_again('LieDetector')
 
     # ------------------------------------------------------------------
     #  The "Click N times" starburst notice (before the Lie Detector itself)
@@ -800,7 +800,7 @@ class Notifier(Configurable):
         print(f"[Starburst] nothing opened within {self.STARBURST_FOLLOW_S:.0f} s"
               + (" — farming again" if resume else ""))
         if resume:
-            config.state_manager.set_state(BotState.ENABLED)
+            self.farm_again('Starburst')
 
     def _keep_near_miss(self, frame):
         """A crop of a match close under the threshold: a notice the detector nearly missed, or what fools it.
@@ -842,13 +842,12 @@ class Notifier(Configurable):
             return True
         return False
 
-    @staticmethod
-    def _resume_after_human_answer():
+    def _resume_after_human_answer(self):
         """A human passed the Lie Detector: resume farming unless someone changed the state meanwhile."""
         if config.state_manager.state != BotState.IDLE:
             return
         print("[LieDetector] Passed by a human — resuming")
-        config.state_manager.set_state(BotState.ENABLED)
+        self.farm_again('LieDetector')
 
     # ==================================================================
     #  Death & revival
@@ -884,11 +883,9 @@ class Notifier(Configurable):
                                        threshold=thresholds.REVIVE)
 
         print("[Revive] Revive template cleared. Waiting for map to load...")
-        if not wait_black_screen(timeout=5):
-            print("[Revive] Black screen wait timed out")
-
-        print("[Revive] Map loaded. Resuming bot.")
-        self._dismiss_stray_after_revive()
+        here = location.wait_loaded()
+        if here is not location.Location.LOADING:
+            self._dismiss_stray_after_revive()
         time.sleep(1)
         config.bot.rune_active = False
 
@@ -896,7 +893,7 @@ class Notifier(Configurable):
         if config.ardent:
             config.ardent.reset_timer()
 
-        config.state_manager.set_state(BotState.ENABLED)
+        self.farm_again('Revive', here)
         return True
 
     # ==================================================================
@@ -915,13 +912,14 @@ class Notifier(Configurable):
 
         print("[BlackScreen] Detected.")
         jailed = []
-        if not wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed)):
+        for _ in range(self._BLACK_SCREEN_WAITS):
+            if wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed)):
+                print("[BlackScreen] Ended.")
+                break
             if jailed:
                 self._stop_jailed(jailed[0])
                 return True
-            print("[BlackScreen] Wait timed out, resuming anyway")
-            return True
-        print("[BlackScreen] Ended.")
+            print("[BlackScreen] Still black, waiting on")
 
         # Check if still in game (world map icon = in-game UI present)
         time.sleep(0.5)
@@ -933,6 +931,36 @@ class Notifier(Configurable):
             # Not in game — check for server disconnect / login screen
             self._handle_possible_disconnect()
 
+        return True
+
+    _BLACK_SCREEN_WAITS = 10     # x 30 s: then it is no loading screen, look for a disconnect
+
+    def farm_again(self, label: str, here=None) -> bool:
+        """Farm on where the character is (farm_start checks where). True if the bot farms.
+
+        HERE: the location, if the caller has just looked. A loading screen is
+        waited out as long as an unexpected black screen is.
+        """
+        for _ in range(self._BLACK_SCREEN_WAITS):
+            result = farm_start.start_farming(label, here)
+            if result is not Started.LOADING:
+                return result is Started.YES
+            here = None
+        self._handle_possible_disconnect()
+        return False
+
+    def relogin_if_disconnected(self) -> bool:
+        """One look for the disconnect dialog and the login screen; True if the login was started."""
+        from src.login.login_screen import login_screen
+
+        if login_screen.detect_disconnected_dialog():
+            login_screen.dismiss_disconnected_dialog()
+        if not login_screen.is_active(use_cache=False):
+            return False
+        print("[Notifier] Login screen detected: the server disconnected. Logging in again...")
+        config.state_manager.set_state(BotState.LOGIN)
+        from src.modules.listener import Listener
+        threading.Thread(target=Listener.start_login, daemon=True).start()
         return True
 
     def _check_in_game(self):
@@ -977,26 +1005,21 @@ class Notifier(Configurable):
         release_all_keys()
         time.sleep(2)
         config.listener.enabled = True
-        if not self._travel_to_bookmark_with_retry('BlackScreen'):
-            print("[BlackScreen] Could not return to the bookmark — staying idle")
-            self._alert('siren', message='Map changed and travel back to the bookmark failed — bot paused')
-            return
-        time.sleep(1.5)
-        config.state_manager.set_state(BotState.ENABLED)
+        farm_start.resume_farming('BlackScreen')
 
-    _TRAVEL_ATTEMPTS = 3
-    _TRAVEL_RETRY_DELAY = 3.0
+    def warn_travel_failed(self, label: str, again_in_min: int):
+        """One siren and one SMS without waiting for a key: the trip is tried again in AGAIN_IN_MIN minutes."""
+        message = f'{label}: could not reach the farming map, trying again every {again_in_min} min'
+        print(f'[{label}] {message}')
+        try:
+            self._ping('siren', volume=0.75)
+        except Exception as e:
+            print(f'[Notifier] Siren not started: {e}')
+        threading.Thread(target=notify_number, args=(message,), daemon=True).start()
 
-    def _travel_to_bookmark_with_retry(self, label: str) -> bool:
-        """travel_to_bookmark(), retried with keys released in between. True on success."""
-        for attempt in range(1, self._TRAVEL_ATTEMPTS + 1):
-            if world_map.travel_to_bookmark():
-                return True
-            print(f"[{label}] Travel to bookmark failed (attempt {attempt}/{self._TRAVEL_ATTEMPTS})")
-            release_all_keys()
-            operational_press('esc', 1, down_time=0.3)  # close whatever half-opened
-            time.sleep(self._TRAVEL_RETRY_DELAY)
-        return False
+    def alert_travel_failed(self, label: str):
+        """The siren until the start/stop key: the trips are given up and the bot stays idle."""
+        self._alert('siren', message=f'{label}: could not reach the farming map, the bot has stopped')
 
     def _handle_possible_disconnect(self):
         """
@@ -1007,8 +1030,6 @@ class Notifier(Configurable):
         and is_active() move the cursor to a safe position internally
         before template detection.
         """
-        from src.login.login_screen import login_screen
-
         print("[BlackScreen] Not in game — checking for server disconnect...")
         time.sleep(1)
 
@@ -1016,20 +1037,7 @@ class Notifier(Configurable):
             if attempt > 0:
                 time.sleep(2)
 
-            # Dismiss disconnected dialog first (must clear before login screen is usable)
-            if login_screen.detect_disconnected_dialog():
-                login_screen.dismiss_disconnected_dialog()
-
-            # Check for login screen (indicates server kicked us out)
-            if login_screen.is_active(use_cache=False):
-                suffix = " on retry" if attempt > 0 else ""
-                print(f"[BlackScreen] Login screen detected{suffix} — server disconnected!")
-                config.state_manager.set_state(BotState.LOGIN)
-
-                # Trigger automatic unattended relogin & resume
-                print("[Notifier] Server disconnected. Launching auto-relogin and farming resume...")
-                from src.modules.listener import Listener
-                threading.Thread(target=Listener.start_login, daemon=True).start()
+            if self.relogin_if_disconnected():
                 return
 
         # Neither in-game nor at login — unknown state
@@ -1289,23 +1297,16 @@ class Notifier(Configurable):
 
     def _resume_farming(self, label: str):
         """Travel back to farming map, reset timers, and enable bot."""
-        try:
-            world_map.travel_to_bookmark()
-            time.sleep(1.5)
-        except Exception as e:
-            print(f"[{label}] Failed to travel to bookmark: {e}")
-            self._alert('siren', message=f'{label} — could not return to map')
-            return
+        farm_start.resume_farming(label, prepare=self._load_swapped_character)
 
-        # A swap only changes config.current_preset; load that character's
-        # command book and routine now, on its farming map, so the minimap
-        # is calibrated (and cached) for the right map.
+    @staticmethod
+    def _load_swapped_character():
+        """A swap only changes config.current_preset; load that character's command book and routine
+        now, on its farming map, so the minimap is calibrated (and cached) for the right map."""
         if config.bot is not None:
             config.bot.request_preset(config.current_preset)
         if config.ardent:
             config.ardent.reset_timer()
-        Listener.toggle_enabled()
-        print(f"[{label}] Resumed farming")
 
     def _recover_to_game(self, label: str):
         """Attempt to close all dialogs and get back to a safe game state."""
@@ -1451,7 +1452,7 @@ class Notifier(Configurable):
                     return
                 print('[AutoCC] Complete, resuming bot')
                 time.sleep(1)
-                config.state_manager.set_state(BotState.ENABLED)
+                self.farm_again('AutoCC')
         else:
             if self._others != self._prev_others:
                 if self._others > self._prev_others:
@@ -1506,9 +1507,17 @@ class Notifier(Configurable):
         self._wait_for_stop_key()
 
     def _wait_for_stop_key(self):
-        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back."""
+        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back.
+
+        Also until the game closes: what the alert was about is gone then, and
+        an alert raised after a login holds the login's thread, so the bot
+        would restart the game and never log in (Maple2, 2026-12-16).
+        """
         config.listener.enabled = False
         while not self._stop_key_down():
+            if config.state_manager.is_pre_login():
+                print('[Alert] The game has closed: siren off, the bot goes on with the restart')
+                break
             time.sleep(0.1)
         self._quiet()       # a sound device that fails must not skip the settle below
         time.sleep(self.KEY_SETTLE_S)

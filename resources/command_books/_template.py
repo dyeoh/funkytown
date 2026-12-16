@@ -22,7 +22,7 @@ Available base classes:
     CooldownBuff      - Buff command with multiple independently-timed
                         sub-buffs (set BUFFS to a list of BuffEntry)
     JumpDown          - Drop through platform (set JUMP_KEY)
-    PressUp           - Press up key
+    PressUp           - Take a portal (every book has it already, do not define it)
     UpJump            - Up + jump (teleport classes)
     KeyDownMob        - Hold mobbing key (set MOB_KEY)
     KeyUpMob          - Release mobbing key (set MOB_KEY)
@@ -63,7 +63,7 @@ from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
     Teleport as BaseTeleport, CooldownSkill, CooldownBuff, BuffEntry,
-    JumpDown as BaseJumpDown, PressUp as BasePressUp, UpJump as BaseUpJump,
+    JumpDown as BaseJumpDown, UpJump as BaseUpJump,
     KeyDownMob as BaseKeyDownMob, KeyUpMob as BaseKeyUpMob,
 )
 
@@ -184,9 +184,6 @@ class SolJanus(CooldownSkill):
 # =============================================================================
 # UTILITY COMMANDS - Using unified base classes
 # =============================================================================
-
-class PressUp(BasePressUp):
-    pass
 
 class JumpDown(BaseJumpDown):
     JUMP_KEY = Key.JUMP
