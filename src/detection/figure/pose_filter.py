@@ -39,6 +39,11 @@ WALL = 11.0                         # inside the play area where the target's ce
 WALL_V = 30.0                       # it slides along the edge first: a particle there keeps its speed along
 WALL_NUDGE = 0.2                    # the wall, loses the speed into it, and this share gets WALL_V back in
 VEL_DAMP = 0.96                     # per field after the fade: without evidence the speed must not grow
+FIELD_S = 0.05                      # s: the field the per-field numbers above were tuned on; a longer one is
+                                    # predicted as several of these
+MOTION_REF_S = 0.05                 # s: the own-motion cue is px per field, so it grows with the field's length
+                                    # (live, 2026-12-16: 0.5 at 31 ms, 3.3 at 188 ms) while its weight was fitted
+                                    # on this one: over a longer field it is scaled back
 LETTER_WHITE, LETTER_FLAT = 205.0, 60.0   # START letters after the launch: the shape is drawn ON them, so
                                     # only their still, white, edge-free insides are unknown
 RIM_INSIDE = 1.0                    # white phase: this share of the outline cue must be "lighter inside"
@@ -105,7 +110,9 @@ class PoseFilter:
         self.prev_lit = None
         self.p = None       # particles (N, 6): x, y, angle, vx, vy, spin
         self.w = None
-        self.dt = 0.05
+        self.dt = 0.05                                            # s the motion cues were measured over ...
+        self.pair_dt = None                                       # ... if not since the last field solved
+        self.step = 0.05                                          # s the particles were moved on, for the log
         self.pose = (self.lock_xy[0], self.lock_xy[1], 0.0)
         self.led = self.pose                                      # the pose the cursor point was aimed at
         self.vel, self.spin = (0.0, 0.0), 0.0
@@ -144,7 +151,9 @@ class PoseFilter:
             self._launch()
         else:
             shift = None if maps.bg is None else field_shift(maps.bg)
-            self._predict(self.clock.dt(max(1e-3, t - self.t_prev), shift))
+            elapsed = max(1e-3, t - self.t_prev)
+            self._predict(elapsed if self.pair_dt else self.clock.dt(elapsed, shift))
+            self.step, self.dt = self.dt, self.pair_dt or self.dt
             if proposal is not None:
                 self._propose(*proposal)
         self._weigh(maps)
@@ -240,10 +249,16 @@ class PoseFilter:
         self.w = np.full(n, 1.0 / n)
 
     def _predict(self, dt):
+        """Move every particle DT seconds on, as that many ordinary fields."""
+        fields = max(1, int(round(dt / FIELD_S)))
+        for _ in range(fields):
+            self._predict_field(dt / fields)
+        self.dt = dt
+
+    def _predict_field(self, dt):
         p, rng, n = self.p, self.rng, len(self.p)
         hard = rng.random(n) < TURN_SHARE
         accel, jitter, spin = (np.where(hard, TURN[i], CRUISE[i]) for i in range(3))
-        self.dt = dt
         p[:, 3] += rng.normal(0, 1, n) * accel * dt
         p[:, 4] += rng.normal(0, 1, n) * accel * dt
         p[:, 5] += rng.normal(0, 1, n) * spin * dt
@@ -307,6 +322,9 @@ class PoseFilter:
         ring_cues = None
         if not self.smp.thin:
             ring_cues = self._neutral(cues(maps, self.disc, self.p[:, :3]))
+        for values in (shape_cues, ring_cues):
+            if values is not None:
+                values['mot_rim'] = values['mot_rim'] * min(1.0, MOTION_REF_S / max(1e-3, self.dt))
         score, faded = self._score(shape_cues, ring_cues)
         self.outlier = False
         if self.white_share < VISIBLE_BELOW:
