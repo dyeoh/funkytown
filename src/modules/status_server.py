@@ -24,6 +24,7 @@ import base64
 import json
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -152,8 +153,14 @@ class _StatusRequestHandler(BaseHTTPRequestHandler):
         if config.consumables is not None:
             daily_limit_reached = bool(config.consumables.meso_capped)
 
+        # How long ago the notifier's watchers (death, Lie Detector, black screen)
+        # last came round: more than a minute or two while farming means nobody looks.
+        looked_at = getattr(config.notifier, 'looked_at', None)
+        watchers_idle_s = None if looked_at is None else round(time.perf_counter() - looked_at, 1)
+
         self._send_json({
             'state': state,
+            'watchers_idle_s': watchers_idle_s,
             'player_pos': list(config.player_pos),
             'enabled': config.enabled,
             'routine': {

@@ -62,6 +62,14 @@ def test_the_siren_ends_when_the_game_closes(notifier):
     assert not thread.is_alive() and config.listener.enabled is True
 
 
+def test_the_siren_ends_when_the_bot_farms_again(notifier):
+    """Maple 2026-12-17: the restarted game farmed for an hour while the siren of the old one held the watchers."""
+    thread = _alerting(notifier)
+    config.state_manager.set_state(BotState.ENABLED)
+    thread.join(2.0)
+    assert not thread.is_alive() and config.state_manager.state is BotState.ENABLED
+
+
 def test_after_a_crash_during_the_trip_to_town_the_next_login_can_start(notifier):
     flow = LoginFlow()
     flow.full_login = lambda: True
