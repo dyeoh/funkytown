@@ -22,6 +22,12 @@ class _States:
     def should_check_black_screen():
         return True
 
+    def is_pre_login(self):
+        return self.state is BotState.CLIENT_CLOSED
+
+    def is_in_login_flow(self):
+        return self.state is BotState.LOGIN
+
 
 @pytest.fixture
 def notifier(monkeypatch):
@@ -55,6 +61,22 @@ def test_a_long_black_screen_is_waited_out_not_farmed_on(notifier, monkeypatch, 
     monkeypatch.setattr(notifier, '_check_in_game', lambda: True)
     assert notifier._handle_black_screen(None) is True
     assert ('travel', 'BlackScreen') in notifier.events
+
+
+def test_a_game_that_closes_on_a_black_screen_is_left_to_the_restart(notifier, monkeypatch):
+    """Maple2 2026-12-16 21:12 (maintenance): five more minutes of waiting, then an alert in a closed game."""
+    waits = []
+
+    def closing(abort, **kw):
+        waits.append(1)
+        config.state_manager.state = BotState.CLIENT_CLOSED
+        assert abort() is True
+        return False
+    monkeypatch.setattr(nm, 'is_black_screen', lambda *a, **kw: True)
+    monkeypatch.setattr(nm, 'wait_black_screen', closing)
+    monkeypatch.setattr(notifier, '_jail_seen', lambda found: False)
+    assert notifier._handle_black_screen(None) is True
+    assert len(waits) == 1 and notifier.events == [] and config.state_manager.state is BotState.CLIENT_CLOSED
 
 
 def test_a_black_screen_that_never_ends_is_checked_for_a_disconnect(notifier, monkeypatch):
