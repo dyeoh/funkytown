@@ -43,10 +43,10 @@ RECOVER = 0.80                      # ... or its after-fade score at least this 
 BASE_KEEP = 0.70                    # the running level only follows scores at least this x itself
 BASE_EMA = 0.10
 RESTART_APART, RESTART_FRAMES = 1.2, 5
-# Motion is measured against a field PAIR_S ago (the gap of the clips the cues were fitted on) and
-# never less than PAIR_MIN_S. The game draws at its own frame rate and the field moves with the
-# time: 1.1 half px in 17 ms, 3.0 in 50, 6.1 in 100 (live rounds, 2026-12-13).
-PAIR_S, PAIR_MIN_S = 0.05, 0.035
+# Motion is measured against the newest earlier field, but never over less than PAIR_MIN_S. Which gap
+# hardly matters (replays of 60 fps clips, 2026-12-16: 17 / 33 / 50 ms 98.2 / 95.6 / 97.2% on the shape
+# at 100 ms an update); insisting on ~50 ms skipped good fields 33 ms old and did worse.
+PAIR_MIN_S = 0.010
 PAIR_TRIES = 3                      # fields compared with this one: each costs a grey conversion
 LOGGED_CUES = ('rim', 'lite', 'mot_rim', 'dif_rim')
 
@@ -115,7 +115,7 @@ class FigureTracker:
         return self.out
 
     def _pair(self, earlier, gray, t):
-        """Choose the field motion is measured against: the one closest to PAIR_S ago.
+        """Choose the field motion is measured against: the newest earlier one that differs.
 
         A slow solver skips fields that were captured all the same. Motion
         against its own last field grows with its update time; against a field
@@ -124,7 +124,7 @@ class FigureTracker:
 
         The capture repeats fields when the game draws slowly (13 new ones a
         second in 43 captured, 2026-12-14): a repeat of this one shows no
-        motion, so the next closest is tried; a repeat of the last field
+        motion, so the next older is tried; a repeat of the last field
         solved is no news, so everything stays as without a pair.
         """
         pf, fields = self.pf, self.pf.fields
@@ -134,7 +134,7 @@ class FigureTracker:
         if pf.p is None or fields.prev is None or float(cv2.absdiff(gray, fields.prev).mean()) < DUP_DIFF:
             return                                          # before the launch, or a repeat of the last one solved
         usable = [(play, at) for play, at in earlier if at > pf.t_prev and t - at >= PAIR_MIN_S]
-        for play, at in sorted(usable, key=lambda field: abs(t - field[1] - PAIR_S))[:PAIR_TRIES]:
+        for play, at in sorted(usable, key=lambda field: -field[1])[:PAIR_TRIES]:
             before, cross, _ = prepare(play)
             if float(cv2.absdiff(gray, before).mean()) < DUP_DIFF:
                 continue

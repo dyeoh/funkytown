@@ -506,7 +506,7 @@ def test_a_slow_tracker_measures_motion_over_a_short_gap():
     clip, tracker = _bench_tracker()
     gaps = [gap for gap in _slow_run(clip, tracker, 4) if gap is not None]
     assert len(gaps) >= 5                                   # only once the target has left its place
-    assert min(gaps) >= 0.035 and np.median(gaps) < 0.08    # the updates themselves are ~120 ms apart
+    assert min(gaps) >= 0.010 and np.median(gaps) < 0.05    # the updates themselves are ~120 ms apart
 
 
 def test_without_the_frames_between_a_slow_tracker_uses_the_last_one_it_solved():
@@ -528,8 +528,8 @@ def test_a_repeated_picture_is_never_the_one_motion_is_measured_against():
     for k in range(0, 36, 4):
         tracker.update(frames[k], float(times[k]))
     now, repeat, real = float(times[40]), frames[40].copy(), frames[38]
-    tracker.update(frames[40], now, [(real, now - 0.09), (repeat, now - 0.05)])     # 50 ms ago is closest, but the same
-    assert tracker.pf.pair_dt == pytest.approx(0.09)
+    tracker.update(frames[40], now, [(real, now - 0.05), (repeat, now - 0.017)])     # the newest one is the same picture
+    assert tracker.pf.pair_dt == pytest.approx(0.05)
 
 
 def test_a_repeat_of_the_last_solved_picture_changes_nothing():
