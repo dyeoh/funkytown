@@ -9,9 +9,10 @@ stall the capture library.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Protocol
 
 import cv2
 from maple_contracts.api.v1.events import FrameStats
@@ -21,7 +22,7 @@ from maple_core.errors import AbortedError
 from maple_core.logging import get_logger
 from maple_core.timing import SYSTEM_CLOCK, AbortToken, Clock, FakeClock, sleep
 
-from ..frames import FrameBuffer, as_image
+from ..frames import Frame, FrameBuffer, as_image
 from .backend import CaptureBackend, ClientGeometry, RawImage
 from .stats import CaptureSnapshot, CaptureStats
 from .unwritten import MAX_STREAK, UnwrittenGate
@@ -32,6 +33,23 @@ BackendFactory = Callable[[], CaptureBackend | None]  # None: there is no source
 NO_BACKEND = "none"
 WORKER_NAME = "capture-worker"
 JOIN_TIMEOUT_S = 5.0
+
+
+class FrameTracker(Protocol):
+    """Something that follows the frames on the capture worker (the minimap tracker).
+
+    It is called after a frame is published, so readers of the buffer are
+    never kept waiting by it. It must be quick: while it runs, the next image
+    waits in the service's single slot.
+    """
+
+    def on_frame(self, frame: Frame, session: int) -> None:
+        """A frame was published; it came from capture session ``session``."""
+        ...
+
+    def on_idle(self, *, capturing: bool) -> None:
+        """A turn passed without a frame; ``capturing`` is False while there is no client area."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +82,7 @@ class CaptureService:
         bus: EventBus | None = None,
         clock: Clock = SYSTEM_CLOCK,
         settings: CaptureSettings | None = None,
+        trackers: Sequence[FrameTracker] = (),
     ) -> None:
         self._open_backend = open_backend
         self._buffer = buffer
@@ -85,6 +104,8 @@ class CaptureService:
         self._waiting_for_source = False
         self._sessions = 0
         self._failed_starts = 0  # in a row: a window that exists but cannot be captured yet
+        self._trackers = tuple(trackers)
+        self._failing_trackers: set[int] = set()  # those whose last call raised: one report per streak
 
     # --- what readers see -------------------------------------------------------------
 
@@ -172,11 +193,11 @@ class CaptureService:
         """One turn: make sure a backend runs, publish an image if one arrived, check health."""
         backend = self._ensure_backend()
         if backend is None:
+            self._track(None)
             sleep(self._settings.retry_s, self._abort, self._clock)
             return
         handed = self._take(self._settings.health_poll_s)
-        if handed is not None:
-            self._publish(*handed)
+        self._track(self._publish(*handed) if handed is not None else None)
         self._check_health(backend)
         self._report(backend)
 
@@ -252,11 +273,28 @@ class CaptureService:
         else:
             self._handed.wait(timeout)
 
-    def _publish(self, raw: RawImage, handed_at: float) -> None:
+    def _publish(self, raw: RawImage, handed_at: float) -> Frame:
         image = as_image(cv2.cvtColor(raw.pixels, cv2.COLOR_BGRA2BGR))
-        self._buffer.publish(image, raw.captured_at)
+        frame = self._buffer.publish(image, raw.captured_at)
         self._stats.published(raw.captured_at, handed_at)
         self._last_image_at = self._clock.now()
+        return frame
+
+    def _track(self, frame: Frame | None) -> None:
+        """Give the turn to each tracker. One that raises is reported once and costs nothing else."""
+        capturing = self._backend is not None and self._geometry is not None
+        for tracker in self._trackers:
+            try:
+                if frame is not None:
+                    tracker.on_frame(frame, self._sessions)
+                else:
+                    tracker.on_idle(capturing=capturing)
+            except Exception:
+                if id(tracker) not in self._failing_trackers:
+                    log.exception("capture.tracker_failed", tracker=type(tracker).__name__)
+                self._failing_trackers.add(id(tracker))
+            else:
+                self._failing_trackers.discard(id(tracker))
 
     # --- health -----------------------------------------------------------------------
 

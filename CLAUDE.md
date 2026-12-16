@@ -127,6 +127,7 @@ Code changes write `.update_pending` and wait for a manual restart
 - **11 Base Commands** — inherit from `src/routine/components.py`
 - **Mobbing Keys** — `vkeys.MOBBING_KEYS`, auto-released during buffs/rune
 - **Capture** — done by `maple_vision` (WGC window capture, client area, capture-time stamps, read-only frames in a `FrameBuffer`); `src/modules/capture.py` is the legacy adapter over it. Wait on `config.capture.frames` for a new frame, never poll; copy a frame before drawing on it
+- **Minimap and player position** — also `maple_vision` (`maple_vision.minimap`: border finder, calibration rules, per-map cache in `resources/maps`, marker match), run on the capture worker for every frame. The adapter copies the result into `config.player_pos`, `config.player_sample` and `config.capture.minimap`. Ask for a new calibration with `config.capture.calibrated = False` (set `force_recalibrate = True` first to measure instead of reading the cache) and wait until it reads True
 - **Smooth Cursor** — Bezier interpolation (`smooth_cursor.py`)
 - **Click Verification** — ROI pixel-diff (`click_verify.py`)
 - **Local Settings** — `local_settings.get('presets.1.command_book')` for all config

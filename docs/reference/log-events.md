@@ -15,6 +15,19 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `capture.start_failed` | warning | `packages/vision/src/maple_vision/capture/service.py` | `backend`, `error` |
 | `capture.stats` | info | `packages/vision/src/maple_vision/capture/service.py` | `age_p50_ms`, `age_p95_ms`, `backend`, `hop_p95_ms`, `images_per_s`, `overrun_count`, `unwritten_count` |
 | `capture.stop_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` | `backend` |
+| `capture.tracker_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` | `tracker` |
 | `capture.turn_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |
 | `capture.unwritten_run` | warning | `packages/vision/src/maple_vision/capture/service.py` | `backend`, `streak_count` |
 | `fsm.listener_failed` | exception | `packages/core/src/maple_core/fsm.py` | `trigger` |
+| `minimap.box_doubtful` | warning | `packages/vision/src/maple_vision/minimap/calibration.py` | `bottom_px`, `left_px`, `right_px`, `top_px` |
+| `minimap.cache_rejected` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `map_key`, `reason` |
+| `minimap.cache_save_failed` | exception | `packages/vision/src/maple_vision/minimap/cache.py` | `map_key` |
+| `minimap.cache_saved` | info | `packages/vision/src/maple_vision/minimap/cache.py` | `height_px`, `map_key`, `width_px` |
+| `minimap.cache_stale` | info | `packages/vision/src/maple_vision/minimap/cache.py` | `map_key`, `reason` |
+| `minimap.cache_unreadable` | warning | `packages/vision/src/maple_vision/minimap/cache.py` | `map_key` |
+| `minimap.calibrated` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `bottom_px`, `confirming`, `left_px`, `right_px`, `saved`, `source`, `top_px` |
+| `minimap.calibration_dropped` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `reason` |
+| `minimap.player_found` | info | `packages/vision/src/maple_vision/minimap/tracker.py` | `missing_s` |
+| `minimap.player_lost` | warning | `packages/vision/src/maple_vision/minimap/tracker.py` | `missing_s` |
+| `minimap.recalibrating` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `reason` |
+| `minimap.stats` | info | `packages/vision/src/maple_vision/minimap/tracker.py` | `calibration_count`, `frames_per_s`, `lost_count`, `missed_count`, `samples_per_s` |
