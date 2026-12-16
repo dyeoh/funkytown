@@ -230,10 +230,21 @@ def test_cursor_follows_the_shapes_turn():
 
 def test_cursor_carry_is_capped_in_time_and_distance():
     old = fs.cursor_target(_state(10.0, age=1.0), 10.0)               # a stale frame: MAX_AGE_S at most
-    assert old[0] == pytest.approx(500 + 100 * fs.MAX_AGE_S)
+    carried = fs.carried_age(1.0)
+    assert fs.FULL_AGE_S < carried < fs.MAX_AGE_S
+    assert old[0] == pytest.approx(500 + 100 * carried)
+    assert fs.carried_age(0.1) == 0.1 and fs.carried_age(-1.0) == 0.0
     fast = _state(10.0, age=0.06)
     fast['vel'] = (0.0, 900.0)
     assert fs.cursor_target(fast, 10.0) == pytest.approx((500, 300 + fs.MAX_AHEAD_PX))
+
+
+def test_cursor_turns_back_at_the_wall_like_the_shape():
+    state = _state(10.0, age=0.1)
+    wall = state['bounds'][2] + fs.EDGE_MARGIN - fs.WALL_PX
+    state.update(xy=(wall - 5.0 - state['origin'][0], state['xy'][1]), vel=(200.0, 0.0))      # 20 px on, 5 to the wall
+    assert fs.cursor_target(state, 10.0)[0] == pytest.approx(wall - 15.0)
+    assert fs.bounce(3.0, -2.0, 5.0, 50.0) == 1.0                     # already beyond it: only moved
 
 
 def test_cursor_stays_inside_the_play_area():
@@ -425,7 +436,7 @@ def test_the_benchmark_times_the_tracker_on_the_bundled_clip(capsys):
 
 
 def test_the_tracker_still_gives_the_estimates_recorded_for_the_bundled_clip():
-    # the reference was written by the tracker as ported (plan v14); speed-ups must not move it
+    # the reference was written by the tracker of plan v32 (slow updates); speed-ups must not move it
     clip = np.load(fs.BENCH_CLIP)
     lock = tuple(float(v) for v in clip['lock'])
     tracker = FigureTracker(lock, clip['mask'].astype(bool), float(clip['t0']))
@@ -471,3 +482,113 @@ def test_a_running_solver_counts_as_a_live_round_and_no_longer_after(monkeypatch
     monkeypatch.setattr(fs.FigureSolver, '_solve_loop', loop)
     fs.FigureSolver(log_dir=str(tmp_path), move=lambda x, y: None).run()
     assert seen == [True] and not fs.round_running()
+
+
+# --- slow updates: motion is measured against a frame captured shortly before ---------------
+
+def _bench_tracker():
+    clip = np.load(fs.BENCH_CLIP)
+    lock = tuple(float(v) for v in clip['lock'])
+    return clip, FigureTracker(lock, clip['mask'].astype(bool), float(clip['t0']))
+
+
+def _slow_run(clip, tracker, every, with_earlier=True):
+    """Every EVERY-th frame of the clip, with or without the frames between; the pair gap after each update."""
+    frames, times, pairs = clip['frames'], clip['times'], []
+    for k in range(0, len(frames), every):
+        earlier = [(frames[j], float(times[j])) for j in range(max(0, k - 4), k)] if with_earlier else ()
+        tracker.update(frames[k], float(times[k]), earlier)
+        pairs.append(tracker.pf.pair_dt)
+    return pairs
+
+
+def test_a_slow_tracker_measures_motion_over_a_short_gap():
+    clip, tracker = _bench_tracker()
+    gaps = [gap for gap in _slow_run(clip, tracker, 4) if gap is not None]
+    assert len(gaps) >= 5                                   # only once the target has left its place
+    assert min(gaps) >= 0.010 and np.median(gaps) < 0.05    # the updates themselves are ~120 ms apart
+
+
+def test_without_the_frames_between_a_slow_tracker_uses_the_last_one_it_solved():
+    clip, tracker = _bench_tracker()
+    assert set(_slow_run(clip, tracker, 4, with_earlier=False)) == {None}
+
+
+def test_a_fast_tracker_is_not_changed_by_the_earlier_frames():
+    clip, with_frames = _bench_tracker()
+    _, without = _bench_tracker()
+    assert set(_slow_run(clip, with_frames, 1)) == {None}
+    _slow_run(clip, without, 1, with_earlier=False)
+    assert with_frames.pf.pose == without.pf.pose
+
+
+def test_a_repeated_picture_is_never_the_one_motion_is_measured_against():
+    clip, tracker = _bench_tracker()
+    frames, times = clip['frames'], clip['times']
+    for k in range(0, 36, 4):
+        tracker.update(frames[k], float(times[k]))
+    now, repeat, real = float(times[40]), frames[40].copy(), frames[38]
+    tracker.update(frames[40], now, [(real, now - 0.05), (repeat, now - 0.017)])     # the newest one is the same picture
+    assert tracker.pf.pair_dt == pytest.approx(0.05)
+
+
+def test_a_repeat_of_the_last_solved_picture_changes_nothing():
+    clip, tracker = _bench_tracker()
+    frames, times = clip['frames'], clip['times']
+    for k in range(0, 37, 4):
+        tracker.update(frames[k], float(times[k]))
+    fields, pose = tracker.fields, tracker.pf.pose
+    tracker.update(frames[36].copy(), float(times[36]) + 0.1, [(frames[30], float(times[36]) + 0.05)])
+    assert tracker.fields == fields and tracker.pf.pose == pose
+
+
+def test_a_long_step_is_predicted_as_several_ordinary_ones(monkeypatch):
+    _, tracker = _bench_tracker()
+    steps = []
+    monkeypatch.setattr(tracker.pf, '_predict_field', steps.append)
+    tracker.pf._predict(0.2)
+    assert steps == pytest.approx([0.05] * 4)
+    steps.clear()
+    tracker.pf._predict(0.031)
+    assert steps == [0.031]
+
+
+def test_the_recent_frames_keep_what_the_solver_skipped(monkeypatch):
+    class Capture:
+        frame, image_time = None, None
+    monkeypatch.setattr(fs.config, 'capture', Capture)
+    recent = fs.RecentFrames(size=3)
+    recent.look()
+    assert recent.before(99.0) == []
+    frames, start = [np.zeros((2, 2, 3), np.uint8) for _ in range(5)], time.perf_counter()
+    for k, frame in enumerate(frames):
+        Capture.frame, Capture.image_time = frame, start + k / 100
+        recent.look()
+        recent.look()                                       # the same frame again is not a new one
+    assert [at for _, at in recent.before(start + 0.04)] == [start + 0.02, start + 0.03]
+    assert recent.before(start + 0.04)[1][0] is frames[3]
+    recent.clear()
+    assert recent.before(start + 1.0) == []
+
+
+def test_frames_stamped_on_another_clock_are_not_used(monkeypatch):
+    class Capture:
+        frame, image_time = np.zeros((2, 2, 3), np.uint8), 1.79e9     # wall-clock seconds, not perf_counter
+    monkeypatch.setattr(fs.config, 'capture', Capture)
+    recent = fs.RecentFrames()
+    recent.look()
+    assert recent.before(9e9) == []
+
+
+def test_a_frame_whose_capture_time_is_changing_is_not_kept(monkeypatch):
+    class Capture:
+        frame = np.zeros((2, 2, 3), np.uint8)
+        times = iter([time.perf_counter(), time.perf_counter() + 0.017])
+
+        @property
+        def image_time(self):
+            return next(self.times)
+    monkeypatch.setattr(fs.config, 'capture', Capture())
+    recent = fs.RecentFrames()
+    recent.look()
+    assert recent.before(99.0) == []
