@@ -244,7 +244,7 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     return fake, panel
 
 
-def test_notifier_solves_then_resumes(monkeypatch):
+def test_notifier_solves_then_resumes(monkeypatch, on_farming_map):
     calls = []
     fake, panel = _notifier_with_panel(monkeypatch, calls, ld.PASSED)
     assert fake._handle_lie_detector(panel) is True
@@ -260,7 +260,7 @@ def test_notifier_alerts_when_unsolved(monkeypatch):
     assert calls[3:] == ['recording', 'siren']
 
 
-def test_notifier_resumes_quietly_after_false_alarm(monkeypatch):
+def test_notifier_resumes_quietly_after_false_alarm(monkeypatch, on_farming_map):
     calls = []
     fake, panel = _notifier_with_panel(monkeypatch, calls, ld.FALSE_ALARM)
     assert fake._handle_lie_detector(panel) is True

@@ -665,7 +665,7 @@ def test_the_full_screen_recording_stops_when_a_minigame_takes_over(monkeypatch)
     assert took_over == ['figure'] and stop.is_set()
 
 
-def test_the_full_screen_recording_runs_on_when_nothing_opened(monkeypatch):
+def test_the_full_screen_recording_runs_on_when_nothing_opened(monkeypatch, on_farming_map):
     _mod, fake, states = _follower(monkeypatch)
     stop = threading.Event()
     fake._after_starburst((None, None, None), True, stop)

@@ -42,6 +42,13 @@ def clean_security_config(monkeypatch):
         monkeypatch.setattr(config, attr, getattr(config, attr))
 
 
+@pytest.fixture
+def on_farming_map(monkeypatch):
+    """The screen shows the farming map: a start that looks where the character is goes ahead."""
+    from src.game import location
+    monkeypatch.setattr(location, 'where', lambda *a, **kw: location.Location.AWAY)
+
+
 def wait_until(predicate, timeout=2.0, interval=0.01, message='condition not met in time'):
     """Poll predicate() until it returns truthy, or fail with an assertion.
 

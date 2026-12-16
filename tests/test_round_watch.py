@@ -386,7 +386,7 @@ def after(monkeypatch, tmp_path):
 
 
 
-def test_a_passed_round_silences_the_siren_and_farms_again(after):
+def test_a_passed_round_silences_the_siren_and_farms_again(after, on_farming_map):
     after.run(resume=True)
     assert after.events == [('hotkeys during the wait', False), 'siren off', 'ding', 'Enabled']
     assert after.nm.config.listener.enabled is True
@@ -422,7 +422,7 @@ def test_no_notice_and_no_jail_waits_for_a_human_with_the_siren_on(after):
     assert after.nm.config.listener.enabled is True
 
 
-def test_start_stop_silences_the_siren_and_the_notice_is_still_closed_and_farming_resumed(after):
+def test_start_stop_silences_the_siren_and_the_notice_is_still_closed_and_farming_resumed(after, on_farming_map):
     after.state['key'] = True
     after.run(resume=True)
     assert after.events.count('siren off') >= 1 and after.events.index('siren off') == 1
@@ -600,7 +600,7 @@ def test_the_solver_thread_tells_the_result_only_once_the_solver_has_ended():
     assert bare.result() is None                            # a solver without a summary
 
 
-def test_a_banner_pass_farms_again_and_the_log_says_how(after, capsys):
+def test_a_banner_pass_farms_again_and_the_log_says_how(after, capsys, on_farming_map):
     after.outcome = {'outcome': rw.PASSED, 'clicks': 0, 'passed_by': rw.BY_BANNER}
     after.run(resume=True)
     assert after.events == [('hotkeys during the wait', False), 'siren off', 'ding', 'Enabled']
@@ -608,7 +608,7 @@ def test_a_banner_pass_farms_again_and_the_log_says_how(after, capsys):
     assert after.written()['passed_by'] == 'banner' and after.written()['resumed'] is True
 
 
-def test_an_assumed_pass_farms_again_and_the_log_says_it_was_assumed(after, capsys):
+def test_an_assumed_pass_farms_again_and_the_log_says_it_was_assumed(after, capsys, on_farming_map):
     after.outcome = {'outcome': rw.PASSED, 'clicks': 0, 'passed_by': rw.BY_ASSUMED}
     after.run(resume=True)
     assert 'Enabled' in after.events and 'taken as passed' in capsys.readouterr().out

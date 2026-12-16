@@ -364,10 +364,14 @@ def farming():
     """True while the bot runs its routine, so the character is on the routine's map.
 
     The cache is keyed by the routine's map: a box measured anywhere else
-    (town, a window being moved) must not be saved under it.
+    (town, a window being moved) must not be saved under it. A bot that was
+    started in town does not farm there: Henesys' minimap was saved as the
+    farming map's (Maple, 2026-12-16).
     """
+    from src.game import location   # the game package is built on the capture's config
+
     manager = config.state_manager
-    return manager is not None and manager.state is BotState.ENABLED
+    return manager is not None and manager.state is BotState.ENABLED and not location.town_showing()
 
 
 def in_game():
@@ -624,6 +628,13 @@ class Capture:
     def save_map_cache(self, mm_tl, mm_br, minimap_img=None):
         """Save minimap borders and screenshot to cache, for the map load_map_cache last looked up."""
         self._map_cache.save(mm_tl, mm_br, self.window, minimap_img, getattr(self, '_cache_routine', None))
+
+    def minimap_is_saved_one(self):
+        """Does the minimap on screen fit the one saved for the routine's map? None: nothing saved or measurable."""
+        frame = self.frame
+        cached = self._map_cache.load(self.window, self.pending_routine) if frame is not None else None
+        measured = self._measured_minimap(frame) if cached else None
+        return None if measured is None else same_box(measured, cached)
 
     def _cache_on_screen(self, cached, frame):
         """CACHED (a box or None) if the screen does not show another minimap, else None.
