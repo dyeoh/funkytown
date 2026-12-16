@@ -31,8 +31,8 @@ OK_BOX = (520, 445, 679, 486)     # the dialog's OK button, client px
 
 @pytest.fixture(autouse=True)
 def fresh_gray_cache():
-    """utils caches one grayscale frame by id(frame); ids repeat across test frames."""
-    utils._gray_cache['frame_id'] = None
+    """utils caches the last frame's grayscale; a test starts without one."""
+    utils._gray_cache['last'] = (None, None)
 
 
 @pytest.fixture(autouse=True)
