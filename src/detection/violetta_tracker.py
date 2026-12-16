@@ -299,7 +299,7 @@ def pin_shuffle(frames):
     (86% against 97% overall). Margin: cost of the 2nd best mapping - best (px).
     """
     try:
-        fit = violetta_fit.fit_shuffle(_motion_only(frames), SLOT_CENTRES, REST_Y)
+        fit = violetta_fit.fit_moves(_motion_only(frames), SLOT_CENTRES, REST_Y)
     except Exception as e:      # the answer window is open: any answer beats none
         print(f'[Violetta] global fit failed ({e}): two-pass pinning instead')
         fit = None
@@ -307,7 +307,9 @@ def pin_shuffle(frames):
         return pin_two_pass(frames)
     margin = float(min(fit.margin, MARGIN_CAP))
     print(f'[Violetta] fit: {fit.mapping} (cost {fit.cost:.0f}, margin {margin:.0f}, '
-          f'{len(fit.tracklets)} tracklets, {len(fit.shared)} shared)')
+          f'{len(fit.fits)} move(s): {[move.mapping for move in fit.fits]}, '
+          f'{sum(len(move.tracklets) for move in fit.fits)} tracklets, '
+          f'{sum(len(move.shared) for move in fit.fits)} shared)')
     return fit.mapping, margin
 
 
