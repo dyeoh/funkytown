@@ -22,7 +22,7 @@ import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     Teleport as BaseTeleport, CooldownSkill,
-    UpJump as BaseUpJump, PressUp as BasePressUp,
+    UpJump as BaseUpJump,
 )
 from src.common.vkeys import press, key_down, key_up
 
@@ -264,6 +264,3 @@ class IceAuraTurret(Command):
             key_up('down')  
             self.cd = now  
 
-class PressUp(BasePressUp):
-    """Presses the up key briefly."""
-    pass

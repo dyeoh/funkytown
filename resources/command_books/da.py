@@ -24,7 +24,7 @@ import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack, DirectionalAttack,
-    CooldownSkill, JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    CooldownSkill, JumpDown as BaseJumpDown,
 )
 from src.common.vkeys import press, key_down, key_up
 from src.common.action_types import ActionType
@@ -208,10 +208,6 @@ class ThousandSword(CooldownSkill):
     SKILL_KEY = Key.THOUSAND_SWORD
     COOLDOWN = 8
     ACTION_TYPE = ActionType.SKILL
-
-class PressUp(BasePressUp):
-    """Uses 'Up' once."""
-    pass
 
 class JumpDown(BaseJumpDown):
     """Drops through the current platform."""

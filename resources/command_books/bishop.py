@@ -22,7 +22,7 @@ import time
 from src.routine.components import (
     Command, Adjust as BaseAdjust,
     Teleport as BaseTeleport, CooldownSkill,
-    UpJump as BaseUpJump, PressUp as BasePressUp,
+    UpJump as BaseUpJump,
 )
 from src.common.vkeys import press, key_down, key_up
 
@@ -226,8 +226,3 @@ class Arachnid(CooldownSkill):
     SKILL_KEY = Key.ARACHNID
     COOLDOWN = 180
     ACTION_TYPE = ActionType.BUFF
-
-
-class PressUp(BasePressUp):
-    """Presses the up key briefly."""
-    pass
