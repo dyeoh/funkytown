@@ -1507,9 +1507,17 @@ class Notifier(Configurable):
         self._wait_for_stop_key()
 
     def _wait_for_stop_key(self):
-        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back."""
+        """Hold this thread until Start/stop is pressed, then silence the alert and give the hotkeys back.
+
+        Also until the game closes: what the alert was about is gone then, and
+        an alert raised after a login holds the login's thread, so the bot
+        would restart the game and never log in (Maple2, 2026-12-16).
+        """
         config.listener.enabled = False
         while not self._stop_key_down():
+            if config.state_manager.is_pre_login():
+                print('[Alert] The game has closed: siren off, the bot goes on with the restart')
+                break
             time.sleep(0.1)
         self._quiet()       # a sound device that fails must not skip the settle below
         time.sleep(self.KEY_SETTLE_S)
