@@ -398,10 +398,7 @@ class Ardent(WindowInterface, Configurable):
             now = self._minimap_snapshot()
             if before is None or now is None:
                 return False
-            if now.shape != before.shape:
-                return True
-            diff = np.abs(now.astype(np.int16) - before.astype(np.int16)).mean()
-            return diff > MINIMAP_CHANGED_DIFF
+            return self._other_map(now, before)
 
         return wait_with_timeout(changed, timeout, timing.get('frame_stabilize'))
 
@@ -433,18 +430,19 @@ class Ardent(WindowInterface, Configurable):
             print(f"[{self.name}] Aborted — state is {config.state_manager.state.value}, not ENABLED")
             return False
         config.state_manager.set_state(BotState.ARDENT)
+        farm_map = self._minimap_snapshot()
 
         try:
             # Travel to ardentmill
             if not self.travel_to_ardent():
                 print(f"[{self.name}] Failed to travel to Ardentmill")
-                self._abort_visit()
+                self._abort_visit(farm_map)
                 return False
 
             # Check if visit should continue
             if not config.state_manager.can_visit_ardent():
                 print(f"[{self.name}] Visit aborted - bot state changed")
-                self._abort_visit()
+                self._abort_visit(farm_map)
                 return False
 
             # Close any stray windows before returning
@@ -455,14 +453,14 @@ class Ardent(WindowInterface, Configurable):
                 returned = self.return_from_ardent()
             if not returned:
                 print(f"[{self.name}] Failed to return from Ardentmill")
-                self._abort_visit()
+                self._abort_visit(farm_map)
                 return False
 
             # Success - update state (only if still in ARDENT, not overwriting REVIVING)
             config.bot.rune_active = False
             self.last_visit_time = time.time()
             if config.state_manager.state == BotState.ARDENT:
-                config.state_manager.set_state(BotState.ENABLED)
+                self._farm_again()
 
             print(f"[{self.name}] Successfully completed ardent visit "
                   f"({time.perf_counter() - started:.1f} s)")
@@ -470,16 +468,22 @@ class Ardent(WindowInterface, Configurable):
 
         except Exception as e:
             print(f"[{self.name}] Error during visit: {e}")
-            self._abort_visit()
+            self._abort_visit(farm_map)
             return False
 
-    def _abort_visit(self):
+    @staticmethod
+    def _farm_again():
+        config.notifier.farm_again('Ardent')    # it also waits out a slow loading screen
+
+    def _abort_visit(self, farm_map):
         """Clean up after a failed visit attempt.
 
         Uses verified close for Ardent windows, then generic ESC cascade
         for any remaining stray windows (e.g. Production Skill opened
-        during failed travel). Only resets state to ENABLED if still in
-        ARDENT state to avoid overwriting REVIVING.
+        during failed travel). Only farms again if still in ARDENT state,
+        to avoid overwriting REVIVING, and only on the map the visit left
+        from (FARM_MAP, its minimap): else one more try at the portal, then
+        the World Map.
         """
         release_all_keys()
         self.close_with_verification(max_presses=5)
@@ -492,8 +496,31 @@ class Ardent(WindowInterface, Configurable):
         # Reset timer to prevent immediate re-trigger after failure
         self.last_visit_time = time.time()
 
-        if config.state_manager.state == BotState.ARDENT:
-            config.state_manager.set_state(BotState.ENABLED)
+        if config.state_manager.state != BotState.ARDENT:
+            return
+        if farm_map is None or self._shows(farm_map):
+            self._farm_again()
+            return
+        print(f"[{self.name}] Not on the farming map after a failed visit")
+        self.return_from_ardent(max_attempts=1)
+        if config.state_manager.state != BotState.ARDENT:
+            return
+        if self._shows(farm_map):
+            self._farm_again()
+            return
+        from src.modules.farm_start import farm_start
+        farm_start.resume_farming('Ardent')
+
+    def _shows(self, minimap) -> bool:
+        """True if the minimap on screen is the map of MINIMAP."""
+        now = self._minimap_snapshot()
+        return now is not None and not self._other_map(now, minimap)
+
+    @staticmethod
+    def _other_map(now, before) -> bool:
+        if now.shape != before.shape:
+            return True
+        return bool(np.abs(now.astype(np.int16) - before.astype(np.int16)).mean() > MINIMAP_CHANGED_DIFF)
 
     def reset_timer(self):
         """Reset the visit timer to current time."""

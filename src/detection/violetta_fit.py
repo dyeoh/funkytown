@@ -28,8 +28,15 @@ Here the shuffle is decided once:
   also pays for the change of speed from before it to after it: a walker
   keeps walking the same way after a pause.
 
-``fit_shuffle`` returns the mapping, the margin to the next best mapping (px,
-low = unsure) and the four fitted tracks.
+* Two moves: in some shuffles the figures change slots, stand in the slots for
+  about a second and change slots again (6 of 56 known ones; Maple failed
+  a round on one on 2026-12-16). One straight walk cannot explain that, so
+  ``fit_moves`` also cuts the shuffle where all four stand still in the slots,
+  fits each move on its own and joins the mappings, and takes that answer
+  where it explains the detections better.
+
+``fit_shuffle`` fits one move, ``fit_moves`` a whole shuffle. Both return the
+mapping and the margin to the next best mapping (px, low = unsure).
 """
 
 import math
@@ -62,6 +69,7 @@ REST_DT_S = 0.05              # the slots are taken to be occupied this long bef
 
 # the walk from slot to slot (measured on the 11 known real shuffles)
 WALK_S = (1.4, 3.1)           # a walk takes this long (1.65-2.72 s measured)
+WALK_S_SPLIT = (0.8, 3.1)     # the same where a shuffle has two moves: those walks take ~1.1 s
 WALK_STEP_S = 0.1             # grid step for a walk's start and its length
 WALK_FREE_PX = 8.0            # a detection this near its figure's walk costs nothing
 WALK_CAP_PX = 40.0            # no detection costs more than this
@@ -75,6 +83,17 @@ UNUSED_COST_S = 100.0         # px per second of confident detections left unexp
 SHARE_COST_S = 15.0           # px per second two figures ride one tracklet (cheaper than a gap)
 MOMENTUM_COST_S = 0.1         # px per px/s between a figure's speed before and after a shared tracklet
 FRAME_S = 1.0 / 27.0          # nominal frame period, for weights per detection
+
+# a rest between two moves: every slot holds a figure that stands still
+REST_PX = 17.0                # a resting figure is this near its slot
+REST_SCORE = 0.3              # and detected at least this well
+REST_S = 0.28                 # window in which the four must stand still (the rests measured last ~1.1 s)
+REST_SPAN_S = 0.18            # a slot's figure is seen over this much of the window
+REST_DETECTIONS = 3           # and this often: 30% missing detections leave 5 or 6 of 8
+REST_DRIFT_PX = 12.0          # and moves no further than this (a walker: 25 px and more)
+MOVED_S = 0.5                 # on either side of it a slot is empty this long: a move, not more of the same rest
+MOVE_MIN_S = 0.9              # a rest nearer the shuffle's start or end than this is not between two moves
+SPLIT_COST = 25.0             # px: a cut must explain the shuffle this much better than one move does
 
 
 @dataclass
@@ -290,7 +309,7 @@ def _best_paths(source, nodes, sinks, between):
     return out
 
 
-def walk_misfit(path, nodes, x_start, x_end, t_first, t_last):
+def walk_misfit(path, nodes, x_start, x_end, t_first, t_last, walk_s=WALK_S):
     """Cost (px) of PATH's detections lying off the best straight walk from X_START to X_END."""
     if not path:
         return 0.0
@@ -299,8 +318,8 @@ def walk_misfit(path, nodes, x_start, x_end, t_first, t_last):
     if x_start == x_end:
         off = np.maximum(np.abs(xs - x_start) - STAY_FREE_PX, 0.0)
         return float(WALK_COST * np.minimum(off, WALK_CAP_PX).sum() * FRAME_S)
-    starts = np.arange(t_first - 0.3, max(t_last - WALK_S[0], t_first) + 1e-6, WALK_STEP_S)
-    lengths = np.arange(WALK_S[0], WALK_S[1] + 1e-6, WALK_STEP_S)
+    starts = np.arange(t_first - 0.3, max(t_last - walk_s[0], t_first) + 1e-6, WALK_STEP_S)
+    lengths = np.arange(walk_s[0], walk_s[1] + 1e-6, WALK_STEP_S)
     begin, length = [grid.reshape(-1, 1) for grid in np.meshgrid(starts, lengths, indexing='ij')]
     way = np.clip((times[None, :] - begin) / length, 0.0, 1.0)
     off = np.maximum(np.abs(xs[None, :] - (x_start + (x_end - x_start) * way)) - WALK_FREE_PX, 0.0)
@@ -336,8 +355,8 @@ class Fit:
     ranking: list                 # [(cost, mapping)] cheapest first
 
 
-def fit_shuffle(frames, slots, rest_y):
-    """The cheapest mapping of start slots to end slots for one shuffle's FRAMES: a Fit (None: no frames)."""
+def fit_shuffle(frames, slots, rest_y, walk_s=WALK_S):
+    """The cheapest mapping of start slots to end slots for one move's FRAMES: a Fit (None: no frames)."""
     frames = _in_time_order(frames)
     if not frames:
         return None
@@ -348,7 +367,7 @@ def fit_shuffle(frames, slots, rest_y):
     options = []                                               # [start][end] -> [(cost, path, momentum)]
     for start, source in enumerate(sources):
         per_end = _best_paths(source, nodes, sinks, between)
-        options.append([[(cost + walk_misfit(path, nodes, slots[start], slots[end], first, last), path,
+        options.append([[(cost + walk_misfit(path, nodes, slots[start], slots[end], first, last, walk_s), path,
                           _momentum(path, nodes)) for cost, path in paths]
                         for end, paths in enumerate(per_end)])
     unused = np.array([UNUSED_COST_S * node.weight for node in nodes])
@@ -372,6 +391,85 @@ def fit_shuffle(frames, slots, rest_y):
             counts[index] += 1
     return Fit(mapping, float(margin), float(cost), paths, nodes,
                [int(i) for i in np.nonzero(counts >= 2)[0]], ranking)
+
+
+@dataclass
+class Moves:
+    mapping: list                 # start slot s ends in slot mapping[s] after every move
+    margin: float                 # px, the least certain move's
+    cost: float
+    fits: list                    # one Fit per move
+
+
+def fit_moves(frames, slots, rest_y):
+    """The mapping of one shuffle's FRAMES, made of one move or of several: a Moves (None: no mapping)."""
+    frames = _in_time_order(frames)
+    whole = fit_shuffle(frames, slots, rest_y)
+    one_move = None if whole is None else Moves(whole.mapping, whole.margin, whole.cost, [whole])
+    cuts = _rests_between_moves(frames, slots)
+    if not cuts:
+        return one_move
+    edges = [float('-inf'), *cuts, float('inf')]
+    fits = [fit_shuffle([f for f in frames if a <= f[0] < b], slots, rest_y, WALK_S_SPLIT)
+            for a, b in zip(edges, edges[1:], strict=False)]
+    if any(fit is None for fit in fits):
+        return one_move
+    cost = sum(fit.cost for fit in fits)
+    if one_move is not None and cost + SPLIT_COST * len(cuts) >= one_move.cost:
+        return one_move
+    mapping = list(range(SLOTS))
+    for fit in fits:
+        mapping = [fit.mapping[slot] for slot in mapping]
+    return Moves(mapping, min(fit.margin for fit in fits), cost, fits)
+
+
+def _rests_between_moves(frames, slots):
+    """Times at which all four figures stand still in the slots, the first and last rest of FRAMES left out.
+
+    Each slot is judged on its own over a window of REST_S, so a missed
+    detection does not end a rest. Of all such windows the stillest counts,
+    and no second one within MOVE_MIN_S of it.
+    """
+    times = np.array([t for t, _figs in frames])
+    held = np.array([_in_slots(figs, slots) for _t, figs in frames]).reshape(len(frames), SLOTS)   # x, NaN: empty
+    found = []                                                 # (drift, middle of the window)
+    for k, begin in enumerate(times):
+        if begin - times[0] < MOVE_MIN_S or times[-1] - (begin + REST_S) < MOVE_MIN_S:
+            continue
+        window = slice(k, int(np.searchsorted(times, begin + REST_S, side='right')))
+        if not (_moved(held[:k]) and _moved(held[window.stop:])):
+            continue                                           # still the first rest, or already the last one
+        drift = max(_drift(times[window], held[window, slot]) for slot in range(SLOTS))
+        if drift <= REST_DRIFT_PX:
+            found.append((drift, float(begin) + REST_S / 2))
+    cuts = []
+    for _drift_px, middle in sorted(found):
+        if all(abs(middle - cut) >= MOVE_MIN_S for cut in cuts):
+            cuts.append(middle)
+    return sorted(cuts)
+
+
+def _in_slots(figs, slots):
+    """Per slot the x of the figure nearest to it, NaN where none is within REST_PX."""
+    xs = []
+    for slot in slots:
+        near = [fig[0] for fig in figs if fig[3] >= REST_SCORE and abs(fig[0] - slot) <= REST_PX]
+        xs.append(min(near, key=lambda x: abs(x - slot)) if near else float('nan'))
+    return xs
+
+
+def _moved(held):
+    """True if some slot stood empty for MOVED_S in all: the figures were on their way."""
+    return bool(np.isnan(held).any(axis=1).sum() * FRAME_S >= MOVED_S)
+
+
+def _drift(times, xs):
+    """How far (px) one slot's figure moves in a window; inf when it was not there for REST_SPAN_S of it."""
+    seen = ~np.isnan(xs)
+    if seen.sum() < REST_DETECTIONS or times[seen][-1] - times[seen][0] < REST_SPAN_S:
+        return float('inf')
+    low, high = np.percentile(xs[seen], (10, 90))              # one wild detection does not end a rest
+    return float(high - low)
 
 
 def _in_time_order(frames):

@@ -23,7 +23,7 @@ from src.routine.components import (
     Command, Adjust as BaseAdjust,
     FlashJump as BaseFlashJump, JumpAttack,
     CooldownSkill, CooldownBuff, BuffEntry,
-    JumpDown as BaseJumpDown, PressUp as BasePressUp,
+    JumpDown as BaseJumpDown,
     UpJump as BaseUpJump,
 )
 from src.common.vkeys import press, key_down, key_up
@@ -412,11 +412,6 @@ class RAND_EXPRESSION(Command):
 
 class UpJump(BaseUpJump):
     """Performs an upward jump."""
-    pass
-
-
-class PressUp(BasePressUp):
-    """Presses the up key briefly."""
     pass
 
 
