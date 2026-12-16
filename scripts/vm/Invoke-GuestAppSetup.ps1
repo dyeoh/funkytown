@@ -40,6 +40,38 @@ function Set-HostVisible([string]$Name, [string]$Value) {
     New-ItemProperty -Path $kvpKey -Name $Name -Value $Value -PropertyType String -Force | Out-Null
 }
 
+function Register-NextRunOnce() {
+    # next-run-once.txt (put in the setup folder with Copy-HostFolderToGuest.ps1) lists the
+    # scripts to run at the following logons, one name a line. This takes the first line,
+    # queues that script for the logon after this restart, and leaves the rest for it.
+    $nextFile = Join-Path $setup 'next-run-once.txt'
+    if (-not (Test-Path $nextFile)) { return 'none' }
+    $names = @(Get-Content $nextFile | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { Remove-Item $nextFile -Force; return 'none' }
+    $next = $names[0]
+    $rest = @($names | Select-Object -Skip 1)
+    if ($rest.Count -gt 0) { Set-Content -Path $nextFile -Value $rest -Encoding ASCII }
+    else { Remove-Item $nextFile -Force }
+    if (($NextAllowed -notcontains $next) -or -not (Test-Path (Join-Path $setup $next))) { return "refused: $next" }
+    $command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $setup\$next"
+    New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name "Maple-$($next -replace '\.ps1$', '')" `
+        -Value $command -PropertyType String -Force | Out-Null
+    return $next
+}
+
+function Stop-BotAndGame() {
+    # The host crashed seconds after this kind of VM went down with the game open on the shared
+    # GPU (2026-12-16), so the bot and the game are closed before every restart from here.
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'main\.py' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-Process -Name 'MapleStory' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Process -Name 'MapleStory' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    if (Get-Process -Name 'MapleStory' -ErrorAction SilentlyContinue) { return 'game still open' }
+    return 'bot and game closed'
+}
+
 function Test-InputDriver() {
     # the installer registers two filter drivers as the services 'keyboard' and 'mouse'
     $services = 'HKLM:\SYSTEM\CurrentControlSet\Services'
@@ -183,25 +215,12 @@ try {
     Set-HostVisible 'MapleGame' $gameText
 }
 finally {
-    # an optional follow-up for the logon after the restart, named in next-run-once.txt
-    # (put there with Copy-HostFolderToGuest.ps1): e.g. the input self-test, which needs
-    # the driver this script installed to be loaded
-    $nextFile = Join-Path $setup 'next-run-once.txt'
-    if (Test-Path $nextFile) {
-        $next = (Get-Content $nextFile -Raw).Trim()
-        Remove-Item $nextFile -Force
-        if (($NextAllowed -contains $next) -and (Test-Path (Join-Path $setup $next))) {
-            $command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $setup\$next"
-            New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name "Maple-$($next -replace '\.ps1$', '')" `
-                -Value $command -PropertyType String -Force | Out-Null
-            "after the restart: $next"
-            Set-HostVisible 'MapleNextRunOnce' $next
-        }
-        else {
-            "next-run-once.txt names '$next', which is not allowed or not there"
-            Set-HostVisible 'MapleNextRunOnce' "refused: $next"
-        }
-    }
+    $next = Register-NextRunOnce
+    "after the restart: $next"
+    Set-HostVisible 'MapleNextRunOnce' $next
+    $closed = Stop-BotAndGame
+    "before the restart: $closed"
+    Set-HostVisible 'MapleBeforeRestart' $closed
     # lets the host tell this run from an earlier one
     Set-HostVisible 'MapleSetupRun' (Get-Date).ToString('s')
     Set-HostVisible 'MapleSetupStage' 'app setup: done, restarting'

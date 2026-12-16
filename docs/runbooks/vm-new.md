@@ -43,8 +43,8 @@ use, or if the disk has too little room.
   the VM's share plus 1 GB. It sends Enter to the VM's own boot screen, which waits for a
   key before it boots the Windows DVD.
 - The install is unattended. At first logon `answer/Invoke-FirstLogon.ps1` sets the
-  address, the firewall rules, the page file and the power settings, copies the GPU driver
-  files in, and restarts. After the restart `Invoke-GuestNewVm.ps1` reports the result.
+  address, the firewall rules, the page file and the power settings, turns automatic
+  Windows updates off, copies the GPU driver files in, and restarts. After the restart `Invoke-GuestNewVm.ps1` reports the result.
 - **Go on only when** the state shows `MapleSetupStage = ready`, `MapleSetupFailed = none`,
   and `MapleGpu` names the NVIDIA card with status OK and code 0.
 
@@ -89,14 +89,18 @@ uv pip uninstall --python C:\funkytown\.venv funkytown   # the bot runs from its
 - `Funkytown.task.xml` needs one `Exec` action; on Maple3 it runs `Start-Bot.cmd`, which
   starts `C:\funkytown\.venv\Scripts\python.exe main.py` with the environment first on
   `PATH`. `uv run` is not used there: the bot folder has no workspace packages to resolve.
-- A file `next-run-once.txt` in the setup folder naming `Invoke-GuestInputFix.ps1` makes the
-  app setup queue the input self-test for the logon after its restart.
+- A file `next-run-once.txt` in the setup folder lists what runs at the following logons, one
+  script name a line, each followed by a restart: `Invoke-GuestDebloat.ps1` (removes apps and
+  services a bot VM does not need), then `Invoke-GuestInputFix.ps1` (the input self-test).
 - Known rough edges, seen on Maple3: after the input self-test the bot was not running
   until the next restart (the self-test stops the bot and its restart of the task did not
   take), and the diagnostics page on port 8378 did not come up (it was started with the
   Windows Store's `python.exe` stub). Restart the VM once after the self-test.
 
 ## 4b. Or: bot and Python from an existing VM (elevated; the source VM is down for a few minutes)
+**`Copy-GuestAppLayer.ps1` has never been run**, only reviewed and syntax-checked: Maple3 got
+everything from the host (steps 3 and 4). Prefer those, and watch the first run closely.
+
 ```powershell
 .\scripts\vm\Copy-GuestAppLayer.ps1 -From Maple2 -To Maple3 -SkipGame -ReportDir C:\temp\maple3
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce Invoke-GuestAppSetup.ps1
@@ -121,6 +125,14 @@ uv pip uninstall --python C:\funkytown\.venv funkytown   # the bot runs from its
 2. The owner starts the game, logs in and sets the presets in the bot's window.
 3. Display with nobody watching: `docs/runbooks/hyperv-headless-display.md`.
 
+## Known risk: the first game start on a new VM
+On 2026-12-16 the first Maple3 blue-screened (stop 0x3B in `dxgkrnl`) about 2.5 minutes after
+each logon with the game open, and one of those crashes took the host down with it (stop 0x50
+in the NVIDIA driver). The cause is unknown; a newer Windows in the guest was ruled out. Maple3
+was rebuilt, and the game has not run on the rebuild yet. So for the first game start:
+- the owner is at the PC, and no other VM is farming;
+- leave the new VM's internet adapter unplugged until then, so its bot cannot open the game.
+
 ## Changing memory later
 ```powershell
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple3 -RunOnce None -MemoryGB 6 -PageFileMb 12288
@@ -137,3 +149,4 @@ driver DVD), copied in while the VM is off.
 ## What is deliberately not done
 - No Windows activation script, no change to Windows Defender, no blank-password logon
   over the network, no downloads on the guest.
+- Automatic Windows updates are off on the game VMs, at the owner's word. Install them by hand.

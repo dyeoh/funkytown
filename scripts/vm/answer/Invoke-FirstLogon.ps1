@@ -9,7 +9,7 @@
       2. firewall: ping and the bot's status port, from the local subnets only
       3. guest fix scripts to C:\ProgramData\Maple\setup, then Invoke-GuestFix.ps1
          (power timeouts, lock screen, display mode)
-      4. fixed page file
+      4. automatic Windows updates off (at the owner's word), fixed page file
       5. environment variables the bot reads
       6. automatic logon kept on after the unattended install's logon count runs out
       7. the host's GPU driver files (GPU-PV needs the same files as the host)
@@ -85,6 +85,23 @@ Invoke-Step 'guest fix' {
     & (Join-Path $setup 'Invoke-GuestFix.ps1')
     # Invoke-GuestFix.ps1 ends its own transcript; open ours again
     Start-Transcript -Path (Join-Path $setup 'first-logon.log') -Append | Out-Null
+}
+
+Invoke-Step 'windows update off' {
+    # As on Maple and Maple2, at the owner's word (2026-12-16): an update must not restart a VM
+    # or use its memory and disk while it farms. This is a security setting: install updates by
+    # hand. It is not a fix for Maple3's blue screens, whose cause is unknown.
+    $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+    New-Item -Path $policy -Force | Out-Null
+    Set-ItemProperty -Path $policy -Name NoAutoUpdate -Value 1 -Type DWord
+    $states = @()
+    foreach ($service in 'wuauserv', 'UsoSvc') {
+        Stop-Service -Name $service -Force -ErrorAction SilentlyContinue
+        Set-Service -Name $service -StartupType Disabled -ErrorAction SilentlyContinue
+        $states += "$service $((Get-Service -Name $service).StartType)"
+    }
+    Set-HostVisible 'MapleWindowsUpdate' "policy NoAutoUpdate=1; $($states -join ', ')"
+    "automatic updates off: $($states -join ', ')"
 }
 
 Invoke-Step 'page file' {

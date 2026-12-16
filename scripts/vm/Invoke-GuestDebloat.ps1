@@ -18,7 +18,7 @@
       7. Plain visuals, the high performance power plan, no network throttling.
 
     Deliberately left alone: Windows Defender and Windows Update. They are security
-    controls; change them by hand if you want to.
+    controls. (A new VM already has automatic updates off, from answer/Invoke-FirstLogon.ps1.)
 
     Result: C:\ProgramData\Maple\setup\debloat.log, and a summary for the host through the
     Hyper-V key-value exchange (scripts/vm/Get-GuestSetupState.ps1, value MapleDebloat).
@@ -32,6 +32,7 @@ $SettleSec = 60
 $BotTask = 'Funkytown'
 $GameProcess = 'MapleStory'
 $GameCloseTimeoutSec = 30
+$NextAllowed = @('Invoke-GuestInputFix.ps1', 'Invoke-GuestDiag.ps1')
 $OneDriveTimeoutSec = 120
 $HighPerformancePlan = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 
@@ -215,6 +216,25 @@ function Stop-BotAndGame() {
     return 'bot and game closed'
 }
 
+function Register-NextRunOnce() {
+    # next-run-once.txt (put in the setup folder with Copy-HostFolderToGuest.ps1) lists the
+    # scripts to run at the following logons, one name a line. This takes the first line,
+    # queues that script for the logon after this restart, and leaves the rest for it.
+    $nextFile = Join-Path $setup 'next-run-once.txt'
+    if (-not (Test-Path $nextFile)) { return 'none' }
+    $names = @(Get-Content $nextFile | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { Remove-Item $nextFile -Force; return 'none' }
+    $next = $names[0]
+    $rest = @($names | Select-Object -Skip 1)
+    if ($rest.Count -gt 0) { Set-Content -Path $nextFile -Value $rest -Encoding ASCII }
+    else { Remove-Item $nextFile -Force }
+    if (($NextAllowed -notcontains $next) -or -not (Test-Path (Join-Path $setup $next))) { return "refused: $next" }
+    $command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $setup\$next"
+    New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name "Maple-$($next -replace '\.ps1$', '')" `
+        -Value $command -PropertyType String -Force | Out-Null
+    return $next
+}
+
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
     # one failed step must not stop the others, and the host must see what failed
     Set-HostVisible 'MapleSetupStage' "debloat: $Name"
@@ -256,6 +276,9 @@ finally {
     $taskState = (Get-ScheduledTask -TaskName $BotTask -ErrorAction SilentlyContinue).State
     "bot task: $taskState"
     $summary += "bot task $taskState"
+    $next = Register-NextRunOnce
+    "after the restart: $next"
+    $summary += "next $next"
     "summary: $($summary -join '; ')"
     Set-HostVisible 'MapleDebloat' ($summary -join '; ')
     Set-HostVisible 'MapleDebloatRun' (Get-Date).ToString('s')
