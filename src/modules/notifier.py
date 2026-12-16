@@ -167,6 +167,8 @@ class Notifier(Configurable):
     #  Main loop
     # ==================================================================
 
+    looked_at = None      # perf_counter of the watchers' last round: how long they have been held up
+
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
@@ -175,6 +177,7 @@ class Notifier(Configurable):
         self._jail_checked_at = 0.0
 
         while True:
+            self.looked_at = time.perf_counter()
             if config.state_manager.is_active():
                 frame = config.capture.frame
                 if frame is None:
@@ -913,9 +916,12 @@ class Notifier(Configurable):
         print("[BlackScreen] Detected.")
         jailed = []
         for _ in range(self._BLACK_SCREEN_WAITS):
-            if wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed)):
+            if wait_black_screen(timeout=30, abort=lambda: self._jail_seen(jailed) or self._game_gone()):
                 print("[BlackScreen] Ended.")
                 break
+            if self._game_gone():
+                print("[BlackScreen] The game has closed: the restart takes over")
+                return True
             if jailed:
                 self._stop_jailed(jailed[0])
                 return True
@@ -962,6 +968,11 @@ class Notifier(Configurable):
         from src.modules.listener import Listener
         threading.Thread(target=Listener.start_login, daemon=True).start()
         return True
+
+    @staticmethod
+    def _game_gone() -> bool:
+        """True once the client has closed or the login has started: nothing in the game is left to watch."""
+        return config.state_manager.is_pre_login() or config.state_manager.is_in_login_flow()
 
     def _check_in_game(self):
         """Check if we're still in the game (world map icon visible)."""
@@ -1511,12 +1522,18 @@ class Notifier(Configurable):
 
         Also until the game closes: what the alert was about is gone then, and
         an alert raised after a login holds the login's thread, so the bot
-        would restart the game and never log in (Maple2, 2026-12-16).
+        would restart the game and never log in (Maple2, 2026-12-16). And
+        until the bot farms again: an alert of the notifier holds the watchers,
+        and Maple farmed on for an hour with nobody looking for a death or a
+        Lie Detector (2026-12-17).
         """
         config.listener.enabled = False
         while not self._stop_key_down():
             if config.state_manager.is_pre_login():
                 print('[Alert] The game has closed: siren off, the bot goes on with the restart')
+                break
+            if config.state_manager.state == BotState.ENABLED:
+                print('[Alert] The bot farms again: siren off, the watchers go on')
                 break
             time.sleep(0.1)
         self._quiet()       # a sound device that fails must not skip the settle below
