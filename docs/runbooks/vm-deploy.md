@@ -7,6 +7,9 @@ copies files and starts it again. Run it from an elevated PowerShell on the host
 The VM runs the bot from `C:\funkytown` with the environment in `C:\funkytown\.venv`,
 started by a scheduled task at logon.
 
+The VMs are Maple (`10.0.100.10`), Maple2 (`10.0.100.11`) and Maple3 (`10.0.100.12`).
+Building a new one is in `docs/runbooks/vm-new.md`.
+
 ## 1. Code that needs a new or changed package: environment first
 The legacy bot uses `maple_vision` and its dependencies from the VM's environment. They are
 installed from a wheelhouse, offline, **before** any bot code that imports them is deployed.
