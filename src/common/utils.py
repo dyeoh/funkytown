@@ -11,11 +11,10 @@ import numpy as np
 from src.common import config, settings
 from src.common.bot_state import BotState
 
-# Cache for grayscale frame conversion to avoid redundant conversions
-_gray_cache = {
-    'frame_id': None,  # id() of the last frame processed
-    'gray': None       # cached grayscale version
-}
+# The last frame converted and its grayscale, to avoid redundant conversions. It holds the frame
+# itself, not its id(): the id of a freed frame is reused, and a new frame would get the old one's
+# grayscale. One tuple, so a thread never sees the frame of one conversion with the gray of another.
+_gray_cache = {'last': (None, None)}
 
 
 def get_gray_frame(frame):
@@ -27,11 +26,11 @@ def get_gray_frame(frame):
     :param frame:   The BGR frame to convert.
     :return:        Grayscale version of the frame.
     """
-    frame_id = id(frame)
-    if _gray_cache['frame_id'] != frame_id:
-        _gray_cache['frame_id'] = frame_id
-        _gray_cache['gray'] = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    return _gray_cache['gray']
+    cached_frame, gray = _gray_cache['last']
+    if cached_frame is not frame:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        _gray_cache['last'] = (frame, gray)
+    return gray
 
 
 def run_if_enabled(function):
