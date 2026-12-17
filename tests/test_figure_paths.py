@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from src.detection.figure import choice, paths
 from src.detection.figure.paths import PathTracker
-from src.detection.figure.template import Template, symmetry_period
+from src.detection.figure.template import Template, aim_point, symmetry_period
 from src.detection.figure.tracker import FigureTracker
 from src.modules import figure_solver as fs
 
@@ -115,6 +115,34 @@ def test_a_figure_that_was_hidden_is_found_again():
     assert np.percentile(far[-15:], 80) < 25
 
 
+def test_it_goes_on_after_half_a_second_without_a_picture():
+    drawn = Round(_across)
+    tracker = _tracker(drawn)
+    frames = [(drawn.frame(k / FPS), k / FPS) for k in range(100)]
+    for k in [*range(45), *range(60, 100)]:                       # half a second without a picture
+        point = tracker.update(*frames[k], frames[max(0, k - 8):k] if k < 45 else frames[max(60, k - 8):k])
+    x, y, _ = _across(99 / FPS - WAIT_S)
+    assert np.hypot(point[0] - x, point[1] - y) < 25
+
+
+def test_paths_turn_back_at_the_walls_as_often_as_it_takes():
+    tracker = _tracker(Round(_across))
+    tracker.poses = np.array([[300.0, 100.0, 0.0], [100.0, 100.0, 0.0], [100.0, 100.0, 0.0]])
+    tracker.velocities = np.array([[20.0, 0.0, 0.0], [-20.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+    expected = tracker._expected(30)
+    assert expected[:, 0] == pytest.approx([186.0, 214.0, 190.0])      # two walls, two walls, none
+    assert tracker.velocities[:, 0] == pytest.approx([20.0, -20.0, 3.0])
+
+
+def test_many_turns_on_one_spot_do_not_crowd_out_the_other_paths():
+    spot = [[50.0, 50.0, turn] for turn in range(0, 360, 12)]
+    poses = np.array(spot + [[90.0 + 12 * k, 90.0, 0.0] for k in range(34)])
+    cost = np.zeros((paths.PATHS, len(poses)))
+    cost[:, 30:] = 50.0                                            # the spot is far better than anything else
+    came, went = PathTracker._spread(cost, np.zeros((*cost.shape, 3)), poses)
+    assert (went < 30).sum() == paths.PER_SPOT and len(went) == paths.PER_SPOT + 34
+
+
 def test_a_repeated_picture_and_one_too_soon_change_nothing():
     drawn = Round(_across)
     tracker = _tracker(drawn)
@@ -169,6 +197,19 @@ def test_the_filter_goes_on_from_the_last_point_when_the_path_tracker_fails(monk
     assert 'the filter goes on' in capsys.readouterr().out
     assert tracker.fields > 16 and far[-25:].max() < 60          # it did not start over at the lock
     assert set(tracker.aim_state()) == {'xy', 'angle', 'vel', 'spin', 'aim_off'}
+
+
+@pytest.mark.parametrize('angle', [0.0, 37.0, 120.0, 270.0])
+def test_the_filter_takes_over_the_place_the_turn_and_the_speed(angle):
+    _, mask = Round(_across).lock()
+    centre, offset = (300.0, 200.0), (14.0, -9.0)
+    state = {'xy': aim_point(*centre, angle, offset), 'angle': angle, 'vel': (80.0, -40.0), 'spin': 30.0,
+             'aim_off': offset}
+    tracker = FigureTracker.taking_over(mask, state, 5.0, age=0.1)
+    assert (tracker.pf.pose[0] * 2, tracker.pf.pose[1] * 2) == pytest.approx((308.0, 196.0))
+    assert tracker.pf.pose[2] == pytest.approx(angle + 3.0) and tracker.pf.vel == pytest.approx((40.0, -20.0))
+    tracker.update(Round(_across).frame(1.0), 5.0)                 # its guesses start there, not at the lock
+    assert np.abs(np.median(tracker.pf.p[:, :2], 0) - tracker.pf.pose[:2]).max() < 12
 
 
 def test_a_failure_while_the_target_still_waits_starts_the_filter_at_the_lock(monkeypatch):

@@ -96,15 +96,16 @@ class OwnMotion:
         self._maps = np.full((DIRECTIONS, *self._shape), unseen, np.float32)
         self._dis = cv2.DISOpticalFlow_create(FLOW_PRESET)
 
-    def look(self, play_bgr, gray, earlier, expected_xy, size):
+    def look(self, play_bgr, gray, earlier, expected_xy, size, around=None):
         """Take in one field: GRAY (motion.prepare) and an EARLIER field's grey, about 50 ms older.
 
         expected_xy, size: where the figure should be; left out of the background's fit.
+        around: (x0, y0, x1, y1), the only centres that will be scored; None for the whole field.
         """
         hidden = _hidden(play_bgr)
-        motion, before = self._own_motion(gray, earlier, expected_xy, size)
+        motion, before = self._own_motion(gray, earlier, hidden, expected_xy, size)
         motion[hidden] = UNSEEN
-        self._combine(_contrast(gray), _contrast(before), motion, hidden)
+        self._combine(_contrast(gray), _contrast(before), motion, hidden, self._needed(around))
 
     def __call__(self, poses):
         """Evidence of poses (N, 3: x, y, angle), larger is better."""
@@ -114,11 +115,10 @@ class OwnMotion:
         at = self._plane[angle] + (y + self._pad) * self._shape[1] + x + self._pad
         return self._maps.reshape(-1).take(at).mean(1)
 
-    def _own_motion(self, gray, earlier, expected_xy, size):
+    def _own_motion(self, gray, earlier, hidden, expected_xy, size):
         """(how much each pixel differs, UNSEEN if not known; EARLIER bent the way the background moved)."""
         flow = self._dis.calc(gray, earlier, None)
-        valid = np.ones(gray.shape, bool)
-        field = bg_field(fit_background(flow, valid, expected_xy, FIT_EXCLUDE * size))
+        field = bg_field(fit_background(flow, ~hidden, expected_xy, FIT_EXCLUDE * size))
         source_x, source_y = _XX + field[..., 0], _YY + field[..., 1]
         moved = cv2.remap(earlier, source_x, source_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         difference = cv2.GaussianBlur(cv2.absdiff(gray, moved).astype(np.float32), (0, 0), 1.0)
@@ -128,24 +128,59 @@ class OwnMotion:
         motion[~inside] = UNSEEN
         return motion, moved
 
-    def _combine(self, now, before, motion, hidden):
-        """Fill the map of every direction with the best of DISTANCES along it."""
+    def _needed(self, around):
+        """The part of the field (x0, y0, x1, y1) whose values poses centred AROUND can read."""
+        if around is None:
+            return 0, 0, HALF_W, HALF_H
+        x0, y0, x1, y1 = around
+        return (max(0, int(x0) - self._pad), max(0, int(y0) - self._pad),
+                min(HALF_W, int(x1) + self._pad + 1), min(HALF_H, int(y1) + self._pad + 1))
+
+    def _combine(self, now, before, motion, hidden, part):
+        """Fill PART of every direction's map with the best of DISTANCES along it."""
+        x0, y0, x1, y1 = part
         pad, reach = self._pad, int(np.ceil(max(DISTANCES)))
+        inside = np.s_[y0:y1, x0:x1]
+        wide = _Wide(motion, reach, part, MOTION_WEIGHT)
         unknown = motion < 0
-        motion = _wide(motion, reach)
         edges, gained = [], []
         for k in range(DIRECTIONS // 2):                       # the opposite direction has the same edges
-            edge = _edge(*now, hidden, k)
-            gained.append(_wide(_gain(edge, _edge(*before, unknown, k)), reach))
-            edges.append(_wide(edge, reach))
+            edge = _edge(now[0], now[1], hidden, k)
+            edges.append(_Wide(edge, reach, part, EDGE_WEIGHT))
+            gain = _gain(edge, _edge(before[0], before[1], unknown, k))
+            gained.append(_Wide(gain, reach, part, NEW_EDGE_WEIGHT))
+        shape = (y1 - y0, x1 - x0)
+        total, best = np.empty(shape, np.float32), np.empty(shape, np.float32)
         for k in range(DIRECTIONS):
             facing = 2 * np.pi * k / DIRECTIONS
             steps = {(int(round(d * np.cos(facing))), int(round(d * np.sin(facing)))) for d in DISTANCES}
             half = k % (DIRECTIONS // 2)
-            total = cv2.addWeighted(_best_of(motion, steps, reach, HIDDEN_MOTION), MOTION_WEIGHT,
-                                    _best_of(edges[half], steps, reach, HIDDEN_EDGE), EDGE_WEIGHT, 0.0)
-            cv2.scaleAdd(_best_of(gained[half], steps, reach, HIDDEN_NEW), NEW_EDGE_WEIGHT, total, total)
-            self._maps[k, pad:pad + HALF_H, pad:pad + HALF_W] = total
+            wide.best_of(steps, HIDDEN_MOTION, total)
+            cv2.add(total, edges[half].best_of(steps, HIDDEN_EDGE, best), total)
+            cv2.add(total, gained[half].best_of(steps, HIDDEN_NEW, best), total)
+            self._maps[k, pad:pad + HALF_H, pad:pad + HALF_W][inside] = total
+
+
+class _Wide:
+    """An image times WEIGHT, cut to PART and bordered by REACH, for looking a few pixels to any side."""
+
+    def __init__(self, image, reach, part, weight):
+        x0, y0, x1, y1 = part
+        left, top = min(reach, x0), min(reach, y0)
+        right, bottom = min(reach, image.shape[1] - x1), min(reach, image.shape[0] - y1)
+        cut = image[y0 - top:y1 + bottom, x0 - left:x1 + right] * np.float32(weight)
+        self.image = cv2.copyMakeBorder(cut, reach - top, reach - bottom, reach - left, reach - right,
+                                        cv2.BORDER_CONSTANT, value=UNSEEN)
+        self.reach, self.weight, self.size = reach, weight, (y1 - y0, x1 - x0)
+
+    def best_of(self, steps, hidden, out):
+        """The largest value at any of STEPS from each pixel, HIDDEN (times the weight) if none is known."""
+        (h, w), r = self.size, self.reach
+        out.fill(UNSEEN)
+        for dx, dy in steps:
+            cv2.max(out, self.image[r + dy:r + dy + h, r + dx:r + dx + w], out)
+        out[out < 0] = hidden * self.weight
+        return out
 
 
 def _edge(gx, gy, hidden, k):
@@ -162,19 +197,6 @@ def _gain(now, before):
     gained = np.maximum(now - before, 0.0)
     gained[(now < 0) | (before < 0)] = UNSEEN
     return gained
-
-
-def _wide(image, reach):
-    return cv2.copyMakeBorder(image, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
-
-
-def _best_of(wide, steps, reach, hidden):
-    """The largest of WIDE (bordered by REACH) at any of STEPS from each pixel; HIDDEN if none is known."""
-    best = np.full((HALF_H, HALF_W), UNSEEN, np.float32)
-    for dx, dy in steps:
-        cv2.max(best, wide[reach + dy:reach + dy + HALF_H, reach + dx:reach + dx + HALF_W], best)
-    best[best < 0] = hidden
-    return best
 
 
 def _contrast(gray):

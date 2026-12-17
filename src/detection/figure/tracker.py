@@ -78,13 +78,14 @@ class FigureTracker:
         self.timings = {}            # the last update's stages: name -> (wall ms, thread CPU ms)
 
     @classmethod
-    def taking_over(cls, lock_mask, state, t):
-        """A tracker that goes on from another one's aim_state() in the middle of a round."""
-        centre = aim_point(*state['xy'], state['angle'], (-state['aim_off'][0], -state['aim_off'][1]))
+    def taking_over(cls, lock_mask, state, t, age=0.0):
+        """A tracker that goes on from another one's aim_state(), AGE seconds old, in the middle of a round."""
+        x, y = aim_point(*state['xy'], state['angle'], (-state['aim_off'][0], -state['aim_off'][1]))
+        centre = (x + state['vel'][0] * age, y + state['vel'][1] * age)
         tracker = cls(centre, lock_mask, t)
         pf = tracker.pf
         pf.launched, pf.mode, pf.faded, pf.white_share = True, 'track', True, 0.0
-        pf.pose = (*pf.lock_xy, state['angle'])
+        pf.pose = pf.led = (*pf.lock_xy, state['angle'] + state['spin'] * age)
         pf.vel, pf.spin = (state['vel'][0] * SCALE, state['vel'][1] * SCALE), state['spin']
         if tracker.motion is not None:
             tracker.motion.restart(pf.pose[:2], pf.vel, t)

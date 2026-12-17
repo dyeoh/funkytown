@@ -20,7 +20,8 @@ of its own, and changing to it costs.
 Scored on 14 recorded rounds (2026-12-17) as the share of time the bot's own
 cursor was on the figure, updates every 30 ms: tracker.FigureTracker 81%, this
 one 89%. Tried and dropped: a bounding box instead of the outline, a challenger
-that takes over, judging LOST by the round's usual level, wider searches.
+that takes over, judging LOST by the round's usual level, wider searches, a
+search of the whole field after a hole in the capture (it finds a decoy).
 
     tracker = PathTracker(lock_xy, lock_mask, t0)         # play px, bool play-area mask
     x, y = tracker.update(play_bgr, t, earlier)            # play px; earlier: the last few fields captured
@@ -45,6 +46,7 @@ STEP_S = 0.05                        # the time step velocities and costs are gi
 MIN_UPDATE_S = 0.045                 # fields that follow sooner are left out: they add cost, not accuracy
 PAIR_S = 0.05                        # motion is measured against the field closest to this much older ...
 PAIR_MIN_S, PAIR_TRIES = 0.012, 3    # ... never younger than this; a repeated field is passed over
+GRAYS_KEPT = 10                      # greys of the last fields, so that none is made twice
 ROUND_PERIOD = 15.0                  # symmetry period up to which a shape is round: no angle to follow
 SYMMETRY_IOU = 0.89                  # a tag, round at one end only, covers 0.87 of itself after half a turn
 PATHS = 64
@@ -65,6 +67,7 @@ LOST = 1.85                          # on the true figure the evidence is above 
 LOST_FINE = (3.0, 6.0)
 SCAN_CELL, SCAN_ANGLE, SCAN_KEEP = 7, 24, 24
 WALL = 11.0                          # the shape's centre turns back this far inside the play area
+MARGIN = 12.0                        # beyond the search radius: rounding and fine steps
 SIDES = ((0, HALF_W), (1, HALF_H))
 KEY_SPAN, KEY_HALF = 1 << 16, 1 << 15    # three rounded numbers packed into one, see _distinct
 
@@ -92,6 +95,7 @@ class PathTracker:
         self.poses = self.velocities = self.costs = None      # of the paths, cheapest first
         self.seen = 0.0                          # the best evidence of the last field
         self.gray, self.t, self.pair_dt = None, t0, None
+        self._grays = {}                         # capture time -> grey field
         angles = (0.0,) if self.round else np.arange(0, self.period, SCAN_ANGLE)
         self._everywhere = np.array([(x, y, a) for a in angles for y in range(2, HALF_H, SCAN_CELL)
                                      for x in range(2, HALF_W, SCAN_CELL)], float)
@@ -106,10 +110,10 @@ class PathTracker:
 
         earlier: [(play area, capture time), ...] captured shortly before this one, solved or not.
         """
-        if self.launched and t - self.t < MIN_UPDATE_S:
+        if t < self.t or self.launched and t - self.t < MIN_UPDATE_S:
             return self.out
         began = time.perf_counter(), time.thread_time()
-        gray = prepare(play_bgr)[0]
+        gray = self._gray(play_bgr, t)
         if self.gray is not None and _same(gray, self.gray):
             return self.out
         if self.launched:
@@ -170,36 +174,48 @@ class PathTracker:
     def _follow(self, play_bgr, gray, t, earlier):
         steps = (t - self.t) / STEP_S
         expected = self._expected(steps)
-        self.evidence.look(play_bgr, gray, self._pair(gray, t, earlier), expected[0, :2], self.size)
         lost = 0 < self.seen < LOST
-        poses, gains = self._snap(self._candidates(expected, steps, lost), lost)
+        reach = REACH * max(1.0, steps) ** REACH_GROWTH
+        around = None if lost else (*(expected[:, :2].min(0) - reach - MARGIN),
+                                    *(expected[:, :2].max(0) + reach + MARGIN))
+        self.evidence.look(play_bgr, gray, self._pair(gray, t, earlier), expected[0, :2], self.size, around)
+        poses, gains = self._snap(self._candidates(expected, reach, lost), lost)
         self.seen = float(gains.max())
         self._extend(expected, poses, gains, steps)
 
     def _expected(self, steps):
-        """The paths moved on, turned back at the walls."""
+        """The paths moved on, turned back at the walls as often as it takes."""
         expected = self.poses + self.velocities * steps
+        expected[:, 2] %= self.period
         for axis, side in SIDES:
-            low, high = expected[:, axis] < WALL, expected[:, axis] > side - WALL
-            expected[low, axis] = 2 * WALL - expected[low, axis]
-            expected[high, axis] = 2 * (side - WALL) - expected[high, axis]
-            self.velocities[low | high, axis] *= -1
+            span = side - 2 * WALL
+            crossings, rest = np.divmod(expected[:, axis] - WALL, span)
+            back = crossings % 2 == 1
+            expected[:, axis] = WALL + np.where(back, span - rest, rest)
+            self.velocities[back, axis] *= -1
         return expected
+
+    def _gray(self, play_bgr, at):
+        """The prepared grey of the field captured AT, made once."""
+        if at not in self._grays:
+            self._grays[at] = prepare(play_bgr)[0]
+            while len(self._grays) > GRAYS_KEPT:
+                del self._grays[min(self._grays)]
+        return self._grays[at]
 
     def _pair(self, gray, t, earlier):
         """The grey field motion is measured against: about PAIR_S older and not a repeat of this one."""
         usable = [(play, at) for play, at in earlier if t - at >= PAIR_MIN_S]
         for play, at in sorted(usable, key=lambda field: abs(t - field[1] - PAIR_S))[:PAIR_TRIES]:
-            before = prepare(play)[0]
+            before = self._gray(play, at)
             if not _same(gray, before):
                 self.pair_dt = t - at
                 return before
         self.pair_dt = t - self.t
         return self.gray
 
-    def _candidates(self, expected, steps, lost):
+    def _candidates(self, expected, reach, lost):
         """The most promising poses around the expected ones, no two alike."""
-        reach = REACH * max(1.0, steps) ** REACH_GROWTH
         cell = max(CELL, round(2 * reach / REACH_CELLS) / 2) if reach > 5 * CELL else CELL
         line = np.arange(-(reach // cell), reach // cell + 1) * cell
         angles = (0.0,) if self.round else ANGLES
@@ -264,12 +280,14 @@ class PathTracker:
         """(path, pose) indices of the cheapest PATHS, few on one spot and no two alike."""
         near = (np.abs(poses[:, None, :2] - poses[None, :, :2]).sum(-1) < SPOT).astype(int)
         crowd, taken, kept = np.zeros(len(poses), int), {}, []
-        for index in np.argsort(cost, axis=None)[:PATHS * 10]:
-            path, pose = divmod(int(index), len(poses))
+        for index in np.argsort(cost, axis=None).tolist():
+            path, pose = divmod(index, len(poses))
+            if crowd[pose] >= PER_SPOT:
+                continue
             others = taken.setdefault(pose, [])
             vx, vy, _ = velocity[path, pose]
             alike = any((vx - ox) ** 2 + (vy - oy) ** 2 < SAME_VELOCITY ** 2 for ox, oy in others)
-            if crowd[pose] >= PER_SPOT or len(others) >= PER_POSE or alike:
+            if len(others) >= PER_POSE or alike:
                 continue
             others.append((vx, vy))
             crowd += near[pose]

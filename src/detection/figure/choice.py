@@ -33,7 +33,7 @@ class SafeTracker:
     """The path tracker, and the filter from the moment the path tracker fails."""
 
     def __init__(self, lock_xy, lock_mask, t0):
-        self._mask, self._state, self._fields = lock_mask, None, 0
+        self._mask, self._state, self._state_at, self._fields = lock_mask, None, t0, 0
         self.error = None
         try:
             self.active = PathTracker(lock_xy, lock_mask, t0)
@@ -55,7 +55,8 @@ class SafeTracker:
             return self.active.update(play_bgr, t, earlier)
         try:
             point = self.active.update(play_bgr, t, earlier)
-            self._state = self.active.aim_state() if self.active.launched else None
+            if self.active.launched:
+                self._state, self._state_at = self.active.aim_state(), self.active.t
             return point
         except Exception as error:  # any failure: the round goes on
             self._note(error)
@@ -72,7 +73,7 @@ class SafeTracker:
             lock = failed.start.lock_xy
             self.active = FigureTracker((lock[0] * 2, lock[1] * 2), self._mask, t)
         else:
-            self.active = FigureTracker.taking_over(self._mask, self._state, t)
+            self.active = FigureTracker.taking_over(self._mask, self._state, t, t - self._state_at)
         return self.active
 
     def _note(self, error):
