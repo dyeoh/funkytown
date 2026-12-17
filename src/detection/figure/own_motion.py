@@ -1,0 +1,179 @@
+"""What moves on its own: the evidence the path tracker (paths.py) reads along the figure's outline.
+
+In the figure minigame the stone and all decoys are one layer that pans and
+warps; only the real figure moves by itself. So an earlier field is bent the
+way the background moved and subtracted: the decoys cancel, the figure's
+outline lights up. That picks the right shape. The outline's own contrast
+(the game draws a double line just outside the fill) then finds its exact
+place.
+
+A piece of outline that cannot be seen (beyond the edge, under our crosshair,
+under the START glow) is unknown, not a mismatch: it counts as an ordinary
+point would.
+
+Both are combined once per field into one map per edge direction, each already
+holding the best of three distances along that direction. Scoring a pose is
+then one lookup per outline point.
+
+Units: half px of the play area; angles in degrees, as template.py turns them.
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from src.detection.figure.background import (
+    FIT_EXCLUDE,
+    HALF_H,
+    HALF_W,
+    TEXT_GLOW_TINT,
+    TEXT_GLOW_V,
+    TEXT_GROW,
+    bg_field,
+    fit_background,
+)
+from src.detection.figure.cursor import cursor_disc
+from src.detection.figure.motion import SCALE
+
+OUTLINE_POINTS = 48                 # sampled along the silhouette
+OUTLINE_SMOOTH = 7                  # contour points averaged (at twice the mask's size)
+DIRECTIONS = 32                     # edge directions the maps are made for
+DISTANCES = (0.0, 1.5, 3.0)         # outside the fill: the game's double line lies here
+EDGE_CAP = 2.5                      # an edge this many times the local level is as good as any
+EDGE_WINDOW = 15                    # side of the neighbourhood that sets the local level ...
+EDGE_FLOOR = 14.0                   # ... plus this, so flat areas do not count as edges
+MOTION_SPAN = 12.0                  # grey levels of difference that count 1
+MOTION_CAP = 3.0
+EDGE_WEIGHT = 0.35                  # of the outline's contrast beside its own motion
+HIDDEN_EDGE, HIDDEN_MOTION = 1.3, 0.9    # what an unseen point counts: an ordinary point of the true figure
+UNSEEN = -9.0
+SOURCE_MARGIN = 3                   # a background that came from beyond the edge is new, not moving
+CROSSHAIR_PAD = 2
+
+_YY, _XX = np.mgrid[0:HALF_H, 0:HALF_W].astype(np.float32)
+
+
+def outline(template):
+    """(points, outward directions) of a template.Template's silhouette, relative to its centre."""
+    big = cv2.resize(template.base, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+    contours, _ = cv2.findContours(big, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    line = max(contours, key=len)[:, 0].astype(float)
+    pad, kernel = OUTLINE_SMOOTH // 2, np.ones(OUTLINE_SMOOTH) / OUTLINE_SMOOTH
+    line = np.stack([np.convolve(np.r_[line[-pad:, k], line[:, k], line[:pad, k]], kernel, 'valid')
+                     for k in (0, 1)], 1)
+    along = np.roll(line, -4, 0) - np.roll(line, 4, 0)
+    outward = np.stack([along[:, 1], -along[:, 0]], 1)
+    outward /= np.hypot(*outward.T)[:, None] + 1e-9
+    points = (line - 0.5) / 2 - template.R
+    if (points * outward).sum(1).mean() < 0:
+        outward = -outward
+    picked = np.linspace(0, len(points), OUTLINE_POINTS, endpoint=False).astype(int)
+    return points[picked].astype(np.float32), outward[picked].astype(np.float32)
+
+
+class OwnMotion:
+    """Scores poses of one silhouette; ``look`` once per field, then call with poses."""
+
+    def __init__(self, template):
+        points, outward = outline(template)
+        turns = np.deg2rad(np.arange(360))
+        cos, sin = np.cos(turns)[:, None], np.sin(turns)[:, None]
+        self._dx = (cos * points[:, 0] + sin * points[:, 1]).astype(np.float32)          # (360, points)
+        self._dy = (-sin * points[:, 0] + cos * points[:, 1]).astype(np.float32)
+        facing = np.arctan2(-sin * outward[:, 0] + cos * outward[:, 1], cos * outward[:, 0] + sin * outward[:, 1])
+        direction = np.rint(facing / (2 * np.pi) * DIRECTIONS).astype(int) % DIRECTIONS
+        self._pad = template.R + int(max(DISTANCES)) + 2     # a pose centred in the picture never reaches further
+        self._shape = (HALF_H + 2 * self._pad, HALF_W + 2 * self._pad)
+        self._plane = (direction * self._shape[0] * self._shape[1]).astype(np.int64)
+        unseen = HIDDEN_MOTION + EDGE_WEIGHT * HIDDEN_EDGE
+        self._maps = np.full((DIRECTIONS, *self._shape), unseen, np.float32)
+        self._dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+
+    def look(self, play_bgr, gray, earlier, expected_xy, size):
+        """Take in one field: GRAY (motion.prepare) and an EARLIER field's grey, about 50 ms older.
+
+        expected_xy, size: where the figure should be; left out of the background's fit.
+        """
+        hidden = _hidden(play_bgr)
+        motion = self._own_motion(gray, earlier, expected_xy, size)
+        motion[hidden] = UNSEEN
+        self._combine(*_contrast(gray), motion, hidden)
+
+    def __call__(self, poses):
+        """Evidence of poses (N, 3: x, y, angle), larger is better."""
+        angle = np.rint(poses[:, 2]).astype(int) % 360
+        x = np.rint(np.clip(poses[:, :1], 0, HALF_W - 1) + self._dx[angle]).astype(np.int64)
+        y = np.rint(np.clip(poses[:, 1:2], 0, HALF_H - 1) + self._dy[angle]).astype(np.int64)
+        at = self._plane[angle] + (y + self._pad) * self._shape[1] + x + self._pad
+        return self._maps.reshape(-1).take(at).mean(1)
+
+    def _own_motion(self, gray, earlier, expected_xy, size):
+        """How much each pixel differs from EARLIER bent the way the background moved (UNSEEN: not known)."""
+        flow = self._dis.calc(gray, earlier, None)
+        valid = np.ones(gray.shape, bool)
+        field = bg_field(fit_background(flow, valid, expected_xy, FIT_EXCLUDE * size))
+        source_x, source_y = _XX + field[..., 0], _YY + field[..., 1]
+        moved = cv2.remap(earlier, source_x, source_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        difference = cv2.GaussianBlur(cv2.absdiff(gray, moved).astype(np.float32), (0, 0), 1.0)
+        motion = np.minimum(difference / MOTION_SPAN, MOTION_CAP)
+        inside = ((source_x > SOURCE_MARGIN) & (source_x < HALF_W - 1 - SOURCE_MARGIN)
+                  & (source_y > SOURCE_MARGIN) & (source_y < HALF_H - 1 - SOURCE_MARGIN))
+        motion[~inside] = UNSEEN
+        return motion
+
+    def _combine(self, gx, gy, motion, hidden):
+        """Fill the map of every direction with the best of DISTANCES along it."""
+        pad = self._pad
+        reach = int(np.ceil(max(DISTANCES)))
+        motion_wide = cv2.copyMakeBorder(motion, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
+        edges = [self._edge(gx, gy, hidden, k, reach) for k in range(DIRECTIONS // 2)]      # opposite: the same edge
+        for k in range(DIRECTIONS):
+            facing = 2 * np.pi * k / DIRECTIONS
+            steps = {(int(round(d * np.cos(facing))), int(round(d * np.sin(facing)))) for d in DISTANCES}
+            best_motion = _best_of(motion_wide, steps, reach)
+            best_edge = _best_of(edges[k % (DIRECTIONS // 2)], steps, reach)
+            best_motion[best_motion < 0] = HIDDEN_MOTION
+            best_edge[best_edge < 0] = HIDDEN_EDGE
+            cv2.scaleAdd(best_edge, EDGE_WEIGHT, best_motion, best_motion)
+            self._maps[k, pad:pad + HALF_H, pad:pad + HALF_W] = best_motion
+
+    @staticmethod
+    def _edge(gx, gy, hidden, k, reach):
+        facing = 2 * np.pi * k / DIRECTIONS
+        along = cv2.addWeighted(gx, float(np.cos(facing)), gy, float(np.sin(facing)), 0.0)
+        edge = np.minimum(np.abs(along), EDGE_CAP)
+        edge[hidden] = UNSEEN
+        return cv2.copyMakeBorder(edge, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
+
+
+def _best_of(wide, steps, reach):
+    """The largest value of WIDE (bordered by REACH) at any of STEPS from each pixel."""
+    best = None
+    for dx, dy in steps:
+        part = wide[reach + dy:reach + dy + HALF_H, reach + dx:reach + dx + HALF_W]
+        best = part.copy() if best is None else cv2.max(best, part, best)
+    return best
+
+
+def _contrast(gray):
+    """Gradient (x, y) relative to the local level."""
+    soft = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), 0.8)
+    gx, gy = cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1)
+    level = cv2.boxFilter(cv2.magnitude(gx, gy), -1, (EDGE_WINDOW, EDGE_WINDOW)) + EDGE_FLOOR
+    return gx / level, gy / level
+
+
+def _hidden(play_bgr):
+    """Pixels where the figure's outline cannot be seen: our crosshair and the countdown's blue glow."""
+    hidden = np.zeros((HALF_H, HALF_W), np.uint8)
+    disc = cursor_disc(play_bgr)
+    if disc is not None:
+        centre = (int(round(disc[0] * SCALE)), int(round(disc[1] * SCALE)))
+        cv2.circle(hidden, centre, int(np.ceil(disc[2] * SCALE)) + CROSSHAIR_PAD, 1, -1)
+    small = cv2.resize(play_bgr, (HALF_W, HALF_H), interpolation=cv2.INTER_AREA)
+    b, g, r = cv2.split(small)
+    glow = (cv2.subtract(b, r) > TEXT_GLOW_TINT) & (b >= g) & (b > TEXT_GLOW_V)
+    if glow.any():
+        hidden |= cv2.dilate(glow.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=TEXT_GROW)
+    return hidden > 0

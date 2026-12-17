@@ -1,0 +1,258 @@
+"""Figure-tracking Lie Detector: follow the shape that moves on its own, several possible paths at once.
+
+Every path is a pose with a velocity and a turn. Each field, the poses around
+where the paths should be now are scored (own_motion.py) and snapped to the
+best nearby outline; a path pays for changing its speed or turn, gains the
+evidence at its pose, and the cheapest PATHS go on. So a decoy that crosses the
+figure does not take over: its outline rides on the stone and shows no motion
+of its own, and changing to it costs.
+
+* Until the target starts to move, the pose filter (pose_filter.py) watches it:
+  its launch check, start pose and turn are used as they are.
+* The paths are spread out (PER_SPOT), so that they cannot all end up on one
+  wrong spot.
+* When no pose looks like the figure (LOST), the next field is searched as a
+  whole.
+* Motion is measured against a field about PAIR_S older, however long an update
+  takes; the paths themselves move on over the whole time.
+
+Measured on 14 recorded rounds with the bot's own cursor code (2026-12-17),
+cursor on the figure, today's tracker -> this one: see docs of the pull request.
+
+    tracker = PathTracker(lock_xy, lock_mask, t0)         # play px, bool play-area mask
+    x, y = tracker.update(play_bgr, t, earlier)            # play px; earlier: the last few fields captured
+
+Units: half px of the play area, degrees; velocities per STEP_S.
+"""
+
+from __future__ import annotations
+
+import time
+
+import cv2
+import numpy as np
+
+from src.detection.figure.background import HALF_H, HALF_W
+from src.detection.figure.motion import DUP_DIFF, SCALE, prepare
+from src.detection.figure.own_motion import OwnMotion
+from src.detection.figure.pose_filter import PoseFilter
+from src.detection.figure.template import aim_point, symmetry_period
+
+STEP_S = 0.05                        # the time step velocities and costs are given for
+MIN_UPDATE_S = 0.045                 # fields that follow sooner are left out: they add cost, not accuracy
+PAIR_S = 0.05                        # motion is measured against the field closest to this much older ...
+PAIR_MIN_S, PAIR_TRIES = 0.012, 3    # ... never younger than this; a repeated field is passed over
+ROUND_PERIOD = 15.0                  # symmetry period up to which a shape is round: no angle to follow
+SYMMETRY_IOU = 0.89                  # a tag, round at one end only, covers 0.87 of itself after half a turn
+PATHS = 40
+PER_SPOT, SPOT = 6, 5.0              # at most this many paths within this distance of each other
+PER_POSE, SAME_VELOCITY = 3, 2.0     # ... and on one pose, with velocities at least this different
+EVIDENCE = 6.0                       # gain per unit of evidence
+TURN_FREE, TURN_COST, TURN_CAP = 2.5, 0.6, 12.0        # change of velocity: free up to, then squared, at most
+SPIN_FREE, SPIN_COST, SPIN_CAP = 8.0, 0.03, 12.0       # change of spin
+MAX_SPEED, SNAP = 22.5, 2.0          # a faster step is a jump, not a move
+JUMP_COST, JUMP_FAR = 25.0, 0.1
+VELOCITY_GAIN = 0.6                  # share of a pose's miss that goes into its velocity
+LEADERS = 24                         # paths whose surroundings are searched
+REACH, REACH_GROWTH, REACH_CELLS = 7.5, 0.5, 4    # search radius at one step; grows with the time passed
+CELL, CELL_ANGLE = 2.5, 8.0
+ANGLES = (-16.0, -8.0, 0.0, 8.0, 16.0)
+APART, APART_ANGLE = 4.0, 10.0       # candidates closer than this are the same
+FINE = ((1.5, 4.0), (0.5, 2.0))      # (px, degrees) around each candidate, coarse to fine
+LOST = 1.6                           # on the true figure the evidence is above this in all but a few fields
+LOST_FINE = (3.0, 6.0)
+SCAN_CELL, SCAN_ANGLE, SCAN_KEEP = 7, 24, 24
+WALL = 11.0                          # the shape's centre turns back this far inside the play area
+SIDES = ((0, HALF_W), (1, HALF_H))
+
+
+def _offsets(step, angles):
+    """(-step, 0, step) in x and y with every angle -> (N, 3)."""
+    moves = (-step, 0.0, step)
+    return np.array([(x, y, a) for x in moves for y in moves for a in angles])
+
+
+class PathTracker:
+    """Lock-on shape -> cursor point, frame by frame; the interface of tracker.FigureTracker."""
+
+    def __init__(self, lock_xy, lock_mask, t0):
+        self.start = PoseFilter(lock_xy, lock_mask, t0)
+        self.tpl, self.size = self.start.tpl, self.start.size
+        self.period = symmetry_period(self.tpl, SYMMETRY_IOU)
+        self.round = self.period <= ROUND_PERIOD
+        self.evidence = OwnMotion(self.tpl)
+        self.fields, self.scans = 0, 0           # distinct fields used; searches of the whole field
+        self.out = self.start.est
+        self.timings = {}
+        self.poses = self.velocities = self.costs = None      # of the paths, cheapest first
+        self.seen = 0.0                          # the best evidence of the last field
+        self.gray, self.t, self.pair_dt = None, t0, None
+        angles = (0.0,) if self.round else np.arange(0, self.period, SCAN_ANGLE)
+        self._everywhere = np.array([(x, y, a) for a in angles for y in range(2, HALF_H, SCAN_CELL)
+                                     for x in range(2, HALF_W, SCAN_CELL)], float)
+
+    @property
+    def launched(self):
+        """True once the target has left its lock position."""
+        return self.poses is not None
+
+    def update(self, play_bgr, t, earlier=()):
+        """One frame -> the cursor point (play px).
+
+        earlier: [(play area, capture time), ...] captured shortly before this one, solved or not.
+        """
+        if self.launched and t - self.t < MIN_UPDATE_S:
+            return self.out
+        began = time.perf_counter(), time.thread_time()
+        gray = prepare(play_bgr)[0]
+        if self.gray is not None and _same(gray, self.gray):
+            return self.out
+        if self.launched:
+            self._follow(play_bgr, gray, t, earlier)
+            self.out = self.aim_state()['xy']
+        else:
+            self._wait(play_bgr, t)
+        self.gray, self.t, self.fields = gray, t, self.fields + 1
+        self.timings = {'paths': ((time.perf_counter() - began[0]) * 1000, (time.thread_time() - began[1]) * 1000)}
+        return self.out
+
+    def aim_state(self):
+        """What the cursor needs to follow the shape between frames (play px, degrees, seconds)."""
+        offset = (self.tpl.aim_off[0] / SCALE, self.tpl.aim_off[1] / SCALE)
+        if not self.launched:
+            return {'xy': self.out, 'angle': self.start.led[2], 'vel': (0.0, 0.0), 'spin': 0.0, 'aim_off': offset}
+        x, y, angle = (float(v) for v in self.poses[0])
+        vx, vy, spin = (float(v) / STEP_S for v in self.velocities[0])
+        return {'xy': aim_point(x / SCALE, y / SCALE, angle, offset), 'angle': angle,
+                'vel': (vx / SCALE, vy / SCALE), 'spin': spin, 'aim_off': offset}
+
+    # --- before the launch --------------------------------------------------------
+
+    def _wait(self, play_bgr, t):
+        self.start.update(play_bgr, t)
+        self.out = self.start.est
+        if self.start.launched:
+            self.poses = np.array([self.start.pose], float)
+            self.velocities, self.costs = np.zeros((1, 3)), np.zeros(1)
+
+    # --- one field ----------------------------------------------------------------
+
+    def _follow(self, play_bgr, gray, t, earlier):
+        steps = (t - self.t) / STEP_S
+        expected = self._expected(steps)
+        self.evidence.look(play_bgr, gray, self._pair(gray, t, earlier), expected[0, :2], self.size)
+        lost = 0 < self.seen < LOST
+        poses, gains = self._snap(self._candidates(expected, steps, lost), lost)
+        self.seen = float(gains.max())
+        self._extend(expected, poses, gains, steps)
+
+    def _expected(self, steps):
+        """The paths moved on, turned back at the walls."""
+        expected = self.poses + self.velocities * steps
+        for axis, side in SIDES:
+            low, high = expected[:, axis] < WALL, expected[:, axis] > side - WALL
+            expected[low, axis] = 2 * WALL - expected[low, axis]
+            expected[high, axis] = 2 * (side - WALL) - expected[high, axis]
+            self.velocities[low | high, axis] *= -1
+        return expected
+
+    def _pair(self, gray, t, earlier):
+        """The grey field motion is measured against: about PAIR_S older and not a repeat of this one."""
+        usable = [(play, at) for play, at in earlier if t - at >= PAIR_MIN_S]
+        for play, at in sorted(usable, key=lambda field: abs(t - field[1] - PAIR_S))[:PAIR_TRIES]:
+            before = prepare(play)[0]
+            if not _same(gray, before):
+                self.pair_dt = t - at
+                return before
+        self.pair_dt = t - self.t
+        return self.gray
+
+    def _candidates(self, expected, steps, lost):
+        """The most promising poses around the expected ones, no two alike."""
+        reach = REACH * max(1.0, steps) ** REACH_GROWTH
+        cell = max(CELL, round(2 * reach / REACH_CELLS) / 2) if reach > 5 * CELL else CELL
+        line = np.arange(-(reach // cell), reach // cell + 1) * cell
+        angles = (0.0,) if self.round else ANGLES
+        around = np.array([(x, y, a) for x in line for y in line for a in angles])
+        unit = np.array([cell, cell, CELL_ANGLE])
+        centres = np.unique(np.rint(expected[:LEADERS] / unit), axis=0) * unit
+        poses = (centres[:, None] + around[None]).reshape(-1, 3)
+        if lost:
+            self.scans += 1
+            best = np.argsort(-self.evidence(self._everywhere))[:SCAN_KEEP]
+            poses = np.vstack([poses, self._everywhere[best]])
+        poses[:, 2] %= self.period
+        poses = np.unique(np.rint(poses * 2) / 2, axis=0)
+        return self._unlike(poses, self.evidence(poses))
+
+    def _unlike(self, poses, gains):
+        """The best PATHS poses, leaving out those next to a better one."""
+        order = np.argsort(-gains)[:PATHS * 12]
+        poses, kept = poses[order], []
+        free = np.ones(len(poses), bool)
+        while len(kept) < PATHS and free.any():
+            best = poses[int(np.argmax(free))]
+            kept.append(best)
+            close = np.abs(poses[:, 0] - best[0]) + np.abs(poses[:, 1] - best[1]) <= APART
+            free &= ~(close & (np.abs(self._turn(poses[:, 2] - best[2])) <= APART_ANGLE))
+        return np.array(kept)
+
+    def _snap(self, poses, lost):
+        """Every pose moved onto the best outline next to it -> (poses, evidence)."""
+        gains = None
+        for step, angle in ((LOST_FINE,) if lost else ()) + FINE:
+            moves = _offsets(step, (0.0,) if self.round else (-angle, 0.0, angle))
+            tried = poses[:, None] + moves[None]
+            scores = self.evidence(tried.reshape(-1, 3)).reshape(len(poses), -1)
+            best, rows = scores.argmax(1), np.arange(len(poses))
+            poses, gains = tried[rows, best], scores[rows, best]
+        return poses, gains
+
+    def _extend(self, expected, poses, gains, steps):
+        """Join every path to every pose and keep the cheapest, spread out."""
+        miss = poses[None] - expected[:, None]
+        miss[..., 2] = self._turn(miss[..., 2])
+        velocity = self.velocities[:, None] + VELOCITY_GAIN * miss / steps
+        step_x, step_y = (poses[None, :, k] - self.poses[:, None, k] for k in (0, 1))
+        speed = np.hypot(step_x, step_y) / steps
+        jump = speed > MAX_SPEED + SNAP / steps
+        velocity[jump] = 0.0
+        turned = np.maximum(np.hypot(miss[..., 0], miss[..., 1]) / steps - TURN_FREE, 0.0)
+        cost = (self.costs[:, None] - EVIDENCE * gains[None] + np.minimum(TURN_COST * turned ** 2, TURN_CAP)
+                + np.where(jump, JUMP_COST + JUMP_FAR * speed, 0.0))
+        if self.round:
+            velocity[..., 2] = 0.0
+        else:
+            spun = np.maximum(np.abs(miss[..., 2]) / steps - SPIN_FREE, 0.0)
+            cost += np.minimum(SPIN_COST * spun ** 2, SPIN_CAP)
+        came, went = self._spread(cost, velocity, poses)
+        self.poses, self.velocities = poses[went], velocity[came, went]
+        self.costs = cost[came, went] - cost[came[0], went[0]]
+
+    @staticmethod
+    def _spread(cost, velocity, poses):
+        """(path, pose) indices of the cheapest PATHS, few on one spot and no two alike."""
+        near = (np.abs(poses[:, None, :2] - poses[None, :, :2]).sum(-1) < SPOT).astype(int)
+        crowd, taken, kept = np.zeros(len(poses), int), {}, []
+        for index in np.argsort(cost, axis=None)[:PATHS * 10]:
+            path, pose = divmod(int(index), len(poses))
+            others = taken.setdefault(pose, [])
+            vx, vy, _ = velocity[path, pose]
+            alike = any((vx - ox) ** 2 + (vy - oy) ** 2 < SAME_VELOCITY ** 2 for ox, oy in others)
+            if crowd[pose] >= PER_SPOT or len(others) >= PER_POSE or alike:
+                continue
+            others.append((vx, vy))
+            crowd += near[pose]
+            kept.append((path, pose))
+            if len(kept) >= PATHS:
+                break
+        return np.array(kept).T
+
+    def _turn(self, angle):
+        """ANGLE as the smallest equal turn of the shape."""
+        return (angle + self.period / 2) % self.period - self.period / 2
+
+
+def _same(gray, other):
+    """True for a repeated field."""
+    return float(cv2.absdiff(gray, other).mean()) < DUP_DIFF
