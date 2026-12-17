@@ -138,9 +138,13 @@ def test_many_turns_on_one_spot_do_not_crowd_out_the_other_paths():
     spot = [[50.0, 50.0, turn] for turn in range(0, 360, 12)]
     poses = np.array(spot + [[90.0 + 12 * k, 90.0, 0.0] for k in range(34)])
     cost = np.zeros((paths.PATHS, len(poses)))
-    cost[:, 30:] = 50.0                                            # the spot is far better than anything else
-    came, went = PathTracker._spread(cost, np.zeros((*cost.shape, 3)), poses)
+    cost[:, 30:] = 10.0                                            # the spot is better than anything else
+    came, went = PathTracker._spread(cost, np.zeros((*cost.shape, 3)), poses, paths.BEHIND)
     assert (went < 30).sum() == paths.PER_SPOT and len(went) == paths.PER_SPOT + 34
+    cost[:, 30:] = 40.0    # far better: only a lost tracker keeps them
+    still = np.zeros((*cost.shape, 3))
+    assert len(PathTracker._spread(cost, still, poses, paths.BEHIND)[1]) == paths.PER_SPOT
+    assert len(PathTracker._spread(cost, still, poses, paths.BEHIND_LOST)[1]) > 30
 
 
 def test_a_repeated_picture_and_one_too_soon_change_nothing():

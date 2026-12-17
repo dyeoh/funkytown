@@ -17,9 +17,9 @@ of its own, and changing to it costs.
 * Motion is measured against a field about PAIR_S older, however long an update
   takes; the paths themselves move on over the whole time.
 
-Scored on 14 recorded rounds (2026-12-17) as the share of time the bot's own
-cursor was on the figure, updates every 30 ms: tracker.FigureTracker 81%, this
-one 89%. Tried and dropped: a bounding box instead of the outline, a challenger
+Scored on 16 recorded rounds (2026-12-17) as the share of time the bot's own
+cursor was on the figure, updates every 30 ms: tracker.FigureTracker 79%, this
+one 86%; every 100 ms 70% and 82%. Tried and dropped: a bounding box instead of the outline, a challenger
 that takes over, judging LOST by the round's usual level, wider searches, a
 search of the whole field after a hole in the capture (it finds a decoy).
 
@@ -52,6 +52,8 @@ SYMMETRY_IOU = 0.89                  # a tag, round at one end only, covers 0.87
 PATHS = 64
 PER_SPOT, SPOT = 3, 5.0              # at most this many paths within this distance of each other
 PER_POSE, SAME_VELOCITY = 3, 2.0     # ... and on one pose, with velocities at least this different
+BEHIND = 15.0                        # a path that costs this much more than the cheapest is given up ...
+BEHIND_LOST = 60.0                   # ... but while nothing looks like the figure, a jump to it may cost more
 EVIDENCE = 6.0                       # gain per unit of evidence
 TURN_FREE, TURN_COST, TURN_CAP = 2.5, 0.6, 12.0        # change of velocity: free up to, then squared, at most
 SPIN_FREE, SPIN_COST, SPIN_CAP = 8.0, 0.03, 12.0       # change of spin
@@ -181,7 +183,7 @@ class PathTracker:
         self.evidence.look(play_bgr, gray, self._pair(gray, t, earlier), expected[0, :2], self.size, around)
         poses, gains = self._snap(self._candidates(expected, reach, lost), lost)
         self.seen = float(gains.max())
-        self._extend(expected, poses, gains, steps)
+        self._extend(expected, poses, gains, steps, BEHIND_LOST if lost else BEHIND)
 
     def _expected(self, steps):
         """The paths moved on, turned back at the walls as often as it takes."""
@@ -254,7 +256,7 @@ class PathTracker:
             poses, gains = tried[rows, best], scores[rows, best]
         return poses, gains
 
-    def _extend(self, expected, poses, gains, steps):
+    def _extend(self, expected, poses, gains, steps, behind):
         """Join every path to every pose and keep the cheapest, spread out."""
         miss = poses[None] - expected[:, None]
         miss[..., 2] = self._turn(miss[..., 2])
@@ -271,16 +273,18 @@ class PathTracker:
         else:
             spun = np.maximum(np.abs(miss[..., 2]) / steps - SPIN_FREE, 0.0)
             cost += np.minimum(SPIN_COST * spun ** 2, SPIN_CAP)
-        came, went = self._spread(cost, velocity, poses)
+        came, went = self._spread(cost, velocity, poses, behind)
         self.poses, self.velocities = poses[went], velocity[came, went]
         self.costs = cost[came, went] - cost[came[0], went[0]]
 
     @staticmethod
-    def _spread(cost, velocity, poses):
-        """(path, pose) indices of the cheapest PATHS, few on one spot and no two alike."""
+    def _spread(cost, velocity, poses, behind):
+        """(path, pose) indices of the cheapest PATHS up to BEHIND the best, few on one spot, no two alike."""
         near = (np.abs(poses[:, None, :2] - poses[None, :, :2]).sum(-1) < SPOT).astype(int)
         crowd, taken, kept = np.zeros(len(poses), int), {}, []
-        for index in np.argsort(cost, axis=None).tolist():
+        order = np.argsort(cost, axis=None)
+        worth = cost.reshape(-1)[order] <= cost.min() + behind
+        for index in order[worth].tolist():
             path, pose = divmod(index, len(poses))
             if crowd[pose] >= PER_SPOT:
                 continue
