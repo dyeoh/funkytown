@@ -18,6 +18,12 @@ three together 16.
 The eight letters whose capital is the small form drawn bigger (c o s u v w
 x z) are one class each and are answered in lower case.
 
+Every answer is a piece of an NPC or monster name (src/detection/captcha_names.py),
+so a second answer, ``listed``, also weighs the texts the networks find nearly
+as likely by whether they are such a piece (``name_answer``). On 18 real
+readings no network had trained on (2026-12-18): the vote 11 right, the names
+15. It is logged next to the vote; the controller decides which one is typed.
+
 Pure CV / model code: no input, no capture. The panel and strip are located
 by src/detection/lie_detector.py; the controller is src/game/lie_detector.py.
 """
@@ -25,21 +31,37 @@ by src/detection/lie_detector.py; the controller is src/game/lie_detector.py.
 import json
 import math
 import os
+import time
 from collections import namedtuple
 
 import cv2
 import numpy as np
+
+from src.detection.captcha_names import JOIN, PIECE, NameList
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), '../../assets/detection/lie_detector/captcha_clip')
 META_FILE = 'reader.json'       # charset (classes 1..), top_share (fusion), models (file name stems)
 MODEL_W, MODEL_H = 192, 48
 READ_FRAMES = 70                # frames of one reading: what the networks were tested with
 MIN_ANSWER_LEN = 3
+MAX_ANSWER_LEN = 9              # answers seen: 4 to 7 letters
 BLANK = 0                       # the CTC class for "no letter in this column"
 
-# answer: the text to type; agreement: share of the networks that read exactly it;
-# texts: each network's own reading, in the order of the meta file's ``models``.
-Reading = namedtuple('Reading', 'answer agreement texts')
+# The names' weight, in log-likelihood summed over the three networks. 12 for a piece of one name
+# read best (11 -> 15 of 18; any of 9..20 gave 14 or 15); a join is far likelier by chance (many
+# more ends and starts than pieces), so it gets less: 0..9 changed nothing at 12, at 15 it kept
+# BinerBa, at 12 for both it typed FuryPu.
+NAME_BONUS = 12.0
+JOIN_BONUS = 4.0
+BEAM_WIDTH = 40                 # texts kept per network by the prefix beam search
+BEAM_LETTERS = 8                # classes tried per column (the likeliest ones) ...
+BEAM_FLOOR = -9.0               # ... unless less likely than this (log-probability)
+NAME_SEARCH_S = 3.0             # longer than this (0.4 s at most on the 18): the vote's answer
+
+# answer: the networks' vote; agreement: share of the networks that read exactly it;
+# texts: each network's own reading, in the order of the meta file's ``models``;
+# listed: the answer with the names weighed in, spelled as to type it ('' without a name list).
+Reading = namedtuple('Reading', 'answer agreement texts listed', defaults=('',))
 NO_READING = Reading('', 0.0, ())
 
 
@@ -69,7 +91,7 @@ class ClipModel:
 class ClipReader:
     """The trained networks together, run through cv2.dnn (no extra runtime)."""
 
-    def __init__(self, model_dir=MODEL_DIR):
+    def __init__(self, model_dir=MODEL_DIR, names=None):
         meta = _load_meta(model_dir)
         self._charset = meta['charset'] if meta else ''
         self._models = []
@@ -79,13 +101,20 @@ class ClipReader:
             # A file this OpenCV build cannot run: no reader (the solver then hands over to a human).
             print(f"[LieDetector] captcha networks not usable: {error}")
         self.available = bool(self._models)
+        self._names = names if names is not None else NameList.load()
+        if self.available and self._names is None:
+            print("[LieDetector] no name list: readings without the names")
 
     def read(self, strips):
         """strips: the MODEL_H x MODEL_W BGR crops of one reading, in order -> Reading."""
         if not self._models or len(strips) == 0:
             return NO_READING
         blob = cv2.dnn.blobFromImages(list(strips), 1 / 255.0, (MODEL_W, MODEL_H), swapRB=False, crop=False)
-        return vote([model.log_probs(blob) for model in self._models], self._charset)
+        log_probs = [model.log_probs(blob) for model in self._models]
+        reading = vote(log_probs, self._charset)
+        if self._names is None:
+            return reading
+        return reading._replace(listed=name_answer(log_probs, self._charset, reading, self._names))
 
 
 def _model_file(model_dir, name, part):
@@ -186,6 +215,93 @@ def vote(log_probs, charset):
         scores[text] = sum(ctc_log_likelihood(lp, text, charset) for lp in log_probs)
     answer = max(scores, key=lambda text: scores[text])
     return Reading(answer, texts.count(answer) / len(texts), tuple(texts))
+
+
+def name_answer(log_probs, charset, reading, names, time_limit=NAME_SEARCH_S):
+    """The answer with the names weighed in, spelled as to type it (symbols put back by ``names``).
+
+    Candidates: each network's BEAM_WIDTH likeliest texts and its best path, and every one-letter
+    change, insertion or drop of those best paths that is a piece of a name or a join of two (the
+    rest cannot win: they get no bonus and the networks find them less likely). Score: the summed
+    log-likelihood over the networks plus NAME_BONUS or JOIN_BONUS. A reading too short to answer,
+    or a search past ``time_limit``, keeps the vote's answer."""
+    if len(reading.answer) < MIN_ANSWER_LEN:
+        return reading.answer
+    deadline = time.perf_counter() + time_limit
+    best, best_score = reading.answer, _name_score(log_probs, charset, reading.answer, names)
+    for text in _name_candidates(log_probs, charset, reading, names):
+        if time.perf_counter() > deadline:
+            print(f"[LieDetector] name search over {time_limit:.1f} s: the vote's answer")
+            return reading.answer
+        score = _name_score(log_probs, charset, text, names)
+        if score > best_score:
+            best, best_score = text, score
+    return names.spelling(best)
+
+
+def _name_score(log_probs, charset, text, names):
+    """Summed log-likelihood of TEXT plus its name bonus."""
+    score = sum(ctc_log_likelihood(lp, text, charset) for lp in log_probs)
+    kind = names.kind(text)
+    if kind == PIECE:
+        return score + NAME_BONUS
+    if kind == JOIN:
+        return score + JOIN_BONUS
+    return score
+
+
+def _name_candidates(log_probs, charset, reading, names):
+    """The texts ``name_answer`` scores (sorted, so its result never depends on set order)."""
+    texts = set(reading.texts)
+    for lp in log_probs:
+        texts.update(prefix_beam(lp, charset))
+    for text in set(reading.texts):
+        texts.update(edit for edit in one_letter_edits(text, charset) if names.kind(edit) is not None)
+    return sorted(text for text in texts if MIN_ANSWER_LEN <= len(text) <= MAX_ANSWER_LEN)
+
+
+def prefix_beam(log_probs, charset, width=BEAM_WIDTH):
+    """CTC prefix beam search of one network: its ``width`` likeliest texts."""
+    # text -> (log P of the columns so far ending in blank, ... ending in the text's last letter)
+    beams = {'': (0.0, -np.inf)}
+    for column in log_probs:
+        tried = [int(k) for k in np.argsort(-column)[:BEAM_LETTERS] if k != BLANK and column[k] > BEAM_FLOOR]
+        grown = {}
+        for text, (ends_blank, ends_letter) in beams.items():
+            _grow(grown, text, ends_blank, ends_letter, column, tried, charset)
+        ranked = sorted(grown.items(), key=lambda item: -np.logaddexp(*item[1]))
+        beams = dict(ranked[:width])
+    return list(beams)
+
+
+def _grow(grown, text, ends_blank, ends_letter, column, tried, charset):
+    """Every way TEXT goes on through one more column, added into GROWN."""
+    total = np.logaddexp(ends_blank, ends_letter)
+    _add_path(grown, text, total + column[BLANK], -np.inf)
+    for k in tried:
+        ch = charset[k - 1]
+        if text and text[-1] == ch:
+            _add_path(grown, text, -np.inf, ends_letter + column[k])      # the same letter held on
+            _add_path(grown, text + ch, -np.inf, ends_blank + column[k])  # a double letter needs a blank between
+        else:
+            _add_path(grown, text + ch, -np.inf, total + column[k])
+
+
+def _add_path(grown, text, ends_blank, ends_letter):
+    old_blank, old_letter = grown.get(text, (-np.inf, -np.inf))
+    grown[text] = (np.logaddexp(old_blank, ends_blank), np.logaddexp(old_letter, ends_letter))
+
+
+def one_letter_edits(text, charset):
+    """TEXT with one letter of CHARSET changed, inserted or dropped (TEXT itself not included)."""
+    edits = set()
+    for i in range(len(text) + 1):
+        edits.update(text[:i] + ch + text[i:] for ch in charset)
+        if i < len(text):
+            edits.add(text[:i] + text[i + 1:])
+            edits.update(text[:i] + ch + text[i + 1:] for ch in charset)
+    edits.discard(text)
+    return edits
 
 
 def replay(path):
