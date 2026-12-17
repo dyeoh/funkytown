@@ -78,7 +78,7 @@ class Game:
         for module in (wm, fs):
             monkeypatch.setattr(module, 'operational_press', self.press)
             monkeypatch.setattr(module, 'release_all_keys', lambda: None)
-        monkeypatch.setattr(fs.key_state, 'is_pressed',
+        monkeypatch.setattr(fs.vkeys, 'is_pressed',
                             lambda key: self.stop_key_from is not None and 0 <= self.now - self.stop_key_from < 0.4)
         monkeypatch.setattr(wm.debug_shots, 'save', lambda category, name, frame, quiet: self.alerts.append(name))
         self.trip = fs.FarmStart()

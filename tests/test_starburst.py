@@ -382,19 +382,19 @@ def test_a_second_run_keeps_the_gap_and_the_limits(monkeypatch, tmp_path):
 
 # --- mouse ownership -------------------------------------------------------------
 
-def test_only_the_owner_thread_moves_the_mouse(monkeypatch):
+def test_only_the_owner_thread_moves_the_mouse(monkeypatch, fake_input):
     import src.common.vkeys as vk
     from src.common import ui_interfaces as ui
 
-    moves = []
-    monkeypatch.setattr(vk.interception, 'move_to', lambda x, y: moves.append((x, y)))
+    safe = []
     monkeypatch.setattr(config, 'cursor_owner', threading.get_ident())
     vk.mouse_move_to(1, 2)                                  # the owner: allowed
     other = threading.Thread(target=lambda: (vk.mouse_move_to(3, 4),
-                                             moves.append(('safe', ui.CursorSafety.move_cursor_safe()))))
+                                             safe.append(ui.CursorSafety.move_cursor_safe())))
     other.start()
     other.join()
-    assert moves == [(1, 2), ('safe', False)]
+    assert fake_input.sent() == [('move', '1,2')]
+    assert safe == [False]
 
 
 def test_black_screen_wait_stops_when_aborted(monkeypatch):
@@ -406,17 +406,15 @@ def test_black_screen_wait_stops_when_aborted(monkeypatch):
     assert notifier_mod.wait_black_screen(timeout=5, abort=lambda: True) is False
 
 
-def test_other_threads_cannot_press_keys_while_the_mouse_is_owned(monkeypatch):
+def test_other_threads_cannot_press_keys_while_the_mouse_is_owned(monkeypatch, fake_input):
     import src.common.vkeys as vk
 
-    pressed = []
-    monkeypatch.setattr(vk.interception, 'key_down', lambda key: pressed.append(key))
     monkeypatch.setattr(config, 'cursor_owner', threading.get_ident())
     other = threading.Thread(target=lambda: vk.key_down('left'))
     other.start()
     other.join()
     vk.key_down('left')                                     # the owner may still
-    assert pressed == ['left']
+    assert fake_input.sent() == [('key_down', 'left')]
 
 
 def test_a_stalled_capture_is_never_clicked(monkeypatch, tmp_path):

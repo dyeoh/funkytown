@@ -17,7 +17,7 @@ Classes:
 import tkinter as tk
 from tkinter import ttk
 
-from src.common import key_state, utils
+from src.common import utils, vkeys
 from src.common.interfaces import Configurable
 from src.gui.theme import Theme
 
@@ -395,7 +395,7 @@ class KeyBindings(LabelFrame):
 
         def on_key_press(_):
             """Handle key press events to capture the new binding."""
-            k = key_state.read_key()
+            k = vkeys.read_key()
             # Reset state if switching to a different action
             if action != self.prev_a:
                 self.prev_k = ''

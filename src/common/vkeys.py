@@ -1,24 +1,162 @@
-"""A module for simulating low-level keyboard and mouse key presses."""
+"""Key and mouse input for the legacy bot: an adapter over maple_input (ADR-0009).
 
-import ctypes
+Every event goes through maple_input: the Interception driver backend and the
+held-key guard. This module keeps the names the legacy bot calls and what is
+legacy-only about them:
+
+* the "mouse owner" rule (a Lie Detector solver owns the input; calls from
+  other threads are dropped);
+* print-and-ignore for an unknown key name;
+* the pauses interception-python used to add after every event. The backend
+  sends without them (roadmap R6 needs instant events), so they are added
+  back here, to the millisecond, by ``_LegacyPacing``;
+* the timed presses and clicks (``press``, ``operational_click``,
+  ``smooth_click``, ...), which are not ported yet.
+"""
+
 import threading
 import time
 from random import random
 
-import interception
+from maple_core.timing import Deadline
+from maple_input import devices as input_devices
+from maple_input.backend import InputBackendError
+from maple_input.driver import InterceptionBackend
+from maple_input.guard import KeyGuard
+from maple_input.keys import KEYS, canonical
+from maple_input.keystate import WindowsKeyState, wait_for_press
 
-from src.common import config, key_state, utils
+from src.common import config, utils
 from src.common.timing import timing
 from src.common.vm_detect import describe as vm_describe
 from src.common.vm_detect import detected_vm
 
+#################################
+#     Mouse (Interception)      #
+#################################
 # Mouse: always the Interception driver (it moves the Hyper-V cursor too: Maple
 # self-test, 2026-12-01). On a VM (BIOS strings, see vm_detect) the start-up
 # self-test checks that the configured Interception mouse really moves the
 # cursor and warns, naming the device that does, when it doesn't.
 DEVICES_READY = threading.Event()   # set once the Interception devices are applied (devices.py)
 DEVICES_WAIT_S = 30.0
-MOUSE_SLOTS = range(10, 20)         # Interception mouse device indexes
+
+# What interception-python waited after each event it sent (its KEY_PRESS_DELAY and
+# MOUSE_BUTTON_DELAY, and the interval of a multi-click). Every legacy timing was
+# tuned with these in place.
+KEY_PAUSE_S = 0.025
+BUTTON_PAUSE_S = 0.03
+CLICK_INTERVAL_S = 0.1
+
+directions = {'left', 'down', 'up', 'right'}
+
+# The keys release_all_keys asks Windows about: letters, digits and arrows. Not the
+# modifiers, space, enter or tab (a person may be holding those).
+SWEEP_KEYS = ('w', 'a', 's', 'd', 'up', 'down', 'left', 'right',
+              'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
+              'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
+              '1', '2', '3', '4', '5', '6', '7', '8', '9', '0')
+READ_KEY_SLICE_S = 3600.0
+
+
+class _LegacyPacing:
+    """A backend that waits after each event as interception-python did, around one that does not."""
+
+    name = 'interception'
+
+    def __init__(self, backend):
+        self._backend = backend
+
+    def key_down(self, key):
+        self._backend.key_down(key)
+        time.sleep(KEY_PAUSE_S)
+
+    def key_up(self, key):
+        self._backend.key_up(key)
+        time.sleep(KEY_PAUSE_S)
+
+    def move_to(self, x, y):
+        self._backend.move_to(x, y)
+
+    def button_down(self, button):
+        self._backend.button_down(button)
+        time.sleep(BUTTON_PAUSE_S)
+
+    def button_up(self, button):
+        self._backend.button_up(button)
+        time.sleep(BUTTON_PAUSE_S)
+
+    def cursor_position(self):
+        return self._backend.cursor_position()
+
+
+class _Driver:
+    """The Interception backend, opened when the first event is sent.
+
+    Lifting mobbing keys when none is held, or asking which keys are down,
+    sends nothing and must work on a machine without the driver.
+    """
+
+    name = 'interception'
+
+    def __init__(self):
+        self._opened = None
+        self._lock = threading.Lock()
+
+    def _open(self):
+        if self._opened is None:
+            with self._lock:
+                if self._opened is None:
+                    self._opened = InterceptionBackend()
+        return self._opened
+
+    def __getattr__(self, name):
+        # key_down, key_up, move_to, button_down, button_up, cursor_position, set_cursor and
+        # the device-slot calls: all the opened backend's
+        return getattr(self._open(), name)
+
+
+class _Input:
+    """The driver backend, the same with legacy pacing, the guard over that, and Windows' key state."""
+
+    def __init__(self, backend, key_state):
+        self.backend = backend                  # instant: the self-test and the device slots
+        self.paced = _LegacyPacing(backend)     # what every legacy key and click goes through
+        self.key_state = key_state
+        self.guard = KeyGuard(self.paced, key_state)
+
+
+_input = None                  # built on first use
+_input_lock = threading.Lock()
+_key_state = WindowsKeyState()   # hotkeys read this; it needs no driver
+
+
+def _in():
+    """The process's input objects (the driver itself is opened when the first event is sent)."""
+    global _input
+    if _input is None:
+        with _input_lock:
+            if _input is None:
+                _input = _Input(_Driver(), _key_state)
+    return _input
+
+
+def use_backend(backend, key_state=None):
+    """Send through BACKEND from now on (tests); returns the input objects built on it."""
+    global _input, _key_state
+    if key_state is not None:
+        _key_state = key_state
+    _input = _Input(backend, _key_state)
+    return _input
+
+
+def _known(key):
+    """The Key called KEY (aliases accepted), or None after saying that there is no such key."""
+    name = canonical(key)
+    found = KEYS.get(name)
+    if found is None:
+        print(f"Invalid keyboard input: '{name}'.")
+    return found
 
 
 def mouse_blocked():
@@ -31,84 +169,36 @@ def mouse_move_to(x, y):
     """Move cursor to (x, y) through the Interception driver."""
     if mouse_blocked():
         return
-    interception.move_to(x, y)
-
-
-class _Point(ctypes.Structure):
-    _fields_ = [('x', ctypes.c_long), ('y', ctypes.c_long)]
-
-
-MOUSE_SELFTEST_POINTS = ((300, 300), (420, 360))
-MOUSE_SELFTEST_TOLERANCE = 3
-MOUSE_SELFTEST_SETTLE_S = 0.1
-
-
-def _cursor():
-    point = _Point()
-    ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
-    return point.x, point.y
+    _in().paced.move_to(x, y)
 
 
 def cursor_position():
     """Screen cursor position (x, y)."""
-    return _cursor()
+    return _in().backend.cursor_position()
 
 
-def _lands(move):
-    """True when ``move`` puts the cursor on every self-test point; raises what ``move`` raises."""
-    for x, y in MOUSE_SELFTEST_POINTS:
-        move(x, y)
-        time.sleep(MOUSE_SELFTEST_SETTLE_S)
-        got = _cursor()
-        if abs(got[0] - x) > MOUSE_SELFTEST_TOLERANCE or abs(got[1] - y) > MOUSE_SELFTEST_TOLERANCE:
-            return False
-    return True
+def _clicks(button, count):
+    """COUNT clicks of BUTTON where the cursor is, timed as interception-python's click() was."""
+    paced = _in().paced
+    for _ in range(count):
+        paced.button_down(button)
+        paced.button_up(button)
+        if count > 1:
+            time.sleep(CLICK_INTERVAL_S)
 
 
-def _mouse_hwid(slot):
-    """Hardware ID of an Interception device slot, or None (empty slot / older package)."""
-    context = getattr(interception.inputs, '_g_context', None) or getattr(interception.inputs, 'interception', None)
-    try:
-        hwid = context.devices[slot].get_HWID()
-    except Exception:
-        return None
-    return (hwid or '').strip('\x00').strip() or None
+def mouse_left_click(count=1):
+    """Left click through the Interception driver."""
+    if mouse_blocked():
+        return
+    _clicks('left', count)
 
 
-def _get_mouse():
-    getter = getattr(interception.inputs, 'get_mouse', None)
-    return getter() if getter else interception.inputs.mouse
-
-
-def _set_mouse(slot):
-    setter = getattr(interception.inputs, 'set_devices', None)
-    if setter:
-        setter(mouse=slot)
-    else:
-        interception.inputs.mouse = slot
-
-
-def _probe_slots(configured, log):
-    """{slot: moves?} for every Interception mouse slot with hardware; the configured one is restored."""
-    verdicts = {}
-    try:
-        for slot in MOUSE_SLOTS:
-            hwid = _mouse_hwid(slot)
-            if hwid is None and slot != configured:   # the configured one is always tested
-                continue
-            hwid = hwid or 'no HWID'
-            _set_mouse(slot)
-            try:
-                verdicts[slot] = _lands(interception.move_to)
-            except Exception as e:
-                log(f'[Input] interception mouse {slot} raised {e!r}')
-                verdicts[slot] = False
-            mark = ' (configured)' if slot == configured else ''
-            log(f"[Input] interception mouse {slot}{mark} {hwid[:60]}: "
-                f"{'moves the cursor' if verdicts[slot] else 'does NOT move it'}")
-    finally:
-        _set_mouse(configured)
-    return verdicts
+def mouse_right_click(count=1):
+    """Right click through the Interception driver."""
+    if mouse_blocked():
+        return
+    _clicks('right', count)
 
 
 def mouse_selftest(log=print):
@@ -124,165 +214,23 @@ def mouse_selftest(log=print):
         return None
     if not DEVICES_READY.wait(DEVICES_WAIT_S):
         log(f'[Input] Interception devices not applied after {DEVICES_WAIT_S:.0f} s; testing the current ones')
-    configured = _get_mouse()
-    start = _cursor()
     try:
-        verdicts = _probe_slots(configured, log)
-    finally:
-        ctypes.windll.user32.SetCursorPos(*start)
-    if verdicts.get(configured):
+        report = input_devices.mouse_selftest(_in().backend, virtual_machine=True)
+    except InputBackendError as e:   # no driver, or no desktop to read the cursor from
+        log(f'[!] Interception mouse self-test could not run: {e}')
+        return False
+    for slot in report.slots:
+        if slot.error:
+            log(f'[Input] interception mouse {slot.slot} raised {slot.error}')
+        mark = ' (configured)' if slot.configured else ''
+        log(f"[Input] interception mouse {slot.slot}{mark} {slot.hardware_id[:60]}: "
+            f"{'moves the cursor' if slot.moves else 'does NOT move it'}")
+    if report.ok:
         return True
-    working = [slot for slot, ok in verdicts.items() if ok]
+    working = list(report.working)
     hint = f'; device(s) {working} do: recalibrate the mouse' if working else ''
-    log(f'[!] Interception mouse {configured} does not move the cursor: mouse input will not work{hint}')
+    log(f'[!] Interception mouse {report.configured} does not move the cursor: mouse input will not work{hint}')
     return False
-
-
-def mouse_left_click(count=1):
-    """Left click through the Interception driver."""
-    if mouse_blocked():
-        return
-    interception.left_click(count)
-
-
-def mouse_right_click(count=1):
-    """Right click through the Interception driver."""
-    if mouse_blocked():
-        return
-    interception.right_click(count)
-
-
-# https://docs.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes?redirectedfrom=MSDN
-KEY_MAP = {
-    'left': 0x25,   # Arrow keys
-    'up': 0x26,
-    'right': 0x27,
-    'down': 0x28,
-
-    'backspace': 0x08,      # Special keys
-    'tab': 0x09,
-    'enter': 0x0D,
-    'shift': 0x10,
-    'ctrl': 0x11,
-    'alt': 0x12,
-    'caps lock': 0x14,
-    'esc': 0x1B,
-    'space': 0x20,
-    'page up': 0x21,
-    'page down': 0x22,
-    'end': 0x23,
-    'home': 0x24,
-    'insert': 0x2D,
-    'delete': 0x2E,
-
-    '0': 0x30,      # Numbers
-    '1': 0x31,
-    '2': 0x32,
-    '3': 0x33,
-    '4': 0x34,
-    '5': 0x35,
-    '6': 0x36,
-    '7': 0x37,
-    '8': 0x38,
-    '9': 0x39,
-
-    'a': 0x41,      # Letters
-    'b': 0x42,
-    'c': 0x43,
-    'd': 0x44,
-    'e': 0x45,
-    'f': 0x46,
-    'g': 0x47,
-    'h': 0x48,
-    'i': 0x49,
-    'j': 0x4A,
-    'k': 0x4B,
-    'l': 0x4C,
-    'm': 0x4D,
-    'n': 0x4E,
-    'o': 0x4F,
-    'p': 0x50,
-    'q': 0x51,
-    'r': 0x52,
-    's': 0x53,
-    't': 0x54,
-    'u': 0x55,
-    'v': 0x56,
-    'w': 0x57,
-    'x': 0x58,
-    'y': 0x59,
-    'z': 0x5A,
-
-    'f1': 0x70,     # Functional keys
-    'f2': 0x71,
-    'f3': 0x72,
-    'f4': 0x73,
-    'f5': 0x74,
-    'f6': 0x75,
-    'f7': 0x76,
-    'f8': 0x77,
-    'f9': 0x78,
-    'f10': 0x79,
-    'f11': 0x7A,
-    'f12': 0x7B,
-    'num lock': 0x90,
-    'scroll lock': 0x91,
-
-    ';': 0xBA,      # Special characters
-    '=': 0xBB,
-    ',': 0xBC,
-    '-': 0xBD,
-    '.': 0xBE,
-    '/': 0xBF,
-    '`': 0xC0,
-    '[': 0xDB,
-    '\\': 0xDC,
-    ']': 0xDD,
-    "'": 0xDE
-}
-
-directions = {'left', 'down', 'up', 'right'}
-
-# Alias map: normalize common alternative names to KEY_MAP keys.
-# Keeps KEY_MAP clean (one canonical name per key) while accepting
-# any reasonable spelling from callers or the API.
-_KEY_ALIASES = {
-    'escape': 'esc',
-    'pageup': 'page up',
-    'pagedown': 'page down',
-    'capslock': 'caps lock',
-    'caps': 'caps lock',
-    'numlock': 'num lock',
-    'scrolllock': 'scroll lock',
-    'del': 'delete',
-    'ins': 'insert',
-    'bs': 'backspace',
-    'return': 'enter',
-    'control': 'ctrl',
-}
-
-
-def _normalize_key(key: str) -> str:
-    """Normalize a key name to its canonical KEY_MAP form."""
-    key = key.lower()
-    return _KEY_ALIASES.get(key, key)
-
-
-# The interception driver spells these names without the space; every other
-# KEY_MAP name is spelled the same there. Sent as 'page up' the driver raised
-# UnknownKeyError, so the key was never pressed.
-_DRIVER_NAMES = {
-    'page up': 'pageup',
-    'page down': 'pagedown',
-    'caps lock': 'capslock',
-    'num lock': 'numlock',
-    'scroll lock': 'scrolllock',
-}
-
-
-def _driver_key(key: str) -> str:
-    """The interception driver's name for a canonical KEY_MAP key."""
-    return _DRIVER_NAMES.get(key, key)
 
 
 #################################
@@ -294,15 +242,11 @@ def key_down(key):
     :param key:     The key to press.
     :return:        None
     """
-
-    key = _normalize_key(key)
     if mouse_blocked():   # another thread owns the input (Lie Detector starburst): no new keys
         return
-    if key not in KEY_MAP:
-        print(f"Invalid keyboard input: '{key}'.")
-    else:
-        interception.key_down(_driver_key(key))
-
+    found = _known(key)
+    if found is not None:
+        _in().guard.down(found)
 
 
 def key_up(key):
@@ -312,13 +256,23 @@ def key_up(key):
     :param key:     The key to press.
     :return:        None
     """
+    found = _known(key)
+    if found is not None:
+        _in().guard.up(found)
 
-    key = _normalize_key(key)
-    if key not in KEY_MAP:
-        print(f"Invalid keyboard input: '{key}'.")
-    else:
-        interception.key_up(_driver_key(key))
 
+def is_pressed(key):
+    """True while KEY is down, whoever holds it (Windows' own key state). False for an unknown name."""
+    found = KEYS.get(key.lower())
+    return found is not None and _key_state.is_down(found)
+
+
+def read_key():
+    """Block until a key is pressed and let go again, and return its name (GUI key binding)."""
+    while True:
+        key = wait_for_press(_key_state, Deadline.after(READ_KEY_SLICE_S))
+        if key is not None:
+            return key.name
 
 
 # Jitter parameters for humanized key timing
@@ -511,21 +465,21 @@ def smooth_click_enabled(position, button='left', speed='normal', duration=None)
 # Mobbing key management — tracks keys held for continuous attacks
 # (e.g., Len's Plum Blossom, WH's WAB). Auto-released before Buff,
 # Move/Adjust, and Rune solving, then restored after.
+# They are the guard's "holds": it remembers the wish to have them down,
+# lifts them for a suspension and presses them again when it ends.
 # =====================================================================
-_active_mobbing_keys = set()   # Keys the user intends to hold for mobbing
-_suppress_count = 0            # Nesting counter for release/restore pairs
-
-
 def hold_mobbing_key(key):
     """Start holding a mobbing key (user intent — e.g., KeyDownPB)."""
-    key_down(key)
-    _active_mobbing_keys.add(key)
+    found = _known(key)
+    if found is not None:
+        _in().guard.hold(found, send=not mouse_blocked())
 
 
 def release_mobbing_key(key):
     """Stop holding a mobbing key (user intent — e.g., KeyUpPB)."""
-    key_up(key)
-    _active_mobbing_keys.discard(key)
+    found = _known(key)
+    if found is not None:
+        _in().guard.release(found)
 
 
 def release_all_mobbing_keys():
@@ -537,14 +491,7 @@ def release_all_mobbing_keys():
     Returns:
         True if keys were physically released, False otherwise.
     """
-    global _suppress_count
-    released = False
-    if _suppress_count == 0 and _active_mobbing_keys:
-        for key in _active_mobbing_keys:
-            key_up(key)
-        released = True
-    _suppress_count += 1
-    return released
+    return _in().guard.suspend()
 
 
 def restore_all_mobbing_keys():
@@ -552,45 +499,34 @@ def restore_all_mobbing_keys():
 
     Nesting-safe: only physically restores on the outermost call.
     """
-    global _suppress_count
-    _suppress_count = max(0, _suppress_count - 1)
-    if _suppress_count == 0 and _active_mobbing_keys:
-        for key in _active_mobbing_keys:
-            key_down(key)
+    guard = _in().guard
+    if guard.suspended_now:
+        guard.resume(send=not mouse_blocked())
+        return
+    # A restore with no release before it has always pressed the mobbing keys again.
+    if not mouse_blocked():
+        for key in guard.holds:
+            guard.hold(key)
 
 
 def clear_mobbing_keys():
     """Reset mobbing key state (e.g., on command book reload or bot stop)."""
-    global _suppress_count
-    for key in _active_mobbing_keys:
-        key_up(key)
-    _active_mobbing_keys.clear()
-    _suppress_count = 0
+    _in().guard.release_holds()
 
 
 def check_held_keys():
     """Check what keys are currently held down."""
-    held_keys = []
-    common_keys = ['w', 'a', 's', 'd', 'up', 'down', 'left', 'right',
-                #   'shift', 'ctrl', 'alt', 'space', 'enter', 'tab',
-                  'q', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p',
-                  'f', 'g', 'h', 'j', 'k', 'l', 'z', 'x', 'c', 'v', 'b', 'n', 'm',
-                  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']
+    return [key for key in SWEEP_KEYS if is_pressed(key)]
 
-    for key in common_keys:
-        if key_state.is_pressed(key):
-            held_keys.append(key)
-
-    return held_keys
 
 def release_all_keys():
     """Release all keys that are currently held down."""
     held_keys = check_held_keys()
     print(f"Keys currently held: {held_keys}")
 
+    guard = _in().guard
     for key in held_keys:
-        try:
-            key_up(key)
+        if guard.up(KEYS[key]):
             print(f"Released key: {key}")
-        except (ValueError, OSError) as e:
-            print(f"Failed to release key '{key}': {e}")
+        else:
+            print(f"Failed to release key '{key}'")

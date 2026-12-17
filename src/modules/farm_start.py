@@ -18,7 +18,7 @@ import time
 import winsound
 from enum import Enum
 
-from src.common import config, debug_shots, key_state, sysinfo, utils
+from src.common import config, debug_shots, sysinfo, utils, vkeys
 from src.common.bot_state import BotState
 from src.common.vkeys import operational_press, release_all_keys
 from src.game import location
@@ -246,7 +246,7 @@ class FarmStart:
 
 def _stop_key_down() -> bool:
     try:
-        return bool(key_state.is_pressed(config.listener.config['Start/stop']))
+        return bool(vkeys.is_pressed(config.listener.config['Start/stop']))
     except Exception:
         return False
 

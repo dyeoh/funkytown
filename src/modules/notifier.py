@@ -21,7 +21,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from src.common import config, debug_shots, key_state, thread_priority, utils
+from src.common import config, debug_shots, thread_priority, utils, vkeys
 from src.common.audio_alert import AudioPlayer
 from src.common.bot_state import BotState
 from src.common.interfaces import Configurable
@@ -446,7 +446,7 @@ class Notifier(Configurable):
     @staticmethod
     def _stop_key_down():
         try:
-            return bool(key_state.is_pressed(config.listener.config['Start/stop']))
+            return bool(vkeys.is_pressed(config.listener.config['Start/stop']))
         except Exception:
             return False
 

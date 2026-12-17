@@ -40,7 +40,7 @@ The agent never depends on the orchestrator or on the UI for capture, input, rot
 | `contracts` | Wire models, route table, OpenAPI | nothing |
 | `core` | timing, bus, fsm, settings, secrets, logging | contracts |
 | `vision` *(R1 to R3)* | capture, frame buffer, minimap and player tracker, matching, asset registry, recorder | contracts, core |
-| `input` *(R2)* | input backends, device auto-detect, KeyGuard, cursor | contracts, core |
+| `input` *(R2)* | key table, driver backend, KeyGuard, key state, device self-test | contracts, core |
 | `solver` *(R4)* | model manifest, rune and lie detector solvers as a library; optional service wrapper | contracts, core, vision |
 | `agent` *(R5 to R7)* | runtime, routines, controllers, watchdogs, control surface, local API | contracts, core, vision, input, solver |
 | `ui` *(R6)* | the desktop window (PySide6), a client of the agent's local API | contracts, core |

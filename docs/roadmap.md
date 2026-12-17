@@ -12,7 +12,7 @@ The order in which the rewrite replaces the legacy bot. It supersedes the P0 to 
 |---|---|---|---|
 | R0 | Architecture refresh: documents, ADRs, enforcement tooling | `docs/architecture-refresh` | no change on the VMs |
 | R1 | `vision`: capture frame path (backend, worker, frame buffer, unwritten-image rule, stats, recorder folders), adopted by the legacy `Capture`. Offline delivery of dependencies and a build stamp. | `port/capture` | yes, behind an adapter |
-| R2 | `vision`: minimap finder, calibration with the per-map cache, player tracker, run on the capture worker and adopted by the legacy `Capture` (`port/minimap`). `input`: backends, device self-test, KeyGuard, cursor (`port/input`). | `port/minimap`, `port/input` | yes, behind an adapter |
+| R2 | `vision`: minimap finder, calibration with the per-map cache, player tracker, run on the capture worker and adopted by the legacy `Capture` (`port/minimap`). `input`: key table, driver backend, KeyGuard, key state, device self-test, adopted by the legacy `vkeys` (`port/input`); timed presses and cursor paths stay for R6. | `port/minimap`, `port/input` | yes, behind an adapter |
 | R3 | `vision`: matching and the WZ asset registry | `port/matching` | yes |
 | R4 | `solver` library: rune, captcha, entry notice, figure tracker, Violetta | `port/solver-*` | yes |
 | R5 | Control surface: commands, snapshots, events; local API | `port/control` | with R6 |
@@ -31,6 +31,12 @@ The order in which the rewrite replaces the legacy bot. It supersedes the P0 to 
 |---|---|
 | A leaf package adopted by legacy (R1 to R4) | 24 h farming on one VM, then the second VM |
 | Agent cutover (R6) | 4 h farm parity, then 48 h unattended on one VM, then 72 h per VM |
+
+## After the rewrite
+Work that is planned but waits for R7, with what would pull it forward.
+| Work | Why it waits | Pulled forward by | Plan |
+|---|---|---|---|
+| Figure tracker: trustworthy labels, then fewer lapses | It passes (seven of seven live rounds to 2026-12-15); legacy takes bug fixes only | A failed figure round, or a measured lapse over 0.5 s on the grey look | `docs/plans/figure-tracker.md` |
 
 ## Future features
 Built when a need shows up, not before. Each one gets its own ADR.

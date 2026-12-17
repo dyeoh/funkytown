@@ -5,7 +5,7 @@ import time
 import winsound
 from datetime import datetime
 
-from src.common import config, key_state, utils
+from src.common import config, utils, vkeys
 from src.common.bot_state import LOGIN_STATES, BotState
 from src.common.interfaces import Configurable
 from src.common.timing import timing
@@ -83,12 +83,12 @@ class Listener(Configurable):
         self.ready = True
         while True:
             if self.enabled:
-                if key_state.is_pressed(self.config['Start/stop']):
+                if vkeys.is_pressed(self.config['Start/stop']):
                     if not farm_start.cancel():      # during a trip the key stops the trip
                         Listener.toggle_enabled()
                 elif farm_start.active:
                     pass                             # the trip has the keyboard and the mouse
-                elif key_state.is_pressed(self.config['Reload routine']):
+                elif vkeys.is_pressed(self.config['Reload routine']):
                     Listener.reload_routine()
                 elif self.restricted_pressed('Record position'):
                     Listener.record_position()
@@ -108,7 +108,7 @@ class Listener(Configurable):
     def restricted_pressed(self, action):
         """Returns whether the key bound to ACTION is pressed only if the bot is disabled."""
 
-        if key_state.is_pressed(self.config[action]):
+        if vkeys.is_pressed(self.config[action]):
             if config.state_manager.state != BotState.ENABLED:
                 return True
             now = time.time()

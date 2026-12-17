@@ -45,6 +45,8 @@ A new build of our own packages therefore goes in while the VM is off:
 .\scripts\vm\Repair-GuestOffline.ps1 -VMName Maple2 -RunOnce None -WriteStamp `
     -GuestWheel (Get-ChildItem dist\wheelhouse\maple_*.whl).FullName
 ```
+`maple_input` goes in the same way. Its one third-party dependency, the Interception package, is the legacy bot's own and is already on the VM; `Build-Wheelhouse.ps1` therefore builds the `maple_input` wheel without exporting that dependency. Before the first deploy of bot code that uses `maple_input`, check the VM's copy of the package: export `.venv\Lib\site-packages\interception` with `-ExportFolder` and confirm its `key_down` takes a `delay`.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.

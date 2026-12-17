@@ -6,7 +6,11 @@
     Run on the host, from the repository. Writes to -OutDir (default dist\wheelhouse):
       1. wheels of the workspace packages the legacy bot now uses (-Package);
       2. wheels of every dependency of those packages, at the versions and hashes
-         of uv.lock, for 64-bit Windows and the VM's Python (-PythonVersion);
+         of uv.lock, for 64-bit Windows and the VM's Python (-PythonVersion).
+         Packages named in -GuestHasDependencies are built, but their dependencies
+         are left out: the VM has had them since before the rewrite, as the legacy
+         bot's own (maple-input needs only the Interception package, which comes
+         from a git source and cannot be downloaded as a hashed wheel);
       3. requirements.txt (pinned, with hashes) and wheelhouse.json (file list with
          sha256) so the guest and the deploy tool can check what they got.
 
@@ -19,7 +23,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Package = @('maple-contracts', 'maple-core', 'maple-vision'),
+    [string[]]$Package = @('maple-contracts', 'maple-core', 'maple-vision', 'maple-input'),
+    # packages of -Package whose dependencies the VM already has (they are not exported or downloaded)
+    [string[]]$GuestHasDependencies = @('maple-input'),
     [string]$PythonVersion = '3.11',
     # default: dist\wheelhouse in the repository
     [string]$OutDir
@@ -53,7 +59,9 @@ try {
     }
     $requirements = Join-Path $OutDir 'requirements.txt'
     $exportArgs = @('export', '--frozen', '--no-dev', '--no-emit-workspace', '--format', 'requirements-txt', '-o', $requirements)
-    foreach ($name in $Package) { $exportArgs += @('--package', $name) }
+    foreach ($name in $Package) {
+        if ($GuestHasDependencies -notcontains $name) { $exportArgs += @('--package', $name) }
+    }
     Invoke-Checked 'exporting the locked requirements' { uv @exportArgs }
 
     $abi = 'cp' + $PythonVersion.Replace('.', '')

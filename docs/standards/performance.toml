@@ -81,13 +81,26 @@ status = "enforced"
 phase = "R2"
 what = "One border search of a 683x256 area whose border the cursor has cut (the slow path)"
 
+# A key event costs what our own code adds plus what the driver takes. The first is
+# measured in CI on the fake backend. The second needs the kernel driver, so it is
+# measured by hand on a VM when the package goes live there, and recorded here.
+# interception-python's own waits (25 ms after a key event) are not part of either:
+# the backend sends without them.
 [[budget]]
-name = "input.dispatch"
+name = "input.guard_overhead"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R2"
+what = "One key down and up through the KeyGuard on the fake backend: name already resolved, bookkeeping under the lock"
+
+[[budget]]
+name = "input.driver_dispatch"
 limit = 0.5
 unit = "ms"
 status = "planned"
 phase = "R2"
-what = "One key event from the call to the driver's return"
+what = "One key event through the Interception driver, from the call to the driver's return (measured on a VM)"
 
 [[budget]]
 name = "solver.figure_frame"

@@ -371,7 +371,7 @@ def after(monkeypatch, tmp_path):
     monkeypatch.setattr(nm.config, 'state_manager', manager)
     listener = type('L', (), {'enabled': True, 'config': {'Start/stop': 'f9'}})()
     monkeypatch.setattr(nm.config, 'listener', listener, raising=False)
-    monkeypatch.setattr(nm.key_state, 'is_pressed', lambda key: state['key'])
+    monkeypatch.setattr(nm.vkeys, 'is_pressed', lambda key: state['key'])
     monkeypatch.setattr(nm, 'RoundWatch', Watch)
     monkeypatch.setattr(nm.time, 'sleep', lambda s: events.append(('sleep', round(s, 1))) if s > 0 else None)
     fake.mixer = _Mixer(events)
