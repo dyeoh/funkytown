@@ -118,7 +118,7 @@ def aim_point(x, y, angle, aim_off):
     return float(x + c * aim_off[0] + s * aim_off[1]), float(y - s * aim_off[0] + c * aim_off[1])
 
 
-def symmetry_period(template):
+def symmetry_period(template, min_iou=SYM_IOU):
     """The smallest turn (degrees) that maps the shape onto itself: 120 for a triangle, 360 for a 'T'.
 
     Poses a period apart are the same outline, so angles are compared modulo it.
@@ -126,7 +126,7 @@ def symmetry_period(template):
     base = template.rotated(0.0)[0] > 0.5
     for period in SYM_PERIODS:
         turned = template.rotated(float(period))[0] > 0.5
-        if float((base & turned).sum()) / max(1.0, float((base | turned).sum())) >= SYM_IOU:
+        if float((base & turned).sum()) / max(1.0, float((base | turned).sum())) >= min_iou:
             return float(period)
     return 360.0
 
