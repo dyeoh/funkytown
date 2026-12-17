@@ -206,3 +206,77 @@ def test_a_shuffle_full_of_false_detections_is_still_decided_in_time():
     fit = vf.fit_shuffle(frames, SLOTS, vt.REST_Y)
     assert time.perf_counter() - started < 2.0
     assert fit.mapping == [2, 3, 0, 1] and len(fit.tracklets) <= vf.MAX_TRACKLETS
+
+
+# --- two moves in one shuffle (Maple 2026-12-16: the round that ended in the Room of Truth) ------
+
+TWO_MOVES = json.loads((FIX / 'violetta_two_moves.json').read_text())['shuffles']
+HOLDS_TWO = {'J1', 'J2', 'H2', 'I3'}
+
+
+def _two_move_shuffle(first, second, seed=0, drop=0.0):
+    """(frames, joined mapping) of two quick moves with a rest of about a second between them."""
+    rng = np.random.default_rng(seed)
+    frames, offset = [], 0.0
+    for mapping in (first, second):
+        starts, lengths = rng.uniform(0.5, 0.6, 4), rng.uniform(1.0, 1.2, 4)
+        sizes = np.array([0.55, 1.35, 0.8, 1.1])[rng.permutation(4)]
+        for t in np.arange(0.0, 2.4, 1.0 / FPS):
+            figs = [(x + rng.normal(0, 1.0), y + rng.normal(0, 1.0), size, 0.8)
+                    for x, y, size in _positions(mapping, t, starts, lengths, sizes) if rng.random() >= drop]
+            frames.append((offset + float(t), figs))
+        offset += 2.4
+    return frames, [second[first[slot]] for slot in range(4)]
+
+
+@pytest.mark.parametrize('shuffle', TWO_MOVES, ids=[shuffle['name'] for shuffle in TWO_MOVES])
+def test_the_round_that_failed_live_and_other_real_double_moves_are_right(shuffle):
+    frames = _real_frames(shuffle)
+    fit = vf.fit_moves(frames, SLOTS, vt.REST_Y)
+    assert fit.mapping[shuffle['before']] == shuffle['after']
+    assert len(fit.fits) == (2 if shuffle['name'] in HOLDS_TWO else 1)
+    assert fit.margin >= 90
+    assert vt.pin_shuffle(frames)[0] == fit.mapping
+
+
+def test_one_walk_cannot_explain_the_shuffle_that_failed_live():
+    failed = TWO_MOVES[0]
+    one = vf.fit_shuffle(_real_frames(failed), SLOTS, vt.REST_Y)
+    assert one.mapping[failed['before']] != failed['after']
+
+
+@pytest.mark.parametrize('seed', range(12))
+def test_two_simulated_moves_are_joined(seed):
+    rng = np.random.default_rng(100 + seed)
+    first, second = ([int(v) for v in rng.permutation(4)] for _ in range(2))
+    frames, joined = _two_move_shuffle(first, second, seed=seed, drop=0.05)
+    assert vf.fit_moves(frames, SLOTS, vt.REST_Y).mapping == joined
+
+
+@pytest.mark.parametrize('shuffle', REAL, ids=[shuffle['name'] for shuffle in REAL])
+def test_a_real_single_move_stays_one_move(shuffle):
+    frames = _real_frames(shuffle)
+    moves, one = vf.fit_moves(frames, SLOTS, vt.REST_Y), vf.fit_shuffle(frames, SLOTS, vt.REST_Y)
+    assert len(moves.fits) == 1 and moves.mapping == one.mapping and moves.margin == one.margin
+
+
+def test_the_rest_is_found_with_a_third_of_the_detections_missing():
+    # Gemini review, 2026-12-16: four figures in the SAME frame is a 24% event then
+    right = 0
+    for seed in range(20):
+        rng = np.random.default_rng(500 + seed)
+        first, second = ([int(v) for v in rng.permutation(4)] for _ in range(2))
+        frames, joined = _two_move_shuffle(first, second, seed=seed, drop=0.3)
+        right += vf.fit_moves(frames, SLOTS, vt.REST_Y).mapping == joined
+    assert right >= 17
+
+
+def test_a_dropout_in_the_middle_of_the_rest_gives_one_cut_not_two():
+    frames, _joined = _two_move_shuffle([1, 2, 3, 0], [2, 3, 0, 1], seed=3)
+    gone = [(t, [] if 2.15 < t < 2.35 else figs) for t, figs in frames]
+    assert len(vf._rests_between_moves(gone, SLOTS)) == 1
+
+
+def test_a_long_rest_before_the_first_move_is_not_cut():
+    frames = [(t - 3.0, figs) for t, figs in _shuffle((0, 1, 2, 3), seed=2) if t < 2.7] + _shuffle((2, 0, 3, 1), seed=6)
+    assert vf._rests_between_moves(vf._in_time_order(frames), SLOTS) == []

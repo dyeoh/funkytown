@@ -6,25 +6,30 @@ Controller for the in-game World Map bookmark travel system.
 
 Opens the ESC menu → Adventure → World Map, navigates to the
 Bookmark tab, and clicks the first saved bookmark to teleport.
-Ensures the World Map UI is closed after traveling.
+
+The game closes the World Map by itself when it accepts the travel: in 39
+logged trips it stayed open in exactly the 5 that failed. So after Enter the
+map is watched, not closed, and a travel counts only once the character is
+out of town.
 """
 
 import time
 
 import interception
 
-from src.common import config, utils
+from src.common import config, debug_shots, utils
 from src.common.bot_state import BotState
 from src.common.templates import load_template, thresholds
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
-from src.common.vkeys import operational_click, operational_press
+from src.common.vkeys import operational_click, operational_press, release_all_keys
+from src.game import location
+from src.game.location import Location
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
 # ---------------------------------------------------------------------------
 BOOKMARK_ICON = load_template('ui/navigation/bookmark_icon.png')
 BOOKMARK_HEADER = load_template('ui/navigation/bookmark_header.png')
-MENU_ICON = load_template('ui/game/quickslot/menu_icon.png')
 MENU_ADVENTURE_HEADER = load_template('ui/menu/adventure_header.png')
 
 # Offsets from Adventure header to World Map button
@@ -38,8 +43,14 @@ _TH_HEADER = thresholds.WORLD_MAP_HEADER
 _TH_ICON = thresholds.DEFAULT
 
 # Timeouts
-_MAP_LOAD_TIMEOUT = 7.0
 _BOOKMARK_FIND_TIMEOUT = 10.0
+_ENTER_DELAY = 0.25          # double click on the bookmark -> Enter
+_ACCEPT_TIMEOUT = 4.0        # Enter -> the game has closed the World Map
+_ENTER_REPEATS = 2           # times the bookmark is clicked again in a World Map that stayed open
+_TRAVEL_SETTLE = 1.5         # map closed -> the first look
+_LEAVE_FIELD = 4.0           # away from town at the start too: the old map may still show this long
+_LEAVE_TOWN_TIMEOUT = 8.0    # the town may still show this long after the map has closed
+_ARRIVE_TIMEOUT = 30.0       # and a loading screen this long
 
 
 class WorldMap(WindowInterface):
@@ -60,6 +71,8 @@ class WorldMap(WindowInterface):
 
     def __init__(self):
         super().__init__(name="WorldMap")
+        self.last = {}        # how the last trip went: outcome, clicked, ignored
+        self._shots = {}      # name -> frame of the trip under way
 
     # ------------------------------------------------------------------
     # WindowInterface implementation
@@ -102,53 +115,115 @@ class WorldMap(WindowInterface):
     # Public API
     # ------------------------------------------------------------------
 
-    def travel_to_bookmark(self) -> bool:
+    def travel_to_bookmark(self, interrupted=lambda: False) -> bool:
         """
-        Open the World Map, navigate to the Bookmark tab,
-        click the first bookmark, and confirm travel.
+        Open the World Map, travel to the first bookmark and check the arrival.
 
-        Ensures the World Map UI is fully closed after teleporting.
+        Args:
+            interrupted: called between the steps; True gives the trip up.
 
         Returns:
-            False if the World Map / bookmark could not be reached (nothing was
-            clicked); True once the bookmark travel was confirmed.
+            True once the character is out of town after a travel the game
+            accepted. False otherwise; ``last`` says how far it got.
         """
         print("Traveling to bookmark...")
+        self.last = {'outcome': 'map not opened', 'clicked': False, 'ignored': 0}
+        self._shots = {}
+        release_all_keys()   # a held attack swallows the ESC that opens the MENU
+        arrived = self._travel(interrupted)
+        if interrupted():
+            self.last['outcome'] = 'interrupted'
+            arrived = False
+        if not arrived:
+            self._close_if_open()
+            self._keep_evidence()
+        return arrived
 
-        # Open World Map — first try to get the bookmark tab visible
+    def _travel(self, interrupted) -> bool:
         if not self._open_bookmark_tab():
             print("[!] Could not open World Map bookmark tab. Aborting travel.")
             return False
+        while not interrupted():
+            if not self._click_bookmark():
+                print("[!] Lost bookmark header. Aborting travel.")
+                self.last['outcome'] = 'bookmark not found'
+                return False
+            if self._map_closes(interrupted):
+                return self._arrived(interrupted)
+            self.last['ignored'] += 1
+            print(f"[{self.name}] The game did not react to the bookmark ({self.last['ignored']}x)")
+            if self.last['ignored'] > _ENTER_REPEATS:
+                self.last['outcome'] = 'travel ignored by the game'
+                return False
+        return False
 
-        # Find the bookmark header and click the first bookmark slot
-        # Use BOOKMARK_HEADER (not BOOKMARK_ICON) — the header sits directly
-        # above the bookmark list, so the Y offset to the first slot is small
-        # and stable.  BOOKMARK_ICON is the tab icon at the top of the world
-        # map and is too far above the slots.
-        header_result = self.detect_template(BOOKMARK_HEADER, threshold=_TH_HEADER)
-        if not header_result.found or header_result.position is None:
-            print("[!] Lost bookmark header. Aborting travel.")
-            self.close()
+    def _click_bookmark(self) -> bool:
+        """Double click the first bookmark and confirm with Enter. False if the list is not on screen."""
+        # BOOKMARK_HEADER (not BOOKMARK_ICON): the header sits directly above
+        # the bookmark list, so the offset to the first slot is small and
+        # stable. The icon is the tab at the top of the world map.
+        header = self.detect_template(BOOKMARK_HEADER, threshold=_TH_HEADER)
+        if not header.found or header.position is None:
             return False
-
         window = config.capture.window
         _, slot_offset_y = utils.scale_offset(0, _BOOKMARK_SLOT_Y_OFFSET)
-        target = (
-            round(header_result.position[0] + window['left']),
-            round(header_result.position[1] + window['top'] + slot_offset_y)
-        )
-        interception.move_to(target)
+        interception.move_to((round(header.position[0] + window['left']),
+                              round(header.position[1] + window['top'] + slot_offset_y)))
         interception.left_click(2)
+        time.sleep(_ENTER_DELAY)
+        self._shots['1_before_enter'] = config.capture.frame
         operational_press('enter', 1, down_time=0.5)
-
-        time.sleep(1.5)
-
-        # Wait for map to load (menu icon reappears)
-        self._wait_for_map_load()
-
-        # Ensure the World Map UI is closed
-        self._ensure_closed()
+        self.last['clicked'] = True
         return True
+
+    def _map_closes(self, interrupted) -> bool:
+        """True once the World Map has gone by itself: the game accepted the travel. Presses nothing."""
+        deadline = time.perf_counter() + _ACCEPT_TIMEOUT
+        while time.perf_counter() < deadline and not interrupted():
+            if not self._is_bookmark_icon_visible():
+                self._shots['2_map_closed'] = config.capture.frame
+                return True
+        self._shots['2_map_still_open'] = config.capture.frame
+        return False
+
+    def _arrived(self, interrupted) -> bool:
+        """True once the character is away from town; a slow loading screen is waited for."""
+        time.sleep(_TRAVEL_SETTLE)
+        started = time.perf_counter()
+        under_way = False                # seen in town or loading since the map closed: AWAY is the new map then
+        while not interrupted():
+            here = location.where()
+            waited = time.perf_counter() - started
+            under_way = under_way or here in (Location.TOWN, Location.LOADING)
+            if here is Location.AWAY and (under_way or waited >= _LEAVE_FIELD):
+                self.last['outcome'] = 'arrived'
+                return True
+            if here is Location.TOWN and waited >= _LEAVE_TOWN_TIMEOUT:
+                print(f"[{self.name}] Still in town: the game did not travel to the bookmark")
+                self.last['outcome'] = 'still in town'
+                return False
+            if waited >= _ARRIVE_TIMEOUT:
+                self.last['outcome'] = self._unclear_outcome(here)
+                print(f"[{self.name}] After {_ARRIVE_TIMEOUT:.0f} s: {self.last['outcome']}")
+                return self.last['outcome'].startswith('arrived')
+        return False
+
+    @staticmethod
+    def _unclear_outcome(here) -> str:
+        """No clear arrival in time: a window over the menu icon must not repeat a good trip, so the minimap decides."""
+        if here is Location.LOADING:
+            return 'still loading'
+        if config.capture.minimap_is_saved_one() is False:
+            return 'screen unclear, another map'
+        return 'arrived, screen unclear'
+
+    def _keep_evidence(self):
+        """The trip's pictures, for the next time one fails."""
+        self._shots['3_end'] = config.capture.frame
+        for name, frame in self._shots.items():
+            if frame is not None:
+                debug_shots.save('travel', name, frame, quiet=True)
+        print(f"[{self.name}] Trip failed: {self.last['outcome']} (pictures in logs/debug/travel)")
 
     # ------------------------------------------------------------------
     # Internal
@@ -216,24 +291,6 @@ class WorldMap(WindowInterface):
         # Move cursor away so template matching can find the icon again
         CursorSafety.move_cursor_safe()
 
-    def _wait_for_map_load(self):
-        """Wait for the game map to finish loading (menu icon reappears)."""
-        if MENU_ICON is None:
-            time.sleep(3)
-            return
-
-        start = time.time()
-        while time.time() - start < _MAP_LOAD_TIMEOUT:
-            print("Looking for menu icon...")
-            matches = utils.multi_match_scaled(config.capture.frame, MENU_ICON,
-                                        threshold=_TH_ICON)
-            if matches:
-                print("Map loaded")
-                return
-            time.sleep(0.5)
-
-        print("[!] Map load detection timed out, continuing anyway")
-
     def _is_bookmark_icon_visible(self) -> bool:
         """Check if the bookmark icon is visible (world map still open)."""
         if BOOKMARK_ICON is None:
@@ -244,13 +301,11 @@ class WorldMap(WindowInterface):
                                     threshold=_TH_ICON)
         return bool(matches)
 
-    def _ensure_closed(self):
-        """Make sure the World Map UI is fully dismissed after travel."""
-        for attempt in range(5):
+    def _close_if_open(self):
+        """ESC while the World Map is seen open, and only then: on a clear screen ESC opens the game MENU."""
+        for _attempt in range(5):
             if not self._is_bookmark_icon_visible():
                 return
-            print(f"[{self.name}] World Map still open (bookmark icon visible), "
-                  f"pressing ESC... (attempt {attempt + 1})")
             operational_press('escape', 1, down_time=0.5)
             time.sleep(0.5)
         print(f"[{self.name}] Warning: World Map may still be open after 5 ESC attempts")

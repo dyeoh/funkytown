@@ -13,8 +13,9 @@ from src.common.vkeys import operational_press
 from src.game import cash_shop
 from src.game.character_swap import character_swap
 from src.game.scheduler import dailies
-from src.game.world_map import world_map
+from src.game import location
 from src.login.login_flow import login_flow
+from src.modules.farm_start import farm_start
 
 
 class Listener(Configurable):
@@ -83,7 +84,10 @@ class Listener(Configurable):
         while True:
             if self.enabled:
                 if vkeys.is_pressed(self.config['Start/stop']):
-                    Listener.toggle_enabled()
+                    if not farm_start.cancel():      # during a trip the key stops the trip
+                        Listener.toggle_enabled()
+                elif farm_start.active:
+                    pass                             # the trip has the keyboard and the mouse
                 elif vkeys.is_pressed(self.config['Reload routine']):
                     Listener.reload_routine()
                 elif self.restricted_pressed('Record position'):
@@ -123,13 +127,15 @@ class Listener(Configurable):
         Refuses to start (and does not toggle the bot on) if no preset is
         configured.
         """
+        if farm_start.active:
+            print('[Start] A trip to the farming map is already under way (the start/stop key ends it)')
+            return
         if not config.ensure_current_preset():
             return
 
         dailies.start_dailies()
-        world_map.travel_to_bookmark()
-        time.sleep(1.5)
-        Listener.toggle_enabled()
+        # Not on this thread: it may be the hotkeys' own, and start/stop must end the trip at any moment.
+        threading.Thread(target=farm_start.resume_farming, args=('Start',), daemon=True).start()
 
     @staticmethod
     def toggle_enabled():
@@ -138,6 +144,8 @@ class Listener(Configurable):
         config.bot.rune_active = False
 
         if config.state_manager.state != BotState.ENABLED:
+            if location.look(config.capture.frame) is location.Location.TOWN:
+                print('[!] Starting in town: the routine is made for the farming map (F5 travels there first)')
             Listener.recalibrate_minimap()      # Recalibrate only when being enabled.
             config.state_manager.set_state(BotState.ENABLED)
         else:

@@ -540,8 +540,9 @@ def test_the_start_up_benchmark_waits_for_the_login_and_names_the_state(monkeypa
     monkeypatch.setattr(nm.thread_priority, 'set_current',
                         lambda priority: ran.append(('priority', priority)))
     monkeypatch.setattr(nm, 'convert_leftovers', lambda root: ran.append('leftovers'))
-    monkeypatch.setattr(nm, 'benchmark', lambda state='': ran.append(('benchmark', state)))
+    monkeypatch.setattr(nm, 'benchmark', lambda state='', kind=None: ran.append((kind, state)))
     fake._startup_housekeeping()
     poll = nm.Notifier.STARTUP_POLL_S
     assert waits == [nm.Notifier.STARTUP_HOUSEKEEPING_DELAY_S, poll, poll]
-    assert ran == [('priority', nm.thread_priority.BELOW_NORMAL), 'leftovers', ('benchmark', 'Enabled')]
+    assert ran == [('priority', nm.thread_priority.BELOW_NORMAL), 'leftovers',
+                   ('filter', 'Enabled'), ('paths', 'Enabled')]

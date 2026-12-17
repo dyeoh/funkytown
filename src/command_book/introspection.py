@@ -43,7 +43,7 @@ class CommandBookIntrospection:
 def introspect_command_book(module) -> CommandBookIntrospection:
     """Introspect an already-imported command book module.
 
-    Registers the built-in Wait/Walk/Fall commands, plus base Move/Adjust
+    Registers the built-in Wait/Walk/Fall/PressUp commands, plus base Move/Adjust
     as a fallback, alongside whatever the module itself defines. The
     Move/Adjust fallback matters in practice: no command book in this repo
     currently defines its own top-level `Move` class (they rely on
@@ -63,7 +63,7 @@ def introspect_command_book(module) -> CommandBookIntrospection:
 
     registered_commands = {
         c.__name__.lower(): c
-        for c in (components.Wait, components.Walk, components.Fall,
+        for c in (components.Wait, components.Walk, components.Fall, components.PressUp,
                   components.Move, components.Adjust)
     }
     registered_commands.update(module_commands)

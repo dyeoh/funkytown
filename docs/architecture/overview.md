@@ -75,7 +75,7 @@ The order is enforced by import-linter (`.importlinter`). Third-party imports ar
 The legacy bot (`src/`, `main.py`) runs the fleet until the cutover (R7). It adopts each finished leaf package (`vision`, `input`, `solver`) through a thin adapter as soon as the package passes parity and a live soak, and the legacy copy is deleted (ADR-0009). The rest of legacy is frozen to bug fixes.
 
 **Parity references:**
-- `legacy-baseline`: the newest legacy code, `main` @ `c59e09e6` (2026-12-13, #30 #31 #32 #34 #35): the code both VMs run. Moved whenever a legacy hotfix lands on `main`; the previous one is kept as `legacy-baseline-2026-07` (`c0d3ecdb`).
+- `legacy-baseline`: the newest legacy code, `main` @ `1d3b7a9b` (2026-12-15, #40 and the Aran command book): the code both VMs run. Moved whenever a legacy hotfix lands on `main`; the previous one is kept as `legacy-baseline-2026-07` (`c0d3ecdb`).
 - `docs/port-backlog.md`: the legacy hotfixes each port must carry over, with their parity tests.
 - `ref/matching-pre-2026`: the last commit before the 2026 template-matching changes.
 

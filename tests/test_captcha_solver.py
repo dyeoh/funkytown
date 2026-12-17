@@ -171,6 +171,40 @@ def test_pass_notice_found_on_the_real_notice():
     assert point is not None and abs(point[0] - 683) <= 2 and abs(point[1] - 427) <= 2
 
 
+def _with_real_notice(name='passed_notice_real.png'):
+    frame = _scene()
+    notice = cv2.imread(str(FIX / name))                       # a crop at (470, 290) of the client
+    frame[290:290 + notice.shape[0], 470:470 + notice.shape[1]] = notice
+    return frame
+
+
+def test_pass_notice_found_with_the_mouse_cursor_on_its_ok_button():
+    # Maple 2026-12-14 05:24: the second answer was right, but the cursor was still where the answer
+    # box had been, on the corner of the notice's OK button. The button matched at 0.974, under the
+    # 0.98 it then needed, the notice went unseen for the whole 8 s and the round was counted as failed.
+    point = _find_pass_notice(_with_real_notice('passed_notice_cursor_on_ok.png'))
+    assert point is not None and abs(point[0] - 683) <= 2 and abs(point[1] - 427) <= 2
+
+
+@pytest.mark.parametrize('dx', range(-20, 90, 10))
+@pytest.mark.parametrize('dy', range(-20, 30, 6))
+def test_pass_notice_found_whatever_lies_on_the_ok_button(dx, dy):
+    frame = _with_real_notice()
+    frame[414 + dy:414 + dy + 32, 642 + dx:642 + dx + 32] = 255        # something opaque, cursor-sized
+    point = _find_pass_notice(frame)
+    assert point is not None and abs(point[0] - 683) <= 3 and abs(point[1] - 427) <= 3
+
+
+def test_pass_notice_over_another_dialog_with_its_own_ok_button():
+    # the character had died: the resurrect dialog, with the same OK sprite, lay under the notice
+    from src.game.lie_detector import _OK_SPRITES
+    frame = _with_real_notice()
+    other_ok = _OK_SPRITES[0][0]
+    frame[452:452 + other_ok.shape[0], 595:595 + other_ok.shape[1]] = other_ok
+    point = _find_pass_notice(frame)
+    assert point is not None and abs(point[0] - 683) <= 2 and abs(point[1] - 427) <= 2
+
+
 def test_pass_notice_needs_the_passed_text():
     frame = _scene()
     notice = cv2.imread(str(FIX / 'passed_notice_real.png')).copy()
@@ -210,7 +244,7 @@ def _notifier_with_panel(monkeypatch, calls, outcome):
     return fake, panel
 
 
-def test_notifier_solves_then_resumes(monkeypatch):
+def test_notifier_solves_then_resumes(monkeypatch, on_farming_map):
     calls = []
     fake, panel = _notifier_with_panel(monkeypatch, calls, ld.PASSED)
     assert fake._handle_lie_detector(panel) is True
@@ -226,7 +260,7 @@ def test_notifier_alerts_when_unsolved(monkeypatch):
     assert calls[3:] == ['recording', 'siren']
 
 
-def test_notifier_resumes_quietly_after_false_alarm(monkeypatch):
+def test_notifier_resumes_quietly_after_false_alarm(monkeypatch, on_farming_map):
     calls = []
     fake, panel = _notifier_with_panel(monkeypatch, calls, ld.FALSE_ALARM)
     assert fake._handle_lie_detector(panel) is True

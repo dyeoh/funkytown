@@ -663,7 +663,7 @@ def test_the_full_screen_recording_stops_when_a_minigame_takes_over(monkeypatch)
     assert took_over == ['figure'] and stop.is_set()
 
 
-def test_the_full_screen_recording_runs_on_when_nothing_opened(monkeypatch):
+def test_the_full_screen_recording_runs_on_when_nothing_opened(monkeypatch, on_farming_map):
     _mod, fake, states = _follower(monkeypatch)
     stop = threading.Event()
     fake._after_starburst((None, None, None), True, stop)
@@ -805,15 +805,14 @@ def test_a_real_notice_is_never_taken_for_the_menu(monkeypatch, name):
 
 
 def test_the_menu_check_looks_at_this_frame_not_at_a_cached_one(monkeypatch):
-    # utils caches one grayscale by id(frame); a new frame object often gets the id of the last one
+    # the menu check makes its own grayscale: even a wrong one in utils' cache must not reach it
     popups = importlib.import_module('src.game.login_popups')
     utils = importlib.import_module('src.common.utils')
     monkeypatch.setattr(config, 'capture', _Capture(), raising=False)
     clicks = _menu_clicks(monkeypatch)
     notice = cv2.imread(str(FIX / 'starburst_green.jpg'))
     menu_gray = cv2.cvtColor(cv2.imread(str(FIX / 'starburst_neg_game_menu.jpg')), cv2.COLOR_BGR2GRAY)
-    monkeypatch.setitem(utils._gray_cache, 'frame_id', id(notice))     # as if the menu frame had had this id
-    monkeypatch.setitem(utils._gray_cache, 'gray', menu_gray)
+    monkeypatch.setitem(utils._gray_cache, 'last', (notice, menu_gray))
     assert popups.login_popups.close_menu(notice) is False
     assert clicks == []
 

@@ -10,6 +10,7 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `capture.callback` | 3000 us | enforced | R1 | Crop, copy and unwritten-image check of one 1366x768 image inside the capture callback |
 | `capture.convert_publish` | 4000 us | enforced | R1 | One worker turn for a 1366x768 image: take it, BGRA to BGR, publish to the frame buffer |
 | `vision.player_match` | 3 ms | enforced | R2 | Player marker match on one 237x72 minimap picture |
+| `vision.player_match_edge` | 5 ms | enforced | R2 | Player marker match on one 237x72 minimap picture without a whole marker: both searches |
 | `vision.minimap_find` | 20 ms | enforced | R2 | One border search of a 683x256 area whose border the cursor has cut (the slow path) |
 | `input.guard_overhead` | 50 us | enforced | R2 | One key down and up through the KeyGuard on the fake backend: name already resolved, bookkeeping under the lock |
 | `input.driver_dispatch` | 0.5 ms | planned | R2 | One key event through the Interception driver, from the call to the driver's return (measured on a VM) |

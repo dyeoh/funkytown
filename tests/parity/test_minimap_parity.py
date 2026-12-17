@@ -8,7 +8,8 @@ The live legacy copies were deleted when the legacy bot adopted
 
 Gate (docs/port-backlog.md, R2 minimap): the same border box on real screens and on
 drawn ones; the same player position on real minimap pictures, to the last bit; the
-same calibrations, cache reads and cache writes for the same timeline.
+same calibrations, cache reads and cache writes for the same timeline. One difference
+is deliberate and has its own test: a marker the minimap's edge cuts is found.
 
 The real screens are the top-left of frames the VMs saved (2026-12-08 to 2026-12-14);
 the pictures are what ``/minimap`` served on 2026-12-14.
@@ -176,6 +177,24 @@ def test_the_same_answer_on_pictures_with_and_without_a_marker(sprite: np.ndarra
         patch = picture[y : y + 10, x : x + 10]
         patch[sprite[..., 3] > 0] = sprite[..., :3][sprite[..., 3] > 0]
     assert PlayerMatcher(sprite).match(picture) == legacy.find_player(picture)
+
+
+def test_the_one_difference_a_marker_cut_by_the_minimaps_edge(sprite: np.ndarray):
+    """Deliberately not the same: legacy finds nothing where the game clips the marker at the frame.
+
+    The pictures are what ``/minimap`` served on Maple2 on 2026-12-15 with the
+    character at the right end of Sunken Ruins 3: 6 of the marker's 10 columns
+    show. Legacy needs the whole marker inside the picture; the new matcher
+    looks for a cut one when the whole one is not found.
+    """
+    matcher = PlayerMatcher(sprite)
+    pictures = sorted((FIXTURES / "clipped").glob("*.png"))
+    assert len(pictures) >= 5
+    for path in pictures:
+        picture = cv2.imread(str(path))
+        assert picture is not None, path
+        assert legacy.find_player(picture) is None, path
+        assert matcher.match(picture) == (181.0, 58.0), path  # the centre, on the last column of 182
 
 
 @pytest.mark.parametrize("shape", [(8, 40, 3), (40, 8, 3), (10, 10, 3), (72, 237, 3)])

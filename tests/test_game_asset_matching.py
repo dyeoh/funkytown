@@ -31,6 +31,19 @@ def test_flat_frame_gives_no_match_not_nan():
     assert utils._multi_match_scored(np.zeros((50, 80, 3), np.uint8), _sprite(), 0.5, scale=False) == []
 
 
+def test_a_new_frame_never_gets_the_gray_of_a_freed_one():
+    # each frame is freed before the next is made, so the next one often gets its id
+    for level in range(50):
+        frame = np.full((50, 80, 3), level, np.uint8)
+        assert utils.get_gray_frame(frame)[0, 0] == level
+        del frame
+
+
+def test_the_same_frame_is_converted_once():
+    frame = np.zeros((50, 80, 3), np.uint8)
+    assert utils.get_gray_frame(frame) is utils.get_gray_frame(frame)
+
+
 def test_cash_shop_sprites_load_with_alpha():
     for asset_id in ('ui.cash_shop.pet_unselected', 'ui.cash_shop.inventory_cash_tab'):
         sprite = load_game_asset(asset_id)

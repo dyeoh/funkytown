@@ -59,6 +59,17 @@ status = "enforced"
 phase = "R2"
 what = "Player marker match on one 237x72 minimap picture"
 
+# When the whole marker is not found, a marker cut by the minimap's edge is looked for.
+# Measured on the development PC (2026-12-15): 1.4 ms for both searches on a 237x72
+# picture without a marker, 3.9 ms on the widest map (368x147).
+[[budget]]
+name = "vision.player_match_edge"
+limit = 5
+unit = "ms"
+status = "enforced"
+phase = "R2"
+what = "Player marker match on one 237x72 minimap picture without a whole marker: both searches"
+
 # A border search runs only when the minimap is calibrated, not per frame. The closed
 # ring takes 0.5 ms; the straight-sides method, used when the cursor cuts the border,
 # takes 4 ms on the development PC (a Python loop over bright column runs).

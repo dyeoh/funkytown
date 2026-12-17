@@ -11,8 +11,8 @@ from maple_vision.capture.service import CaptureService
 from maple_vision.capture.wgc import WgcWindowBackend
 from maple_vision.frames import FrameBuffer
 from maple_vision.minimap.cache import MapBoxStore
-from maple_vision.minimap.calibration import GamePhase, MinimapCalibrator
-from maple_vision.minimap.finder import DEFAULT_SETTINGS
+from maple_vision.minimap.calibration import CalibrationSettings, GamePhase, MinimapCalibrator
+from maple_vision.minimap.finder import DEFAULT_SETTINGS, find_border, picture_box, search_area
 from maple_vision.minimap.player import PlayerMatcher
 from maple_vision.minimap.tracker import MinimapTracker, TrackContext
 
@@ -79,10 +79,14 @@ def farming():
     """True while the bot runs its routine, so the character is on the routine's map.
 
     The cache is keyed by the routine's map: a box measured anywhere else
-    (town, a window being moved) must not be saved under it.
+    (town, a window being moved) must not be saved under it. A bot that was
+    started in town does not farm there: Henesys' minimap was saved as the
+    farming map's (Maple, 2026-12-16).
     """
+    from src.game import location   # the game package is built on the capture's config
+
     manager = config.state_manager
-    return manager is not None and manager.state is BotState.ENABLED
+    return manager is not None and manager.state is BotState.ENABLED and not location.town_showing()
 
 
 def in_game():
@@ -165,7 +169,8 @@ class Capture:
         self.minimap_ratio = 1
         self.minimap_sample = None
         self.frames = FrameBuffer()  # every frame: wait on it for the next one instead of polling
-        self.calibrator = MinimapCalibrator(MapBoxStore(MAPS_FOLDER, DEFAULT_SETTINGS.fingerprint()))
+        self._boxes = MapBoxStore(MAPS_FOLDER, DEFAULT_SETTINGS.fingerprint())
+        self.calibrator = MinimapCalibrator(self._boxes)
         self.tracker = MinimapTracker(self.calibrator, PlayerMatcher(sprite), self._track_context)
         self.service = CaptureService(self._open_backend, self.frames, trackers=[self.tracker])
         self.stats = CaptureReport(self.service, self.tracker)  # /status 'capture'
@@ -237,9 +242,23 @@ class Capture:
 
     def _track_context(self):
         """The game phase and the map on screen, for the tracker (called on the capture worker)."""
+        return TrackContext(game_phase(), self._map_key())
+
+    def _map_key(self):
+        """The map of the routine that is loaded or about to be, or None."""
         routine = config.routine
         loaded = routine.path if routine is not None else None
-        return TrackContext(game_phase(), map_name(self.pending_routine or loaded))
+        return map_name(self.pending_routine or loaded)
+
+    def minimap_is_saved_one(self):
+        """Does the minimap on screen fit the one saved for the routine's map? None: nothing saved or measurable."""
+        frame = self.frame
+        if frame is None:
+            return None
+        height, width = frame.shape[:2]
+        saved = self._boxes.load(self._map_key(), (width, height))
+        border = find_border(search_area(frame), plausible_only=True) if saved is not None else None
+        return None if border is None else picture_box(border).same_as(saved, CalibrationSettings().same_px)
 
     def torn_counts(self):
         """{'alpha': unwritten images dropped so far, 'tiles': 0}.
