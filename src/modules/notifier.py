@@ -44,6 +44,7 @@ from src.common.vkeys import (click, key_down, key_up, mouse_move_to, mouse_self
                               press, release_all_keys)
 from src.detection import lie_detector as captcha_panel
 from src.detection import lie_detector_variants
+from src.detection.figure.choice import KINDS as FIGURE_TRACKERS
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
@@ -137,7 +138,7 @@ class Notifier(Configurable):
     STARTUP_POLL_S = 5.0
 
     def _startup_housekeeping(self):
-        """Once per run, at low priority: raw recordings an earlier run left, then the tracker's speed here.
+        """Once per run, at low priority: raw recordings an earlier run left, then the figure trackers' speed here.
 
         The benchmark line in the log is this machine's baseline: the same
         tracker on the same recorded frames took 33 ms on the host PC and
@@ -151,7 +152,8 @@ class Notifier(Configurable):
         while self._starting_up() and time.perf_counter() < deadline:
             time.sleep(self.STARTUP_POLL_S)
         state = config.state_manager.state.value if config.state_manager else ''
-        for step in (lambda: convert_leftovers(debug_shots.MINIGAME_ROOT), lambda: benchmark(state=state)):
+        figure_benchmarks = [lambda kind=kind: benchmark(state=state, kind=kind) for kind in FIGURE_TRACKERS]
+        for step in (lambda: convert_leftovers(debug_shots.MINIGAME_ROOT), *figure_benchmarks):
             try:
                 step()
             except Exception as e:

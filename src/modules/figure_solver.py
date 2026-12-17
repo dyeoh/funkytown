@@ -6,7 +6,7 @@ already stopped, the siren sounded).
 * Solver thread: the latest capture image only (never a queue). Finds the game
   window (its title) and skips the standby window; locks on the solid-white
   target during the countdown (src/detection/figure/lock.py); then tracks it
-  every frame (src/detection/figure/tracker.py).
+  every frame (the tracker src/detection/figure/choice.py picks).
 * Cursor thread (~100 Hz): the tracker's point, carried on by the shape's
   travel and turn for the age of the frame it came from (capped, turned back
   at the walls), lightly smoothed, clamped inside the play area, through
@@ -54,10 +54,10 @@ import numpy as np
 
 from src.common import config, sysinfo, thread_priority
 from src.common.vkeys import mouse_move_to
+from src.detection.figure.choice import chosen_kind, make_tracker
 from src.detection.figure.lock import PLAY_RECT, LockFinder, is_standby
 from src.detection.figure.pose_filter import WALL
 from src.detection.figure.template import aim_point
-from src.detection.figure.tracker import FigureTracker
 from src.modules.burst_recorder import cursor_pos, window_rect
 
 LOG_DIR = os.path.join('logs', 'debug', 'figure_solver')
@@ -227,7 +227,7 @@ class FigureSolver:
         lock = lock_finder.update(play, t)
         if lock is None:
             return None
-        tracker = FigureTracker(lock, lock_finder.mask, t)
+        tracker = make_tracker(lock, lock_finder.mask, t)
         self._lock_mask = lock_finder.mask
         self.summary.update({
             'lock': [round(lock[0], 1), round(lock[1], 1)],
@@ -235,11 +235,11 @@ class FigureSolver:
             'detect_to_lock_s': (None if self._detected_at is None
                                  else round(time.perf_counter() - self._detected_at, 3)),
             'lock_area': int(lock_finder.mask.sum()),
-            'shape': {'period': tracker.pf.period, 'thin': bool(tracker.pf.smp.thin), 'round': tracker.round,
-                      'size': round(tracker.size * 2, 1)},
+            'tracker': tracker.kind,
+            'shape': tracker.describe(),
         })
         print(f'[FigureSolver] locked on at play-area {tuple(round(v) for v in lock)}, '
-              f'{self.summary["lock_area"]} px')
+              f'{self.summary["lock_area"]} px ({tracker.kind} tracker)')
         self._banner = _new_banner_ring()
         return tracker
 
@@ -294,7 +294,7 @@ class FigureSolver:
                     'age_start_ms': round(age_start_ms, 1), 'age_ms': round(age_ms, 1),
                     'commanded': commanded, 'cursor': cursor_pos()})
         self.lines.append(row)
-        self.summary.update(proposals=tracker.proposals, restarts=tracker.restarts, jumps=tracker.jumps)
+        self.summary.update(tracker.counters())
 
     # --- cursor ---------------------------------------------------------------
 
@@ -472,12 +472,12 @@ def _mean(values):
     return round(float(np.mean(values)), 2) if len(values) else None
 
 
-def benchmark(clip_path=BENCH_CLIP, state=''):
+def benchmark(clip_path=BENCH_CLIP, state='', kind=None):
     """Time the tracker on a bundled recorded clip; prints one line and returns the numbers.
 
     A machine's baseline: on the host PC an update of a new field takes
     about 30 ms. Meant for a low-priority thread; STATE (what the bot was
-    doing) goes into the line. None without a clip, and when a live round
+    doing) goes into the line. KIND: the tracker to time, else the configured one. None without a clip, and when a live round
     begins meanwhile: that one comes first.
     """
     if not os.path.exists(clip_path):
@@ -486,8 +486,9 @@ def benchmark(clip_path=BENCH_CLIP, state=''):
     clip = np.load(clip_path)
     frames, times = clip['frames'], clip['times']
     with few_cv_threads():
-        tracker = FigureTracker(tuple(float(v) for v in clip['lock']), clip['mask'].astype(bool),
-                                float(clip['t0']))
+        kind = kind or chosen_kind()
+        tracker = make_tracker(tuple(float(v) for v in clip['lock']), clip['mask'].astype(bool),
+                               float(clip['t0']), kind)
         took, fields = [], tracker.fields
         for frame, t in zip(frames, times, strict=True):
             if round_running():
@@ -499,10 +500,10 @@ def benchmark(clip_path=BENCH_CLIP, state=''):
                 took.append(clocks.ms())
             fields = tracker.fields
     rows = np.array(took, np.float64).reshape(-1, 3)
-    result = {'fields': len(rows), 'wall_ms': _p50_p95(rows[:, 0]), 'wall_mean_ms': _mean(rows[:, 0]),
+    result = {'tracker': kind, 'fields': len(rows), 'wall_ms': _p50_p95(rows[:, 0]), 'wall_mean_ms': _mean(rows[:, 0]),
               'process_mean_ms': _mean(rows[:, 1]), 'thread_mean_ms': _mean(rows[:, 2]),
               'free_mb': sysinfo.free_memory_mb(), 'cpus': os.cpu_count(), 'state': state}
-    print(f"[FigureSolver] benchmark: {result['fields']} fields, update p50 {result['wall_ms'][0]} ms wall "
+    print(f"[FigureSolver] benchmark: {kind} tracker, {result['fields']} fields, update p50 {result['wall_ms'][0]} ms wall "
           f"(p95 {result['wall_ms'][1]}, mean {result['wall_mean_ms']}, "
           f"own work {result['thread_mean_ms']}); "
           f"{result['cpus']} CPUs, {result['free_mb']} MB free, bot {state or 'state unknown'}")
