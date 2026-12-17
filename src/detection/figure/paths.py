@@ -9,15 +9,18 @@ of its own, and changing to it costs.
 
 * Until the target starts to move, the pose filter (pose_filter.py) watches it:
   its launch check, start pose and turn are used as they are.
-* The paths are spread out (PER_SPOT), so that they cannot all end up on one
-  wrong spot.
+* For a few fields a wrong spot can look better than the figure: the inside of a
+  decoy lights up where the figure slides over it. So the paths are spread out
+  (PER_SPOT) and every one of them is followed up, the 60th like the first.
 * When no pose looks like the figure (LOST), the next field is searched as a
   whole.
 * Motion is measured against a field about PAIR_S older, however long an update
   takes; the paths themselves move on over the whole time.
 
-Measured on 14 recorded rounds with the bot's own cursor code (2026-12-17),
-cursor on the figure, today's tracker -> this one: see docs of the pull request.
+Scored on 14 recorded rounds (2026-12-17) as the share of time the bot's own
+cursor was on the figure, updates every 30 ms: tracker.FigureTracker 81%, this
+one 89%. Tried and dropped: a bounding box instead of the outline, a challenger
+that takes over, judging LOST by the round's usual level, wider searches.
 
     tracker = PathTracker(lock_xy, lock_mask, t0)         # play px, bool play-area mask
     x, y = tracker.update(play_bgr, t, earlier)            # play px; earlier: the last few fields captured
@@ -44,8 +47,8 @@ PAIR_S = 0.05                        # motion is measured against the field clos
 PAIR_MIN_S, PAIR_TRIES = 0.012, 3    # ... never younger than this; a repeated field is passed over
 ROUND_PERIOD = 15.0                  # symmetry period up to which a shape is round: no angle to follow
 SYMMETRY_IOU = 0.89                  # a tag, round at one end only, covers 0.87 of itself after half a turn
-PATHS = 40
-PER_SPOT, SPOT = 6, 5.0              # at most this many paths within this distance of each other
+PATHS = 64
+PER_SPOT, SPOT = 3, 5.0              # at most this many paths within this distance of each other
 PER_POSE, SAME_VELOCITY = 3, 2.0     # ... and on one pose, with velocities at least this different
 EVIDENCE = 6.0                       # gain per unit of evidence
 TURN_FREE, TURN_COST, TURN_CAP = 2.5, 0.6, 12.0        # change of velocity: free up to, then squared, at most
@@ -53,17 +56,17 @@ SPIN_FREE, SPIN_COST, SPIN_CAP = 8.0, 0.03, 12.0       # change of spin
 MAX_SPEED, SNAP = 22.5, 2.0          # a faster step is a jump, not a move
 JUMP_COST, JUMP_FAR = 25.0, 0.1
 VELOCITY_GAIN = 0.6                  # share of a pose's miss that goes into its velocity
-LEADERS = 24                         # paths whose surroundings are searched
 REACH, REACH_GROWTH, REACH_CELLS = 7.5, 0.5, 4    # search radius at one step; grows with the time passed
 CELL, CELL_ANGLE = 2.5, 8.0
 ANGLES = (-16.0, -8.0, 0.0, 8.0, 16.0)
 APART, APART_ANGLE = 4.0, 10.0       # candidates closer than this are the same
 FINE = ((1.5, 4.0), (0.5, 2.0))      # (px, degrees) around each candidate, coarse to fine
-LOST = 1.6                           # on the true figure the evidence is above this in all but a few fields
+LOST = 1.85                          # on the true figure the evidence is above this in all but a few fields
 LOST_FINE = (3.0, 6.0)
 SCAN_CELL, SCAN_ANGLE, SCAN_KEEP = 7, 24, 24
 WALL = 11.0                          # the shape's centre turns back this far inside the play area
 SIDES = ((0, HALF_W), (1, HALF_H))
+KEY_SPAN, KEY_HALF = 1 << 16, 1 << 15    # three rounded numbers packed into one, see _distinct
 
 
 def _offsets(step, angles):
@@ -74,6 +77,8 @@ def _offsets(step, angles):
 
 class PathTracker:
     """Lock-on shape -> cursor point, frame by frame; the interface of tracker.FigureTracker."""
+
+    kind = 'paths'
 
     def __init__(self, lock_xy, lock_mask, t0):
         self.start = PoseFilter(lock_xy, lock_mask, t0)
@@ -113,18 +118,43 @@ class PathTracker:
         else:
             self._wait(play_bgr, t)
         self.gray, self.t, self.fields = gray, t, self.fields + 1
-        self.timings = {'paths': ((time.perf_counter() - began[0]) * 1000, (time.thread_time() - began[1]) * 1000)}
+        wall, cpu = time.perf_counter() - began[0], time.thread_time() - began[1]
+        self.timings = {'paths': (wall * 1000, cpu * 1000)}
         return self.out
 
     def aim_state(self):
         """What the cursor needs to follow the shape between frames (play px, degrees, seconds)."""
         offset = (self.tpl.aim_off[0] / SCALE, self.tpl.aim_off[1] / SCALE)
         if not self.launched:
-            return {'xy': self.out, 'angle': self.start.led[2], 'vel': (0.0, 0.0), 'spin': 0.0, 'aim_off': offset}
+            return {'xy': self.out, 'angle': self.start.led[2], 'vel': (0.0, 0.0), 'spin': 0.0,
+                    'aim_off': offset}
         x, y, angle = (float(v) for v in self.poses[0])
         vx, vy, spin = (float(v) / STEP_S for v in self.velocities[0])
         return {'xy': aim_point(x / SCALE, y / SCALE, angle, offset), 'angle': angle,
                 'vel': (vx / SCALE, vy / SCALE), 'spin': spin, 'aim_off': offset}
+
+    def describe(self):
+        """The shape as this tracker sees it, for the round's summary."""
+        return {'period': self.period, 'thin': bool(self.start.smp.thin), 'round': self.round,
+                'size': round(self.size / SCALE, 1)}
+
+    def counters(self):
+        """What happened so far, for the round's summary."""
+        return {'scans': self.scans}
+
+    def snapshot(self):
+        """This frame's state for the round log (play px)."""
+        state = self.aim_state()
+        row = {'tracker': self.kind, 'est': [round(float(v), 1) for v in self.out],
+               'vel': [round(float(v), 1) for v in state['vel']], 'spin': round(state['spin'], 1),
+               'mode': 'paths' if self.launched else 'hold', 'evidence': round(self.seen, 2),
+               'fields': self.fields, 'scans': self.scans,
+               'pair': None if self.pair_dt is None else round(float(self.pair_dt), 4)}
+        if self.launched:
+            x, y, angle = self.poses[0]
+            row['pose'] = [round(float(x / SCALE), 1), round(float(y / SCALE), 1), round(float(angle), 1)]
+            row['paths'] = len(self.poses)
+        return row
 
     # --- before the launch --------------------------------------------------------
 
@@ -175,14 +205,14 @@ class PathTracker:
         angles = (0.0,) if self.round else ANGLES
         around = np.array([(x, y, a) for x in line for y in line for a in angles])
         unit = np.array([cell, cell, CELL_ANGLE])
-        centres = np.unique(np.rint(expected[:LEADERS] / unit), axis=0) * unit
+        centres = _distinct(expected, unit)
         poses = (centres[:, None] + around[None]).reshape(-1, 3)
         if lost:
             self.scans += 1
             best = np.argsort(-self.evidence(self._everywhere))[:SCAN_KEEP]
             poses = np.vstack([poses, self._everywhere[best]])
         poses[:, 2] %= self.period
-        poses = np.unique(np.rint(poses * 2) / 2, axis=0)
+        poses = _distinct(poses, np.array([0.5, 0.5, 0.5]))
         return self._unlike(poses, self.evidence(poses))
 
     def _unlike(self, poses, gains):
@@ -251,6 +281,14 @@ class PathTracker:
     def _turn(self, angle):
         """ANGLE as the smallest equal turn of the shape."""
         return (angle + self.period / 2) % self.period - self.period / 2
+
+
+def _distinct(poses, unit):
+    """POSES rounded to multiples of UNIT, each once (np.unique over rows takes ten times as long)."""
+    cells = np.rint(poses / unit).astype(np.int64) + KEY_HALF
+    keys = np.unique((cells[:, 0] * KEY_SPAN + cells[:, 1]) * KEY_SPAN + cells[:, 2])
+    cells = np.stack([keys // KEY_SPAN ** 2, keys // KEY_SPAN % KEY_SPAN, keys % KEY_SPAN], 1)
+    return (cells - KEY_HALF) * unit
 
 
 def _same(gray, other):

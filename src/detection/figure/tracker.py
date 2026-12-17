@@ -32,6 +32,7 @@ import numpy as np
 
 from src.detection.figure.motion import DUP_DIFF, SCALE, MotionTracker, prepare
 from src.detection.figure.pose_filter import PoseFilter
+from src.detection.figure.template import aim_point
 
 ROUND_PERIOD = 15.0                 # symmetry period (deg) up to which a shape is round: no proposals
 PROPOSE_SHARE = 0.15                # of the filter's particles, per field
@@ -63,6 +64,8 @@ def _since(started):
 class FigureTracker:
     """Lock-on shape -> cursor point, frame by frame."""
 
+    kind = 'filter'
+
     def __init__(self, lock_xy, lock_mask, t0):
         self.pf = PoseFilter(lock_xy, lock_mask, t0)
         self.round = self.pf.period <= ROUND_PERIOD
@@ -73,6 +76,19 @@ class FigureTracker:
         self.motion_prev, self.n_seen, self.quiet = None, 0, 0
         self.out = self.pf.est
         self.timings = {}            # the last update's stages: name -> (wall ms, thread CPU ms)
+
+    @classmethod
+    def taking_over(cls, lock_mask, state, t):
+        """A tracker that goes on from another one's aim_state() in the middle of a round."""
+        centre = aim_point(*state['xy'], state['angle'], (-state['aim_off'][0], -state['aim_off'][1]))
+        tracker = cls(centre, lock_mask, t)
+        pf = tracker.pf
+        pf.launched, pf.mode, pf.faded, pf.white_share = True, 'track', True, 0.0
+        pf.pose = (*pf.lock_xy, state['angle'])
+        pf.vel, pf.spin = (state['vel'][0] * SCALE, state['vel'][1] * SCALE), state['spin']
+        if tracker.motion is not None:
+            tracker.motion.restart(pf.pose[:2], pf.vel, t)
+        return tracker
 
     @property
     def launched(self):
@@ -169,6 +185,15 @@ class FigureTracker:
         if pf.p is not None:                                    # before the launch: the lock centre
             offset = (pf.tpl.aim_off[0] / SCALE, pf.tpl.aim_off[1] / SCALE)
         return {'xy': self.out, 'angle': pf.led[2], 'vel': velocity, 'spin': spin, 'aim_off': offset}
+
+    def describe(self):
+        """The shape as this tracker sees it, for the round's summary."""
+        return {'period': self.pf.period, 'thin': bool(self.pf.smp.thin), 'round': self.round,
+                'size': round(self.size / SCALE, 1)}
+
+    def counters(self):
+        """What happened so far, for the round's summary."""
+        return {'proposals': self.proposals, 'restarts': self.restarts, 'jumps': self.jumps}
 
     def snapshot(self):
         """This frame's state for the round log (play px)."""

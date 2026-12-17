@@ -3,9 +3,11 @@
 In the figure minigame the stone and all decoys are one layer that pans and
 warps; only the real figure moves by itself. So an earlier field is bent the
 way the background moved and subtracted: the decoys cancel, the figure's
-outline lights up. That picks the right shape. The outline's own contrast
-(the game draws a double line just outside the fill) then finds its exact
-place.
+outline lights up. That picks the right shape. It lights up almost as much
+where the figure has just been, though (2.18 now, 2.12 there, on average), so
+edges that the bent earlier field does not have there count most: they are now,
+not before. The outline's own contrast (the game draws a double line just
+outside the fill) helps to find its exact place.
 
 A piece of outline that cannot be seen (beyond the edge, under our crosshair,
 under the START glow) is unknown, not a mismatch: it counts as an ordinary
@@ -45,9 +47,12 @@ EDGE_WINDOW = 15                    # side of the neighbourhood that sets the lo
 EDGE_FLOOR = 14.0                   # ... plus this, so flat areas do not count as edges
 MOTION_SPAN = 12.0                  # grey levels of difference that count 1
 MOTION_CAP = 3.0
-EDGE_WEIGHT = 0.35                  # of the outline's contrast beside its own motion
-HIDDEN_EDGE, HIDDEN_MOTION = 1.3, 0.9    # what an unseen point counts: an ordinary point of the true figure
+MOTION_WEIGHT = 0.8                 # of any difference to the earlier field
+EDGE_WEIGHT = 0.35                  # of the outline's contrast
+NEW_EDGE_WEIGHT = 1.0               # of contrast the earlier field does not have there
+HIDDEN_EDGE, HIDDEN_MOTION, HIDDEN_NEW = 1.3, 0.9, 0.6    # an unseen point counts as an ordinary one
 UNSEEN = -9.0
+FLOW_PRESET = cv2.DISOPTICAL_FLOW_PRESET_FAST     # 5 ms less than MEDIUM; the background is smooth
 SOURCE_MARGIN = 3                   # a background that came from beyond the edge is new, not moving
 CROSSHAIR_PAD = 2
 
@@ -81,14 +86,15 @@ class OwnMotion:
         cos, sin = np.cos(turns)[:, None], np.sin(turns)[:, None]
         self._dx = (cos * points[:, 0] + sin * points[:, 1]).astype(np.float32)          # (360, points)
         self._dy = (-sin * points[:, 0] + cos * points[:, 1]).astype(np.float32)
-        facing = np.arctan2(-sin * outward[:, 0] + cos * outward[:, 1], cos * outward[:, 0] + sin * outward[:, 1])
+        facing = np.arctan2(-sin * outward[:, 0] + cos * outward[:, 1],
+                            cos * outward[:, 0] + sin * outward[:, 1])
         direction = np.rint(facing / (2 * np.pi) * DIRECTIONS).astype(int) % DIRECTIONS
-        self._pad = template.R + int(max(DISTANCES)) + 2     # a pose centred in the picture never reaches further
+        self._pad = template.R + int(max(DISTANCES)) + 2     # no pose centred in the picture reaches further
         self._shape = (HALF_H + 2 * self._pad, HALF_W + 2 * self._pad)
         self._plane = (direction * self._shape[0] * self._shape[1]).astype(np.int64)
-        unseen = HIDDEN_MOTION + EDGE_WEIGHT * HIDDEN_EDGE
+        unseen = MOTION_WEIGHT * HIDDEN_MOTION + EDGE_WEIGHT * HIDDEN_EDGE + NEW_EDGE_WEIGHT * HIDDEN_NEW
         self._maps = np.full((DIRECTIONS, *self._shape), unseen, np.float32)
-        self._dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+        self._dis = cv2.DISOpticalFlow_create(FLOW_PRESET)
 
     def look(self, play_bgr, gray, earlier, expected_xy, size):
         """Take in one field: GRAY (motion.prepare) and an EARLIER field's grey, about 50 ms older.
@@ -96,9 +102,9 @@ class OwnMotion:
         expected_xy, size: where the figure should be; left out of the background's fit.
         """
         hidden = _hidden(play_bgr)
-        motion = self._own_motion(gray, earlier, expected_xy, size)
+        motion, before = self._own_motion(gray, earlier, expected_xy, size)
         motion[hidden] = UNSEEN
-        self._combine(*_contrast(gray), motion, hidden)
+        self._combine(_contrast(gray), _contrast(before), motion, hidden)
 
     def __call__(self, poses):
         """Evidence of poses (N, 3: x, y, angle), larger is better."""
@@ -109,7 +115,7 @@ class OwnMotion:
         return self._maps.reshape(-1).take(at).mean(1)
 
     def _own_motion(self, gray, earlier, expected_xy, size):
-        """How much each pixel differs from EARLIER bent the way the background moved (UNSEEN: not known)."""
+        """(how much each pixel differs, UNSEEN if not known; EARLIER bent the way the background moved)."""
         flow = self._dis.calc(gray, earlier, None)
         valid = np.ones(gray.shape, bool)
         field = bg_field(fit_background(flow, valid, expected_xy, FIT_EXCLUDE * size))
@@ -120,39 +126,54 @@ class OwnMotion:
         inside = ((source_x > SOURCE_MARGIN) & (source_x < HALF_W - 1 - SOURCE_MARGIN)
                   & (source_y > SOURCE_MARGIN) & (source_y < HALF_H - 1 - SOURCE_MARGIN))
         motion[~inside] = UNSEEN
-        return motion
+        return motion, moved
 
-    def _combine(self, gx, gy, motion, hidden):
+    def _combine(self, now, before, motion, hidden):
         """Fill the map of every direction with the best of DISTANCES along it."""
-        pad = self._pad
-        reach = int(np.ceil(max(DISTANCES)))
-        motion_wide = cv2.copyMakeBorder(motion, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
-        edges = [self._edge(gx, gy, hidden, k, reach) for k in range(DIRECTIONS // 2)]      # opposite: the same edge
+        pad, reach = self._pad, int(np.ceil(max(DISTANCES)))
+        unknown = motion < 0
+        motion = _wide(motion, reach)
+        edges, gained = [], []
+        for k in range(DIRECTIONS // 2):                       # the opposite direction has the same edges
+            edge = _edge(*now, hidden, k)
+            gained.append(_wide(_gain(edge, _edge(*before, unknown, k)), reach))
+            edges.append(_wide(edge, reach))
         for k in range(DIRECTIONS):
             facing = 2 * np.pi * k / DIRECTIONS
             steps = {(int(round(d * np.cos(facing))), int(round(d * np.sin(facing)))) for d in DISTANCES}
-            best_motion = _best_of(motion_wide, steps, reach)
-            best_edge = _best_of(edges[k % (DIRECTIONS // 2)], steps, reach)
-            best_motion[best_motion < 0] = HIDDEN_MOTION
-            best_edge[best_edge < 0] = HIDDEN_EDGE
-            cv2.scaleAdd(best_edge, EDGE_WEIGHT, best_motion, best_motion)
-            self._maps[k, pad:pad + HALF_H, pad:pad + HALF_W] = best_motion
-
-    @staticmethod
-    def _edge(gx, gy, hidden, k, reach):
-        facing = 2 * np.pi * k / DIRECTIONS
-        along = cv2.addWeighted(gx, float(np.cos(facing)), gy, float(np.sin(facing)), 0.0)
-        edge = np.minimum(np.abs(along), EDGE_CAP)
-        edge[hidden] = UNSEEN
-        return cv2.copyMakeBorder(edge, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
+            half = k % (DIRECTIONS // 2)
+            total = cv2.addWeighted(_best_of(motion, steps, reach, HIDDEN_MOTION), MOTION_WEIGHT,
+                                    _best_of(edges[half], steps, reach, HIDDEN_EDGE), EDGE_WEIGHT, 0.0)
+            cv2.scaleAdd(_best_of(gained[half], steps, reach, HIDDEN_NEW), NEW_EDGE_WEIGHT, total, total)
+            self._maps[k, pad:pad + HALF_H, pad:pad + HALF_W] = total
 
 
-def _best_of(wide, steps, reach):
-    """The largest value of WIDE (bordered by REACH) at any of STEPS from each pixel."""
-    best = None
+def _edge(gx, gy, hidden, k):
+    """Strength of edges that face direction K (UNSEEN where hidden)."""
+    facing = 2 * np.pi * k / DIRECTIONS
+    along = cv2.addWeighted(gx, float(np.cos(facing)), gy, float(np.sin(facing)), 0.0)
+    edge = np.minimum(np.abs(along), EDGE_CAP)
+    edge[hidden] = UNSEEN
+    return edge
+
+
+def _gain(now, before):
+    """What an edge has gained since the earlier field (UNSEEN where either is not known)."""
+    gained = np.maximum(now - before, 0.0)
+    gained[(now < 0) | (before < 0)] = UNSEEN
+    return gained
+
+
+def _wide(image, reach):
+    return cv2.copyMakeBorder(image, reach, reach, reach, reach, cv2.BORDER_CONSTANT, value=UNSEEN)
+
+
+def _best_of(wide, steps, reach, hidden):
+    """The largest of WIDE (bordered by REACH) at any of STEPS from each pixel; HIDDEN if none is known."""
+    best = np.full((HALF_H, HALF_W), UNSEEN, np.float32)
     for dx, dy in steps:
-        part = wide[reach + dy:reach + dy + HALF_H, reach + dx:reach + dx + HALF_W]
-        best = part.copy() if best is None else cv2.max(best, part, best)
+        cv2.max(best, wide[reach + dy:reach + dy + HALF_H, reach + dx:reach + dx + HALF_W], best)
+    best[best < 0] = hidden
     return best
 
 
