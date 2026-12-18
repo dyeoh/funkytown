@@ -34,6 +34,8 @@ def get_gray_frame(frame):
     :param frame:   The BGR frame to convert.
     :return:        Grayscale version of the frame.
     """
+    if frame is None and _gray_cache.empty:
+        return None  # legacy's empty cache held (None, None): None came back as the gray of None
     return _gray_cache.gray(frame)
 
 
@@ -204,8 +206,10 @@ def scale_template(template, interpolation=None):
                             original if the client is at reference size (or no
                             capture exists yet).
     """
+    if template is None:
+        return template  # before the window is read: legacy never touched it for no template
     client_scale = _client_scale()
-    if client_scale is None or template is None:
+    if client_scale is None:
         return template
     return _scaler.scaled(template, client_scale, interpolation)
 

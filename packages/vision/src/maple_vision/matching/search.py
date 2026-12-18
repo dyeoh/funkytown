@@ -114,7 +114,8 @@ def refine_peak(scores: FloatImage, x: int, y: int) -> tuple[float, float]:
     pixels, so on real pictures the step moves a position by 0.05 px at most
     and its sign hardly matters; it is kept so that positions equal the
     legacy ones exactly. Changing it is a change of its own
-    (``docs/port-backlog.md``).
+    (``docs/port-backlog.md``). A neighbour that is NaN leaves that axis
+    on the whole pixel, as in legacy.
     """
     height, width = scores.shape[:2]
     peak_x, peak_y = float(x), float(y)
@@ -128,6 +129,6 @@ def refine_peak(scores: FloatImage, x: int, y: int) -> tuple[float, float]:
 def _parabola_shift(before: float, centre: float, after: float) -> float:
     """How far the top of the parabola through three neighbours lies before the middle one."""
     curve = 2.0 * (before - 2.0 * centre + after)
-    if abs(curve) <= PARABOLA_FLAT:
+    if not abs(curve) > PARABOLA_FLAT:  # written so that a NaN curve, too, gives no shift, as in legacy
         return 0.0
     return (before - after) / curve

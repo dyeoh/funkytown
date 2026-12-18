@@ -51,7 +51,7 @@ def client(scale: tuple[float, float] | None) -> SimpleNamespace | None:
 
 def load_template(path: Path) -> np.ndarray | None:
     """A template as the legacy bot loads it: a game sprite with its alpha, anything else in grayscale."""
-    if path.parent == GAME_SPRITES:
+    if path.is_relative_to(GAME_SPRITES):  # as load_game_asset: anything under assets/game, with alpha
         return cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     return cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
 
@@ -79,9 +79,9 @@ def watched_templates() -> dict[str, np.ndarray]:
 
 
 def typed(result: object) -> object:
-    """``result`` with the type of every number kept, so 3 and 3.0 differ."""
+    """``result`` with the type of every number and container kept, so 3 and 3.0, and a list and a tuple, differ."""
     if isinstance(result, (list, tuple)):
-        return [typed(item) for item in result]
+        return (type(result).__name__, [typed(item) for item in result])
     if isinstance(result, np.ndarray):
         return ("ndarray", result.dtype.str, result.shape, result.tobytes())
     return (type(result).__name__, result)

@@ -34,6 +34,11 @@ class GrayCache:
         self._last = (image, converted)
         return converted
 
+    @property
+    def empty(self) -> bool:
+        """True before the first conversion and after ``clear``."""
+        return self._last is None
+
     def clear(self) -> None:
         """Forget the last image, so the next call converts."""
         self._last = None

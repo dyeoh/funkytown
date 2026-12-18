@@ -17,7 +17,7 @@ from maple_vision.matching.scale import (
     resize_template,
     scale_offset,
 )
-from maple_vision.matching.search import Hit, find_all, fits, score_map
+from maple_vision.matching.search import Hit, find_all, fits, refine_peak, score_map
 from maple_vision.minimap.box import Box
 
 
@@ -48,11 +48,14 @@ def test_the_same_image_is_converted_once():
 def test_a_new_image_never_gets_the_gray_of_a_freed_one():
     # Each image is freed before the next is made, so the next one is often given its id (legacy #44).
     cache = GrayCache()
+    ids = []
     for level in range(50):
         image = np.full((5, 7, 3), level, np.uint8)
+        ids.append(id(image))
         assert cache.gray(image)[0, 0] == level
         del image
         gc.collect()
+    assert len(set(ids)) < len(ids)  # ids were in fact reused
 
 
 def test_an_equal_copy_is_converted_again_and_clear_forgets():
@@ -60,8 +63,9 @@ def test_an_equal_copy_is_converted_again_and_clear_forgets():
     image = np.full((4, 6, 3), 30, np.uint8)
     gray = cache.gray(image)
     assert cache.gray(image.copy()) is not gray
-    cache.gray(image)
+    assert not cache.empty
     cache.clear()
+    assert cache.empty
     assert cache.gray(image) is not gray
 
 
@@ -234,3 +238,8 @@ def test_distance_counts_differing_bits_and_resembles_uses_it():
     assert fingerprint.resembles(picture, own, max_distance=0)
     assert not fingerprint.resembles(picture, own ^ 0b111, max_distance=2)
     assert fingerprint.resembles(picture, own ^ 0b111, max_distance=3)
+
+
+def test_a_nan_neighbour_leaves_the_whole_pixel():
+    scores = np.array([[0.1, 0.5, 0.1], [np.nan, 0.9, 0.5], [0.1, np.nan, 0.1]], np.float32)
+    assert refine_peak(scores, 1, 1) == (1.0, 1.0)

@@ -20,10 +20,12 @@ max-meso crops and the PIN field.
 from __future__ import annotations
 
 import gc
+import types
 
 import cv2
 import numpy as np
 import pytest
+from maple_vision.matching import search
 from src.common import config, templates, utils
 
 from . import legacy_matching_reference as legacy
@@ -405,13 +407,28 @@ def test_a_bgr_sprite_without_alpha_fails_the_same_way():
 # --- the grayscale cache ----------------------------------------------------------------------
 
 
-def test_a_new_frame_never_gets_the_gray_of_a_freed_one():
-    # Each frame is freed before the next is made, so the next one often gets its id (#44).
+@pytest.fixture
+def cold_caches(monkeypatch):
+    """Both grayscale caches as at start: legacy's holds (None, None), the adapter's nothing."""
+    monkeypatch.setitem(legacy._gray_cache, "last", (None, None))
+    utils._gray_cache.clear()
+    yield
+    utils._gray_cache.clear()
+
+
+@pytest.mark.parametrize("side", [legacy, utils], ids=["legacy", "adapter"])
+def test_a_new_frame_never_gets_the_gray_of_a_freed_one(side, cold_caches):
+    # Each frame is freed before the next is made (#44). Only this side's cache may hold a frame,
+    # so a cache that kept the id() and not the frame would hand a new frame at a reused id the
+    # old grayscale. The test also shows that ids were in fact reused.
+    ids = []
     for level in range(60):
         frame = np.full((40, 60, 3), level, np.uint8)
-        assert utils.get_gray_frame(frame)[0, 0] == legacy.get_gray_frame(frame)[0, 0] == level
+        ids.append(id(frame))
+        assert side.get_gray_frame(frame)[0, 0] == level
         del frame
         gc.collect()
+    assert len(set(ids)) < len(ids)
 
 
 def test_the_same_frame_is_converted_once_and_a_view_is_another_frame():
@@ -422,3 +439,77 @@ def test_the_same_frame_is_converted_once_and_a_view_is_another_frame():
         view = frame[: frame.shape[0] // 2]
         assert side.get_gray_frame(view) is not gray
         assert typed(side.get_gray_frame(view)) == typed(gray[: frame.shape[0] // 2])
+
+
+# --- points of the outside review (2026-12-19) ------------------------------------------------
+
+
+def _same_floats(first: tuple[float, float], second: tuple[float, float]) -> bool:
+    """Equal pairs, NaN equal to NaN."""
+    return repr(first) == repr(second)
+
+
+NAN, INF = float("nan"), float("inf")
+NEIGHBOURS = (
+    (NAN, 0.9, 0.5),
+    (0.5, 0.9, NAN),
+    (NAN, NAN, NAN),
+    (INF, 0.9, 0.5),
+    (0.5, 0.9, -INF),
+    (0.9, 0.9, 0.9),  # flat: no refinement
+    (0.8, 0.9, 0.85),
+)
+
+
+@pytest.mark.parametrize("row", NEIGHBOURS, ids=str)
+def test_the_sub_pixel_step_with_undefined_neighbours(row):
+    # Legacy refined only when abs(denominator) > 1e-7: NaN fails that test and keeps the whole pixel.
+    scores = np.full((3, 3), 0.1, np.float32)
+    scores[1, :] = row
+    scores[:, 1] = row
+    old = legacy._subpixel_refine(scores, 1, 1)
+    assert _same_floats(search.refine_peak(scores, 1, 1), old)
+
+
+def test_unmasked_score_maps_are_finite_so_find_all_never_meets_a_nan():
+    # The masked score map is scrubbed; OpenCV clamps the unmasked one. A sweep of flat and
+    # nearly flat templates over flat and noisy pictures finds no NaN or infinity.
+    rng = np.random.default_rng(0)
+    for case in range(600):
+        height, width = (int(v) for v in rng.integers(1, 12, 2))
+        template = rng.integers(0, 256, (height, width)).astype(np.uint8)
+        if case % 3 == 0:
+            template[:] = template[0, 0]
+        picture = np.zeros((40, 40), np.uint8)
+        picture[int(rng.integers(0, 40)) :, int(rng.integers(0, 40)) :] = int(rng.integers(0, 256))
+        assert np.isfinite(search.score_map(picture, template)).all()
+
+
+def test_scale_template_of_none_does_not_read_the_window(monkeypatch):
+    broken = types.SimpleNamespace(window=None)
+    monkeypatch.setattr(config, "capture", broken, raising=False)
+    monkeypatch.setattr(legacy.config, "capture", broken)
+    assert legacy.scale_template(None) is None
+    assert utils.scale_template(None) is None
+    template = np.zeros((4, 4), np.uint8)
+    for side in (legacy, utils):
+        with pytest.raises(AttributeError):
+            side.scale_template(template)  # a template with no window fails on both sides
+
+
+def test_the_gray_of_no_frame(cold_caches):
+    # Legacy's cache started as (None, None), so None came back as the gray of None until a real
+    # frame had been converted; after that None reached cvtColor.
+    assert legacy.get_gray_frame(None) is None
+    assert utils.get_gray_frame(None) is None
+    frame = np.zeros((4, 6, 3), np.uint8)
+    for side in (legacy, utils):
+        side.get_gray_frame(frame)
+        with pytest.raises(cv2.error):
+            side.get_gray_frame(None)
+
+
+def test_typed_tells_lists_from_tuples():
+    assert typed([(1, 2.0)]) != typed([[1, 2.0]])
+    assert typed((1, 2.0)) != typed([1, 2.0])
+    assert typed([(1, 2.0)]) == typed([(1, 2.0)])
