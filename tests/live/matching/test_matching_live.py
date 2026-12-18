@@ -15,10 +15,11 @@ legacy matcher and once through ``src/common/utils.py``, the adapter over
 
 It writes ``logs/live-matching-<time>/``: the sampled frames (a frame folder that
 ``maple_vision.capture.replay`` reads) and ``summary.json`` with the numbers for the pull
-request: frames compared, differences (must be 0), hits, and the time per frame of each
-side for all the checks together (median, 95th percentile and worst, ms). Those times are
-for this set of checks, which is larger than what the bot runs per frame; what matters is
-legacy and new side by side. The run keeps one core of the VM busy for five minutes.
+request: frames compared, the client sizes seen, differences (must be 0), hits, and the
+time per frame of each side for all the checks together (median, 95th percentile and worst,
+ms; the first frame left out). Those times are for this set of checks, which is larger than
+what the bot runs per frame; what matters is legacy and new side by side. The run keeps one
+core of the VM busy for five minutes.
 """
 
 from __future__ import annotations
@@ -73,7 +74,12 @@ def _ms(samples: list[float]) -> dict[str, float]:
 
 
 def _sample(buffer: FrameBuffer, writer: FrameFolderWriter, monkeypatch) -> dict:
-    """Compare both sides on one frame a second until ``DURATION_S`` has passed."""
+    """Compare both sides on one frame a second until ``DURATION_S`` has passed.
+
+    The client's scale is read from each frame, as the bot reads it from its window. Which side
+    runs first alternates from frame to frame, and the first frame, which fills the caches, is
+    left out of the timings.
+    """
     checks = frame_checks(watched_templates())
     first = buffer.wait_newer(0, Deadline.after(FIRST_FRAME_S))
     assert first is not None, "no frame from the game window: is the game open and not minimised?"
@@ -81,7 +87,7 @@ def _sample(buffer: FrameBuffer, writer: FrameFolderWriter, monkeypatch) -> dict
     monkeypatch.setattr(config, "capture", capture, raising=False)
     monkeypatch.setattr(legacy.config, "capture", capture)
     seq, next_at, ends_at = 0, 0.0, time.perf_counter() + DURATION_S
-    totals = {"frames": 0, "hits": 0, "differences": [], "legacy_s": [], "new_s": []}
+    totals = {"frames": 0, "hits": 0, "differences": [], "legacy_s": [], "new_s": [], "client_sizes": set()}
     while time.perf_counter() < ends_at:
         frame = buffer.wait_newer(seq, Deadline.after(FRAME_WAIT_S))
         if frame is None or time.perf_counter() < next_at:
@@ -89,13 +95,17 @@ def _sample(buffer: FrameBuffer, writer: FrameFolderWriter, monkeypatch) -> dict
             continue
         seq, next_at = frame.seq, time.perf_counter() + SAMPLE_EVERY_S
         writer.add(frame)
-        report = compare_frame(legacy, utils, np.asarray(frame.image), checks)
+        scale_x, scale_y = _scale(frame)
+        capture.window.update(scale_x=scale_x, scale_y=scale_y)  # both sides share this window
+        legacy_first = totals["frames"] % 2 == 0
+        report = compare_frame(legacy, utils, np.asarray(frame.image), checks, legacy_first=legacy_first)
+        if totals["frames"] > 0:
+            totals["legacy_s"].append(report.legacy_s)
+            totals["new_s"].append(report.new_s)
         totals["frames"] += 1
         totals["hits"] += report.hits
         totals["differences"] += [f"seq {frame.seq}: {difference}" for difference in report.differences]
-        totals["legacy_s"].append(report.legacy_s)
-        totals["new_s"].append(report.new_s)
-    totals["client_size"] = list(first.client_size)
+        totals["client_sizes"].add(frame.client_size)
     return totals
 
 
@@ -112,7 +122,7 @@ def test_legacy_and_new_matching_agree_on_live_frames(monkeypatch):
         service.stop()
     summary = {
         "frames": totals["frames"],
-        "client_size": totals["client_size"],
+        "client_sizes": sorted(list(size) for size in totals["client_sizes"]),
         "differences": len(totals["differences"]),
         "first_differences": totals["differences"][:20],
         "hits": totals["hits"],

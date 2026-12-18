@@ -164,21 +164,33 @@ class FrameReport:
     new_s: float = 0.0
 
 
-def compare_frame(legacy: ModuleType, new: ModuleType, frame: np.ndarray, checks: dict[str, Check]) -> FrameReport:
-    """Run every check on ``frame`` with both sides; the names of the checks whose answers differ."""
+def compare_frame(
+    legacy: ModuleType, new: ModuleType, frame: np.ndarray, checks: dict[str, Check], *, legacy_first: bool = True
+) -> FrameReport:
+    """Run every check on ``frame`` with both sides; the names of the checks whose answers differ.
+
+    ``legacy_first`` says which side runs each check first; the live check alternates it, so
+    neither side always meets warm caches.
+    """
     report = FrameReport()
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     for name, check in checks.items():
-        started = time.perf_counter()
-        old = check(legacy, frame, gray)
-        middle = time.perf_counter()
-        got = check(new, frame, gray)
-        report.legacy_s += middle - started
-        report.new_s += time.perf_counter() - middle
+        old, legacy_s = _timed(check, legacy, frame, gray) if legacy_first else (None, 0.0)
+        got, new_s = _timed(check, new, frame, gray)
+        if not legacy_first:
+            old, legacy_s = _timed(check, legacy, frame, gray)
+        report.legacy_s += legacy_s
+        report.new_s += new_s
         if typed(old) != typed(got):
             report.differences.append(f"{name}: legacy {old!r}, new {got!r}")
         report.hits += _count_hits(old)
     return report
+
+
+def _timed(check: Check, side: ModuleType, frame: np.ndarray, gray: np.ndarray) -> tuple[object, float]:
+    started = time.perf_counter()
+    result = check(side, frame, gray)
+    return result, time.perf_counter() - started
 
 
 def _count_hits(result: object) -> int:
