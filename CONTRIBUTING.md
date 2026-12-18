@@ -24,7 +24,7 @@ uv sync --all-packages
 # open a PR into develop; merge (no-ff) only when every gate below is green
 git worktree remove ../funkytown-wt/<subsystem> && git branch -d port/<subsystem>
 ```
-The git hooks are installed once, from the main checkout, and every worktree uses them (README: Hooks).
+The git hooks are installed once per clone, and every worktree uses them (README: Hooks).
 
 For every change that is more than a one-liner:
 1. **Identify** the problem and its context.

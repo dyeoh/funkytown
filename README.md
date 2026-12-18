@@ -42,13 +42,12 @@ The package table with each package's dependencies is generated in `docs/referen
 
 ## Set up, run and test
 ```bash
-uv sync --all-packages                    # once per clone or worktree
-uv run pre-commit install                 # once per clone, from the main checkout (see Hooks)
+uv sync --all-packages                         # once per clone or worktree
+uv run python -m maple_devtools.hooks.install  # once per clone, from any up-to-date checkout (see Hooks)
 
-uv run pytest packages/<name>             # one package's tests
+uv run pytest packages/<name>                  # one package's tests
 uv run ruff check packages && uv run ruff format --check packages
-uv run python -m maple_devtools.checks    # repository checks; --write regenerates generated files
-uv run pre-commit run --all-files         # the commit hooks, on every file
+uv run python -m maple_devtools.checks         # repository checks; --write regenerates generated files
 ```
 - Run one test process at a time on a machine that also runs game VMs, and prefer one package's tests over the whole suite.
 - Live tests need the game: `MAPLE_LIVE=1 uv run pytest -m live tests/live/<feature>`.
@@ -134,16 +133,16 @@ Tests may read the private members of the code they test (`SLF` is off under `te
 | Small commits, one topic each. | review |
 
 ## Hooks
-Install once per clone with `uv run pre-commit install`, run from the main checkout. All worktrees share the hooks, and each hook calls the Python environment of the checkout it was installed from: installed from a worktree that is later removed, the hooks stop working until you install them again. Git LFS hooks keep working: `pre-commit install` keeps an existing hook as `<hook>.legacy` and runs it first.
+Install once per clone with `uv run python -m maple_devtools.hooks.install`, from any checkout that has it. It writes a small stub for `pre-commit`, `commit-msg` and `pre-push` into `.git/hooks`, which all worktrees share. When a hook fires, the stub runs that checkout's own `.githooks/<hook>`; a branch from before the hooks (such as `main` until its next milestone merge) has none and commits as before. The `pre-push` stub runs Git LFS first, on every branch, in place of the Git LFS hook it replaces. The other Git LFS hooks and every other file in `.git/hooks` are left alone.
 
 | Hook | Runs | Blocks |
 |---|---|---|
-| pre-commit | `ruff check` and `ruff format --check` on the staged files under `packages/` (with `packages/ruff.toml`), in a few seconds | yes |
+| pre-commit | `maple_devtools.hooks.staged`: `ruff check` and `ruff format --check` on the staged copy of the Python files under `packages/` (with `packages/ruff.toml`), in about a second | yes |
 | commit-msg | `maple_devtools.hooks.commit_msg` ([Commits](#commits)) | yes |
-| pre-push | `pyright`, `lint-imports`, `python -m maple_devtools.checks` | yes |
+| pre-push | `git lfs pre-push`, then `pyright`, `lint-imports`, `python -m maple_devtools.checks` | yes |
 | Claude Code, after each Edit or Write | `maple_devtools.hooks.lint_edit`: ruff on the edited file when it is under `packages/` (`.claude/settings.json`) | returns the findings to the agent |
 
-The hooks leave legacy `src/` and `main.py` alone, as CI does: legacy lint is not clean, and a blocking hook there would stop every hotfix. The configuration is `.pre-commit-config.yaml`; every hook is local, so nothing is fetched.
+The hooks leave legacy `src/` and `main.py` alone, as CI does: legacy lint is not clean, and a blocking hook there would stop every hotfix. Each hook runs the tools of the checkout it fires in, so run `uv sync --all-packages` in a new worktree before its first commit.
 
 ## Fixing the legacy bot
 How the legacy bot runs and is built: `docs/legacy-bot.md`.

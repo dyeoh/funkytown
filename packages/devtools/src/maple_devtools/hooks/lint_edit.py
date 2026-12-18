@@ -12,15 +12,15 @@ problem with the hook itself, which Claude Code shows to the user only.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import TextIO, cast
 
+from .tools import ruff
+
 PACKAGES_DIR = "packages"
 CONFIG = "ruff.toml"
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
-RUFF_TIMEOUT_S = 60
 OK, HOOK_ERROR, FEEDBACK = 0, 1, 2  # Claude Code: 2 sends stderr to the model
 
 
@@ -47,26 +47,14 @@ def repository_root(path: Path) -> Path | None:
     return None
 
 
-def _ruff(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-        [sys.executable, "-m", "ruff", *args],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=RUFF_TIMEOUT_S,
-        check=False,
-    )
-
-
 def findings(root: Path, path: Path) -> list[str]:
     """What ruff reports for ``path``: lint findings, then a note when it is not formatted."""
     where = path.relative_to(root).as_posix()
     found: list[str] = []
-    lint = _ruff(root, "check", "--force-exclude", "--output-format", "concise", "--quiet", where)
+    lint = ruff(root, "check", "--force-exclude", "--output-format", "concise", "--quiet", where)
     if lint.returncode != 0:
         found.extend(line for line in lint.stdout.splitlines() if line.strip())
-    formatted = _ruff(root, "format", "--check", "--force-exclude", "--quiet", where)
+    formatted = ruff(root, "format", "--check", "--force-exclude", "--quiet", where)
     if formatted.returncode != 0:
         found.append(f"{where}: not formatted; run `uv run ruff format {where}`")
     return found

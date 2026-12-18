@@ -13,18 +13,17 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+from .tools import git
 
 TYPES = ("feat", "fix", "docs", "refactor", "perf", "style", "test", "build", "ci", "chore", "revert", "bump")
 HEADER = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[a-z0-9_./-]+)\))?!?: (?P<subject>\S.*)$")
 PULL_REQUEST_SUFFIX = re.compile(r" \(#\d+\)$")
 GIT_MADE = ("Merge ", "Revert ", "fixup! ", "squash! ", "amend! ")
 MAX_SUBJECT = 50
-GIT_TIMEOUT_S = 30
 RECORD_END = "\x00"  # git writes it for %x00, after each commit's message
 
 
@@ -55,20 +54,9 @@ def problems(message: str) -> list[str]:
 
 def messages_in_range(revisions: str, cwd: Path) -> list[tuple[str, str]]:
     """``(commit, message)`` for every non-merge commit in ``revisions`` (``base..head``)."""
-    git = shutil.which("git")
-    if git is None:
-        raise FileNotFoundError("git")
-    result = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-        [git, "log", "--no-merges", "--format=%H%n%B%x00", revisions],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=GIT_TIMEOUT_S,
-        check=True,
-    )
+    output = git(cwd, "log", "--no-merges", "--format=%H%n%B%x00", revisions)
     found: list[tuple[str, str]] = []
-    for record in result.stdout.split(RECORD_END):
+    for record in output.split(RECORD_END):
         commit, _, message = record.strip().partition("\n")
         if commit:
             found.append((commit, message))
