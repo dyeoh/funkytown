@@ -32,8 +32,7 @@ autogit.bat
 # Auto-generated codebase cache
 .gamebot-cache.md
 
-# Claude Code local settings (user-specific)
-.claude/settings.json
+# Claude Code: .claude/settings.json is the project's shared settings and is tracked (README, Hooks).
 
 # User-specific files
 *.suo

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync python -m maple_devtools.hooks.lint_edit",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
