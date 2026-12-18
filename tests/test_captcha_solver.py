@@ -291,3 +291,128 @@ def test_solver_fails_when_a_read_panel_then_vanishes(monkeypatch):
     monkeypatch.setattr(solver, '_enter', lambda *a, **k: None)
     monkeypatch.setattr(solver, '_outcome', lambda rec: (False, None))  # wrong, no panel after
     assert solver._attempts((900, 120), _Recorder()) == ld.FAILED
+
+
+# ---------------------------------------------------------------------------
+# NPC/monster names (2026-12-18): every known answer is a piece of one, or of two side by side
+# ---------------------------------------------------------------------------
+
+from src.detection.captcha_names import JOIN, PIECE, NameList  # noqa: E402
+
+NAMES = NameList(['PacPinky', 'FurPuff', 'OrangeMushroom', 'Dave&Iris', "LusterlessSummerDo'oul",
+                  'YabberDoo', '[MY]MapleFirecracker', 'MYMapleTV', 'Airu', 'Sly', 'Mr.Du', 'Boogie'])
+
+
+@pytest.mark.parametrize('text, kind', [
+    ('PacPin', PIECE), ('angeM', PIECE), ('nvik', None),
+    ('DaveIr', PIECE),                     # symbols are not compared
+    ('pacpin', PIECE), ('PACPIN', PIECE),  # nor is case (the game ignores it)
+    ('AiruSl', JOIN), ('DuBoogi', JOIN),   # the end of one name, the start of the next
+    ('uSlx', None),                        # the second one not from its start
+])
+def test_names_tell_pieces_and_joins(text, kind):
+    assert NAMES.kind(text) == kind
+
+
+def test_a_piece_never_runs_from_one_name_into_the_next():
+    assert NameList(['abc', 'def']).kind('cde') == JOIN    # not PIECE, though the list is abc, def
+
+
+@pytest.mark.parametrize('text, typed', [
+    ('DaveIr', 'Dave&Ir'),     # only Dave & Iris holds it: the & is typed
+    ('rDoo', 'rDoo'),          # Yabber Doo gives it plainly (passed in the game as typed)
+    ('MYMap', 'MYMap'),        # MY Maple TV gives it plainly
+    ('rDoou', "rDo'ou"),       # only Summer Do'oul holds it
+    ('PacPin', 'PacPin'),
+    ('zzz', 'zzz'),            # in no name: as read
+])
+def test_symbols_are_put_back_only_when_every_name_has_them(text, typed):
+    assert NAMES.spelling(text) == typed
+
+
+def test_the_name_list_file_loads():
+    names = NameList.load()
+    if names is None:
+        pytest.skip('name list not made (tools/make_captcha_names.py)')
+    assert len(names) > 10000
+    assert names.kind('PacPin') == PIECE and names.spelling('DaveIr') == 'Dave&Ir'
+
+
+def test_a_missing_name_list_is_none(tmp_path):
+    assert NameList.load(str(tmp_path / 'names.txt')) is None
+
+
+def _furvpu(v_sure):
+    """Three networks reading 'FurvPu', the 'v' at V_SURE against blank (the true answer: FurPu)."""
+    log_probs = _columns({3: 'F', 8: 'u', 13: 'r', 18: 'v', 23: 'P', 28: 'u'})
+    log_probs[18] = np.log(np.full(len(CHARSET) + 1, 0.001))
+    log_probs[18, cs.BLANK], log_probs[18, 1 + CHARSET.index('v')] = np.log(1 - v_sure), np.log(v_sure)
+    return [log_probs] * 3
+
+
+def test_the_names_outweigh_a_letter_the_networks_were_unsure_of():
+    log_probs = _furvpu(0.6)
+    reading = cs.vote(log_probs, CHARSET)
+    assert reading.answer == 'FurvPu'
+    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'FurPu'
+
+
+def test_the_names_do_not_outweigh_a_sure_letter():
+    log_probs = _furvpu(0.999)                    # blank at 0.001: 3 x 6.9 more than the bonus
+    reading = cs.vote(log_probs, CHARSET)
+    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'FurvPu'
+
+
+def test_a_reading_in_no_name_stays_as_read():
+    log_probs = [_columns({3: 'q', 9: 'b', 15: 'k', 21: 'w'})] * 3
+    reading = cs.vote(log_probs, CHARSET)
+    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'qbkw'
+
+
+def test_the_names_answer_is_spelled_to_type():
+    log_probs = [_columns({3: 'D', 8: 'a', 13: 'v', 18: 'e', 23: 'I', 28: 'r'})] * 3
+    reading = cs.vote(log_probs, CHARSET)
+    assert reading.answer == 'DaveIr'
+    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'Dave&Ir'
+
+
+def test_a_search_past_its_time_keeps_the_vote():
+    log_probs = _furvpu(0.6)
+    reading = cs.vote(log_probs, CHARSET)
+    assert cs.name_answer(log_probs, CHARSET, reading, NAMES, time_limit=-1.0) == 'FurvPu'
+
+
+def test_too_short_a_reading_is_not_looked_up():
+    reading = cs.Reading('ab', 1.0, ('ab', 'ab', 'ab'))
+    assert cs.name_answer([_columns({3: 'a', 9: 'b'})] * 3, CHARSET, reading, NAMES) == 'ab'
+
+
+def test_the_beam_holds_the_best_path_and_close_rivals():
+    log_probs = _furvpu(0.6)[0]
+    texts = cs.prefix_beam(log_probs, CHARSET)
+    assert texts[0] == cs.best_path(log_probs, CHARSET) == 'FurvPu'
+    assert 'FurPu' in texts and len(texts) <= cs.BEAM_WIDTH
+
+
+def test_one_letter_edits():
+    edits = cs.one_letter_edits('ab', 'abc')
+    assert {'b', 'a', 'cb', 'ac', 'abc', 'cab', 'aab'} <= edits and 'ab' not in edits
+    assert all(abs(len(e) - 2) <= 1 for e in edits)
+
+
+def test_a_reader_without_a_name_list_has_no_listed_answer(tmp_path):
+    assert cs.ClipReader(names=None).read([]) == cs.NO_READING
+    assert cs.NO_READING.listed == ''
+
+
+@pytest.mark.parametrize('fixture, listed', [
+    ('maple2_ingMark_strips.npz', 'ingMark'),
+    ('real_itmentB_strips.npz', 'itmentB'),
+    ('real_Papyru_strips.npz', 'Papyru'),
+    ('real_PacPin_strips.npz', 'PacPin'),
+])
+def test_names_keep_the_recorded_answers(reader, fixture, listed):
+    if reader._names is None:
+        pytest.skip('name list not made')
+    strips = np.load(FIX / fixture)['strips'][:cs.READ_FRAMES]
+    assert reader.read(strips).listed == listed
