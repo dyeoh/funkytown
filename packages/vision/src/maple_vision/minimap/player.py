@@ -26,13 +26,13 @@ import numpy as np
 import numpy.typing as npt
 
 from ..frames import Image
+from ..matching.search import refine_peak
 from .box import Box
 
 FloatImage = npt.NDArray[np.float32]
 REFERENCE_SCALE = 1.0
 BGRA_CHANNELS = 4
 COLOUR_IMAGE_DIMS = 3  # height, width, channels
-PARABOLA_FLAT = 1e-7  # below this the three points lie on a line: no peak to refine
 ALPHA = 3  # the sprite's alpha channel
 PROPOSAL_SLACK = 0.01  # a place proposed along an edge is measured exactly if its rough score is this close
 
@@ -271,30 +271,3 @@ def _edge_kernels(template: FloatImage, mask: FloatImage) -> _EdgeKernels:
         sprite_energy=np.asarray(template * template * mask_squared, np.float32),
         reach=(width // 2, height // 2),
     )
-
-
-def refine_peak(scores: FloatImage, x: int, y: int) -> tuple[float, float]:
-    """The peak at ``(x, y)`` moved by a parabola through its neighbours, per axis, as the legacy bot moves it.
-
-    The legacy bot subtracts the parabola's shift, where the top of the
-    parabola lies at ``x + shift``. The game draws the marker on whole
-    pixels, so on real pictures the step moves a position by 0.05 px at most
-    and its sign hardly matters; it is kept so that positions equal the
-    legacy ones exactly. Changing it is a change of its own
-    (``docs/port-backlog.md``).
-    """
-    height, width = scores.shape[:2]
-    peak_x, peak_y = float(x), float(y)
-    if 0 < x < width - 1:
-        peak_x = x - _parabola_shift(float(scores[y, x - 1]), float(scores[y, x]), float(scores[y, x + 1]))
-    if 0 < y < height - 1:
-        peak_y = y - _parabola_shift(float(scores[y - 1, x]), float(scores[y, x]), float(scores[y + 1, x]))
-    return peak_x, peak_y
-
-
-def _parabola_shift(before: float, centre: float, after: float) -> float:
-    """How far the top of the parabola through three neighbours lies before the middle one."""
-    curve = 2.0 * (before - 2.0 * centre + after)
-    if abs(curve) <= PARABOLA_FLAT:
-        return 0.0
-    return (before - after) / curve
