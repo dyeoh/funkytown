@@ -79,8 +79,11 @@ CLEAR_BACKSPACES = 12
 TYPE_DOWN_S = 0.04
 TYPE_GAP_S = 0.06
 # Type the answer with the NPC/monster names weighed in (Reading.listed) instead of the networks'
-# vote. Off: both are logged ('votes' event) and the vote is typed, until real rounds back the names.
+# vote; both are logged either way ('votes' event). On unless the setting says false (the owner's
+# word, 2026-12-18): logged on the VMs first, the names were right on 5 of 5 readings and the vote
+# on 4 (it typed 'lmpe' for 'Impe': capital I and small L look alike to the networks).
 SETTING_NAME_LIST = 'lie_detector.name_list'
+NAME_LIST_DEFAULT = True
 # Symbols of the names typed with Shift (US layout): the key under each. The others (' . - / [ ]
 # \ , ; = `) are keys of their own, like digits and letters.
 SHIFTED_SYMBOLS = {'!': '1', '%': '5', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=',
@@ -417,9 +420,9 @@ def _park_cursor(panel_loc):
 
 
 def _answer_to_type(reading):
-    """The networks' vote, or with SETTING_NAME_LIST on, the answer with the names weighed in
-    (unless there is none or it holds a character the typer has no key for)."""
-    if not local_settings.get(SETTING_NAME_LIST, False):
+    """The answer with the names weighed in; the networks' vote if SETTING_NAME_LIST is off, there
+    is no such answer, or it holds a character the typer has no key for."""
+    if not local_settings.get(SETTING_NAME_LIST, NAME_LIST_DEFAULT):
         return reading.answer
     if not reading.listed or not all(_key_of(ch) for ch in reading.listed):
         return reading.answer
