@@ -1,4 +1,4 @@
-"""Budgets of the capture frame path and the minimap tracker (docs/standards/performance.md)."""
+"""Budgets of the capture frame path, the minimap tracker and template matching (docs/standards/performance.md)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,10 @@ from maple_vision.capture.backend import ClientGeometry, FakeBackend, RawImage, 
 from maple_vision.capture.service import CaptureService
 from maple_vision.capture.unwritten import UnwrittenGate
 from maple_vision.frames import FrameBuffer
+from maple_vision.matching.gray import to_gray
+from maple_vision.matching.region import crop
+from maple_vision.matching.search import find_all
+from maple_vision.minimap.box import Box
 from maple_vision.minimap.finder import find_border
 from maple_vision.minimap.player import PlayerMatcher
 
@@ -98,3 +102,53 @@ def test_border_search_when_the_cursor_has_cut_the_border():
         find_border(area, plausible_only=True)
 
     assert micros_per_call(search, calls=SEARCH_CALLS) / MICROS_PER_MS <= budget_limit("vision.minimap_find")
+
+
+def _client_gray() -> np.ndarray:
+    return np.random.default_rng(7).integers(0, 255, size=(768, 1366), dtype=np.uint8)
+
+
+def _stamped(gray: np.ndarray, template: np.ndarray, x: int, y: int) -> None:
+    height, width = template.shape[:2]
+    gray[y : y + height, x : x + width] = template
+
+
+def test_match_on_the_whole_client():
+    client = np.random.default_rng(7).integers(0, 255, size=(768, 1366, 3), dtype=np.uint8)
+    template = np.random.default_rng(8).integers(0, 255, size=(22, 28), dtype=np.uint8)  # the menu icon's size
+    client[700:722, 550:578] = template[..., None]
+    assert find_all(to_gray(client), template, threshold=0.9)
+
+    def match() -> None:
+        find_all(to_gray(client), template, threshold=0.9)
+
+    assert micros_per_call(match, calls=SEARCH_CALLS) / MICROS_PER_MS <= budget_limit("vision.match_frame")
+
+
+def test_match_in_the_centre_region():
+    gray = _client_gray()
+    template = np.random.default_rng(8).integers(0, 255, size=(29, 82), dtype=np.uint8)  # the revive dialog's size
+    _stamped(gray, template, 600, 400)
+    centre = Box(341, 192, 1024, 576)  # the middle half of each axis, as the revive check
+    assert find_all(crop(gray, centre), template, threshold=0.75)
+
+    def match() -> None:
+        find_all(crop(gray, centre), template, threshold=0.75)
+
+    assert micros_per_call(match, calls=SEARCH_CALLS) / MICROS_PER_MS <= budget_limit("vision.match_region")
+
+
+def test_sprite_match_in_a_region():
+    gray = _client_gray()
+    sprite = np.zeros((26, 83, 4), np.uint8)  # the OK button's size
+    sprite[..., :3] = np.random.default_rng(8).integers(0, 255, size=(26, 83, 1), dtype=np.uint8)
+    sprite[2:-2, 2:-2, 3] = 255  # rounded corners: transparent
+    inside = sprite[..., 3] > 0
+    gray[420:446, 700:783][inside] = sprite[..., 0][inside]
+    region = Box(341, 192, 1024, 576)
+    assert find_all(crop(gray, region), sprite, threshold=0.9)
+
+    def match() -> None:
+        find_all(crop(gray, region), sprite, threshold=0.9)
+
+    assert micros_per_call(match, calls=SEARCH_CALLS) / MICROS_PER_MS <= budget_limit("vision.match_sprite")
