@@ -5,6 +5,7 @@ import os
 import cv2
 import numpy as np
 
+from src.common import utils
 from src.detection.meso_cap import red_text
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
@@ -158,9 +159,7 @@ def _compute_dhash(template, hash_size=8):
     """Compute dHash for a grayscale template. Returns None if template is None."""
     if template is None:
         return None
-    resized = cv2.resize(template, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
-    diff = resized[:, 1:] > resized[:, :-1]
-    return sum(1 << i for i, v in enumerate(diff.flatten()) if v)
+    return utils.dhash(template, hash_size)
 
 
 # Pre-computed dHash values for UI presence detection.

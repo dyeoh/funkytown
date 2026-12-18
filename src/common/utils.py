@@ -7,14 +7,22 @@ from random import random
 
 import cv2
 import numpy as np
+from maple_vision.matching import fingerprint
+from maple_vision.matching.gray import GrayCache
+from maple_vision.matching.region import crop, named_region
+from maple_vision.matching.scale import TemplateScaler
+from maple_vision.matching.scale import scale_offset as offset_at_scale
+from maple_vision.matching.search import find_all, fits, score_map
+from maple_vision.minimap.box import Box
 
 from src.common import config, settings
 from src.common.bot_state import BotState
 
-# The last frame converted and its grayscale, to avoid redundant conversions. It holds the frame
-# itself, not its id(): the id of a freed frame is reused, and a new frame would get the old one's
-# grayscale. One tuple, so a thread never sees the frame of one conversion with the gray of another.
-_gray_cache = {'last': (None, None)}
+# Template matching is maple_vision.matching (ADR-0009). The functions below keep the legacy
+# names, arguments and return values; they only add the client's scale, read from the capture.
+# The grayscale cache holds the frame itself, not its id() (#44): see GrayCache.
+_gray_cache = GrayCache()
+_scaler = TemplateScaler()
 
 
 def get_gray_frame(frame):
@@ -26,11 +34,7 @@ def get_gray_frame(frame):
     :param frame:   The BGR frame to convert.
     :return:        Grayscale version of the frame.
     """
-    cached_frame, gray = _gray_cache['last']
-    if cached_frame is not frame:
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        _gray_cache['last'] = (frame, gray)
-    return gray
+    return _gray_cache.gray(frame)
 
 
 def run_if_enabled(function):
@@ -96,42 +100,20 @@ def separate_args(arguments):
     return args, kwargs
 
 
-def _subpixel_refine(result, py, px):
-    """
-    Parabolic sub-pixel refinement around a correlation peak.
-    Fits a parabola to the 3-point neighborhood in X and Y independently,
-    returning the sub-pixel offset of the true peak.
+def _client_scale():
+    """(scale_x, scale_y) of the capture's window, or None while there is no capture."""
+    capture = config.capture
+    if capture is None:
+        return None
+    window = capture.window
+    return window.get('scale_x', 1.0), window.get('scale_y', 1.0)
 
-    This is a standard CV technique (used in optical flow, stereo, feature detection)
-    that costs ~6 float ops and yields ~0.1-0.3 pixel accuracy.
 
-    :param result:  The correlation matrix from cv2.matchTemplate.
-    :param py:      The integer Y coordinate of the peak.
-    :param px:      The integer X coordinate of the peak.
-    :return:        (sub_x, sub_y) — refined floating-point coordinates.
-    """
-    h, w = result.shape
-    sub_x, sub_y = float(px), float(py)
-
-    # Refine X: fit parabola to (px-1, px, px+1)
-    if 0 < px < w - 1:
-        left = float(result[py, px - 1])
-        center = float(result[py, px])
-        right = float(result[py, px + 1])
-        denom = 2.0 * (left - 2.0 * center + right)
-        if abs(denom) > 1e-7:
-            sub_x = px - (left - right) / denom
-
-    # Refine Y: fit parabola to (py-1, py, py+1)
-    if 0 < py < h - 1:
-        top = float(result[py - 1, px])
-        center = float(result[py, px])
-        bottom = float(result[py + 1, px])
-        denom = 2.0 * (top - 2.0 * center + bottom)
-        if abs(denom) > 1e-7:
-            sub_y = py - (top - bottom) / denom
-
-    return sub_x, sub_y
+def _legacy_hit(index, hit):
+    """A hit as legacy gave it: the best one (first) between pixels, the others in whole int pixels."""
+    if index == 0:
+        return hit.x, hit.y, hit.score
+    return int(hit.x), int(hit.y), hit.score
 
 
 def _match_gray(gray, template):
@@ -141,13 +123,7 @@ def _match_gray(gray, template):
     alpha becomes the match mask, so only the sprite's own pixels are scored
     and whatever the game draws behind it is ignored.
     """
-    if template.ndim == 2:
-        return cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
-    sprite = cv2.cvtColor(template[:, :, :3], cv2.COLOR_BGR2GRAY)
-    mask = (template[:, :, 3] > 0).astype(np.uint8) * 255
-    result = cv2.matchTemplate(gray, sprite, cv2.TM_CCOEFF_NORMED, mask=mask)
-    # masked CCOEFF is undefined (inf/nan) where the frame patch is flat
-    return np.nan_to_num(result, nan=0.0, posinf=0.0, neginf=0.0)
+    return score_map(gray, template)
 
 
 def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshold=20,
@@ -157,14 +133,11 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
 
     Same matching/NMS/sub-pixel-refinement behavior as multi_match(), but
     returns (x, y, score) tuples instead of (x, y), so callers that need the
-    real confidence (not just the position) don't have to re-run
-    cv2.matchTemplate a second time. See multi_match() for parameter docs.
+    real confidence (not just the position) don't have to re-run the match.
 
-    This is the single place cv2.matchTemplate is called — every match in the
-    codebase funnels through here — so it is also where the template is scaled
-    to the live client. Scaling is ON by default: a raw template only matches a
-    reference-sized client (1366x768), and the failure mode off-reference is a
-    silent zero-match, so the safe default is the scaling one.
+    Scaling is ON by default: a raw template only matches a reference-sized
+    client (1366x768), and the failure mode off-reference is a silent
+    zero-match, so the safe default is the scaling one.
 
     :param scale:           Resize TEMPLATE to the client first (see
                             scale_template). Pass False only when the caller has
@@ -182,64 +155,12 @@ def _multi_match_scored(frame, template, threshold=0.95, gray=None, nms_threshol
     if scale:
         template = scale_template(template, interpolation)
 
-    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
+    if not fits(template, frame):
         return []
     if gray is None:
         gray = get_gray_frame(frame)
-
-    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
-        return []
-
-    result = _match_gray(gray, template)
-    locations = np.where(result >= threshold)
-
-    if len(locations[0]) == 0:
-        return []
-
-    # Convert to center coordinates
-    half_w = template.shape[1] // 2
-    half_h = template.shape[0] // 2
-
-    # Use numpy operations instead of loops for speed
-    xs = locations[1] + half_w
-    ys = locations[0] + half_h
-
-    if len(xs) == 0:
-        return []
-
-    scores = result[locations]
-
-    # Apply Non-Maximum Suppression to reduce redundant matches
-    if len(xs) > 1 and nms_threshold > 0:
-        points = np.column_stack((xs, ys, scores))
-        # Sort by score descending
-        points = points[points[:, 2].argsort()[::-1]]
-
-        kept = []
-        for i, p in enumerate(points):
-            px, py, score = p[0], p[1], p[2]
-            # Check if this point is too close to any kept point
-            is_duplicate = False
-            for kp in kept:
-                if abs(px - kp[0]) < nms_threshold and abs(py - kp[1]) < nms_threshold:
-                    is_duplicate = True
-                    break
-            if not is_duplicate:
-                if i == 0:
-                    # Best match: apply sub-pixel refinement for higher precision
-                    raw_x = int(p[0]) - half_w
-                    raw_y = int(p[1]) - half_h
-                    sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
-                    kept.append((sub_x + half_w, sub_y + half_h, float(score)))
-                else:
-                    kept.append((int(px), int(py), float(score)))
-        return kept
-
-    # Single match: apply sub-pixel refinement
-    raw_x = int(xs[0]) - half_w
-    raw_y = int(ys[0]) - half_h
-    sub_x, sub_y = _subpixel_refine(result, raw_y, raw_x)
-    return [(sub_x + half_w, sub_y + half_h, float(scores[0]))]
+    hits = find_all(gray, template, threshold, nms_threshold)
+    return [_legacy_hit(index, hit) for index, hit in enumerate(hits)]
 
 
 def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20,
@@ -267,64 +188,26 @@ def multi_match(frame, template, threshold=0.95, gray=None, nms_threshold=20,
                                 scale, interpolation)]
 
 
-# Resized templates, keyed by (id, shape, scale_x, scale_y, interpolation).
-# Scaling now runs on every match — including the 60fps capture loop — and the
-# inputs are a handful of module-level templates against one client size, so the
-# resize result is worth holding onto. Templates are module-level and never
-# freed, so id() is stable for the process lifetime; shape is in the key as a
-# guard in case one ever isn't.
-_SCALED_CACHE: dict = {}
-_SCALE_EPSILON = 0.01
-
-
 def scale_template(template, interpolation=None):
     """
     Resize TEMPLATE to the capture client's actual size.
 
-    Templates are authored against the reference client (1366x768, see
-    REFERENCE_WIDTH/HEIGHT in capture.py). Matching an unscaled template
-    against a client of any other size — a VM, a resized window — silently
-    finds nothing, so every template match must go through this first.
+    Templates are authored against the reference client (1366x768). Matching
+    an unscaled template against a client of any other size silently finds
+    nothing, so every template match must go through this first. Each resize
+    is kept for the next call (maple_vision TemplateScaler).
 
     :param template:        Template authored at the reference size.
     :param interpolation:   cv2 interpolation flag. Defaults to INTER_AREA when
                             shrinking and INTER_LINEAR when growing.
-
-                            INTER_NEAREST looks tempting for the tiny near-binary
-                            minimap masks (no bilinear smearing), but measurement
-                            says otherwise: across a 0.85x-1.35x sweep its
-                            worst-case true-positive score was *worse* than
-                            bilinear's — player 0.582 vs 0.794, rune 0.745 vs
-                            0.820. Interpolating the mask edges apparently helps
-                            TM_CCOEFF_NORMED more than the sharp edges do. Leave
-                            the default alone unless you re-measure.
     :return:                Template resized to the current client, or the
                             original if the client is at reference size (or no
                             capture exists yet).
     """
-    capture = config.capture
-    if capture is None or template is None:
+    client_scale = _client_scale()
+    if client_scale is None or template is None:
         return template
-
-    window = capture.window
-    scale_x = window.get('scale_x', 1.0)
-    scale_y = window.get('scale_y', 1.0)
-    if abs(scale_x - 1.0) <= _SCALE_EPSILON and abs(scale_y - 1.0) <= _SCALE_EPSILON:
-        return template
-
-    key = (id(template), template.shape, scale_x, scale_y, interpolation)
-    cached = _SCALED_CACHE.get(key)
-    if cached is not None:
-        return cached
-
-    if interpolation is None:
-        shrinking = scale_x < 1.0 or scale_y < 1.0
-        interpolation = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
-
-    scaled = cv2.resize(template, None, fx=scale_x, fy=scale_y,
-                        interpolation=interpolation)
-    _SCALED_CACHE[key] = scaled
-    return scaled
+    return _scaler.scaled(template, client_scale, interpolation)
 
 
 def scale_offset(offset_x, offset_y):
@@ -337,54 +220,10 @@ def scale_offset(offset_x, offset_y):
 
     :return: (offset_x, offset_y) scaled to the current client, as ints.
     """
-    capture = config.capture
-    if capture is None:
+    client_scale = _client_scale()
+    if client_scale is None:
         return round(offset_x), round(offset_y)
-
-    window = capture.window
-    return (round(offset_x * window.get('scale_x', 1.0)),
-            round(offset_y * window.get('scale_y', 1.0)))
-
-
-def match_masked(frame, template, mask, threshold=0.90, gray=None, scale=True):
-    """Test for TEMPLATE in FRAME while ignoring background pixels via MASK.
-
-    Uses TM_CCORR_NORMED — the correlation method that honors a per-pixel mask —
-    so only masked-in pixels (nonzero in MASK) contribute to the score. This is
-    the fix for templates whose baked-in background varies live, e.g. a floating
-    system message drawn over the game world: plain TM_CCOEFF_NORMED scores the
-    whole patch and drifts below threshold as the scene behind the text changes.
-
-    TEMPLATE and MASK are scaled to the client together (see scale_template), so
-    pass both authored at the reference size.
-
-    :param mask:        uint8 array, same HxW as TEMPLATE. Nonzero = compared, 0 = ignored.
-    :param threshold:   Minimum masked correlation for a hit (true hits score ~1.0).
-    :param gray:        Optional pre-computed grayscale frame.
-    :param scale:       Scale TEMPLATE and MASK to the client first. False if already scaled.
-    :return:            True if any location scores >= THRESHOLD, else False.
-    """
-    if frame is None or template is None or mask is None:
-        return False
-
-    if scale:
-        template = scale_template(template)
-        # Nearest keeps the mask binary — bilinear would blend edge pixels to
-        # fractional weights and let background bleed into the score.
-        mask = scale_template(mask, interpolation=cv2.INTER_NEAREST)
-
-    if template.shape[0] > frame.shape[0] or template.shape[1] > frame.shape[1]:
-        return False
-    if gray is None:
-        gray = get_gray_frame(frame)
-    if template.shape[0] > gray.shape[0] or template.shape[1] > gray.shape[1]:
-        return False
-
-    result = cv2.matchTemplate(gray, template, cv2.TM_CCORR_NORMED, mask=mask)
-    # Masked CCORR_NORMED emits inf/nan where the mask lands on a flat region;
-    # those aren't matches, so scrub them before taking the max.
-    result[~np.isfinite(result)] = 0.0
-    return bool(result.max() >= threshold)
+    return offset_at_scale(offset_x, offset_y, client_scale)
 
 
 def multi_match_scaled(frame, template, threshold=0.95, gray=None, nms_threshold=20):
@@ -565,89 +404,63 @@ def minimap_changed(minimap):
 
 def dhash(image, hash_size=8):
     """
-    Compute a difference hash (dHash) for an image.
-    Resizes to (hash_size+1, hash_size) grayscale, then compares adjacent
-    horizontal pixel intensities to produce a compact binary fingerprint.
+    Compute a difference hash (dHash) for a grayscale image: a compact
+    fingerprint from comparing neighbouring pixels of a tiny copy of it.
 
     :param image:       Grayscale numpy array.
     :param hash_size:   Side length of the hash grid (default 8 → 64-bit hash).
     :return:            Integer hash value.
     """
-    resized = cv2.resize(image, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
-    # Compare each pixel to its right neighbour
-    diff = resized[:, 1:] > resized[:, :-1]
-    # Pack into a single integer
-    return sum(1 << i for i, v in enumerate(diff.flatten()) if v)
+    return fingerprint.dhash(image, hash_size)
 
 
 def hash_match(roi_gray, template_hash, hash_size=8, max_distance=10):
     """
-    Check if a grayscale ROI matches a pre-computed template hash.
-    Uses Hamming distance between dHash values for fast presence detection.
-
-    ~0.05ms vs ~0.3-0.5ms for full template matching — 10-20x faster
-    for binary "is this UI element present?" checks.
+    Check if a grayscale ROI matches a pre-computed template hash, by the
+    Hamming distance between dHash values: a fast presence check before a
+    full template match.
 
     :param roi_gray:        Grayscale ROI to check.
     :param template_hash:   Pre-computed dHash of the template.
     :param hash_size:       Must match the hash_size used for template_hash.
     :param max_distance:    Maximum Hamming distance to consider a match (0-64).
-                            Lower = stricter. 10 is a good default for UI elements.
     :return:                True if the ROI matches the template hash.
     """
-    roi_hash = dhash(roi_gray, hash_size)
-    # Hamming distance = number of differing bits
-    hamming = bin(roi_hash ^ template_hash).count('1')
-    return hamming <= max_distance
+    return fingerprint.resembles(roi_gray, template_hash, hash_size, max_distance)
 
 
 def get_roi(frame, region, gray=None):
     """
-    Extract a Region of Interest from frame efficiently.
-    Caches ROI for repeated access within same frame.
+    Extract a Region of Interest from frame.
 
     :param frame:   The full frame
     :param region:  Tuple (y1, y2, x1, x2) defining the region, or string shortcut
                     ('top_left', 'top_right', 'bottom_left', 'bottom_right',
-                     'top_half', 'bottom_half', 'left_half', 'right_half')
+                     'top_half', 'bottom_half', 'left_half', 'right_half',
+                     'top_quarter', 'minimap_area'); an unknown one is the whole frame
     :param gray:    Optional grayscale frame for ROI extraction
     :return:        Tuple (roi_frame, roi_gray, offset) where offset is (x_offset, y_offset)
     """
     if frame is None:
         return None, None, (0, 0)
 
-    h, w = frame.shape[:2]
-
-    # Handle string shortcuts
     if isinstance(region, str):
-        region_map = {
-            'top_left': (0, h//2, 0, w//2),
-            'top_right': (0, h//2, w//2, w),
-            'bottom_left': (h//2, h, 0, w//2),
-            'bottom_right': (h//2, h, w//2, w),
-            'top_half': (0, h//2, 0, w),
-            'bottom_half': (h//2, h, 0, w),
-            'left_half': (0, h, 0, w//2),
-            'right_half': (0, h, w//2, w),
-            'top_quarter': (0, h//4, 0, w),
-            'minimap_area': (0, h//4, 0, w//4),  # Common minimap location
-        }
-        region = region_map.get(region, (0, h, 0, w))
-
-    y1, y2, x1, x2 = region
-    roi_frame = frame[y1:y2, x1:x2]
+        height, width = frame.shape[:2]
+        box = named_region(region, height, width)
+    else:
+        y1, y2, x1, x2 = region
+        box = Box(left=x1, top=y1, right=x2, bottom=y2)
 
     roi_gray = None
     if gray is not None:
-        roi_gray = gray[y1:y2, x1:x2]
+        roi_gray = crop(gray, box)
 
-    return roi_frame, roi_gray, (x1, y1)
+    return crop(frame, box), roi_gray, (box.left, box.top)
 
 
 def multi_match_roi(frame, template, region, threshold=0.95, gray=None):
     """
-    Optimized template matching in a specific region of interest.
-    Reduces computation by only processing relevant area.
+    Template matching in a specific region of interest.
 
     :param frame:       Full frame
     :param template:    Template to find
