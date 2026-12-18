@@ -246,3 +246,64 @@ def test_the_solver_can_log_and_time_either_tracker(kind):
         assert {'est', 'fields', 'mode', 'pair'} <= set(row)
     assert tracker.launched and {'period', 'thin', 'round', 'size'} == set(tracker.describe())
     assert fs.benchmark(kind=kind)['tracker'] == kind
+
+
+# --- a wrong angle is found again (2026-12-18) ---------------------------------------------------------
+
+def _at_angle(monkeypatch, true_angle, ahead, check=1):
+    """A tracker whose cheapest path is at angle 0 while the evidence is AHEAD higher near TRUE_ANGLE."""
+    monkeypatch.setattr(paths, 'ANGLE_CHECK', check)
+    tracker = PathTracker(*Round(_across).lock(), 0.0)
+    tracker.round, tracker.period = False, 360.0
+    tracker.poses = np.array([(150.0, 120.0, 0.0), (151.0, 120.0, 2.0)])
+    tracker.velocities = np.array([(3.0, -1.0, 4.0), (3.0, -1.0, 4.0)])
+    tracker.costs = np.array([0.0, 0.5])
+    state = {'ahead': ahead}
+
+    def evidence(poses):
+        off = np.abs((poses[:, 2] - true_angle + 180.0) % 360.0 - 180.0)
+        return np.where(off < 12.0, 2.5 + state['ahead'], 2.5)
+    tracker.evidence = evidence
+    return tracker, state
+
+
+def test_a_path_is_turned_to_an_angle_that_shows_clearly_more_twice_in_a_row(monkeypatch):
+    # Maple 2026-12-02, a thin Y: about 100 degrees off from the launch on, the true pose showing more
+    tracker, _ = _at_angle(monkeypatch, 100.0, ahead=0.5)
+    tracker._check_angle()
+    assert tracker.poses[0, 2] == 0.0 and tracker.flips == 0            # once is not enough
+    tracker._check_angle()
+    assert abs(tracker.poses[0, 2] - 100.0) < 12.0 and tracker.flips == 1
+    assert abs(tracker.poses[0, 0] - 150.0) <= 4.0 and abs(tracker.poses[0, 1] - 120.0) <= 4.0    # the same place
+    assert tuple(tracker.velocities[0]) == (3.0, -1.0, 4.0)             # it goes on as it went
+    assert tracker.counters()['flips'] == 1
+
+
+def test_an_angle_that_is_ahead_for_one_field_only_changes_nothing(monkeypatch):
+    tracker, state = _at_angle(monkeypatch, 100.0, ahead=0.5)
+    tracker._check_angle()
+    state['ahead'] = 0.0                                                 # the next field: no longer ahead
+    tracker._check_angle()
+    state['ahead'] = 0.5
+    tracker._check_angle()                                               # ahead again: counted from one
+    assert tracker.poses[0, 2] == 0.0 and tracker.flips == 0
+
+
+@pytest.mark.parametrize('true_angle, ahead, check, why', [
+    (100.0, paths.FLIP_GAIN - 0.05, 1, 'not clearly more'),
+    (15.0, 0.5, 1, 'next to its own angle: the paths try that themselves'),
+    (100.0, 0.5, 0, 'the check is off'),
+])
+def test_the_path_keeps_its_angle(monkeypatch, true_angle, ahead, check, why):
+    tracker, _ = _at_angle(monkeypatch, true_angle, ahead, check)
+    for _ in range(3):
+        tracker._check_angle()
+    assert tracker.poses[0, 2] == 0.0 and tracker.flips == 0, why
+
+
+def test_a_round_shape_has_no_angle_to_find(monkeypatch):
+    tracker, _ = _at_angle(monkeypatch, 100.0, ahead=0.5)
+    tracker.round = True
+    for _ in range(3):
+        tracker._check_angle()
+    assert tracker.flips == 0
