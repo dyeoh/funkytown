@@ -1,10 +1,10 @@
 # Strict lint for the new packages (legacy src/ keeps the root config).
-# Encodes CONTRIBUTING.md coding standards where a rule exists for them.
+# Encodes the coding standards in README.md where a rule exists for them.
 line-length = 120
 target-version = "py311"
 
 [lint]
-preview = true                  # needed for PLR1702 (nested blocks) ...
+preview = true                  # needed for PLR1702, RUF052 and PLC2701 ...
 explicit-preview-rules = true   # ... without opting into every other preview rule
 select = [
     "E", "F", "W",   # pycodestyle / pyflakes
@@ -31,6 +31,8 @@ select = [
     "FBT",           # no positional boolean flags
     "DTZ",           # no naive datetimes
     "SLF",           # no access to another object's private members
+    "PLC2701",       # no import of another module's private names (preview)
+    "RUF052",        # a local or parameter named `_x` must be unused (preview)
     "S",             # security basics (bandit)
     "A",             # no shadowing of builtins
     "C4", "RET", "PIE", "ISC",  # comprehensions, returns, small cleanups
@@ -55,7 +57,7 @@ ignore = [
 max-complexity = 10
 
 [lint.pylint]
-max-nested-blocks = 3   # CONTRIBUTING: max 3 indent levels inside a function
+max-nested-blocks = 3   # README: max 3 indent levels inside a function
 max-args = 7            # more than this: pass a dataclass
 max-statements = 40
 max-returns = 6
