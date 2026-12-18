@@ -35,13 +35,19 @@ def _lint_output(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
 
+def _unformatted(root: Path, files: list[str]) -> list[str]:
+    # By exit code, not by ruff's wording: the text of `format --check` changes between ruff versions.
+    if ruff(root, "format", "--check", "--force-exclude", *files).returncode == 0:
+        return []
+    return [name for name in files if ruff(root, "format", "--check", "--force-exclude", name).returncode != 0]
+
+
 def check_working_copies(root: Path, files: list[str]) -> list[str]:
     """Ruff's findings for ``files`` as they are on disk (their staged copy is the same)."""
     if not files:
         return []
     found = _lint_output(ruff(root, "check", "--force-exclude", "--output-format", "concise", "--quiet", *files).stdout)
-    formatted = ruff(root, "format", "--check", "--force-exclude", *files)
-    found.extend(line for line in formatted.stdout.splitlines() if line.startswith(REFORMAT_PREFIX))
+    found.extend(f"{REFORMAT_PREFIX}: {name}" for name in _unformatted(root, files))
     return found
 
 
