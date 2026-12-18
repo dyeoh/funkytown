@@ -137,7 +137,7 @@ Install once per clone with `uv run python -m maple_devtools.hooks.install`, fro
 
 | Hook | Runs | Blocks |
 |---|---|---|
-| pre-commit | `maple_devtools.hooks.staged`: `ruff check` and `ruff format --check` on the staged copy of the Python files under `packages/` (with `packages/ruff.toml`), in about a second | yes |
+| pre-commit | `maple_devtools.hooks.staged`: `ruff check` and `ruff format --check` on the staged copy of the Python files under `packages/` (with `packages/ruff.toml`), in about two seconds | yes |
 | commit-msg | `maple_devtools.hooks.commit_msg` ([Commits](#commits)) | yes |
 | pre-push | `git lfs pre-push`, then `pyright`, `lint-imports`, `python -m maple_devtools.checks` | yes |
 | Claude Code, after each Edit or Write | `maple_devtools.hooks.lint_edit`: ruff on the edited file when it is under `packages/` (`.claude/settings.json`) | returns the findings to the agent |
