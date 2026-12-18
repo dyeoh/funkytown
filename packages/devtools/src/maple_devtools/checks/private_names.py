@@ -1,6 +1,6 @@
 """Private names stay private (README: naming conventions).
 
-Two rules that ruff does not cover:
+Three rules that ruff does not cover:
 
 - **Private methods per class.** A class holds at most ``MAX_PRIVATE_METHODS``
   private methods (``_name``; dunder methods do not count). More means the
@@ -12,6 +12,8 @@ Two rules that ruff does not cover:
   ``_name``. Ruff ``PLC2701`` catches this across packages only; this check
   covers relative imports and imports within the same top-level package.
   Importing a private *module* (``from . import _impl``) is fine.
+- **Used parameters have no leading underscore.** ``_name`` marks an unused
+  parameter. Ruff ``RUF052`` checks local variables only.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ MAX_PRIVATE_METHODS = 10
 MARKER = re.compile(r"#\s*private-methods:\s*(?P<ceiling>\d+)\s*\((?P<why>[^)]+)\)")
 MARKER_START = "private-methods:"
 METHODS = (ast.FunctionDef, ast.AsyncFunctionDef)
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 TOP_LEVEL_PART = 3  # packages / <dir> / src / <top-level>: the import name is the fourth part
 
 
@@ -131,12 +134,32 @@ def _import_findings(root: Path, path: Path, module: ast.Module) -> list[Finding
     return findings
 
 
+def used_private_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[str]:
+    """The parameters of ``function`` named ``_x`` that its body reads (``_`` alone is always unused)."""
+    arguments = function.args
+    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+    private = [item.arg for item in every if item is not None and is_private(item.arg) and item.arg != "_"]
+    body = function.body if isinstance(function.body, list) else [function.body]
+    read = {node.id for statement in body for node in ast.walk(statement) if isinstance(node, ast.Name)}
+    return [name for name in private if name in read]
+
+
+def _parameter_findings(root: Path, path: Path, module: ast.Module) -> list[Finding]:
+    functions = [node for node in ast.walk(module) if isinstance(node, FUNCTIONS)]
+    return [
+        Finding(relative(root, path), function.lineno, f"parameter `{name}` is used: drop the leading underscore")
+        for function in functions
+        for name in used_private_parameters(function)
+    ]
+
+
 def check(root: Path) -> list[Finding]:
-    """Classes over the private-method cap, and private names imported within a package."""
+    """Classes over the private-method cap, private names imported within a package, used ``_x`` parameters."""
     findings: list[Finding] = []
     for path in package_sources(root):
         module = parse(path)
         lines = path.read_text(encoding="utf-8").splitlines()
         findings.extend(_method_findings(root, path, module, lines))
         findings.extend(_import_findings(root, path, module))
+        findings.extend(_parameter_findings(root, path, module))
     return findings

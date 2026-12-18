@@ -260,6 +260,28 @@ def test_private_modules_dunders_and_other_packages_are_not_this_checks_business
     assert private_names.check(repo) == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def walk(_speed):\n    return _speed\n",
+        "class Walker:\n    def step(self, *, _limit=3):\n        return [_limit]\n",
+        "async def wait(*_events):\n    return len(_events)\n",
+        "SCALE = lambda _x: _x * 2\n",
+        "def outer(_depth):\n    def inner():\n        return _depth\n    return inner\n",
+    ],
+)
+def test_a_used_parameter_with_a_leading_underscore_is_found(repo: Path, source: str):
+    _module(repo, source)
+    found = private_names.check(repo)
+    assert len(found) == 1
+    assert "is used: drop the leading underscore" in found[0].message
+
+
+def test_unused_underscore_parameters_are_fine(repo: Path):
+    _module(repo, "def callback(_sender, _, *_rest, **_extra):\n    return 1\n")
+    assert private_names.check(repo) == []
+
+
 # --- READMEs ----------------------------------------------------------------------------
 
 
