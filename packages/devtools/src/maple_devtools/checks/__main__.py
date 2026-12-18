@@ -11,11 +11,12 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import adr_refs, budgets, log_events, module_state, private_names, readmes, references
+from . import adr_refs, agent_docs, budgets, log_events, module_state, private_names, readmes, references
 from .base import Finding, Generated, stale, write
 
 CHECKS: tuple[Callable[[Path], list[Finding]], ...] = (
     adr_refs.check,
+    agent_docs.check,
     log_events.check,
     module_state.check,
     private_names.check,

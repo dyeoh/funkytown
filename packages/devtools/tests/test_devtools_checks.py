@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 from maple_devtools import bench
-from maple_devtools.checks import adr_refs, budgets, log_events, module_state, private_names, readmes, references
+from maple_devtools.checks import (
+    adr_refs,
+    agent_docs,
+    budgets,
+    log_events,
+    module_state,
+    private_names,
+    readmes,
+    references,
+)
 from maple_devtools.checks.__main__ import main, run
 from maple_devtools.checks.base import Finding, Generated, stale, write
 
@@ -55,6 +65,28 @@ def repo(tmp_path: Path) -> Path:
 
 def _messages(findings: list[Finding]) -> str:
     return "\n".join(finding.render() for finding in findings)
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> str:
+    result = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+def _stage_link(root: Path, path: str, target: str) -> None:
+    """Put a symbolic link in the git index without making one on disk (works on any Windows)."""
+    blob = _git(root, "hash-object", "-w", "--stdin", stdin=target)
+    _git(root, "update-index", "--add", "--cacheinfo", f"120000,{blob},{path}")
+
+
+@pytest.fixture
+def git_repo(repo: Path) -> Path:
+    """The clean repository as a git repository, with README.md, AGENTS.md and CLAUDE.md as they should be."""
+    _git(repo, "init", "-q")
+    _put(repo, "README.md", "# demo\n")
+    _put(repo, "CLAUDE.md", "@README.md\n")
+    _git(repo, "add", "README.md", "CLAUDE.md")
+    _stage_link(repo, "AGENTS.md", "README.md")
+    return repo
 
 
 # --- ADR references ---------------------------------------------------------------------
@@ -282,6 +314,61 @@ def test_unused_underscore_parameters_are_fine(repo: Path):
     assert private_names.check(repo) == []
 
 
+# --- the agent entry documents ----------------------------------------------------------
+
+
+def test_agents_as_a_link_and_claude_as_one_import_pass(git_repo: Path):
+    assert agent_docs.check(git_repo) == []
+
+
+def test_claude_with_crlf_line_endings_passes(git_repo: Path):
+    (git_repo / "CLAUDE.md").write_bytes(b"@README.md\r\n")
+    _git(git_repo, "-c", "core.autocrlf=false", "add", "CLAUDE.md")
+    assert agent_docs.check(git_repo) == []
+
+
+def test_agents_as_a_plain_copy_is_found(git_repo: Path):
+    _git(git_repo, "rm", "-q", "--cached", "AGENTS.md")
+    _put(git_repo, "AGENTS.md", "# demo\n")
+    _git(git_repo, "add", "AGENTS.md")
+    assert "AGENTS.md must be a symbolic link to README.md, not a file (git mode 100644)" in _messages(
+        agent_docs.check(git_repo)
+    )
+
+
+def test_agents_linking_elsewhere_or_missing_is_found(git_repo: Path):
+    _stage_link(git_repo, "AGENTS.md", "CONTRIBUTING.md")
+    assert "AGENTS.md links to `CONTRIBUTING.md`" in _messages(agent_docs.check(git_repo))
+
+    _git(git_repo, "rm", "-q", "--cached", "AGENTS.md")
+    assert "AGENTS.md is not in git" in _messages(agent_docs.check(git_repo))
+
+
+@pytest.mark.parametrize("text", ["@README.md\n\n## Standards\n- no prints\n", "# Funkytown\n", ""])
+def test_claude_holding_anything_but_the_import_is_found(git_repo: Path, text: str):
+    _put(git_repo, "CLAUDE.md", text)
+    _git(git_repo, "add", "CLAUDE.md")
+    assert "CLAUDE.md must hold only the line `@README.md`" in _messages(agent_docs.check(git_repo))
+
+
+def test_claude_missing_is_found(git_repo: Path):
+    _git(git_repo, "rm", "-q", "--cached", "CLAUDE.md")
+    assert "CLAUDE.md is not in git" in _messages(agent_docs.check(git_repo))
+
+
+def test_a_committed_cursorrules_is_found_and_a_local_one_is_not(git_repo: Path):
+    _put(git_repo, ".cursorrules", "- no prints\n")
+    assert agent_docs.check(git_repo) == []
+
+    _git(git_repo, "add", ".cursorrules")
+    found = agent_docs.check(git_repo)
+    assert [(f.path, f.message) for f in found] == [(".cursorrules", "delete .cursorrules: rules go in README.md")]
+
+
+def test_outside_a_git_repository_the_check_says_so(repo: Path):
+    assert "cannot read the git index" in _messages(agent_docs.check(repo))
+
+
 # --- READMEs ----------------------------------------------------------------------------
 
 
@@ -383,7 +470,8 @@ def test_a_measurement_is_microseconds_per_call():
 # --- the command ------------------------------------------------------------------------
 
 
-def test_stale_generated_files_fail_until_written(repo: Path, capsys: pytest.CaptureFixture[str]):
+def test_stale_generated_files_fail_until_written(git_repo: Path, capsys: pytest.CaptureFixture[str]):
+    repo = git_repo
     assert main(["--root", str(repo)]) == 1
     assert "generated content is stale" in capsys.readouterr().out
 
@@ -395,7 +483,8 @@ def test_stale_generated_files_fail_until_written(repo: Path, capsys: pytest.Cap
     assert run(repo, regenerate=False) == []
 
 
-def test_a_finding_is_printed_as_path_line_message(repo: Path, capsys: pytest.CaptureFixture[str]):
+def test_a_finding_is_printed_as_path_line_message(git_repo: Path, capsys: pytest.CaptureFixture[str]):
+    repo = git_repo
     main(["--root", str(repo), "--write"])
     _module(repo, "cache = {}\n")
     capsys.readouterr()
