@@ -13,7 +13,10 @@ counts) and scores every letter per column for CTC decoding. Each network
 reads its own text; the answer is the one of those texts that the three find
 most likely together (``vote``). On 18 real strips, each read by networks
 that had not trained on it (2026-12-11): single networks 13-16 right, the
-three together 16.
+three together 16. The networks here are those of 2026-12-18, fine-tuned on 37
+real strips; on the 20 readings recorded since 2026-12-12, each read by
+networks that had not trained on its word: 14 right as before, 18 with the
+names (17 before), and the true answers found more likely.
 
 The eight letters whose capital is the small form drawn bigger (c o s u v w
 x z) are one class each and are answered in lower case.
@@ -22,7 +25,8 @@ Every answer is a piece of an NPC or monster name (src/detection/captcha_names.p
 so a second answer, ``listed``, also weighs the texts the networks find nearly
 as likely by whether they are such a piece (``name_answer``). On 18 real
 readings no network had trained on (2026-12-18): the vote 11 right, the names
-15. It is logged next to the vote; the controller decides which one is typed.
+15. It is logged next to the vote; the controller decides which one is typed
+(the names, unless the setting lie_detector.name_list is false).
 
 Pure CV / model code: no input, no capture. The panel and strip are located
 by src/detection/lie_detector.py; the controller is src/game/lie_detector.py.

@@ -349,7 +349,7 @@ def test_the_answer_is_typed_while_the_panel_shows(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# The answer with the NPC/monster names (2026-12-18): logged always, typed only with the setting on
+# The answer with the NPC/monster names (2026-12-18): logged always, typed unless the setting is off
 # ---------------------------------------------------------------------------
 
 def _setting(monkeypatch, on):
@@ -367,6 +367,11 @@ def _setting(monkeypatch, on):
 def test_the_names_answer_is_typed_only_with_the_setting_on(monkeypatch, on, listed, typed):
     _setting(monkeypatch, on)
     assert ld._answer_to_type(Reading('FurvPu', 1.0, ('FurvPu',) * 3, listed)) == typed
+
+
+def test_the_names_answer_is_typed_when_the_setting_is_not_there(monkeypatch):
+    monkeypatch.setattr(ld.local_settings, 'get', lambda key, default=None: default)   # a config without the key
+    assert ld._answer_to_type(Reading('lmpe', 1.0, ('lmpe',) * 3, 'Impe')) == 'Impe'
 
 
 def test_the_typed_answer_comes_from_the_setting_and_both_are_logged(monkeypatch):

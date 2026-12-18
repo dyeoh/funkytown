@@ -53,6 +53,9 @@ Settings stored in `.settings/config.json` (auto-migrated from .env on first run
 }
 ```
 
+Optional: `"lie_detector": {"name_list": false}` makes the Lie Detector type the networks' own
+reading instead of the one weighed by NPC/monster names (on by default; both are always logged).
+
 Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`,
 `FUNKYTOWN_UPDATER=1`.
 
