@@ -1,0 +1,4 @@
+#!/bin/sh
+# pre-commit (README.md, Hooks): ruff on the staged Python files under packages/.
+# Called by the stub that `uv run python -m maple_devtools.hooks.install` puts in .git/hooks.
+exec uv run --no-sync python -m maple_devtools.hooks.staged

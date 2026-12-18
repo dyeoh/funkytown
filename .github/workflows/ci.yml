@@ -6,6 +6,9 @@
 #           interception), so it is not installed here.
 # windows:  full workspace + legacy tests + Windows-only tests (DPAPI, later
 #           capture/input), on GitHub's hosted Windows runner.
+# commits:  pull requests only: every commit message follows README.md
+#           (Commits). Skipped for the milestone pull request from develop,
+#           which carries commits made before the commit-msg hook existed.
 #
 # Live in-game tests are never run here; they run on the self-hosted "game"
 # runner via the nightly/manual live workflow (P2+).
@@ -24,6 +27,24 @@ permissions:
   contents: read
 
 jobs:
+  commits:
+    if: github.event_name == 'pull_request' && github.head_ref != 'develop'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Commit messages (maple_devtools.hooks.commit_msg, standard library only)
+        env:
+          BASE: ${{ github.base_ref }}
+          PYTHONPATH: packages/devtools/src
+        run: python -m maple_devtools.hooks.commit_msg --range "origin/$BASE..HEAD"
+
   packages:
     runs-on: ubuntu-latest
     env:

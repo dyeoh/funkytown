@@ -1,4 +1,4 @@
-"""No state and no work at module level (CONTRIBUTING: no globals or module singletons).
+"""No state and no work at module level (README: no globals or module singletons).
 
 A module may hold imports, definitions and constants. Anything that runs at
 import, a lower-case module variable, a mutable container or an object built

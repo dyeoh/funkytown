@@ -1,0 +1,3 @@
+#!/bin/sh
+# commit-msg (README.md, Commits): Conventional Commits, a subject of at most 50 characters.
+exec uv run --no-sync python -m maple_devtools.hooks.commit_msg "$1"

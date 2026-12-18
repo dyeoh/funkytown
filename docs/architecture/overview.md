@@ -80,4 +80,4 @@ The legacy bot (`src/`, `main.py`) runs the fleet until the cutover (R7). It ado
 - `ref/matching-pre-2026`: the last commit before the 2026 template-matching changes.
 
 ## Standards
-`CONTRIBUTING.md` lists the coding standards and merge gates. `docs/standards/logging.md` and `docs/standards/performance.md` hold the logging rules and the performance budgets. All of them are enforced in CI (ADR-0010).
+`README.md` holds the coding standards and naming conventions, `CONTRIBUTING.md` the merge gates. `docs/standards/logging.md` and `docs/standards/performance.md` hold the logging rules and the performance budgets. Each standard names what enforces it (ADR-0010).

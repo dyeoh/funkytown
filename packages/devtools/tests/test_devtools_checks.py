@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 from maple_devtools import bench
-from maple_devtools.checks import adr_refs, budgets, log_events, module_state, readmes, references
+from maple_devtools.checks import (
+    adr_refs,
+    agent_docs,
+    budgets,
+    log_events,
+    module_state,
+    private_names,
+    readmes,
+    references,
+)
 from maple_devtools.checks.__main__ import main, run
 from maple_devtools.checks.base import Finding, Generated, stale, write
 
@@ -55,6 +65,28 @@ def repo(tmp_path: Path) -> Path:
 
 def _messages(findings: list[Finding]) -> str:
     return "\n".join(finding.render() for finding in findings)
+
+
+def _git(root: Path, *args: str, stdin: str | None = None) -> str:
+    result = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+def _stage_link(root: Path, path: str, target: str) -> None:
+    """Put a symbolic link in the git index without making one on disk (works on any Windows)."""
+    blob = _git(root, "hash-object", "-w", "--stdin", stdin=target)
+    _git(root, "update-index", "--add", "--cacheinfo", f"120000,{blob},{path}")
+
+
+@pytest.fixture
+def git_repo(repo: Path) -> Path:
+    """The clean repository as a git repository, with README.md, AGENTS.md and CLAUDE.md as they should be."""
+    _git(repo, "init", "-q")
+    _put(repo, "README.md", "# demo\n")
+    _put(repo, "CLAUDE.md", "@README.md\n")
+    _git(repo, "add", "README.md", "CLAUDE.md")
+    _stage_link(repo, "AGENTS.md", "README.md")
+    return repo
 
 
 # --- ADR references ---------------------------------------------------------------------
@@ -177,6 +209,166 @@ def test_a_guard_does_not_hide_what_is_inside_it(repo: Path):
     assert "module variable `handles`" in _messages(module_state.check(repo))
 
 
+# --- private names ----------------------------------------------------------------------
+
+
+def _class(name: str, private: int, *, public: int = 1, header: str = "") -> str:
+    """A class with ``private`` private methods, ``public`` public ones and one dunder."""
+    methods = ["    def __init__(self):\n        pass\n"]
+    methods += [f"    def _step{i}(self):\n        pass\n" for i in range(private)]
+    methods += [f"    def run{i}(self):\n        pass\n" for i in range(public)]
+    return f"class {name}:{header}\n" + "".join(methods)
+
+
+def test_a_class_at_the_private_method_cap_is_fine(repo: Path):
+    _module(repo, _class("Walker", private_names.MAX_PRIVATE_METHODS, public=12))
+    assert private_names.check(repo) == []
+
+
+def test_a_class_over_the_private_method_cap_is_found(repo: Path):
+    _module(repo, _class("Walker", private_names.MAX_PRIVATE_METHODS + 1))
+    found = private_names.check(repo)
+    assert [(f.path, f.line) for f in found] == [("packages/demo/src/maple_demo/work.py", 2)]
+    assert "`Walker` has 11 private methods (cap 10): split it" in found[0].message
+
+
+def test_a_nested_class_is_counted_on_its_own(repo: Path):
+    inner = _class("Inner", 11).replace("\n", "\n    ")
+    _module(repo, "class Outer:\n    " + inner + "\n")
+    assert "`Outer.Inner` has 11 private methods" in _messages(private_names.check(repo))
+
+
+def test_a_marked_class_may_stay_at_its_ceiling_but_not_grow(repo: Path):
+    marker = "  # private-methods: 12 (older than the cap)"
+    _module(repo, _class("Walker", 12, header=marker))
+    assert private_names.check(repo) == []
+
+    _module(repo, _class("Walker", 13, header=marker))
+    assert "more than its marker allows (12)" in _messages(private_names.check(repo))
+
+
+def test_a_marker_on_a_class_within_the_cap_must_go(repo: Path):
+    _module(repo, _class("Walker", 3, header="  # private-methods: 12 (older than the cap)"))
+    assert "within the cap now (3): remove its private-methods marker" in _messages(private_names.check(repo))
+
+
+def test_a_marker_without_a_reason_is_found(repo: Path):
+    _module(repo, _class("Walker", 12, header="  # private-methods: 12"))
+    assert "write the marker as" in _messages(private_names.check(repo))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from .clock import _tick",
+        "from maple_demo.clock import _tick",
+        "from . import _tick",
+        "from .clock import a, _b",
+    ],
+)
+def test_a_private_name_imported_within_the_package_is_found(repo: Path, line: str):
+    _put(repo, "packages/demo/src/maple_demo/clock.py", '"""Clock."""\n')
+    _module(repo, line + "\n")
+    found = private_names.check(repo)
+    assert len(found) == 1
+    assert "a private name of" in found[0].message
+    assert found[0].line == 2
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from . import _impl",  # a private module of the package
+        "from ._impl import Engine",  # a public name from a private module
+        "from maple_demo import _impl",
+        "from .. import __version__",  # a dunder is not private
+        "from maple_other.thing import _hidden",  # across packages: ruff PLC2701
+        "from interception import _keycodes",  # third party: ruff PLC2701
+    ],
+)
+def test_private_modules_dunders_and_other_packages_are_not_this_checks_business(repo: Path, line: str):
+    _put(repo, "packages/demo/src/maple_demo/_impl.py", '"""Implementation."""\n')
+    _module(repo, line + "\n")
+    assert private_names.check(repo) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def walk(_speed):\n    return _speed\n",
+        "class Walker:\n    def step(self, *, _limit=3):\n        return [_limit]\n",
+        "async def wait(*_events):\n    return len(_events)\n",
+        "SCALE = lambda _x: _x * 2\n",
+        "def outer(_depth):\n    def inner():\n        return _depth\n    return inner\n",
+    ],
+)
+def test_a_used_parameter_with_a_leading_underscore_is_found(repo: Path, source: str):
+    _module(repo, source)
+    found = private_names.check(repo)
+    assert len(found) == 1
+    assert "is used: drop the leading underscore" in found[0].message
+
+
+def test_unused_underscore_parameters_are_fine(repo: Path):
+    _module(repo, "def callback(_sender, _, *_rest, **_extra):\n    return 1\n")
+    assert private_names.check(repo) == []
+
+
+# --- the agent entry documents ----------------------------------------------------------
+
+
+def test_agents_as_a_link_and_claude_as_one_import_pass(git_repo: Path):
+    assert agent_docs.check(git_repo) == []
+
+
+def test_claude_with_crlf_line_endings_passes(git_repo: Path):
+    (git_repo / "CLAUDE.md").write_bytes(b"@README.md\r\n")
+    _git(git_repo, "-c", "core.autocrlf=false", "add", "CLAUDE.md")
+    assert agent_docs.check(git_repo) == []
+
+
+def test_agents_as_a_plain_copy_is_found(git_repo: Path):
+    _git(git_repo, "rm", "-q", "--cached", "AGENTS.md")
+    _put(git_repo, "AGENTS.md", "# demo\n")
+    _git(git_repo, "add", "AGENTS.md")
+    assert "AGENTS.md must be a symbolic link to README.md, not a file (git mode 100644)" in _messages(
+        agent_docs.check(git_repo)
+    )
+
+
+def test_agents_linking_elsewhere_or_missing_is_found(git_repo: Path):
+    _stage_link(git_repo, "AGENTS.md", "CONTRIBUTING.md")
+    assert "AGENTS.md links to `CONTRIBUTING.md`" in _messages(agent_docs.check(git_repo))
+
+    _git(git_repo, "rm", "-q", "--cached", "AGENTS.md")
+    assert "AGENTS.md is not in git" in _messages(agent_docs.check(git_repo))
+
+
+@pytest.mark.parametrize("text", ["@README.md\n\n## Standards\n- no prints\n", "# Funkytown\n", ""])
+def test_claude_holding_anything_but_the_import_is_found(git_repo: Path, text: str):
+    _put(git_repo, "CLAUDE.md", text)
+    _git(git_repo, "add", "CLAUDE.md")
+    assert "CLAUDE.md must hold only the line `@README.md`" in _messages(agent_docs.check(git_repo))
+
+
+def test_claude_missing_is_found(git_repo: Path):
+    _git(git_repo, "rm", "-q", "--cached", "CLAUDE.md")
+    assert "CLAUDE.md is not in git" in _messages(agent_docs.check(git_repo))
+
+
+def test_a_committed_cursorrules_is_found_and_a_local_one_is_not(git_repo: Path):
+    _put(git_repo, ".cursorrules", "- no prints\n")
+    assert agent_docs.check(git_repo) == []
+
+    _git(git_repo, "add", ".cursorrules")
+    found = agent_docs.check(git_repo)
+    assert [(f.path, f.message) for f in found] == [(".cursorrules", "delete .cursorrules: rules go in README.md")]
+
+
+def test_outside_a_git_repository_the_check_says_so(repo: Path):
+    assert "cannot read the git index" in _messages(agent_docs.check(repo))
+
+
 # --- READMEs ----------------------------------------------------------------------------
 
 
@@ -278,7 +470,8 @@ def test_a_measurement_is_microseconds_per_call():
 # --- the command ------------------------------------------------------------------------
 
 
-def test_stale_generated_files_fail_until_written(repo: Path, capsys: pytest.CaptureFixture[str]):
+def test_stale_generated_files_fail_until_written(git_repo: Path, capsys: pytest.CaptureFixture[str]):
+    repo = git_repo
     assert main(["--root", str(repo)]) == 1
     assert "generated content is stale" in capsys.readouterr().out
 
@@ -290,7 +483,8 @@ def test_stale_generated_files_fail_until_written(repo: Path, capsys: pytest.Cap
     assert run(repo, regenerate=False) == []
 
 
-def test_a_finding_is_printed_as_path_line_message(repo: Path, capsys: pytest.CaptureFixture[str]):
+def test_a_finding_is_printed_as_path_line_message(git_repo: Path, capsys: pytest.CaptureFixture[str]):
+    repo = git_repo
     main(["--root", str(repo), "--write"])
     _module(repo, "cache = {}\n")
     capsys.readouterr()

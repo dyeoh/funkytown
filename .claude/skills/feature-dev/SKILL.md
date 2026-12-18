@@ -150,16 +150,7 @@ Execute these phases in order. Use TodoWrite to track progress through each phas
    - Detection: `multi_match()` with ROI, threshold
    - Movement: `MovementConfig` + factory functions (`flash_jump_step_factory`, `teleport_step_factory`)
 
-2. **Apply coding standards** (CLAUDE.md):
-   - No nested ternaries — if/else or early returns
-   - Max 3 indent levels — guard clauses, early returns
-   - Named constants — `CAST_TIME = 0.6` not `sleep(0.6)`
-   - `time.perf_counter()` for all precision timing
-   - Timeouts on all waits — no unbounded loops
-   - Keys always released in `finally` blocks
-   - Docstrings for public methods; comments for non-obvious logic only
-   - Single responsibility — one function, one job
-   - Explicit over compact — 5-line if/else > dense one-liner
+2. **Apply the rules in README.md**, the only place they are written: "Coding standards" and "Naming conventions" for `packages/`, "Fixing the legacy bot" for `src/`.
 
 3. **Safety enforcement** (verify after each file):
    - Grep for `key_down(` -> verify matching `key_up(` in `finally:` block
@@ -197,9 +188,7 @@ Launch `bot-reviewer` agent on all modified files with the tiered audit:
 - **Cheap-First**: Cooldown check before template match
 
 #### Tier 4: Style (advisory)
-- CLAUDE.md coding standards followed
-- Named constants, no magic numbers
-- Docstrings on public methods
+- README.md coding standards followed
 
 **If any Tier 1 issue found -> fix immediately before commit.**
 

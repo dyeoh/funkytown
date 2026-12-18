@@ -184,7 +184,7 @@ def clamp_target(target_x: float, bounds: tuple[float, float] | None, margin: fl
     return min(max(target_x, lo + margin), hi - margin)
 
 
-class HorizontalWalker:
+class HorizontalWalker:  # private-methods: 20 (over the cap before it was set; split, do not grow)
     """Walks the player to a minimap x with HOLD / PULSE / SETTLE (see module doc)."""
 
     def __init__(

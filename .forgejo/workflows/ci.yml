@@ -6,6 +6,9 @@
 # windows:  full workspace + legacy tests + Windows-only tests (DPAPI, later
 #           capture/input). Needs a self-hosted Forgejo runner registered with
 #           the "windows" label (see docs/runbooks/ci-runners.md).
+# commits:  pull requests only: every commit message follows README.md
+#           (Commits). Skipped for the milestone pull request from develop,
+#           which carries commits made before the commit-msg hook existed.
 #
 # Live in-game tests are never run here; they run on the "game" runner via
 # the nightly/manual live workflow (P2+).
@@ -17,6 +20,26 @@ on:
   pull_request:
 
 jobs:
+  commits:
+    if: github.event_name == 'pull_request' && github.head_ref != 'develop'
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.11-slim
+    steps:
+      - name: Install git and Node.js (checkout action runtime)
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs
+
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Commit messages (maple_devtools.hooks.commit_msg, standard library only)
+        env:
+          BASE: ${{ github.base_ref }}
+          PYTHONPATH: packages/devtools/src
+        run: python -m maple_devtools.hooks.commit_msg --range "origin/$BASE..HEAD"
+
   packages:
     runs-on: ubuntu-latest
     container:

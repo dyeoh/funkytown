@@ -1,0 +1,6 @@
+#!/bin/sh
+# pre-push (README.md, Hooks): the whole-repository gates. The stub has already run Git LFS.
+set -e
+uv run --no-sync pyright -p packages
+uv run --no-sync lint-imports
+uv run --no-sync python -m maple_devtools.checks

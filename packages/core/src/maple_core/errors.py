@@ -1,7 +1,7 @@
 """Shared exception hierarchy.
 
 Catch ``MapleError`` at component boundaries; never catch bare ``Exception``
-inside the hot loop without re-raising or reporting (CONTRIBUTING.md).
+inside the hot loop without re-raising or reporting (README.md, coding standards).
 """
 
 from __future__ import annotations

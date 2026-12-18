@@ -1,0 +1,112 @@
+# The legacy bot
+
+The legacy bot (`main.py`, `src/`, `resources/`) runs the fleet until the cutover (roadmap R7). It takes bug fixes only, and the rules for those fixes are in the README (section "Fixing the legacy bot"). This page says how it runs and how its code is put together, so a fix lands in the right place.
+
+## Running it
+You need Windows 10 or 11, Python 3.11 with `uv`, the [Interception driver](https://github.com/oblitum/Interception), and MapleStory in windowed mode.
+
+1. Clone the repository and run `uv sync`.
+2. Run `uv run python create_shortcut.py`. It installs the Interception driver if it is missing (asking for admin rights) and makes a desktop shortcut. A freshly installed driver loads only after a reboot; the script offers a reboot, or disabling and re-enabling the keyboard and mouse devices instead (this briefly interrupts input).
+3. Start the bot with `uv run python main.py` (or the shortcut). In Settings, Devices, the calibration popup finds the keyboard and mouse device IDs.
+4. Pick a preset (command book and routine), then start.
+
+Default hotkeys (changeable in the settings):
+
+| Key | Action |
+|---|---|
+| F10 | Start or stop |
+| F6 | Reload the routine |
+| F7 | Record the position |
+| F8 / F9 | Store / retrieve pets |
+| F5 | Travel and start |
+| F4 | Swap to the next character |
+| F3 | Log in |
+
+**Troubleshooting**
+- *Interception device not found:* the driver needs a reboot after it is installed; then calibrate the devices again.
+- *Inputs do nothing:* run as administrator, and check the device IDs.
+- *The window opens but nothing happens:* the capture is waiting for the game window; the Logs tab says so.
+- *Slow on a VM:* use the `VM` timing profile (below); flash-jump classes can add `flash_jump_gap=0.09`.
+
+## Layout
+```
+src/
+├── command_book/     # Loads each class's skills
+├── common/           # Config, timing, input, movement, CV helpers
+│   ├── config.py         # Global shared state
+│   ├── local_settings.py # JSON settings (.settings/config.json)
+│   ├── movement_state.py # In-memory movement telemetry and session stats
+│   └── interfaces.py     # Configurable base (pickle persistence)
+├── detection/        # Rune model, template matching
+├── game/             # In-game controllers (menus, Cash Shop, Ardent, PIN, storage, ...)
+├── gui/              # tkinter GUI, Gruvbox theme
+│   ├── window_manager.py  # Geometry, resize, drag, DPI scaling
+│   ├── title_bar.py       # Dark title bar with its controls
+│   ├── system_tray.py     # Tray icon and menu
+│   └── settings/          # Presets, devices, login, automation toggles
+├── login/            # Login flow
+├── modules/          # Bot, Capture, Listener, Notifier, RuneSolver, GUI,
+│                     # StatusServer (read-only), Updater (git pull)
+└── routine/          # Components, Layout (A* pathfinding), routine loader
+
+resources/
+├── command_books/    # One file per class; _template.py to start a new one
+├── keybindings/      # Key configuration per class
+├── layouts/          # Map platforms and edges
+└── routines/         # Routines per class (CSV)
+```
+
+## Settings
+Settings live in `.settings/config.json` (moved from `.env` on first run). `.settings.sample/` holds an example.
+
+```json
+{
+  "presets": {
+    "1": {"command_book": "kanna", "routine": "lowerlevel3loot", "auto_ardent": true},
+    "2": null
+  },
+  "notifications": {"sms_enabled": false, "char_name": ""},
+  "rune_solver": {"base_url": "http://127.0.0.1:8001"},
+  "api_server": {"enabled": true, "host": "0.0.0.0", "port": 8377},
+  "updater": {"enabled": false, "interval_sec": 300, "auto_restart": false}
+}
+```
+
+- Optional, under `"lie_detector"`: `"name_list": false` makes the Lie Detector type the networks' own reading instead of the one weighed by NPC and monster names; `"paths_tracker": false` plays the figure minigame with the older filter tracker instead of the path tracker. Both are on by default.
+- Environment overrides for the VMs: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`, `FUNKYTOWN_UPDATER=1`.
+- Timing profiles scale every delay (`src/common/timing.py`): `HIGH_END` 1.0x, `MEDIUM` 1.5x, `LOW_END` 2.5x, `VM` 3.5x.
+
+## Status server (read-only)
+A standard-library HTTP server (`src/modules/status_server.py`) that answers GET only, so it cannot change the bot's state. Turn it off with `api_server.enabled: false`.
+
+| Path | What it returns |
+|---|---|
+| `/status` | Bot state, player position, routine |
+| `/screenshot` | The current frame as JPEG (`?region=x,y,w,h&quality=N&format=json`) |
+| `/minimap` | The current minimap as PNG |
+| `/logs` | Session log lines (`?lines=N`) |
+| `/movement` | Movement state now |
+| `/movement/stats` | Movement statistics for the session |
+| `/movement/history` | The last N finished movements |
+| `/movement/analysis` | Accuracy per movement type |
+| `/version` | App version and git revision |
+| `/memory` | Free memory, commit charge, and the programs using most memory (`?top=N`) |
+
+## Updates on the VMs
+Content reaches the VMs by `git pull` (`src/modules/updater.py`, enabled on VMs only); no model is involved.
+- A change to `resources/` only is reloaded during the farm through `Bot.request_reload()`, taken at the bot loop boundary, the same path as the reload hotkey.
+- A code change writes `.update_pending` and waits for a manual restart. `updater.auto_restart` lets the bot restart itself when it is idle or at the login screen.
+
+Deploys are moving to bundles (ADR-0011); see `docs/runbooks/vm-deploy.md`.
+
+## How the code is put together
+- **Bot states:** one `BotState` enum (`src/common/bot_state.py`) says what the bot is doing, from client start and login to farming, Ardent, the Cash Shop, reviving and changing channels.
+- **In-game controllers** (`src/game/`): each declares `VALID_STATES`, the bot states in which it may open; the base class checks this in `open()` and, in any other state, prints why and does not open.
+- **Command books** (`resources/command_books/`): a `Key` class with the bindings, a movement `step` built by a factory (`teleport_step_factory`, `flash_jump_step_factory`, with a custom vertical skill where the class has one), and one `Command` subclass per skill. Each skill sets an `ACTION_TYPE`; the timing for each type is in one place (`src/common/action_types.py`). A new class starts from `_template.py` and adds its key file in `resources/keybindings/`.
+- **Routines and layouts:** a routine is a list of points, each with the commands to run there (`src/routine/components.py` holds the 11 base commands); a layout holds a map's platforms and edges for A* pathfinding.
+- **Input:** `src/common/vkeys.py` is the adapter over `maple_input` (the Interception backend and its `KeyGuard`) and keeps the old function names.
+- **Mobbing keys:** `vkeys.hold_mobbing_key` / `release_mobbing_key`; they are lifted around buffs and runes with `release_all_mobbing_keys` / `restore_all_mobbing_keys`.
+- **Capture:** done by `maple_vision` (window capture through WGC, client area, capture-time stamps, read-only frames in a `FrameBuffer`); `src/modules/capture.py` is the adapter, and `config.capture.frames` is the frame buffer to wait on.
+- **Minimap and player position:** also `maple_vision` (`maple_vision.minimap`: border finder, calibration, per-map cache in `resources/maps`, marker match), run on the capture worker for every frame. The adapter copies the result into `config.player_pos`, `config.player_sample` and `config.capture.minimap`. To recalibrate, set `config.capture.calibrated = False` (set `force_recalibrate = True` first to measure instead of reading the cache) and wait until it reads True.
+- **Cursor:** smooth Bezier paths (`smooth_cursor.py`); a click is verified by a pixel difference in a region (`click_verify.py`).
+- **Frames per second:** 60 while farming, 15 when idle.

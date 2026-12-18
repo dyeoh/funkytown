@@ -358,7 +358,7 @@ def test_the_cursor_position_is_read_from_windows(inputs: Inputs):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="interception-python is installed on Windows only")
 def test_the_driver_package_knows_every_key_under_our_name_for_it_with_the_same_code():
-    from interception import _keycodes  # its key table is plain data: nothing is sent
+    from interception import _keycodes  # noqa: PLC2701 (driver key table has no public name; read only)
     from maple_input.keys import known_keys
 
     for key in known_keys():
