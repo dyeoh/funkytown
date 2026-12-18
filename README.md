@@ -4,539 +4,180 @@
   <img src="assets/icon.png" alt="Funkytown Logo" width="128" height="128">
 </p>
 
-**Funkytown** is a sophisticated MapleStory automation system built with Python. It features computer vision-based navigation, a modular command system, and an extensible architecture that supports multiple character classes.
+**Funkytown** plays MapleStory on its own. There is no game API: everything it knows comes from screen captures (template matching, pixel analysis), and it acts through the Interception input driver. It runs on Windows, one bot per game machine (a Hyper-V VM or a PC).
 
-> ⚠️ **Disclaimer**: This software is for educational purposes only. Use at your own risk.
+> **Disclaimer:** for educational purposes only. Use at your own risk.
 
----
+This file is the one place the project's rules live, for people and for coding agents alike. `AGENTS.md` is a link to it and `CLAUDE.md` imports it. `CONTRIBUTING.md` holds the process: branches, worktrees, merge gates, definition of done.
 
-## Table of Contents
+## Start here
+- **The repository is mid-rewrite.** The legacy bot (`main.py`, `src/`, `resources/`) runs the fleet until the cutover. New code goes in `packages/*` and follows every rule below.
+- **Where your change goes:**
+  - a feature or a port: a package under `packages/`, on a branch from `develop` (`CONTRIBUTING.md`);
+  - a bug in the running bot: the legacy code, as a bug fix only (see [Fixing the legacy bot](#fixing-the-legacy-bot));
+  - never refactor legacy code in place. It is replaced package by package, in the order of `docs/roadmap.md`.
+- **Read before you design anything:** `docs/architecture/overview.md` (the target shape), `docs/roadmap.md` (the phase order), `docs/adr/` (the decisions and why).
+- **Lint runs as you work.** In Claude Code, every edited file under `packages/` is linted at once and the findings come back to you; fix them before going on. Git hooks check each commit and push ([Hooks](#hooks)). CI runs everything again and has the last word.
+- **Generated files are never edited by hand.** Run `uv run python -m maple_devtools.checks --write`.
 
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Architecture Overview](#architecture-overview)
-- [Bot State Machine](#bot-state-machine)
-- [Core Modules](#core-modules)
-- [Command Books](#command-books)
-- [Routines & Layouts](#routines--layouts)
-- [GUI](#gui)
-- [Configuration](#configuration)
-- [Design Patterns](#design-patterns)
-- [Creating a New Command Book](#creating-a-new-command-book)
-- [Troubleshooting](#troubleshooting)
-- [License](#license)
-
----
-
-## Features
-
-- **Computer Vision Navigation**: Uses OpenCV template matching to detect minimap position and navigate autonomously
-- **Multi-Class Support**: 15+ command books for different MapleStory classes (Kanna, Bishop, Night Lord, etc.)
-- **Centralized Movement System**: Factory-based movement with teleport and flash jump variants
-- **Adaptive Timing**: Auto-detects system performance and adjusts timing accordingly
-- **Modern GUI**: Gruvbox-themed dark interface with 4K display support
-- **Integrated Logging**: All console output displayed in GUI Logs tab
-- **System Tray**: Runs in background with tray icon for quick access
-- **Routine Editor**: Visual editor for creating and modifying farming routes
-- **Pet Management**: Automatic pet feeding, equipping, and cash storage handling
-- **Anti-Detection**: Stage fright mode with human-like random delays
-
----
-
-## Requirements
-
-- **OS**: Windows 10/11
-- **Python**: 3.10+
-- **Interception Driver**: Required for input simulation
-- **MapleStory**: Running in windowed mode
-
-### Dependencies
-
+## Repository layout
 ```
-GitPython
-keyboard
-mss
-numpy
-opencv-python-headless
-Pillow
-pygame
-pystray
-pywin32
+packages/        the rewrite: one folder per package (uv workspace, ADR-0001)
+  contracts/       wire models, route table, OpenAPI snapshot
+  core/            timing, event bus, state machine, settings, secrets, logging
+  vision/          capture, frame buffer, minimap and player tracking
+  input/           key table, Interception backend, KeyGuard
+  agent/           the bot process (movement today; runtime, routines, API later)
+  assettools/      offline WZ extraction and the asset manifest
+  devtools/        repository checks and hook entry points (never imported at run time)
+  ruff.toml, pyrightconfig.json   strict lint and typing for every package
+src/, main.py    the legacy bot (docs/legacy-bot.md)
+resources/       legacy command books, keybindings, layouts, routines, map cache
+assets/          game assets extracted from WZ data, the rune model (Git LFS)
+tests/           legacy tests and parity tests (tests/parity)
+tools/, scripts/ one-off tools, VM and CI scripts
+docs/            architecture, roadmap, ADRs, standards, runbooks, generated references
 ```
+The package table with each package's dependencies is generated in `docs/reference/packages.md`.
 
----
-
-## Installation
-
-### 1. Clone Repository
-
+## Set up, run and test
 ```bash
-git clone https://github.com/dyeoh/funkytown.git
-cd funkytown
+uv sync --all-packages                    # once per clone or worktree
+uv run pre-commit install                 # once per clone, from the main checkout (see Hooks)
+
+uv run pytest packages/<name>             # one package's tests
+uv run ruff check packages && uv run ruff format --check packages
+uv run python -m maple_devtools.checks    # repository checks; --write regenerates generated files
+uv run pre-commit run --all-files         # the commit hooks, on every file
 ```
-
-### 2. Install Python Dependencies
-
-```bash
-uv sync
-```
-
-### 3. Install Interception Driver & Create Shortcut
-
-```bash
-uv run python create_shortcut.py
-```
-
-This installs the [Interception Driver](https://github.com/oblitum/Interception) if it isn't
-already present (elevating for admin rights as needed) and creates a desktop shortcut. **If the
-driver was just installed, it needs a reboot to load before running Funky Town** — the script
-will prompt you to either reboot now, or disable/re-enable the keyboard and mouse devices instead
-(forces Windows to reload the driver stack without a full reboot; briefly interrupts input).
-
-### 4. Configure Device IDs
-
-Open the app, go to Settings → Devices, and use the keyboard/mouse calibration popup to detect
-and assign your device IDs interactively.
-
----
-
-## Quick Start
-
-1. **Start MapleStory** in windowed mode
-2. **Run Funkytown**:
-   ```bash
-   python main.py
-   ```
-3. **Load a Command Book** via File → Load Command Book
-4. **Load a Routine** via File → Load Routine
-5. **Press F1** to start the bot
-
-### Default Hotkeys
-
-| Key | Action |
-|-----|--------|
-| F1 | Start/Stop bot |
-| F2 | Pause/Resume |
-| F3 | Toggle recording mode |
-| F4 | Reload command book |
-| Esc | Emergency stop |
-
----
-
-## Architecture Overview
-
-```
-funkytown/
-├── main.py                 # Entry point - initializes all modules
-├── src/
-│   ├── common/             # Shared utilities and configuration
-│   │   ├── config.py       # Global state and module references
-│   │   ├── bot_state.py    # BotState enum and state manager
-│   │   ├── movement.py     # Centralized movement system
-│   │   ├── timing.py       # Adaptive timing with performance profiles
-│   │   ├── vkeys.py        # Virtual key press functions
-│   │   └── utils.py        # Template matching, decorators
-│   │
-│   ├── modules/            # Core system modules (threads)
-│   │   ├── bot.py          # Main bot loop - executes routines
-│   │   ├── capture.py      # Screen capture and minimap detection
-│   │   ├── listener.py     # Keyboard/mouse event handling
-│   │   ├── gui.py          # GUI window management
-│   │   └── notifier.py     # Alert system (Twilio, sounds)
-│   │
-│   ├── game/               # In-game window controllers
-│   │   └── windows/        # Window interface implementations
-│   │       ├── __init__.py  # WindowInterface base class, VALID_STATES
-│   │       ├── ardent_window.py   # Ardent Mill visitor
-│   │       ├── game_menu_window.py # ESC menu interactions
-│   │       └── cash_shop_window.py # Cash shop pet storage
-│   │
-│   ├── routine/            # Routine system
-│   │   ├── routine.py      # Routine parser and executor
-│   │   ├── layout.py       # Map layout and pathfinding
-│   │   └── components.py   # Point, Command, Label classes
-│   │
-│   └── gui/                # Application GUI (tkinter)
-│       ├── theme.py        # Gruvbox color scheme
-│       ├── view/           # View tab (minimap, status)
-│       ├── edit/           # Edit tab (routine editor)
-│       └── settings/       # Settings tab (automation, pets)
-│
-└── resources/
-    ├── command_books/      # Class-specific skill definitions
-    ├── keybindings/        # Key configuration files
-    ├── layouts/            # Map layouts (platform positions)
-    └── routines/           # Farming route definitions
-```
-
----
-
-## Bot State Machine
-
-The bot uses a unified `BotState` enum to track what the application is doing at any moment. This single enum replaced a prior dual-enum system (`BotState` + `GameContext`) to simplify state management and enforce window access rules.
-
-### States
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Bot States                             │
-├──────────────────┬──────────────────────────────────────────┤
-│ LOGIN            │ Future: initial login sequence            │
-│ IDLE             │ Bot loaded, in town, routine NOT running  │
-│ ENABLED          │ Routine is actively running               │
-│ ARDENT           │ Visiting Ardent Mill (crafting)           │
-│ IN_CASH_SHOP     │ Inside the Cash Shop UI                  │
-│ REVIVING         │ Character died, revive dialog visible    │
-│ CHANGING_CHANNELS│ Changing channels (player detected, etc) │
-└──────────────────┴──────────────────────────────────────────┘
-```
-
-### Transitions
-
-```
-             ┌─────────┐
-             │  LOGIN  │  (future)
-             └────┬────┘
-                  │ startup complete
-                  ▼
-             ┌─────────┐  enter cash shop  ┌──────────────┐
-        ┌───►│  IDLE   ├─────────────────►│ IN_CASH_SHOP │
-        │    └────┬────┘◄─────────────────┘              │
-        │         │        exit → always IDLE
-        │         │
-        │         │ user starts routine
-        │         ▼
-        │    ┌──────────┐
-        │    │ ENABLED  │
-        │    └──┬───┬───┘
-        │       │   │
-        │       │   │  ardent visit      channel change
-        │       │   ├──────────────┐  ┌─────────────────────┐
-        │       │   │              ▼  ▼                     │
-        │       │   │         ┌─────────────────┐           │
-        │       │   │         │ CHANGING_CHANNELS│           │
-        │       │   │         └────────┬────────┘           │
-        │       │   │                  │ channel loaded     │
-        │       │   │                  ▼                    │
-        │       │   │            (back to ENABLED)          │
-        │       │   │                                       │
-        │       │   ▼              die                      │
-        │       │ ┌────────┐  ┌──────────┐                 │
-        │       │ │ ARDENT │  │ REVIVING │                 │
-        │       │ └───┬────┘  └────┬─────┘                 │
-        │       │     │ done       │ revived               │
-        │       │     ▼            ▼                       │
-        │       │  (back to     (back to                   │
-        │       │   ENABLED)     ENABLED)                  │
-        │       │
-   stop │       │
-   bot  └───────┘
-```
-
-### Window Access Rules
-
-Each in-game window controller declares a `VALID_STATES` frozenset specifying which bot states allow it to operate. The `WindowInterface` base class enforces this via `_check_state()` before any `open()` call.
-
-| Window | Valid States | Rationale |
-|--------|-------------|-----------|
-| **GameMenuWindow** | `IDLE`, `ENABLED`, `ARDENT` | ESC menu is available during normal gameplay |
-| **ArdentWindow** | `ENABLED`, `ARDENT` | Only visit Ardent while routine is running |
-| **CashShopWindow** | `IDLE` | Must be in town, not running; always returns to IDLE |
-
-Attempting to open a window in an invalid state logs a warning and returns `False` — no exception, no crash.
-
----
-
-## Core Modules
-
-### Bot (`src/modules/bot.py`)
-
-The main execution loop that:
-- Executes routine components in sequence
-- Handles rune detection and solving
-- Manages buff timers
-- Coordinates with other modules
-
-### Capture (`src/modules/capture.py`)
-
-Screen capture and computer vision:
-- Detects minimap corners using template matching
-- Tracks player position on minimap
-- Provides frame data to other modules
-
-### Listener (`src/modules/listener.py`)
-
-Input handling:
-- Hotkey registration and callbacks
-- Pet equip/unequip automation
-- Cash storage management
-
-### GUI (`src/modules/gui.py`)
-
-Modern Tkinter interface:
-- Tabbed layout (View, Logs, Edit, Settings)
-- System tray integration
-- 4K display scaling
-
----
-
-## Command Books
-
-Command books define class-specific skills and movement. Located in `resources/command_books/`.
-
-### Structure
-
-```python
-from src.common.movement import flash_jump_step_factory
-from src.routine.components import Command
-
-class Key:
-    JUMP = 'space'
-    FLASH_JUMP = 'x'
-    MAIN_ATTACK = 'a'
-
-# Movement function (generated by factory)
-step = flash_jump_step_factory(Key.FLASH_JUMP)
-
-class MainAttack(Command):
-    def main(self):
-        press(Key.MAIN_ATTACK, 3)
-```
-
-### Available Command Books
-
-| Class | File | Movement Type |
-|-------|------|---------------|
-| Kanna | `kanna.py` | Teleport (2x press) |
-| Bishop | `bishop.py` | Teleport |
-| Night Lord | `nl.py` | Flash Jump + Shadow Leap |
-| Shadower | `shadower.py` | Flash Jump (VM-optimized) |
-| Paladin | `pala.py` | Flash Jump + Upper Charge |
-| Wild Hunter | `wh.py` | Flash Jump |
-| Demon Avenger | `da.py` | Flash Jump |
-| Dual Blade | `db.py` | Flash Jump |
-| Hayato | `hayato.py` | Flash Jump (no stage fright) |
-| ... | ... | ... |
-
----
-
-## Routines & Layouts
-
-### Routines
-
-Text-based scripts defining farming paths. Located in `resources/routines/`.
-
-```
-# Example routine
-config:
-    Potion_Key='1'
-
-main:
-    * 0.5, 0.3, adjust=True
-        MainAttack()
-        Buff()
-    * 0.8, 0.7
-        MainAttack()
-
-    goto main
-```
-
-### Layouts
-
-Define platform positions and rune locations for maps. Located in `resources/layouts/`.
-
----
-
-## GUI
-
-### Tabs
-
-1. **View** - Real-time minimap, bot status, routine progress
-2. **Logs** - Integrated console output (stdout/stderr)
-3. **Edit** - Visual routine editor with drag-and-drop
-4. **Settings** - Automation toggles, pet settings, keybindings
-
-### Theme
-
-Uses **Gruvbox Dark** color scheme:
-- Warm, eye-friendly colors
-- High contrast for readability
-- Consistent with popular code editors
-
-### System Tray
-
-- Double-click tray icon to show window
-- Right-click for menu (Show/Quit)
-
----
-
-## Configuration
-
-### Settings Directory
-
-Configuration files are stored in `.settings/`:
-
-| File | Purpose |
-|------|---------|
-| `auto` | Automation toggles (auto-buff, auto-feed, etc.) |
-| `controls` | Keybindings |
-| `notifier` | Alert configuration |
-| `pets` | Pet feeding settings |
-
-### Performance Profiles
-
-The timing system auto-detects hardware capability:
-
-| Profile | Multiplier | Use Case |
-|---------|------------|----------|
-| HIGH_END | 1.0× | Gaming PC |
-| MEDIUM | 1.5× | Average hardware |
-| LOW_END | 2.5× | Older systems |
-| VM | 3.5× | Virtual machines |
-
----
-
-## Design Patterns
-
-### Factory Pattern - Movement System
-
-```python
-# Instead of duplicating movement code in each command book:
-step = teleport_step_factory(Key.TELEPORT, teleport_presses=2)
-step = flash_jump_step_factory(Key.FLASH_JUMP, custom_vertical_up=shadow_leap)
-```
-
-### Singleton Pattern - Global Configuration
-
-```python
-from src.common import config
-
-# All modules share state through config
-config.bot      # Bot instance
-config.capture  # Capture instance
-config.enabled  # Global enable flag
-```
-
-### Command Pattern - Routine Components
-
-```python
-class Component:
-    def execute(self):
-        self.main()
-
-class Point(Component):
-    # Navigate to location, then execute commands
-
-class Command(Component):
-    # Execute a skill or action
-```
-
-### Observer Pattern - State Management
-
-```python
-class BotStateManager:
-    def transition_to(self, new_state):
-        self._notify_listeners(new_state)
-```
-
-### Template Method - BaseAdjust
-
-```python
-class Adjust(BaseAdjust):
-    # Override _micro_walk() or _get_walk_speed() to customize
-```
-
----
-
-## Creating a New Command Book
-
-1. **Copy the template**:
-   ```bash
-   cp resources/command_books/_template.py resources/command_books/myclass.py
-   ```
-
-2. **Update keybindings**:
-   ```python
-   class Key:
-       JUMP = 'space'
-       FLASH_JUMP = 'x'
-       MAIN_ATTACK = 'a'
-       # Add your skills...
-   ```
-
-3. **Choose movement type**:
-   ```python
-   # Teleport class
-   step = teleport_step_factory(Key.TELEPORT)
-
-   # Flash jump class
-   step = flash_jump_step_factory(Key.FLASH_JUMP)
-
-   # With custom vertical
-   step = flash_jump_step_factory(
-       Key.FLASH_JUMP,
-       custom_vertical_up=my_vertical_skill
-   )
-   ```
-
-4. **Define commands**:
-   ```python
-   class MainAttack(Command):
-       def __init__(self, direction='left'):
-           super().__init__(locals())
-           self.direction = direction
-
-       def main(self):
-           press(Key.MAIN_ATTACK, 3)
-   ```
-
-5. **Create keybindings file** in `resources/keybindings/myclass`
-
----
-
-## Troubleshooting
-
-### "Interception device not found"
-
-- Ensure Interception driver is installed
-- Reboot after installation
-- Run device detection to get correct IDs
-
-### GUI doesn't appear
-
-- MapleStory window not detected (capture waiting)
-- GUI now opens immediately; check Logs tab for status
-
-### Bot overshoots targets
-
-- Reduce `skill_distance` in movement config
-- Increase `walk_threshold` to walk more often
-
-### Inputs not registering
-
-- Run as Administrator
-- Verify Interception driver installation
-- Check device IDs match your hardware
-
-### VM performance issues
-
-- Use `VM` timing profile
-- Add `flash_jump_gap=0.09` for flash jump classes
-- Increase delays in movement config
-
----
+- Run one test process at a time on a machine that also runs game VMs, and prefer one package's tests over the whole suite.
+- Live tests need the game: `MAPLE_LIVE=1 uv run pytest -m live tests/live/<feature>`.
+- Every merge gate, with its command, is listed in `CONTRIBUTING.md`.
+- Running the legacy bot: `docs/legacy-bot.md`.
+
+### Windows clones and AGENTS.md
+`AGENTS.md` is a symbolic link to this file. On Windows it materialises as a link only when Developer Mode is on (Settings, System, For developers) and git is told to make links: clone with `git clone -c core.symlinks=true ...`, or in an existing clone run `git config core.symlinks true` and then `git checkout -- AGENTS.md`. Otherwise it is a small text file holding only the words `README.md`, and an agent that opens it finds no rules. The repository check reads the link from git, not from the disk, so it passes in both cases.
+
+## Coding standards
+Every standard names what enforces it (ADR-0010): a tool wherever one can express the rule, review where judgement is needed. They apply to everything under `packages/`; legacy fixes follow [their own list](#fixing-the-legacy-bot).
+
+| Standard | Enforced by |
+|---|---|
+| **No nested ternaries.** Use if/else or early returns. | review |
+| **At most 3 indent levels** inside a function. Use guard clauses, early returns and helpers. | ruff `PLR1702` |
+| **Small functions.** Complexity ≤ 10, at most 40 statements, 10 branches, 7 arguments, 6 returns. More arguments: pass a dataclass. | ruff `C901`, `PLR0915`, `PLR0912`, `PLR0913`, `PLR0911` |
+| **Named constants**, e.g. `CAST_TIME = 0.6` rather than `sleep(0.6)`. | ruff `PLR2004` |
+| **Docstrings** on public modules, classes and functions. Comments only for a non-obvious *why*. No commented-out code. | ruff `D`, `ERA` |
+| **No positional boolean flags.** A flag is keyword-only. | ruff `FBT` |
+| **Explicit over compact.** A 5-line if/else beats a dense one-liner. | review |
+| **Time comes from an injected `Clock`** (`maple_core.timing`). No `time.time`, `time.perf_counter` or `time.monotonic` elsewhere. | ruff `TID251` |
+| **Timeouts on every wait.** Pass a `Deadline`; there is no unbounded loop. | review, `maple_core.timing` API |
+| **Every sleep can be preempted.** Use `maple_core.timing.sleep(seconds, abort)`. Raw `time.sleep` is banned. | ruff `TID251` |
+| **Keys are always released**, in `finally` / `KeyGuard`, including when a step is aborted. | tests of each input user |
+| **No `print`, no `logging.getLogger`.** Use `maple_core.logging.get_logger(__name__)` and follow `docs/standards/logging.md`. | ruff `T20`, `TID251`; `maple_devtools.checks.log_events` |
+| **No globals, module singletons or work at import.** Dependencies come in through constructors (`AppContext`, ADR-0002). | `maple_devtools.checks.module_state` |
+| **No blind `except`.** Catch what you can handle; an unexpected error is logged with `log.exception`. | ruff `BLE`, `TRY` |
+| **Configuration through `maple_core.settings`,** never `os.environ` directly. | ruff `TID251` |
+| **No secrets in settings, code or logs.** Use `SecretRef` strings (ADR-0006). | ruff `S`; `maple_devtools.checks.log_events` |
+| **Client-area coordinates everywhere.** Only the input backend converts to screen coordinates. | contracts types (`ClientPoint`, `ClientBox`), pyright |
+| **Assets come from game data.** Templates and sprites are extracted from WZ (ADR-0005), never cropped from screenshots. | asset manifest validation |
+| **Package layers and third-party imports** as in `docs/architecture/overview.md`. | import-linter (`.importlinter`) |
+| **Hot paths have a budget and a benchmark** and follow the hot-path rules in `docs/standards/performance.md`. | benchmarks (`-m bench`), `maple_devtools.checks.budgets`, review |
+| **A TODO names its author and cites an issue.** | ruff `TD002`, `TD003` |
+| **Strict typing.** | pyright strict (`packages/pyrightconfig.json`) |
+| **Generated files are current:** the API snapshot, `docs/reference/`, and each package README's public-API block. | `python -m maple_contracts.openapi --check`, `maple_devtools.checks` |
+| **Each package README** has its purpose, a generated `## Public API` block listing exactly the package's public names, `## Dependencies` and `## Tests`. | `maple_devtools.checks.readmes`; the purpose: review |
+| **Every `ADR-NNNN` reference** resolves to a file, and the ADR index lists every ADR. | `maple_devtools.checks.adr_refs` |
+| **This README is the only rule file:** `AGENTS.md` is a link to it, `CLAUDE.md` holds only `@README.md`, and there is no `.cursorrules`. | `maple_devtools.checks.agent_docs` |
+
+**Priority when trading off:** input lag > frame drops > CPU > reliability > simplicity.
+
+A rule may be switched off on one line with a reason, in the form `# noqa: RULE (why)` or `# module-state: why`. A bare `noqa` is not accepted in review.
+
+## Naming conventions
+| Convention | Enforced by |
+|---|---|
+| `snake_case` functions, methods and variables; `CapWords` classes; `UPPER_CASE` constants. | ruff `N` |
+| Module level holds only `UPPER_CASE` constants (and the module's `log`). | `maple_devtools.checks.module_state` |
+| A quantity names its unit: `timeout_s`, `downtime_ms`, `speed_px_s`. | review; log fields: `docs/standards/logging.md` |
+| Log events are fixed dotted lower-case names, e.g. `capture.session_restarted`. | `maple_devtools.checks.log_events` |
+| A package lives in `packages/<name>`, is distributed as `maple-<name>` and imported as `maple_<name>`. | review |
+| A test name says what happens, as a sentence: `test_a_class_over_the_private_method_cap_is_found`. | review |
+
+### Leading underscores
+A name starts with `_` only where that makes sense. Most names are public; that is the default.
+
+| Rule | Enforced by |
+|---|---|
+| **`_name` means one thing:** it is not used outside its own module (a function, a constant) or its own class (a method, an attribute). Anything another module or class uses is public, and then documented. | — (the rules below) |
+| **Nothing reaches into another module's or object's private names.** | ruff `SLF001` (attributes), ruff `PLC2701` (imports across packages), `maple_devtools.checks.private_names` (imports within a package) |
+| **Local variables and parameters never start with `_` unless they are unused.** | ruff `RUF052` (locals), `maple_devtools.checks.private_names` (parameters) |
+| **A class with many private methods is doing several jobs.** Split it into collaborators with public interfaces. At most 10 private methods per class; a class that was over the cap when it was set carries `# private-methods: N (why)` on its `class` line, may not grow, and loses the marker once it is within the cap. | `maple_devtools.checks.private_names` |
+
+Tests may read the private members of the code they test (`SLF` is off under `tests/`); importing a private name in a test needs a `noqa` with its reason.
+
+## Patterns
+- **Constructor injection:** a component gets what it needs (clock, settings, bus, backends) through its constructor; the `AppContext` wires them (ADR-0002). This is what makes `FakeClock`, fake backends and the in-memory bus possible in tests.
+- **Time:** `maple_core.timing` gives the `Clock`, the `Deadline` and the abortable `sleep`; `FakeClock` stands in for the clock in tests and benchmarks.
+- **Intents:** solvers and watchdogs do not press keys. They hand the bot thread an intent or a click target, and a critical intent preempts gameplay (ADR-0003, ADR-0008).
+- **Frames:** the capture worker publishes each frame once, read-only, to a single-slot `FrameBuffer`; a consumer waits for the next frame and copies one before drawing on it.
+- **Legacy adapters:** legacy uses a finished package through a thin adapter on the legacy side, and the legacy copy is then deleted (ADR-0009).
+- **Recorder:** to debug in game, record. A recording is a folder of frames (lossless or JPEG) with a JSONL index of sequence numbers, capture times, inputs and state changes, and can become a replay test. It is written under a temporary name and renamed when complete, so a half-written folder is never mistaken for a recording.
+
+## Commits
+| Rule | Enforced by |
+|---|---|
+| The first line reads `<type>(<scope>): <subject>`; the scope may be left out. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `style`, `test`, `build`, `ci`, `chore` (and `revert`, `bump` from tools). | commit-msg hook, CI (`commits` job) |
+| The subject is at most 50 characters, not counting a pull-request number such as ` (#57)`. | commit-msg hook, CI |
+| The subject is in the imperative mood: "add", not "added". | review |
+| The scope names the area: `capture`, `movement`, `adjust`, `gui`, `timing`, `detection`, `login`, `settings`, `api`, `contracts`, `core`, `vision`, `input`, `solver`, `agent`, `ui`, `orchestrator`, `assets`, `devtools`. | review |
+| Small commits, one topic each. | review |
+
+## Hooks
+Install once per clone with `uv run pre-commit install`, run from the main checkout. All worktrees share the hooks, and each hook calls the Python environment of the checkout it was installed from: installed from a worktree that is later removed, the hooks stop working until you install them again. Git LFS hooks keep working: `pre-commit install` keeps an existing hook as `<hook>.legacy` and runs it first.
+
+| Hook | Runs | Blocks |
+|---|---|---|
+| pre-commit | `ruff check` and `ruff format --check` on the staged files under `packages/` (with `packages/ruff.toml`), in a few seconds | yes |
+| commit-msg | `maple_devtools.hooks.commit_msg` ([Commits](#commits)) | yes |
+| pre-push | `pyright`, `lint-imports`, `python -m maple_devtools.checks` | yes |
+| Claude Code, after each Edit or Write | `maple_devtools.hooks.lint_edit`: ruff on the edited file when it is under `packages/` (`.claude/settings.json`) | returns the findings to the agent |
+
+The hooks leave legacy `src/` and `main.py` alone, as CI does: legacy lint is not clean, and a blocking hook there would stop every hotfix. The configuration is `.pre-commit-config.yaml`; every hook is local, so nothing is fetched.
+
+## Fixing the legacy bot
+How the legacy bot runs and is built: `docs/legacy-bot.md`.
+
+| Rule | Enforced by |
+|---|---|
+| **Bug fixes only.** Each fix commits the failing frame or state as a fixture and adds a row to `docs/port-backlog.md` (ADR-0009). | review |
+| **Input** goes through `src/common/vkeys.py` (the adapter over `maple_input`), never the `interception` package directly. | review |
+| **In-game UI** is driven through the controllers in `src/game/`, never raw pixel clicks. | review |
+| **Settings** are read with `local_settings.get('presets.1.command_book')`. | review |
+| **Never call `routine.load()` from another thread;** use `config.bot.request_reload()`. | review |
+| **Timing** uses `time.perf_counter()` (legacy has no `Clock`); every wait has a timeout; held keys are released in `finally`. | review |
+| The coding standards above apply wherever the legacy code allows it. | review |
+
+CI runs the legacy tests (`tests/`, on Windows) but no lint on legacy code.
+
+## Documents
+| Where | What |
+|---|---|
+| `CONTRIBUTING.md` | Branches, worktrees, merge gates, definition of done, versions |
+| `docs/architecture/overview.md` | The target architecture: processes, packages, threads, deployment |
+| `docs/roadmap.md` | The phases of the rewrite and what waits until after it |
+| `docs/adr/` | Architecture decisions ([index](docs/adr/README.md)) |
+| `docs/standards/logging.md`, `docs/standards/performance.md` | Logging rules; performance budgets and hot-path rules |
+| `docs/port-backlog.md` | Legacy fixes each port must carry over |
+| `docs/legacy-bot.md` | Running and fixing the legacy bot |
+| `docs/runbooks/` | Operations: VMs, deploys, CI runners, game patch day |
+| `docs/reference/` | Generated: log events, packages, budgets |
+| `docs/plans/` | Plans for work that waits |
 
 ## License
-
-MIT License - see [LICENSE](LICENSE) for details.
-
----
+MIT. See [LICENSE](LICENSE).
 
 ## Credits
-
-- **Interception Driver**: [oblitum/Interception](https://github.com/oblitum/Interception)
-- **Gruvbox Theme**: [morhetz/gruvbox](https://github.com/morhetz/gruvbox)
-- **Original Auto Maple**: Community contributors
-[c_ception]: https://github.com/oblitum/Interception
+- [Interception driver](https://github.com/oblitum/Interception)
+- [Gruvbox theme](https://github.com/morhetz/gruvbox)
+- The original Auto Maple community contributors
