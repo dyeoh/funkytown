@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 
 from src.common import config
+from src.common.local_settings import local_settings
 from src.common.templates import LIE_DETECTOR_OK_SPRITES, LIE_DETECTOR_PASSED_TEXT
 from src.common.ui_interfaces import CursorSafety
 from src.common.vkeys import key_down, key_up, mouse_move_to, operational_click, operational_press
@@ -77,6 +78,17 @@ GONE_FOR_S = 2.5            # no panel this long: the human-answer recording sto
 CLEAR_BACKSPACES = 12
 TYPE_DOWN_S = 0.04
 TYPE_GAP_S = 0.06
+# Type the answer with the NPC/monster names weighed in (Reading.listed) instead of the networks'
+# vote; both are logged either way ('votes' event). On unless the setting says false (the owner's
+# word, 2026-12-18): logged on the VMs first, the names were right on 5 of 5 readings and the vote
+# on 4 (it typed 'lmpe' for 'Impe': capital I and small L look alike to the networks).
+SETTING_NAME_LIST = 'lie_detector.name_list'
+NAME_LIST_DEFAULT = True
+# Symbols of the names typed with Shift (US layout): the key under each. The others (' . - / [ ]
+# \ , ; = `) are keys of their own, like digits and letters.
+SHIFTED_SYMBOLS = {'!': '1', '%': '5', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=',
+                   ':': ';', '<': ',', '>': '.', '?': '/', '"': "'"}
+PLAIN_SYMBOLS = set("'.-/[]\\,;=`")
 CLICK_SETTLE_S = 0.25
 # The cursor's hand hid a letter of the strip for a whole reading (Maple
 # 2026-12-09: the last click on the notice was where the strip then opened).
@@ -259,10 +271,12 @@ class LieDetectorSolver:
             recorder.event('too_few_frames', attempt=attempt, frames=len(crops))
             return None
         reading = self._reader.read(crops)
-        # Each network's own text: shows later which of them a wrong (or right) answer came from.
-        recorder.event('votes', attempt=attempt, texts=list(reading.texts))
+        # Each network's own text: shows later which of them a wrong (or right) answer came from;
+        # and the answer with and without the names, typed or not.
+        recorder.event('votes', attempt=attempt, texts=list(reading.texts), vote=reading.answer,
+                       listed=reading.listed)
         why = 'frames' if len(crops) >= READ_FRAMES else 'time'
-        return reading.answer, reading.agreement, len(crops), why
+        return _answer_to_type(reading), reading.agreement, len(crops), why
 
     def _find_panel(self, deadline, recorder):
         """The panel's current top-left, or None if none shows before ``deadline``."""
@@ -405,14 +419,40 @@ def _park_cursor(panel_loc):
     time.sleep(CURSOR_PARK_SETTLE_S)
 
 
+def _answer_to_type(reading):
+    """The answer with the names weighed in; the networks' vote if SETTING_NAME_LIST is off, there
+    is no such answer, or it holds a character the typer has no key for."""
+    if not local_settings.get(SETTING_NAME_LIST, NAME_LIST_DEFAULT):
+        return reading.answer
+    if not reading.listed or not all(_key_of(ch) for ch in reading.listed):
+        return reading.answer
+    return reading.listed
+
+
+def _key_of(ch):
+    """(key, with Shift) that types CH, or None if the typer has none."""
+    if ch.isascii() and ch.isalpha():
+        return ch.lower(), ch.isupper()
+    if (ch.isascii() and ch.isdigit()) or ch in PLAIN_SYMBOLS:
+        return ch, False
+    if ch in SHIFTED_SYMBOLS:
+        return SHIFTED_SYMBOLS[ch], True
+    return None
+
+
 def _type_char(ch):
-    """One answer character; capitals with Shift held."""
-    if not ch.isupper():
-        operational_press(ch, 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
+    """One answer character; capitals and symbols such as & with Shift held."""
+    typed = _key_of(ch)
+    if typed is None:
+        print(f"[LieDetector] no key for {ch!r}: left out")
+        return
+    key, shift = typed
+    if not shift:
+        operational_press(key, 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
         return
     key_down('shift')
     try:
-        operational_press(ch.lower(), 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
+        operational_press(key, 1, down_time=TYPE_DOWN_S, up_time=TYPE_GAP_S)
     finally:
         key_up('shift')
 

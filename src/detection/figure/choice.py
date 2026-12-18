@@ -1,8 +1,16 @@
-"""Which figure tracker plays: 'filter' (tracker.py) or 'paths' (paths.py).
+"""Which figure tracker plays: 'paths' (paths.py) or 'filter' (tracker.py).
 
-The setting ``lie_detector.figure_tracker`` decides; anything unknown means
-'filter'. Should the path tracker raise in the middle of a round, the filter
-goes on from its last point: a round has one try.
+The path tracker plays unless the setting ``lie_detector.paths_tracker`` is
+false (the owner's word, 2026-12-18). Three live rounds of that day, all
+played by the filter: one failed, and replayed with live timing the filter
+lost the figure in every run of it and of a second round that had passed,
+while the path tracker stayed on; the owner watched both replays. Should the
+path tracker raise in the middle of a round, the filter goes on from its last
+point: a round has one try.
+
+The earlier setting ``lie_detector.figure_tracker`` is no longer read. Its
+default 'filter' was among the defaults that are written into every config
+file, where it would have outlived a new default.
 """
 
 from __future__ import annotations
@@ -11,15 +19,17 @@ from src.common.local_settings import local_settings
 from src.detection.figure.paths import PathTracker
 from src.detection.figure.tracker import FigureTracker
 
-SETTING = 'lie_detector.figure_tracker'
+SETTING = 'lie_detector.paths_tracker'
+PATHS_DEFAULT = True
 FILTER, PATHS = 'filter', 'paths'
 KINDS = (FILTER, PATHS)
 
 
 def chosen_kind():
-    """The configured tracker's name."""
-    kind = local_settings.get(SETTING, FILTER)
-    return kind if kind in KINDS else FILTER
+    """The name of the tracker that plays the rounds."""
+    if local_settings.get(SETTING, PATHS_DEFAULT):
+        return PATHS
+    return FILTER
 
 
 def make_tracker(lock_xy, lock_mask, t0, kind=None):
