@@ -503,7 +503,8 @@ def benchmark(clip_path=BENCH_CLIP, state='', kind=None):
     result = {'tracker': kind, 'fields': len(rows), 'wall_ms': _p50_p95(rows[:, 0]), 'wall_mean_ms': _mean(rows[:, 0]),
               'process_mean_ms': _mean(rows[:, 1]), 'thread_mean_ms': _mean(rows[:, 2]),
               'free_mb': sysinfo.free_memory_mb(), 'cpus': os.cpu_count(), 'state': state}
-    print(f"[FigureSolver] benchmark: {kind} tracker, {result['fields']} fields, update p50 {result['wall_ms'][0]} ms wall "
+    role = 'plays the rounds' if kind == chosen_kind() else 'not in use'
+    print(f"[FigureSolver] benchmark: {kind} tracker ({role}), {result['fields']} fields, update p50 {result['wall_ms'][0]} ms wall "
           f"(p95 {result['wall_ms'][1]}, mean {result['wall_mean_ms']}, "
           f"own work {result['thread_mean_ms']}); "
           f"{result['cpus']} CPUs, {result['free_mb']} MB free, bot {state or 'state unknown'}")

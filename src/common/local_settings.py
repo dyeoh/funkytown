@@ -43,9 +43,6 @@ DEFAULT_CONFIG = {
         'host': '0.0.0.0',
         'port': 8377,
     },
-    'lie_detector': {
-        'figure_tracker': 'filter',     # or 'paths' (src/detection/figure/choice.py)
-    },
     'updater': {
         'enabled': False,
         'interval_sec': 300,
