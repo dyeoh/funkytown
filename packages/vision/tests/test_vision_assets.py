@@ -1,0 +1,301 @@
+"""The asset registry: images served only when their file is the one the manifest pins."""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from maple_contracts.assets import AssetEntry, AssetManifest
+from maple_vision.assets.registry import (
+    MANIFEST_NAME,
+    AssetError,
+    AssetFault,
+    AssetProblem,
+    AssetRegistry,
+)
+
+SPRITE = "ui.test.sprite"  # BGRA, like a WZ sprite
+CROP = "ui.test.crop"  # BGR, like a screenshot crop
+GRAY = "ui.test.gray"  # one channel
+
+
+def _sprite() -> np.ndarray:
+    bgra = np.random.default_rng(0).integers(0, 255, (12, 30, 4), dtype=np.uint8)
+    bgra[0, 0, 3] = 0
+    return bgra
+
+
+def _crop() -> np.ndarray:
+    return np.random.default_rng(1).integers(0, 255, (9, 14, 3), dtype=np.uint8)
+
+
+def _gray() -> np.ndarray:
+    return np.random.default_rng(2).integers(0, 255, (5, 7), dtype=np.uint8)
+
+
+def _entry(assets: Path, asset_id: str, stored: str, **changes: object) -> AssetEntry:
+    """The entry ``maple-assets extract`` would write for the file ``stored``, with ``changes`` applied."""
+    image = cv2.imread(str(assets / stored), cv2.IMREAD_UNCHANGED)
+    assert image is not None
+    fields: dict[str, object] = {
+        "id": asset_id,
+        "wz_path": "",
+        "file": stored,
+        "sha256": hashlib.sha256((assets / stored).read_bytes()).hexdigest(),
+        "width": image.shape[1],
+        "height": image.shape[0],
+        "has_alpha": image.ndim == 3 and image.shape[2] == 4,
+    }
+    fields.update(changes)
+    return AssetEntry.model_validate(fields)
+
+
+def _manifest(entries: list[AssetEntry]) -> AssetManifest:
+    return AssetManifest(extracted_at=datetime(2026, 12, 19, tzinfo=UTC), entries=entries)
+
+
+@pytest.fixture
+def assets(tmp_path: Path) -> Path:
+    """An assets folder with a sprite, a crop and a gray picture, and its manifest."""
+    (tmp_path / "game").mkdir()
+    (tmp_path / "ui").mkdir()
+    cv2.imwrite(str(tmp_path / "game" / f"{SPRITE}.png"), _sprite())
+    cv2.imwrite(str(tmp_path / "ui" / "crop.png"), _crop())
+    cv2.imwrite(str(tmp_path / "ui" / "gray.png"), _gray())
+    entries = [
+        _entry(tmp_path, SPRITE, f"game/{SPRITE}.png"),
+        _entry(tmp_path, CROP, "ui/crop.png"),
+        _entry(tmp_path, GRAY, "ui/gray.png"),
+    ]
+    (tmp_path / MANIFEST_NAME).write_text(_manifest(entries).model_dump_json(indent=2), encoding="utf-8")
+    return tmp_path
+
+
+def _registry_with(assets: Path, *entries: AssetEntry) -> AssetRegistry:
+    return AssetRegistry(assets, _manifest(list(entries)))
+
+
+def _fault(error: pytest.ExceptionInfo[AssetError]) -> list[tuple[str, AssetFault]]:
+    return [(problem.asset_id, problem.fault) for problem in error.value.problems]
+
+
+# --- serving --------------------------------------------------------------------------------
+
+
+def test_a_sprite_is_served_with_its_alpha_exactly_as_stored(assets: Path):
+    image = AssetRegistry.from_dir(assets).load(SPRITE)
+    assert image.dtype == np.uint8
+    assert image.shape == (12, 30, 4)
+    assert np.array_equal(image, _sprite())
+
+
+def test_each_image_is_served_as_opencv_reads_the_file(assets: Path):
+    registry = AssetRegistry.from_dir(assets)
+    for asset_id, file in ((SPRITE, f"game/{SPRITE}.png"), (CROP, "ui/crop.png"), (GRAY, "ui/gray.png")):
+        expected = cv2.imread(str(assets / file), cv2.IMREAD_UNCHANGED)
+        served = registry.load(asset_id)
+        assert served.dtype == expected.dtype
+        assert served.shape == expected.shape
+        assert served.tobytes() == expected.tobytes()
+
+
+def test_each_load_hands_back_a_new_array_the_caller_owns(assets: Path):
+    registry = AssetRegistry.from_dir(assets)
+    first = registry.load(SPRITE)
+    first[:] = 0
+    second = registry.load(SPRITE)
+    assert second is not first
+    assert second.flags.writeable
+    assert np.array_equal(second, _sprite())
+
+
+def test_an_entry_and_its_path_come_from_the_manifest(assets: Path):
+    registry = AssetRegistry.from_dir(assets)
+    assert registry.entry(CROP).file == "ui/crop.png"
+    assert registry.path(CROP) == assets / "ui" / "crop.png"
+    assert SPRITE in registry
+    assert "ui.test.other" not in registry
+    assert None not in registry
+
+
+# --- faults ---------------------------------------------------------------------------------
+
+
+def test_an_id_not_in_the_manifest_is_unknown(assets: Path):
+    registry = AssetRegistry.from_dir(assets)
+    for asset_id in ("ui.test.other", "", "UI.TEST.SPRITE", f"game/{SPRITE}"):
+        with pytest.raises(AssetError) as error:
+            registry.load(asset_id)
+        assert _fault(error) == [(asset_id, AssetFault.UNKNOWN)]
+    with pytest.raises(AssetError) as error:
+        registry.path("ui.test.other")
+    assert _fault(error) == [("ui.test.other", AssetFault.UNKNOWN)]
+
+
+def test_none_as_an_id_is_unknown(assets: Path):
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(None)  # type: ignore[arg-type] (a legacy caller may pass None)
+    assert _fault(error) == [("None", AssetFault.UNKNOWN)]
+
+
+def test_a_missing_file_is_missing(assets: Path):
+    (assets / "ui" / "crop.png").unlink()
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.MISSING)]
+    assert "ui/crop.png" in str(error.value)
+
+
+def test_a_file_under_a_missing_folder_is_missing(assets: Path):
+    registry = _registry_with(assets, _entry(assets, CROP, "ui/crop.png", file="nowhere/crop.png"))
+    with pytest.raises(AssetError) as error:
+        registry.load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.MISSING)]
+
+
+def test_a_changed_file_is_changed_even_when_it_still_decodes(assets: Path):
+    path = assets / "game" / f"{SPRITE}.png"
+    path.write_bytes(path.read_bytes() + b"\0")  # trailing bytes: the picture is the same
+    assert cv2.imread(str(path), cv2.IMREAD_UNCHANGED) is not None
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(SPRITE)
+    assert _fault(error) == [(SPRITE, AssetFault.CHANGED)]
+
+
+def test_a_redrawn_file_is_changed(assets: Path):
+    redrawn = _crop()
+    redrawn[0, 0] ^= 1
+    cv2.imwrite(str(assets / "ui" / "crop.png"), redrawn)
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.CHANGED)]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"width": 31}, {"height": 11}, {"has_alpha": False}],
+    ids=["width", "height", "alpha"],
+)
+def test_a_size_or_alpha_unlike_the_manifest_is_a_size_fault(assets: Path, changes: dict[str, object]):
+    registry = _registry_with(assets, _entry(assets, SPRITE, f"game/{SPRITE}.png", **changes))
+    with pytest.raises(AssetError) as error:
+        registry.load(SPRITE)
+    assert _fault(error) == [(SPRITE, AssetFault.SIZE)]
+
+
+def test_a_picture_without_alpha_pinned_with_alpha_is_a_size_fault(assets: Path):
+    registry = _registry_with(assets, _entry(assets, CROP, "ui/crop.png", has_alpha=True))
+    with pytest.raises(AssetError) as error:
+        registry.load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.SIZE)]
+
+
+def _pin_bytes(assets: Path, file: str, data: bytes) -> AssetRegistry:
+    """A registry pinning ``data`` written to ``file``, which is not a picture."""
+    (assets / file).write_bytes(data)
+    entry = AssetEntry(
+        id=CROP,
+        wz_path="",
+        file=file,
+        sha256=hashlib.sha256(data).hexdigest(),
+        width=1,
+        height=1,
+        source="legacy_screenshot",
+    )
+    return _registry_with(assets, entry)
+
+
+@pytest.mark.parametrize("data", [b"", b"not a picture"], ids=["empty", "garbage"])
+def test_a_pinned_file_that_does_not_decode_is_unreadable(assets: Path, data: bytes):
+    registry = _pin_bytes(assets, "ui/broken.png", data)
+    with pytest.raises(AssetError) as error:
+        registry.load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.UNREADABLE)]
+
+
+def test_a_16_bit_picture_is_unreadable(assets: Path):
+    cv2.imwrite(str(assets / "ui" / "deep.png"), np.full((4, 4), 1000, np.uint16))
+    data = (assets / "ui" / "deep.png").read_bytes()
+    registry = _pin_bytes(assets, "ui/deep.png", data)
+    with pytest.raises(AssetError) as error:
+        registry.load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.UNREADABLE)]
+
+
+def test_a_folder_in_place_of_the_file_is_unreadable(assets: Path):
+    (assets / "ui" / "crop.png").unlink()
+    (assets / "ui" / "crop.png").mkdir()
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(CROP)
+    assert _fault(error) == [(CROP, AssetFault.UNREADABLE)]
+
+
+# --- require --------------------------------------------------------------------------------
+
+
+def test_require_passes_when_every_asset_verifies(assets: Path):
+    AssetRegistry.from_dir(assets).require([SPRITE, CROP, GRAY])
+
+
+def test_require_of_nothing_passes(assets: Path):
+    AssetRegistry.from_dir(assets).require([])
+    AssetRegistry(assets, _manifest([])).require(())
+
+
+def test_require_names_every_problem_once_in_the_order_given(assets: Path):
+    (assets / "ui" / "crop.png").unlink()
+    path = assets / "game" / f"{SPRITE}.png"
+    path.write_bytes(path.read_bytes() + b"\0")
+    registry = AssetRegistry.from_dir(assets)
+    with pytest.raises(AssetError) as error:
+        registry.require([SPRITE, GRAY, "ui.test.other", CROP, SPRITE])
+    assert _fault(error) == [
+        (SPRITE, AssetFault.CHANGED),
+        ("ui.test.other", AssetFault.UNKNOWN),
+        (CROP, AssetFault.MISSING),
+    ]
+    message = str(error.value)
+    for asset_id in (SPRITE, "ui.test.other", CROP):
+        assert asset_id in message
+
+
+def test_require_reads_an_iterator_once(assets: Path):
+    AssetRegistry.from_dir(assets).require(iter([SPRITE, CROP]))
+
+
+def test_a_problem_reads_as_id_fault_and_detail():
+    problem = AssetProblem("ui.a", AssetFault.MISSING, "no file game/ui.a.png")
+    assert str(problem) == "ui.a: missing (no file game/ui.a.png)"
+    assert str(AssetError([problem])) == "ui.a: missing (no file game/ui.a.png)"
+
+
+# --- the manifest ---------------------------------------------------------------------------
+
+
+def test_a_folder_without_a_manifest_raises_os_error(tmp_path: Path):
+    with pytest.raises(FileNotFoundError):
+        AssetRegistry.from_dir(tmp_path)
+
+
+@pytest.mark.parametrize("text", ["", "{}", "not json", '{"schema_version": 2, "entries": []}'])
+def test_a_manifest_that_is_not_one_raises_value_error(tmp_path: Path, text: str):
+    (tmp_path / MANIFEST_NAME).write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="AssetManifest"):
+        AssetRegistry.from_dir(tmp_path)
+
+
+def test_a_manifest_with_a_repeated_id_is_refused(assets: Path):
+    entry = _entry(assets, CROP, "ui/crop.png")
+    with pytest.raises(ValueError, match="duplicate asset id"):
+        AssetRegistry(assets, _manifest([entry, entry]))
+
+
+def test_files_are_not_read_until_asked_for(assets: Path):
+    for path in (assets / "game").iterdir():
+        path.unlink()
+    registry = AssetRegistry.from_dir(assets)
+    assert registry.load(CROP).shape == (9, 14, 3)
