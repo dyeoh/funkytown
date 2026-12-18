@@ -66,7 +66,7 @@ class CaptureSettings:
     report_every_s: float = 60.0
 
 
-class CaptureService:
+class CaptureService:  # private-methods: 14 (over the cap before it was set; split, do not grow)
     """Publishes frames from one backend into a ``FrameBuffer``.
 
     ``open_backend`` is called whenever there is no running backend; it

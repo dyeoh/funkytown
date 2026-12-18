@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from maple_devtools import bench
-from maple_devtools.checks import adr_refs, budgets, log_events, module_state, readmes, references
+from maple_devtools.checks import adr_refs, budgets, log_events, module_state, private_names, readmes, references
 from maple_devtools.checks.__main__ import main, run
 from maple_devtools.checks.base import Finding, Generated, stale, write
 
@@ -175,6 +175,89 @@ def test_a_marked_exception_is_accepted(repo: Path):
 def test_a_guard_does_not_hide_what_is_inside_it(repo: Path):
     _module(repo, "import sys\nif sys.platform == 'win32':\n    handles = []\n")
     assert "module variable `handles`" in _messages(module_state.check(repo))
+
+
+# --- private names ----------------------------------------------------------------------
+
+
+def _class(name: str, private: int, *, public: int = 1, header: str = "") -> str:
+    """A class with ``private`` private methods, ``public`` public ones and one dunder."""
+    methods = ["    def __init__(self):\n        pass\n"]
+    methods += [f"    def _step{i}(self):\n        pass\n" for i in range(private)]
+    methods += [f"    def run{i}(self):\n        pass\n" for i in range(public)]
+    return f"class {name}:{header}\n" + "".join(methods)
+
+
+def test_a_class_at_the_private_method_cap_is_fine(repo: Path):
+    _module(repo, _class("Walker", private_names.MAX_PRIVATE_METHODS, public=12))
+    assert private_names.check(repo) == []
+
+
+def test_a_class_over_the_private_method_cap_is_found(repo: Path):
+    _module(repo, _class("Walker", private_names.MAX_PRIVATE_METHODS + 1))
+    found = private_names.check(repo)
+    assert [(f.path, f.line) for f in found] == [("packages/demo/src/maple_demo/work.py", 2)]
+    assert "`Walker` has 11 private methods (cap 10): split it" in found[0].message
+
+
+def test_a_nested_class_is_counted_on_its_own(repo: Path):
+    inner = _class("Inner", 11).replace("\n", "\n    ")
+    _module(repo, "class Outer:\n    " + inner + "\n")
+    assert "`Outer.Inner` has 11 private methods" in _messages(private_names.check(repo))
+
+
+def test_a_marked_class_may_stay_at_its_ceiling_but_not_grow(repo: Path):
+    marker = "  # private-methods: 12 (older than the cap)"
+    _module(repo, _class("Walker", 12, header=marker))
+    assert private_names.check(repo) == []
+
+    _module(repo, _class("Walker", 13, header=marker))
+    assert "more than its marker allows (12)" in _messages(private_names.check(repo))
+
+
+def test_a_marker_on_a_class_within_the_cap_must_go(repo: Path):
+    _module(repo, _class("Walker", 3, header="  # private-methods: 12 (older than the cap)"))
+    assert "within the cap now (3): remove its private-methods marker" in _messages(private_names.check(repo))
+
+
+def test_a_marker_without_a_reason_is_found(repo: Path):
+    _module(repo, _class("Walker", 12, header="  # private-methods: 12"))
+    assert "write the marker as" in _messages(private_names.check(repo))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from .clock import _tick",
+        "from maple_demo.clock import _tick",
+        "from . import _tick",
+        "from .clock import a, _b",
+    ],
+)
+def test_a_private_name_imported_within_the_package_is_found(repo: Path, line: str):
+    _put(repo, "packages/demo/src/maple_demo/clock.py", '"""Clock."""\n')
+    _module(repo, line + "\n")
+    found = private_names.check(repo)
+    assert len(found) == 1
+    assert "a private name of" in found[0].message
+    assert found[0].line == 2
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from . import _impl",  # a private module of the package
+        "from ._impl import Engine",  # a public name from a private module
+        "from maple_demo import _impl",
+        "from .. import __version__",  # a dunder is not private
+        "from maple_other.thing import _hidden",  # across packages: ruff PLC2701
+        "from interception import _keycodes",  # third party: ruff PLC2701
+    ],
+)
+def test_private_modules_dunders_and_other_packages_are_not_this_checks_business(repo: Path, line: str):
+    _put(repo, "packages/demo/src/maple_demo/_impl.py", '"""Implementation."""\n')
+    _module(repo, line + "\n")
+    assert private_names.check(repo) == []
 
 
 # --- READMEs ----------------------------------------------------------------------------
