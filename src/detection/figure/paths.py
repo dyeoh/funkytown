@@ -16,6 +16,14 @@ of its own, and changing to it costs.
   whole.
 * Motion is measured against a field about PAIR_S older, however long an update
   takes; the paths themselves move on over the whole time.
+* A path only tries angles next to its own (ANGLES), so a wrong angle is kept
+  once it is taken (a thin Y, Maple 2026-12-02: about 100 degrees off for most
+  of the round although the true pose showed more of the figure). So the
+  cheapest path's place is looked at in every other angle each field
+  (ANGLE_CHECK), and the path is turned to one that shows clearly more
+  (FLIP_GAIN), FLIP_CONFIRM fields in a row. On 19 recorded rounds
+  (2026-12-18) it turned that Y once (angle error 102 -> 8 degrees) and did
+  nothing in the other 18.
 
 Scored on 16 recorded rounds (2026-12-17) as the share of time the bot's own
 cursor was on the figure, updates every 30 ms: tracker.FigureTracker 79%, this
@@ -68,6 +76,11 @@ FINE = ((1.5, 4.0), (0.5, 2.0))      # (px, degrees) around each candidate, coar
 LOST = 1.85                          # on the true figure the evidence is above this in all but a few fields
 LOST_FINE = (3.0, 6.0)
 SCAN_CELL, SCAN_ANGLE, SCAN_KEEP = 7, 24, 24
+ANGLE_CHECK = 1                      # 1: look at every other angle where the cheapest path is, each field (0: never)
+FLIP_APART, FLIP_STEP = 30.0, 8.0    # other angles: at least this far from the path's own, this far apart
+FLIP_SHIFTS = (-2.0, 0.0, 2.0)       # ... each tried at these offsets in x and y
+FLIP_GAIN = 0.25                     # the evidence another angle must show more than the path's own ...
+FLIP_CONFIRM = 2                     # ... in this many fields in a row
 WALL = 11.0                          # the shape's centre turns back this far inside the play area
 MARGIN = 12.0                        # beyond the search radius: rounding and fine steps
 SIDES = ((0, HALF_W), (1, HALF_H))
@@ -92,6 +105,7 @@ class PathTracker:
         self.round = self.period <= ROUND_PERIOD
         self.evidence = OwnMotion(self.tpl)
         self.fields, self.scans = 0, 0           # distinct fields used; searches of the whole field
+        self.flips, self._flip_run = 0, 0        # turns to another angle; fields in a row another angle was ahead
         self.out = self.start.est
         self.timings = {}
         self.poses = self.velocities = self.costs = None      # of the paths, cheapest first
@@ -146,7 +160,7 @@ class PathTracker:
 
     def counters(self):
         """What happened so far, for the round's summary."""
-        return {'scans': self.scans}
+        return {'scans': self.scans, 'flips': self.flips}
 
     def snapshot(self):
         """This frame's state for the round log (play px)."""
@@ -184,6 +198,7 @@ class PathTracker:
         poses, gains = self._snap(self._candidates(expected, reach, lost), lost)
         self.seen = float(gains.max())
         self._extend(expected, poses, gains, steps, BEHIND_LOST if lost else BEHIND)
+        self._check_angle()
 
     def _expected(self, steps):
         """The paths moved on, turned back at the walls as often as it takes."""
@@ -276,6 +291,29 @@ class PathTracker:
         came, went = self._spread(cost, velocity, poses, behind)
         self.poses, self.velocities = poses[went], velocity[came, went]
         self.costs = cost[came, went] - cost[came[0], went[0]]
+
+    def _check_angle(self):
+        """Turn the cheapest path to another angle that has shown clearly more of the figure at its
+        place, FLIP_CONFIRM fields in a row. Its velocity and spin stay as they are."""
+        if not ANGLE_CHECK or self.round:
+            return
+        x, y, angle = self.poses[0]
+        others = angle + np.arange(FLIP_APART, self.period - FLIP_APART + 1e-9, FLIP_STEP)
+        if len(others) == 0:
+            return
+        tried = np.array([(x + dx, y + dy, a % self.period) for a in others for dx in FLIP_SHIFTS for dy in FLIP_SHIFTS])
+        gains = self.evidence(tried)
+        best = int(np.argmax(gains))
+        if gains[best] - float(self.evidence(self.poses[:1])[0]) <= FLIP_GAIN:
+            self._flip_run = 0
+            return
+        self._flip_run += 1
+        if self._flip_run < FLIP_CONFIRM:
+            return
+        turned, _ = self._snap(tried[best:best + 1], False)
+        self.poses[0] = turned[0]
+        self.poses[0, 2] %= self.period
+        self.flips, self._flip_run = self.flips + 1, 0
 
     @staticmethod
     def _spread(cost, velocity, poses, behind):
