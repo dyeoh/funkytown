@@ -176,13 +176,25 @@ def _set(monkeypatch, value):
                         lambda key, default=None: value if key == choice.SETTING else default)
 
 
-def test_the_filter_plays_unless_the_setting_says_otherwise(monkeypatch):
+def test_the_path_tracker_plays_unless_the_setting_says_otherwise(monkeypatch):
     lock = Round(_across).lock()
-    assert isinstance(choice.make_tracker(*lock, 0.0), FigureTracker)
-    _set(monkeypatch, 'no such tracker')
-    assert choice.make_tracker(*lock, 0.0).kind == 'filter'
-    _set(monkeypatch, 'paths')
+    monkeypatch.setattr(choice.local_settings, 'get', lambda key, default=None: default)   # a config without the key
+    assert choice.chosen_kind() == 'paths'
     assert choice.make_tracker(*lock, 0.0).kind == 'paths'
+    _set(monkeypatch, False)
+    assert choice.chosen_kind() == 'filter'
+    assert isinstance(choice.make_tracker(*lock, 0.0), FigureTracker)
+    _set(monkeypatch, True)
+    assert choice.make_tracker(*lock, 0.0).kind == 'paths'
+
+
+def test_the_old_setting_written_into_config_files_is_not_read(monkeypatch):
+    # 'figure_tracker': 'filter' was a default, so the VMs' config files hold it: it must not decide
+    stored = {'lie_detector.figure_tracker': 'filter'}
+    monkeypatch.setattr(choice.local_settings, 'get', lambda key, default=None: stored.get(key, default))
+    assert choice.chosen_kind() == 'paths'
+    from src.common.local_settings import DEFAULT_CONFIG
+    assert 'lie_detector' not in DEFAULT_CONFIG
 
 
 def test_the_filter_goes_on_from_the_last_point_when_the_path_tracker_fails(monkeypatch, capsys):

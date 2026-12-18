@@ -129,7 +129,7 @@ def test_dips_are_logged_with_their_score(monkeypatch):
     rec.event = lambda kind, **data: logged.append((kind, data))
     solver._read((10, 10), 1, deadline=None, recorder=rec)
     assert logged == [('panel_dip', {'attempt': 1, 'frame': 10, 'score': 0.5}),
-                      ('votes', {'attempt': 1, 'texts': ['abcd', 'abcd', 'abcd']})]
+                      ('votes', {'attempt': 1, 'texts': ['abcd', 'abcd', 'abcd'], 'vote': 'abcd', 'listed': ''})]
 
 
 def test_passed_answer_names_the_attempt_its_strips_were_recorded_under(monkeypatch):
@@ -346,3 +346,62 @@ def test_the_answer_is_typed_while_the_panel_shows(monkeypatch):
     monkeypatch.setattr(ld.config, 'capture', type('C', (), {'window': None, 'frame': frame})())
     assert solver._attempts(TALL_PANEL_LOC, _Recorder()) == ld.PASSED
     assert entered == ['abcd']
+
+
+# ---------------------------------------------------------------------------
+# The answer with the NPC/monster names (2026-12-18): logged always, typed unless the setting is off
+# ---------------------------------------------------------------------------
+
+def _setting(monkeypatch, on):
+    monkeypatch.setattr(ld.local_settings, 'get',
+                        lambda key, default=None: on if key == ld.SETTING_NAME_LIST else default)
+
+
+@pytest.mark.parametrize('on, listed, typed', [
+    (False, 'FurPu', 'FurvPu'),        # off: the networks' vote, whatever the names say
+    (True, 'FurPu', 'FurPu'),          # on: the names' answer
+    (True, '', 'FurvPu'),              # no name list: the vote
+    (True, 'Dave&Ir', 'Dave&Ir'),      # symbols the typer has keys for
+    (True, 'Fiancée', 'FurvPu'),       # a character it has no key for: the vote
+])
+def test_the_names_answer_is_typed_only_with_the_setting_on(monkeypatch, on, listed, typed):
+    _setting(monkeypatch, on)
+    assert ld._answer_to_type(Reading('FurvPu', 1.0, ('FurvPu',) * 3, listed)) == typed
+
+
+def test_the_names_answer_is_typed_when_the_setting_is_not_there(monkeypatch):
+    monkeypatch.setattr(ld.local_settings, 'get', lambda key, default=None: default)   # a config without the key
+    assert ld._answer_to_type(Reading('lmpe', 1.0, ('lmpe',) * 3, 'Impe')) == 'Impe'
+
+
+def test_the_typed_answer_comes_from_the_setting_and_both_are_logged(monkeypatch):
+    _setting(monkeypatch, True)
+    monkeypatch.setattr(ld, 'strip_score', lambda frame, loc: 0.9)
+    solver = _solver(monkeypatch, [np.zeros((2, 2), np.uint8) for _ in range(ld.READ_FRAMES)])
+    solver._reader.read = lambda strips: Reading('FurvPu', 2 / 3, ('FurvPu', 'FurPu', 'FurvPu'), 'FurPu')
+    logged = []
+    rec = _Recorder()
+    rec.event = lambda kind, **data: logged.append((kind, data))
+    assert solver._read((10, 10), 1, deadline=None, recorder=rec)[0] == 'FurPu'
+    assert ('votes', {'attempt': 1, 'texts': ['FurvPu', 'FurPu', 'FurvPu'], 'vote': 'FurvPu',
+                      'listed': 'FurPu'}) in logged
+
+
+@pytest.mark.parametrize('ch, key', [
+    ('a', ('a', False)), ('A', ('a', True)), ('7', ('7', False)),
+    ('&', ('7', True)), ('!', ('1', True)), ("'", ("'", False)), ('.', ('.', False)), ('-', ('-', False)),
+    ('é', None), ('\u2019', None),
+])
+def test_keys_of_answer_characters(ch, key):
+    assert ld._key_of(ch) == key
+
+
+def test_an_ampersand_is_shift_7_and_shift_is_let_go(monkeypatch):
+    keys = []
+    monkeypatch.setattr(ld, 'key_down', lambda key: keys.append(('down', key)))
+    monkeypatch.setattr(ld, 'key_up', lambda key: keys.append(('up', key)))
+    monkeypatch.setattr(ld, 'operational_press', lambda key, n, **_: keys.append(('press', key)))
+    for ch in 'e&I':
+        ld._type_char(ch)
+    assert keys == [('press', 'e'), ('down', 'shift'), ('press', '7'), ('up', 'shift'),
+                    ('down', 'shift'), ('press', 'i'), ('up', 'shift')]
