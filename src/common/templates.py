@@ -1,14 +1,24 @@
 """Centralized template loading and detection thresholds for all modules."""
 
+import functools
 import os
+from pathlib import Path
 
 import cv2
 import numpy as np
+from maple_vision.assets.registry import AssetError, AssetRegistry
 
 from src.common import utils
 from src.detection.meso_cap import red_text
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
+
+# The game sprites legacy loads with load_game_asset. The manifest pins the first
+# two, and the start-up check (game_asset_problems) verifies them. The Lie
+# Detector's OK button is not in the manifest yet (docs/port-backlog.md, "Found
+# while porting"): it is read as before, unchecked.
+PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unselected')
+UNPINNED_GAME_ASSETS = ('ui.macro.btok_normal', 'ui.macro.btok_mouseover')
 
 
 #############################
@@ -90,7 +100,52 @@ def load_game_asset(asset_id: str, quiet: bool = False) -> np.ndarray | None:
 
     The alpha channel is kept: the matcher uses it as a mask (utils._match_gray),
     so these match on the sprite alone, whatever is behind it in game.
+
+    A sprite the asset manifest pins comes from maple_vision's AssetRegistry,
+    once its file has passed the manifest's checks: the same array cv2.imread
+    gives. Any other id, and a pinned sprite that fails a check, is read as
+    before (a missing file warns and gives None); the start-up check
+    (game_asset_problems) reports the failure.
     """
+    registry, _reason = _asset_registry(ASSETS_DIR)
+    if registry is not None and _pins_game_sprite(registry, asset_id):
+        try:
+            return registry.load(asset_id)
+        except AssetError:
+            pass  # read as before; game_asset_problems names the fault at start-up
+    return _read_game_asset(asset_id, quiet)
+
+
+def game_asset_problems() -> list[str]:
+    """What is wrong with the pinned game sprites legacy uses, one line each; empty when all pass."""
+    registry, reason = _asset_registry(ASSETS_DIR)
+    if registry is None:
+        return [reason]
+    try:
+        registry.require(PINNED_GAME_ASSETS)
+    except AssetError as error:
+        return [f"Game asset {problem}" for problem in error.problems]
+    return []
+
+
+@functools.lru_cache(maxsize=None)
+def _asset_registry(assets_dir: str) -> tuple[AssetRegistry | None, str]:
+    """The registry of assets_dir's manifest, or None and why it could not be read."""
+    try:
+        return AssetRegistry.from_dir(Path(assets_dir)), ''
+    except (OSError, ValueError) as error:
+        return None, f"Asset manifest unreadable: {type(error).__name__}: {error}"
+
+
+def _pins_game_sprite(registry: AssetRegistry, asset_id) -> bool:
+    """True when the manifest pins the very file legacy reads for asset_id (assets/game/<id>.png)."""
+    if not isinstance(asset_id, str) or asset_id not in registry:
+        return False
+    return registry.entry(asset_id).file == f'game/{asset_id}.png'
+
+
+def _read_game_asset(asset_id: str, quiet: bool) -> np.ndarray | None:
+    """The legacy read of a game sprite, unchanged."""
     template = cv2.imread(asset_path(f'game/{asset_id}.png'), cv2.IMREAD_UNCHANGED)
     if template is None and not quiet:
         print(f"[!] Warning: Failed to load game asset: {asset_id}")
