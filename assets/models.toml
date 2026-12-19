@@ -1,0 +1,47 @@
+# The models the solvers load (ADR-0008), read by maple_solver.manifest.
+#
+# Each [[model]] names one file, relative to this folder, with its size and sha256: a loader
+# checks both before it uses the file, so a Git LFS pointer, a truncated copy or another
+# model in its place is "no model", never a wrong answer. "unknown" marks what was not
+# recorded; evaluation numbers are only those this repository can show, with their source.
+# A model's own settings (input size, classes, thresholds) stay in its settings file beside it.
+#
+# A new or retrained model changes its file, size, sha256, research_commit and evaluations
+# here in the same commit.
+
+schema_version = 1
+
+[[model]]
+id = "rune"
+file = "detection/rune/rune_yolov4_mish_416.onnx"
+settings = "detection/rune/rune.json"
+size_bytes = 255764701
+sha256 = "85d394da128f29a099da02b97a19f4f20a4a03fe0bf3968e00a0c9a27b07024f"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "770a98a4"
+notes = """\
+The rune service's YOLOv4-mish (classes up, down, left, right), exported to ONNX by \
+rune_onnx.py in the research repository up to its three raw outputs; the box decoding \
+is maple_solver.rune.network. Accuracy against true labels: unknown (not recorded here)."""
+
+[[model.evaluation]]
+metric = "same answer as the service's PyTorch model"
+value = 1302
+out_of = 1302
+dataset = "1,302 crops the rune service saved (862 with exactly four arrows)"
+source = "commit 770a98a4 (message)"
+
+[[model.evaluation]]
+metric = "time per crop on a CPU"
+value = 0.21
+unit = "s"
+dataset = "the same 1,302 crops"
+source = "commit 770a98a4 (message)"
+
+[[model.evaluation]]
+metric = "same answer as the service's PyTorch model"
+value = 8
+out_of = 8
+dataset = "tests/fixtures/rune (answers.json)"
+source = "packages/solver/tests/test_solver_rune_model.py"

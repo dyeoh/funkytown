@@ -27,6 +27,7 @@ packages/        the rewrite: one folder per package (uv workspace, ADR-0001)
   core/            timing, event bus, state machine, settings, secrets, logging
   vision/          capture, frame buffer, minimap and player tracking
   input/           key table, Interception backend, KeyGuard
+  solver/          model manifest and solvers as a library (rune today)
   agent/           the bot process (movement today; runtime, routines, API later)
   assettools/      offline WZ extraction and the asset manifest
   devtools/        repository checks and hook entry points (never imported at run time)

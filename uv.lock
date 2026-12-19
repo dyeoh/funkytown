@@ -15,6 +15,7 @@ members = [
     "maple-core",
     "maple-devtools",
     "maple-input",
+    "maple-solver",
     "maple-vision",
 ]
 
@@ -1074,6 +1075,26 @@ requires-dist = [
     { name = "interception-python", marker = "sys_platform == 'win32'", git = "https://github.com/kennyhml/pyinterception.git?branch=master" },
     { name = "maple-contracts", editable = "packages/contracts" },
     { name = "maple-core", editable = "packages/core" },
+]
+
+[[package]]
+name = "maple-solver"
+version = "0.1.0"
+source = { editable = "packages/solver" }
+dependencies = [
+    { name = "maple-core" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "opencv-python-headless" },
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "maple-core", editable = "packages/core" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "opencv-python-headless", specifier = ">=4.9" },
+    { name = "requests", specifier = ">=2.31" },
 ]
 
 [[package]]
