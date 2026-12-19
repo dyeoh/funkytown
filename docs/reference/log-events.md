@@ -38,6 +38,7 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `minimap.player_lost` | warning | `packages/vision/src/maple_vision/minimap/tracker.py` | `missing_s` |
 | `minimap.recalibrating` | info | `packages/vision/src/maple_vision/minimap/calibration.py` | `reason` |
 | `minimap.stats` | info | `packages/vision/src/maple_vision/minimap/tracker.py` | `calibration_count`, `frames_per_s`, `lost_count`, `missed_count`, `samples_per_s` |
+| `solver.model_listener_failed` | exception | `packages/solver/src/maple_solver/loading.py` | `model` |
 | `solver.model_load_failed` | exception | `packages/solver/src/maple_solver/loading.py` | `model` |
 | `solver.model_loaded` | info | `packages/solver/src/maple_solver/loading.py` | `load_s`, `model` |
 | `solver.model_unavailable` | warning | `packages/solver/src/maple_solver/loading.py` | `detail`, `fault`, `model` |

@@ -174,3 +174,20 @@ def test_the_hash_is_read_in_chunks_and_equals_hashlib(tmp_path):
     path = tmp_path / "big.bin"
     path.write_bytes(content)
     assert sha256_of(path) == hashlib.sha256(content).hexdigest()
+
+
+@pytest.mark.parametrize("key", ["file", "settings"])
+@pytest.mark.parametrize(
+    "name", ["../outside.bin", "sub/../../outside.bin", "{absolute}"], ids=["up", "up_inside", "absolute"]
+)
+def test_a_path_that_leaves_the_manifest_folder_is_a_manifest_fault(tmp_path, key, name):
+    inside = tmp_path / "assets"
+    inside.mkdir()
+    name = name.format(absolute=(tmp_path / "outside.bin").as_posix())
+    old = 'file = "sub/thing.onnx"' if key == "file" else 'settings = "sub/thing.json"'
+    assert old in ENTRY
+    path = _manifest(inside, "schema_version = 1\n" + ENTRY.replace(old, f'{key} = "{name}"'))
+    with pytest.raises(ModelError) as raised:
+        read_manifest(path)
+    assert raised.value.fault is ModelFault.MANIFEST
+    assert f"{key} must be a path inside assets" in str(raised.value)

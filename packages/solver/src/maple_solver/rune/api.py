@@ -107,19 +107,24 @@ class RuneApiClient:
     def _send(self, payload: dict[str, str]) -> requests.Response | ApiReading:
         post = self._post or requests.post
         timeout = (self.settings.connect_timeout_s, self.settings.read_timeout_s)
+        reply: requests.Response | None = None
         try:
             reply = post(self.settings.base_url() + PREDICT_PATH, json=payload, timeout=timeout)
             reply.raise_for_status()
         except requests.exceptions.Timeout:
-            return ApiReading((), ApiFailure.TIMEOUT)
+            failed = ApiReading((), ApiFailure.TIMEOUT)
         except requests.exceptions.ConnectionError:
-            return ApiReading((), ApiFailure.CONNECTION_FAILED)
+            failed = ApiReading((), ApiFailure.CONNECTION_FAILED)
         except requests.exceptions.HTTPError as error:
-            return ApiReading((), ApiFailure.HTTP_ERROR, str(error))
+            failed = ApiReading((), ApiFailure.HTTP_ERROR, str(error))
         except Exception as error:  # legacy turns any failure of the request into no answer
             log.exception("solver.rune_api_request_failed")
-            return ApiReading((), ApiFailure.REQUEST_FAILED, str(error))
-        return reply
+            failed = ApiReading((), ApiFailure.REQUEST_FAILED, str(error))
+        else:
+            return reply
+        if reply is not None:
+            reply.close()  # a refused reply (HTTP 500) still holds its connection
+        return failed
 
 
 def _payload(crop: NDArray[Any]) -> dict[str, str] | ApiReading:

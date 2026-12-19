@@ -234,3 +234,21 @@ def test_a_connect_timeout_is_a_timeout_although_it_is_also_a_connection_error()
 
     reading = RuneApiClient(RuneApiSettings(base_url=lambda: "http://127.0.0.1:1"), post=post).read(_crop())
     assert reading == ApiReading((), ApiFailure.TIMEOUT)
+
+
+def test_a_refused_reply_is_closed():
+    import requests
+
+    closed = []
+
+    class Reply:
+        def raise_for_status(self):
+            raise requests.exceptions.HTTPError("500 Server Error")
+
+        def close(self):
+            closed.append(True)
+
+    client = RuneApiClient(RuneApiSettings(base_url=lambda: "http://127.0.0.1:9"), post=lambda *_a, **_k: Reply())
+    reading = client.read(np.zeros(CROP_SHAPE, np.uint8))
+    assert reading.failure is ApiFailure.HTTP_ERROR
+    assert closed == [True]

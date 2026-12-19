@@ -32,7 +32,10 @@ class ModelSlot(Generic[ModelT]):
     """Holds one model, loaded at most once.
 
     ``load`` builds the model and raises when it cannot; ``on_load`` (optional)
-    hears the outcome of the one load, with its duration in seconds.
+    hears the outcome of the one load, with its duration in seconds. It is told
+    by the thread that loaded, after the outcome is kept and the lock is let go:
+    it may ask the slot for the model, and if it raises, that is logged and the
+    model stays loaded.
     """
 
     def __init__(
@@ -69,18 +72,22 @@ class ModelSlot(Generic[ModelT]):
         waited_s = deadline.remaining()
         if not self._lock.acquire(timeout=waited_s):
             return NoModel(self.model_id, ModelFault.LOADING, f"still loading after {waited_s:.1f} s")
+        load_s: float | None = None
         try:
             if self._result is None:
-                self._result = self._load_once()
-            return self._result
+                self._result, load_s = self._load_once()
+            result = self._result
         finally:
             self._lock.release()
+        if load_s is not None:
+            self._tell(result, load_s)
+        return result
 
     def loaded(self) -> ModelT | NoModel | None:
         """The outcome of the load without waiting: None while nobody has finished loading."""
         return self._result
 
-    def _load_once(self) -> ModelT | NoModel:
+    def _load_once(self) -> tuple[ModelT | NoModel, float]:
         started = self._clock.now()
         result = self._attempt()
         load_s = self._clock.now() - started
@@ -88,9 +95,15 @@ class ModelSlot(Generic[ModelT]):
             log.warning("solver.model_unavailable", model=self.model_id, fault=str(result.fault), detail=result.detail)
         else:
             log.info("solver.model_loaded", model=self.model_id, load_s=round(load_s, 2))
-        if self._on_load is not None:
+        return result, load_s
+
+    def _tell(self, result: ModelT | NoModel, load_s: float) -> None:
+        if self._on_load is None:
+            return
+        try:
             self._on_load(result, load_s)
-        return result
+        except Exception:  # a listener's fault must not cost the caller its model
+            log.exception("solver.model_listener_failed", model=self.model_id)
 
     def _attempt(self) -> ModelT | NoModel:
         try:

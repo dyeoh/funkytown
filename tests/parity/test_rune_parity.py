@@ -546,9 +546,10 @@ def test_solve_rune_gives_prints_and_asks_the_same(stand_in, service, monkeypatc
         legacy_outcome = KNOWN_DIFFERENCES[name](legacy_outcome)
     assert new_outcome == legacy_outcome
     if body is not None and mode != "local":
-        first, second = service.requests[0], service.requests[len(service.requests) // 2]
+        half = len(service.requests) // 2
         assert len(service.requests) % 2 == 0
-        assert first == second  # the same path and the same PNG, byte for byte
+        assert half > 0
+        assert service.requests[:half] == service.requests[half:]  # the same paths and PNGs, byte for byte
 
 
 def test_a_connect_timeout_is_a_timeout_on_both(stand_in, service, monkeypatch, capsys, tmp_path):

@@ -153,10 +153,10 @@ def _entry(table: dict[str, Any], manifest: Path) -> ModelEntry:
         raise ModelError(ModelFault.MANIFEST, f"{where}: settings must be a path")
     return ModelEntry(
         model_id=_text(table, "id", where),
-        file=manifest.parent / _text(table, "file", where),
+        file=_inside(manifest.parent, _text(table, "file", where), "file", where),
         sha256=_text(table, "sha256", where).lower(),
         size_bytes=_whole(table, "size_bytes", where),
-        settings=None if settings is None else manifest.parent / settings,
+        settings=None if settings is None else _inside(manifest.parent, settings, "settings", where),
         research_commit=_text(table, "research_commit", where),
         added_in=_text(table, "added_in", where),
         evaluations=tuple(_evaluation(item, where) for item in _table_list(table, "evaluation", where)),
@@ -184,6 +184,14 @@ def _table_list(data: dict[str, Any], key: str, where: str) -> list[dict[str, An
     if not isinstance(tables, list) or not all(isinstance(table, dict) for table in tables):  # pyright: ignore[reportUnknownVariableType]
         raise ModelError(ModelFault.MANIFEST, f"{where}: {key} must be a list of tables")
     return tables  # pyright: ignore[reportUnknownVariableType]
+
+
+def _inside(folder: Path, name: str, key: str, where: str) -> Path:
+    """``folder / name``; ``ModelError`` when that path leaves the manifest's folder (absolute, or through ``..``)."""
+    path = folder / name
+    if not path.resolve().is_relative_to(folder.resolve()):
+        raise ModelError(ModelFault.MANIFEST, f"{where}: {key} must be a path inside {folder.name}")
+    return path
 
 
 def _text(table: dict[str, Any], key: str, where: str) -> str:

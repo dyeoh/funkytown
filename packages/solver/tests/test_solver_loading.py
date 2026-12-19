@@ -125,3 +125,36 @@ def test_on_load_hears_the_model_and_the_time_the_load_took():
 )
 def test_describe_gives_the_message_or_the_type(error, text):
     assert describe(error) == text
+
+
+def test_a_listener_that_raises_does_not_cost_the_model_or_a_second_load():
+    loads = _Loads("model")
+
+    def listener(_result, _load_s):
+        raise UnicodeEncodeError("cp1252", "x", 0, 1, "a console that cannot print the line")
+
+    slot = ModelSlot("rune", loads, on_load=listener)
+    assert slot.get(_deadline()) == "model"
+    assert slot.get(_deadline()) == "model"
+    assert loads.calls == 1
+
+
+def test_a_listener_may_ask_the_slot_for_the_model():
+    # The listener runs after the lock is let go: asking again must not wait out the deadline.
+    asked = []
+    slot: ModelSlot[str] = ModelSlot("rune", lambda: "model", on_load=lambda _result, _load_s: asked.append(again()))
+
+    def again():
+        return slot.get(Deadline.after(0.5))
+
+    assert slot.get(_deadline()) == "model"
+    assert asked == ["model"]
+
+
+def test_a_listener_hears_a_failed_load_once():
+    heard = []
+    loads = _Loads(error=ModelError(ModelFault.MISSING, "gone"))
+    slot = ModelSlot("rune", loads, on_load=lambda result, _load_s: heard.append(result))
+    slot.get(_deadline())
+    slot.get(_deadline())
+    assert [type(result) for result in heard] == [NoModel]
