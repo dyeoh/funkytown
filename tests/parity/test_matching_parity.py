@@ -12,7 +12,7 @@ clients, in regions, by hash, and on drawn edge cases; and a frame made after an
 was freed gets its own grayscale.
 
 Real frames: the 11 full 1366x768 client frames under ``tests/fixtures/lie_detector``
-(Maple and Maple2, 2026-12), and 51 smaller real pictures: minimap areas and minimap
+(Maple and Maple2, 2026-12), and 53 other real pictures, most of them smaller: minimap areas and minimap
 pictures, buff bars, the cash storage panel and pet dialog, the town quick-move button,
 max-meso crops and the PIN field.
 """
@@ -126,7 +126,7 @@ def _sweep(image: np.ndarray, templates_by_name: dict[str, np.ndarray]) -> tuple
 
 def test_the_corpus_is_what_the_docstring_says():
     assert [cv2.imread(str(path)).shape for path in FULL_FRAMES] == [(768, 1366, 3)] * 11
-    assert len(_areas()) == 51
+    assert len(_areas()) == 53
 
 
 @pytest.mark.parametrize("name", SWEEP_FRAMES)
