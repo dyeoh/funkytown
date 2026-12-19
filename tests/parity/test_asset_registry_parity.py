@@ -27,6 +27,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from maple_assettools.sources import find_sources, load_template
+from maple_assettools.sprites import iter_sprites
 from maple_vision.assets.registry import AssetError, AssetFault, AssetRegistry
 from maple_vision.matching.search import score_map
 from src.common import templates
@@ -596,3 +598,25 @@ def test_the_ok_buttons_catalog_score_is_what_the_matcher_reads_on_the_real_noti
     opaque = sprite[..., 3] == OPAQUE
     assert opaque.sum() > 0.9 * opaque.size  # noqa: PLR2004 (2005 of 2158 pixels)
     assert np.array_equal(frame[y : y + height, x : x + width][opaque], sprite[..., :3][opaque])
+
+
+@pytest.mark.parametrize("notice", sorted(PASS_NOTICES), ids=str)
+def test_find_sources_finds_the_ok_button_in_a_crop_of_the_real_notice(notice: str, tmp_path: Path):
+    # find-sources read 0.5549 here until it counted only the sprite's opaque pixels: it put the
+    # 137 half-transparent edge pixels on black, where the game blends them over the notice.
+    wz = tmp_path / "wz"
+    for state, asset_id in (("normal", "ui.macro.btok_normal"), ("mouseOver", "ui.macro.btok_mouseover")):
+        (wz / "UI/UIWindow2.img/Macro/btOK" / state).mkdir(parents=True)
+        shutil.copyfile(GAME / f"{asset_id}.png", wz / "UI/UIWindow2.img/Macro/btOK" / state / "0.png")
+    frame = cv2.imread(str(LIE_DETECTOR_FIXTURES / notice), cv2.IMREAD_COLOR)
+    x, y = PASS_NOTICES[notice]
+    height, width = cv2.imread(str(GAME / "ui.macro.btok_normal.png"), cv2.IMREAD_UNCHANGED).shape[:2]
+    margin = 3
+    cv2.imwrite(str(tmp_path / "ok.png"), frame[y - margin : y + height + margin, x - margin : x + width + margin])
+    template = load_template(tmp_path / "ok.png")
+    assert template is not None
+    best = find_sources(template, iter_sprites(wz))[0]
+    assert best.sprite.wz_path == "UI/UIWindow2.img/Macro/btOK/normal/0"
+    assert best.offset == (margin, margin)
+    assert best.score == pytest.approx(1.0)
+    assert best.color_score == pytest.approx(1.0)
