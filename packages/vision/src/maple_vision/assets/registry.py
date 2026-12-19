@@ -42,6 +42,7 @@ class AssetFault(StrEnum):
     CHANGED = "changed"  # the file is not the one pinned: its sha256 differs
     SIZE = "size"  # the image's width, height or alpha channel differ from the manifest
     UNREADABLE = "unreadable"  # the file is there but is not an 8-bit image OpenCV can decode
+    OUTSIDE = "outside"  # the manifest names a file outside the assets folder
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +103,9 @@ class AssetRegistry:
     def load(self, asset_id: str) -> Image:
         """The image of ``asset_id``, as stored, once its file has passed every check.
 
-        Raises ``AssetError`` with the one problem found: unknown id, missing
-        file, changed file, wrong size or alpha, or a file that does not decode.
+        Raises ``AssetError`` with the one problem found: unknown id, a file
+        outside the assets folder, missing file, changed file, wrong size or
+        alpha, or a file that cannot be read or decoded.
         """
         entry = self.entry(asset_id)
         data = self._read(entry)
@@ -131,7 +133,7 @@ class AssetRegistry:
             raise AssetError(problems)
 
     def _read(self, entry: AssetEntry) -> bytes:
-        path = self._dir / entry.file
+        path = self._inside(entry)
         try:
             return path.read_bytes()
         except (FileNotFoundError, NotADirectoryError):
@@ -140,10 +142,35 @@ class AssetRegistry:
             detail = f"{entry.file}: {type(error).__name__}"
             raise AssetError([AssetProblem(entry.id, AssetFault.UNREADABLE, detail)]) from None
 
+    def _inside(self, entry: AssetEntry) -> Path:
+        """The entry's file with links and ``..`` resolved, refused unless it lies in the assets folder.
+
+        A null character is refused first: on Windows ``resolve`` cuts the name
+        there, which would name another file.
+        """
+        if "\0" in entry.file:
+            raise AssetError([AssetProblem(entry.id, AssetFault.UNREADABLE, f"{entry.file!r} has a null character")])
+        try:
+            root = self._dir.resolve()
+            path = (self._dir / entry.file).resolve()
+        except (OSError, ValueError, RuntimeError) as error:  # RuntimeError: a link loop (Python 3.11, 3.12)
+            detail = f"{entry.file}: {type(error).__name__}"
+            raise AssetError([AssetProblem(entry.id, AssetFault.UNREADABLE, detail)]) from None
+        if not path.is_relative_to(root):
+            raise AssetError([AssetProblem(entry.id, AssetFault.OUTSIDE, f"{entry.file} is not under {root}")])
+        return path
+
 
 def _decode(entry: AssetEntry, data: bytes) -> Image:
-    """The image in ``data``, as stored; an empty buffer is not handed to OpenCV, which rejects it."""
-    decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED) if data else None
+    """The image in ``data``, as stored.
+
+    OpenCV refuses some files by raising rather than returning None (an empty
+    buffer, or a header over its pixel limit); both are unreadable here.
+    """
+    try:
+        decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED) if data else None
+    except cv2.error:
+        decoded = None
     if decoded is None:
         raise AssetError([AssetProblem(entry.id, AssetFault.UNREADABLE, f"{entry.file} does not decode")])
     if decoded.dtype != np.uint8:
