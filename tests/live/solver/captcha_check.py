@@ -19,8 +19,8 @@ reads, so a search that runs out of time on this machine shows up as a differenc
 
 It writes ``logs/live-solver-captcha-<time>/summary.json`` with the numbers for the pull
 request and prints it. ``differences`` must be empty. The run keeps one core busy for about
-two minutes. Each reader adds about 400 MB of private memory once loaded (OpenCV's
-buffers for a 70-frame reading; legacy the same, development PC 2026-12-20).
+two minutes. Each reader adds about 400 MB of private memory once loaded (most likely
+OpenCV's buffers for a 70-frame batch; legacy the same, development PC 2026-12-20).
 
 Files it needs besides the bot's own: ``tests/__init__.py``, ``tests/live/__init__.py``,
 ``tests/live/solver/``, ``tests/parity/__init__.py``, ``tests/parity/captcha_cases.py``,

@@ -18,7 +18,10 @@ Gate (docs/port-backlog.md, R4 captcha: "recorded strips: the same answers and a
   file or network, a settings file that names no network, a file OpenCV cannot read, networks
   with other letters than the settings and a missing or empty name list. Expected and asserted
   differences: a settings file that is not JSON or lacks a key, which crashed legacy at import,
-  is "no reader" with a printed reason; a network file that differs from the manifest is refused;
+  is "no reader" with a printed reason; a network file that differs from the manifest is refused.
+  In the bot, OpenCV's words for a file it cannot parse name the file by its resolved path
+  (``...\\assets\\detection\\...``) where legacy's named it through ``src\\detection\\..\\..``;
+  here both sides read the same folder, so the words are the same;
 * the name search past its time: the same answer and the same printed line.
 """
 
