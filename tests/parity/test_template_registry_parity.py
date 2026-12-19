@@ -412,7 +412,9 @@ def spelled_on_disk(name: str) -> str:
     """``name`` (relative to assets/) spelled as the folders and file are on disk, whatever the file system's case rule."""
     folder, parts = ASSETS, []
     for part in name.split("/"):
-        folder = next(path for path in folder.iterdir() if path.name.casefold() == part.casefold())
+        matches = [path for path in folder.iterdir() if path.name.casefold() == part.casefold()]
+        assert len(matches) == 1, f"{name}: {len(matches)} names like {part!r} in {folder}"
+        folder = matches[0]
         parts.append(folder.name)
     return "/".join(parts)
 

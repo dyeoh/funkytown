@@ -24,6 +24,7 @@ from maple_assettools.sources import (
     name_tokens,
     relation_for,
     score_pair,
+    sprite_pixels,
 )
 from maple_assettools.sprites import iter_sprites, read_png_header
 from maple_contracts.assets import AssetManifest
@@ -305,6 +306,30 @@ def test_a_sprite_whose_shape_is_in_its_alpha_is_scored_on_its_visible_pixels(tm
     best = find_sources(template, iter_sprites(root))[0]
     assert best.offset == (2, 2)
     assert best.score > 0.95  # on a dark background, as before
+
+
+def test_a_sprite_with_no_opaque_pixel_is_scored_on_its_visible_pixels(tmp_path: Path):
+    veil = np.random.default_rng(6).integers(0, 256, (12, 12, 4), dtype=np.uint8)
+    veil[..., 3] = SOFT_ALPHA
+    veil[0, :, 3] = 0
+    pixels = sprite_pixels(_write(tmp_path / "raw/UI/Veil.img/0.png", veil))
+    assert pixels is not None
+    assert pixels.min_cover == 0.0  # the old measure: no share of the crop is asked of it
+    assert np.count_nonzero(pixels.mask) == 11 * 12  # every visible pixel counts
+
+
+def test_a_sprite_of_one_colour_gets_a_number_for_a_score(tmp_path: Path):
+    # nothing to correlate: the matcher divides by zero, and the score must still be a number below a match
+    flat = np.full((12, 12, 4), 255, np.uint8)
+    root = tmp_path / "raw"
+    _write(root / "UI/Flat.img/0.png", flat)
+    crop = np.random.default_rng(7).integers(0, 256, (14, 14, 3), dtype=np.uint8)
+    template = load_template(_write(tmp_path / "legacy/flat.png", crop))
+    assert template is not None
+    candidate = score_pair(template, next(iter_sprites(root)), Relation.SPRITE_IN_TEMPLATE)
+    assert candidate is not None
+    assert np.isfinite(candidate.score)
+    assert candidate.score < REVIEW_MIN_SCORE
 
 
 def test_read_origins_ignores_non_origin_rows(tmp_path: Path):

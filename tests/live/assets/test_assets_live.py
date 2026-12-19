@@ -127,7 +127,12 @@ def adapter_template_loads() -> None:
 
 
 def start_up_check_times() -> list[float]:
-    """Milliseconds per run of the start-up check, the manifest read again each time, ``ROUNDS`` runs."""
+    """Milliseconds per run of the start-up check, the manifest read again each time, ``ROUNDS`` runs.
+
+    It runs after the load timings, so the files are in the system's cache
+    already: the time of a check on a warm machine, not of the first start
+    after a boot.
+    """
     times: list[float] = []
     for _ in range(ROUNDS):
         templates._REGISTRIES.clear()  # noqa: SLF001 (the check reads the manifest at start-up: time it too)
