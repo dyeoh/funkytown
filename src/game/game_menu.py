@@ -23,7 +23,7 @@ from src.common.bot_state import BotState
 from src.common.templates import load_template, thresholds
 from src.common.timing import adaptive_sleep, timing
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
-from src.common.vkeys import operational_click, operational_press, press, release_all_keys
+from src.common.vkeys import operational_click, operational_press, release_all_keys
 
 # ---------------------------------------------------------------------------
 # Templates – loaded once at import time
@@ -127,9 +127,15 @@ class GameMenu(WindowInterface):
         return True
 
     def _do_close(self) -> bool:
-        """Close the menu by pressing ESC."""
+        """Close the menu by pressing ESC.
+
+        With operational_press: the menu is closed while the bot is not in its
+        farming state (the midnight swap runs with the bot idle), and press()
+        sends nothing then. Both VMs, 2026-12-20: the MENU stayed open and the
+        swap stopped at "Store pets".
+        """
         release_all_keys()
-        press('esc', 1, down_time=0.5)
+        operational_press('esc', 1, down_time=0.5)
         adaptive_sleep(timing.get('menu_close_wait'))
         return True
 
