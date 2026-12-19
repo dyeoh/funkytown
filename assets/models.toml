@@ -45,3 +45,121 @@ value = 8
 out_of = 8
 dataset = "tests/fixtures/rune (answers.json)"
 source = "packages/solver/tests/test_solver_rune_model.py"
+
+[[model]]
+id = "captcha_a_frames"
+file = "detection/lie_detector/captcha_clip/a_frames.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2689848
+sha256 = "6c5d61ede56157f9460301725edfa451b8e0c0ced71a552dd2275ccc587d7237"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network a, part frames: turns each frame into features per strip column. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+[[model.evaluation]]
+metric = "readings right: the vote of the three networks"
+value = 14
+out_of = 20
+dataset = "the 20 readings recorded on the VMs from 2026-12-12, each read by networks that had not trained on its word"
+source = "commit ea5eb912 (message)"
+
+[[model.evaluation]]
+metric = "readings right: the answer with the names weighed in"
+value = 18
+out_of = 20
+dataset = "the same 20 readings"
+source = "commit ea5eb912 (message)"
+
+[[model.evaluation]]
+metric = "recorded strips read right, by the vote and with the names"
+value = 4
+out_of = 4
+dataset = "tests/fixtures/lie_detector/*_strips.npz, 70 frames each (possibly among the 37 strips of the fine-tuning)"
+source = "packages/solver/tests/test_solver_captcha_model.py"
+
+[[model.evaluation]]
+metric = "the same numbers and answers as the legacy reader"
+value = 47
+out_of = 47
+dataset = "the recorded strips whole, in parts and changed, and three made-up runs (tests/parity/captcha_cases.py)"
+source = "tests/parity/test_captcha_parity.py"
+
+[[model]]
+id = "captcha_a_head"
+file = "detection/lie_detector/captcha_clip/a_head.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2495993
+sha256 = "4aa6516649fc7b5637f0634eeebb7f51394ea813aac6354882bcf2845a5ac688"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network a, part head: scores every letter per column from the frames' features fused. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+[[model]]
+id = "captcha_b_frames"
+file = "detection/lie_detector/captcha_clip/b_frames.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2689848
+sha256 = "b4671fcf0d5ebdf214ce403d88f4d3633d248d2e19960c999cf5d23b020f312b"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network b, part frames: turns each frame into features per strip column. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+[[model]]
+id = "captcha_b_head"
+file = "detection/lie_detector/captcha_clip/b_head.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2495993
+sha256 = "ed9894e4994f8f25383b38edcc01d71d5d2bcf67ec17d8ed6c662ef17d19a446"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network b, part head: scores every letter per column from the frames' features fused. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+[[model]]
+id = "captcha_c_frames"
+file = "detection/lie_detector/captcha_clip/c_frames.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2689848
+sha256 = "6414ed917a39ea3f35b249e81f32954e6755b3a3f3d18332bfcb5a2686f7d1fd"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network c, part frames: turns each frame into features per strip column. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+[[model]]
+id = "captcha_c_head"
+file = "detection/lie_detector/captcha_clip/c_head.onnx"
+settings = "detection/lie_detector/captcha_clip/reader.json"
+size_bytes = 2495993
+sha256 = "29047a501707a168f6770b107ed4293ef28fb232ea4c3f01a2c9fad8f1b7a567"
+# The research repository's commit that exported the file is not recorded anywhere here.
+research_commit = "unknown"
+added_in = "ea5eb912"
+notes = """\
+Captcha reader network c, part head: scores every letter per column from the frames' features fused. One of the six files of the reader \
+(three networks a, b and c, each a frames and a head part), trained in the research \
+repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
+The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
