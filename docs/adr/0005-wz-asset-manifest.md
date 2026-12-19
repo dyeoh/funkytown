@@ -1,6 +1,6 @@
 # ADR-0005: UI assets extracted from game data, pinned by a manifest
 
-- **Status:** accepted, amended 2026-12-19 (see the end)
+- **Status:** accepted, amended 2026-12-19 and 2026-12-20 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -32,3 +32,8 @@
 - **Legacy does not fail fast.** The legacy `load_game_asset` goes through the registry, but a sprite that fails a check, or any error in the registry, is answered by the legacy read and the fault is reported by the start-up health check, which does not stop the bot. Failing fast in legacy would change what a running bot does; it is listed in `docs/port-backlog.md`.
 - **The manifest does not yet pin every sprite under `assets/game`.** Nine were missing from the catalog; since the Lie Detector's OK button was pinned (2026-12-20) seven are, and `maple-assets extract` would delete them (`docs/port-backlog.md`).
 - **Still open:** the matching method (`TM_CCOEFF_NORMED`, as legacy, against `TM_CCORR_NORMED` above) and the switch to WZ templates with the parity gate (P1), which needs a labelled replay corpus.
+
+## Amendment, 2026-12-20: screenshot templates through the registry (R3, third part)
+- **Decoding on request.** `AssetRegistry.load(id, decode=...)` checks the file as stored (sha256, width, height, alpha) and then decodes it as stored (the default), in gray or in colour (`Decode`). Gray and colour are made by OpenCV's file reader, as `cv2.imread(path, flag)` makes them, not by converting the stored image: on the legacy screenshot templates the two grays differ by up to 71 levels, because the PNG reader applies a file's gamma chunks.
+- **By file name.** `AssetRegistry.entry_for_file(file)` finds the entry that pins a file by its exact name in the manifest. The legacy `load_template` uses it: a file under `assets/` that the manifest pins by the very name legacy reads comes from the registry, checked and decoded with legacy's flag; anything else is read as before. As for the sprites, a pinned template that fails a check, or any error in the registry, is answered by the legacy read and named by the start-up health check, which does not stop the bot.
+- **Pinning more screenshot templates waits.** `maple-assets extract` rebuilds the whole manifest: it needs the WZ export for every `wz` entry, writes a new `extracted_at` and `extractor_sha`, and deletes the unpinned sprites under `assets/game`. The Lie Detector's OK button was pinned (in place of the stale `ui.dialog.lie_detector_passed_ok`) by running `extract` on a copy of the assets folder and copying the two new entries into the committed manifest; the other entries came out identical. The templates legacy loads that are still unpinned are listed in `docs/port-backlog.md`.
