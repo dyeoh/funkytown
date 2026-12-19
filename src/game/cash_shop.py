@@ -51,10 +51,11 @@ INVENTORY_WINDOW_CASH = load_game_asset('ui.cash_shop.inventory_cash_tab')
 INVENTORY_EXPAND = load_template('ui/inventory/expand.png')
 
 # "...pet that you currently have equipped. Are you sure you want to move it to
-# the Cash Storage?": second text line and green OK button of the dialog the game
-# opens when a selected pet is still equipped (Maple2 capture, 2026-12-08)
+# the Cash Storage?": second text line and Cancel button of the dialog the game
+# opens when a selected pet is still equipped (Maple2 capture, 2026-12-08; the
+# move is declined, so the OK button template is no longer used)
 EQUIPPED_PET_CONFIRM = load_template('ui/cash_shop/equipped_pet_confirm.png', quiet=True)
-EQUIPPED_PET_OK = load_template('ui/cash_shop/equipped_pet_ok.png', quiet=True)
+EQUIPPED_PET_CANCEL = load_template('ui/cash_shop/equipped_pet_cancel.png', quiet=True)
 
 # Pet tab icon (unselected state) (WZ sprite)
 PET_UNSELECTED_TEMPLATE = load_game_asset('ui.cash_shop.pet_unselected')
@@ -91,7 +92,15 @@ _TRANSITION_DELAY = 4.0  # Delay for screen transitions (entering/exiting cash s
 _CLICK_MAX_WAIT = 4.0   # Max wait for click verification (server response can be slow)
 _CLICK_MOVE_DELAY = 0.8  # Delay between cursor move and click (ensures cursor arrives)
 _MOVE_CLICK_ATTEMPTS = 3  # "Move to Cash Storage" clicks, each followed by a look for the dialog
-_DIALOG_GONE_TIMEOUT = 10.0  # after OK, wait this long for the equipped-pet dialog to close
+_DIALOG_GONE_TIMEOUT = 10.0  # after Cancel, wait this long for the equipped-pet dialog to close
+# Pets stored while still equipped keep Esc and Enter from leaving the shop
+# (owner, Maple2 2026-12-19), so that dialog is declined: the shop is left
+# and the unequip tried once more, this many rounds in all.
+PETS_EQUIPPED = 'pets_equipped'
+PET_STORE_ROUNDS = 2
+STORED, FAILED = 'stored', 'failed'   # how one round of the pet storage ended
+MENU_CLOSE_TIMEOUT_S = 4.0   # the game MENU opened to prove no window is left open, then closed
+MENU_CLOSE_ATTEMPTS = 2
 
 # Pet slot geometry, in reference-client pixels (1366x768). Pets sit in a row
 # below and to the left of the pet tab icon. Scaled via utils.scale_offset().
@@ -202,12 +211,15 @@ class CashShop(ScreenInterface):
     def store_pets(self) -> bool:
         """
         Full pet storage sequence:
-        1. Unequip pets from character
+        1. Close leftover windows, cancel Dark Sight, unequip pets
         2. Enter cash shop
         3. Navigate to Cash Storage tab
         4. Move pets from inventory to cash storage
         5. Exit cash shop
         6. Wait for return to game world
+
+        If the game says a pet is still equipped, the move is declined, the
+        shop left and the whole sequence run once more (PET_STORE_ROUNDS).
 
         Returns True if the full sequence completed successfully.
         """
@@ -217,44 +229,106 @@ class CashShop(ScreenInterface):
             return False
 
         try:
-            # Step 1: Unequip pets in the game world (requires IDLE state).
-            # A Shadower can still be hidden: Advanced Dark Sight turns Dark
-            # Sight on while attacking, and the game ignores the unequip then.
-            if not buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight'):
-                print(f"[{self.name}] Dark Sight is still on, pets may stay equipped")
-            self._unequip_pets()
-
-            # Step 2: Enter cash shop (requires IDLE for game_menu access)
-            if not self._enter_cash_shop():
-                self._abort("Failed to enter cash shop")
-                return False
-
-            # Now we're inside the cash shop — lock state
-            config.state_manager.set_state(BotState.IN_CASH_SHOP)
-
-            # Step 3: Navigate to Cash Storage tab
-            if not self._navigate_to_cash_storage():
-                self._abort("Failed to navigate to Cash Storage")
-                return False
-
-            # Step 4: Store items
-            if not self._store_items_in_cash_storage():
-                self._abort("Failed to store items")
-                return False
-
-            # Step 5: Exit cash shop
-            if not self._exit_cash_shop():
-                self._abort("Failed to exit cash shop")
-                return False
-
-            print(f"[{self.name}] Pet storage completed successfully")
-            self._restore_state()
-            return True
+            for attempt in range(1, PET_STORE_ROUNDS + 1):
+                outcome = self._store_pets_once(attempt)
+                if outcome != PETS_EQUIPPED:
+                    return outcome == STORED
+            return False
 
         except Exception as e:
             print(f"[{self.name}] Error during pet storage: {e}")
             self._abort(str(e))
             return False
+
+    def _store_pets_once(self, attempt: int) -> str:
+        """One round of the pet storage: STORED, FAILED (aborted) or PETS_EQUIPPED (shop left, go again)."""
+        # Step 1: in the game world (requires IDLE state)
+        if not self._prepare_pets():
+            return FAILED
+
+        # Step 2: Enter cash shop (requires IDLE for game_menu access)
+        if not self._enter_cash_shop():
+            self._abort("Failed to enter cash shop")
+            return FAILED
+
+        # Now we're inside the cash shop — lock state
+        config.state_manager.set_state(BotState.IN_CASH_SHOP)
+
+        # Step 3: Navigate to Cash Storage tab
+        if not self._navigate_to_cash_storage():
+            self._abort("Failed to navigate to Cash Storage")
+            return FAILED
+
+        # Step 4: Store items
+        stored = self._store_items_in_cash_storage()
+        if stored == PETS_EQUIPPED:
+            return self._leave_with_pets_equipped(attempt)
+        if not stored:
+            self._abort("Failed to store items")
+            return FAILED
+
+        # Step 5: Exit cash shop
+        if not self._exit_cash_shop():
+            self._abort("Failed to exit cash shop")
+            return FAILED
+
+        print(f"[{self.name}] Pet storage completed successfully")
+        self._restore_state()
+        return STORED
+
+    def _prepare_pets(self) -> bool:
+        """Step 1: no window left open, Dark Sight cancelled and seen gone, pets unequipped.
+
+        A Shadower can still be hidden: Advanced Dark Sight turns Dark Sight
+        on while attacking, and the game ignores the unequip then. A window
+        left open over the buff bar hid the icon (Maple2 2026-12-19), so the
+        bar is read only once no window is open. False when that cannot be
+        confirmed or Dark Sight stays on; no keys then (not _abort, whose
+        Esc and Enter are for the shop or an unknown screen).
+        """
+        if not self._close_leftover_windows():
+            print(f"[{self.name}] Stopping before the cash shop: windows may be open over the buff bar")
+            return False
+        if not buff_bar.cancel(buff_bar.DARK_SIGHT, 'Dark Sight'):
+            print(f"[{self.name}] Stopping before the cash shop: Dark Sight is still on, "
+                  f"the pets cannot be unequipped")
+            return False
+        self._unequip_pets()
+        return True
+
+    def _close_leftover_windows(self) -> bool:
+        """Close windows an earlier step left open: Esc until the game MENU opens, then close it.
+
+        The game opens its MENU on Esc only when no other window is open,
+        so the MENU showing is the proof that none is (see game_menu).
+        """
+        from src.game.game_menu import MENU_CHARACTER_HEADER, game_menu
+
+        menu = game_menu.open_and_get_position(MENU_CHARACTER_HEADER, threshold=_TH_HEADER,
+                                               label="the game MENU")
+        if menu is None:
+            print(f"[{self.name}] The game MENU did not open: windows may still be open")
+            debug_shots.save('cashshop', 'windows_left_open')
+            return False
+        if not game_menu.close(timeout=MENU_CLOSE_TIMEOUT_S, max_attempts=MENU_CLOSE_ATTEMPTS):
+            print(f"[{self.name}] The game MENU did not close: windows may still be open")
+            return False
+        return True
+
+    def _leave_with_pets_equipped(self, attempt: int) -> str:
+        """A pet was still equipped and the move declined: leave to unequip again, or give up."""
+        if attempt >= PET_STORE_ROUNDS:
+            print(f"[{self.name}] Pets are still equipped after {attempt} attempts: "
+                  f"the unequip did not take, nothing stored")
+            self._abort("Pets could not be unequipped")
+            return FAILED
+        print(f"[{self.name}] Pets are still equipped: the unequip did not take. "
+              f"Leaving the shop to unequip them again ({attempt}/{PET_STORE_ROUNDS})")
+        if not self._exit_cash_shop():
+            self._abort("Failed to exit cash shop")
+            return FAILED
+        self._restore_state()
+        return PETS_EQUIPPED
 
     def retrieve_pets(self) -> bool:
         """
@@ -451,7 +525,7 @@ class CashShop(ScreenInterface):
             time.sleep(_SERVER_DELAY)
 
         # Close equip menu. Nothing here shows whether the pets came off; if
-        # they did not, the cash shop asks about it (_confirm_equipped_pets).
+        # they did not, the cash shop asks about it (_decline_equipped_pets).
         print(f"[{self.name}] Pet slots double-clicked")
         operational_press('esc', 1, down_time=0.5)
         time.sleep(_SERVER_DELAY)
@@ -599,7 +673,10 @@ class CashShop(ScreenInterface):
 
         # Click "Move to Cash Storage" button (verified)
         store_button_pos = (target[0] + 125, target[1] + 65)
-        if not self._click_move_to_storage(store_button_pos):
+        moved = self._click_move_to_storage(store_button_pos)
+        if moved == PETS_EQUIPPED:
+            return PETS_EQUIPPED
+        if not moved:
             print(f"[{self.name}] Move to Cash Storage click failed")
             return False
         time.sleep(_SERVER_DELAY)
@@ -608,8 +685,8 @@ class CashShop(ScreenInterface):
         print(f"[{self.name}] Items stored in cash storage")
         return True
 
-    def _click_move_to_storage(self, button_pos) -> bool:
-        """Click "Move to Cash Storage" and answer the equipped-pet question if asked.
+    def _click_move_to_storage(self, button_pos):
+        """Click "Move to Cash Storage"; decline the move if the game says a pet is still equipped.
 
         With a selected pet still equipped the game opens a confirm dialog
         instead of moving the items. The button itself does not change then,
@@ -617,48 +694,65 @@ class CashShop(ScreenInterface):
         dialog does nothing (Maple2 2026-12-08). So each click is followed by
         a look for the dialog, and a dialog that came late is answered
         before the button is clicked again.
+
+        :return: True (moved), PETS_EQUIPPED (dialog declined and closed) or False.
         """
         for attempt in range(1, _MOVE_CLICK_ATTEMPTS + 1):
-            if attempt > 1 and self._confirm_equipped_pets():
-                return True
+            if attempt > 1:
+                declined = self._decline_equipped_pets()
+                if declined is not None:
+                    return self._after_decline(declined)
             moved = verified_interception_click(
                 button_pos, max_attempts=1, max_wait=_CLICK_MAX_WAIT,
                 move_delay=_CLICK_MOVE_DELAY, label="Move to Cash Storage",
             )
-            if self._confirm_equipped_pets():
-                return True
+            declined = self._decline_equipped_pets()
+            if declined is not None:
+                return self._after_decline(declined)
             if moved:
                 return True
             print(f"[{self.name}] Move to Cash Storage: no change and no dialog "
                   f"({attempt}/{_MOVE_CLICK_ATTEMPTS})")
         return False
 
-    def _confirm_equipped_pets(self) -> bool:
-        """Click OK when the game asks whether to store pets that are still equipped.
+    @staticmethod
+    def _after_decline(closed: bool):
+        """A declined equipped-pet dialog: PETS_EQUIPPED, or False if it stayed open."""
+        if closed:
+            return PETS_EQUIPPED
+        return False
 
-        :return: True when the dialog was there and closed after OK.
+    def _decline_equipped_pets(self):
+        """Click Cancel when the game asks whether to store pets that are still equipped.
+
+        Stored while equipped, the pets keep Esc and Enter from leaving the
+        shop (owner, Maple2 2026-12-19), so the move is not confirmed.
+
+        :return: None when there is no dialog, True when it closed after
+                 Cancel, False when it stayed open.
         """
-        if EQUIPPED_PET_CONFIRM is None or EQUIPPED_PET_OK is None:
-            return False
+        if EQUIPPED_PET_CONFIRM is None or EQUIPPED_PET_CANCEL is None:
+            return None
         if not self._match(EQUIPPED_PET_CONFIRM, _TH_HEADER).found:
-            return False
-        print(f"[{self.name}] Pets are still equipped, confirming the move in the game's dialog")
+            return None
+        print(f"[{self.name}] Pets are still equipped: the unequip did not take. "
+              f"Declining the move in the game's dialog")
         # The unequip before this did not work; the picture shows what was on screen
         debug_shots.save('cashshop', 'equipped_pet_dialog')
-        ok_button = self._match(EQUIPPED_PET_OK, _TH_HEADER)
-        if not ok_button.found or ok_button.position is None:
-            print(f"[{self.name}] Equipped-pet dialog: OK button not found")
+        cancel_button = self._match(EQUIPPED_PET_CANCEL, _TH_HEADER)
+        if not cancel_button.found or cancel_button.position is None:
+            print(f"[{self.name}] Equipped-pet dialog: Cancel button not found")
             return False
         verified_interception_click(
-            self._to_screen(ok_button.position), max_wait=_CLICK_MAX_WAIT,
-            move_delay=_CLICK_MOVE_DELAY, label="Equipped pet OK",
+            self._to_screen(cancel_button.position), max_wait=_CLICK_MAX_WAIT,
+            move_delay=_CLICK_MOVE_DELAY, label="Equipped pet Cancel",
         )
         closed = wait_with_timeout(
             lambda: not self._match(EQUIPPED_PET_CONFIRM, _TH_HEADER).found,
             _DIALOG_GONE_TIMEOUT, _SERVER_DELAY,
         )
         if not closed:
-            print(f"[{self.name}] Equipped-pet dialog is still open after OK")
+            print(f"[{self.name}] Equipped-pet dialog is still open after Cancel")
         return closed
 
     def _retrieve_items_from_cash_storage(self) -> bool:

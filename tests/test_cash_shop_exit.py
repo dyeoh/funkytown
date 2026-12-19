@@ -94,6 +94,7 @@ def test_pet_storage_left_in_the_shop_is_not_a_success(storage_tab, monkeypatch)
     aborts = []
     monkeypatch.setattr(config, 'state_manager', SimpleNamespace(set_state=lambda state: None))
     monkeypatch.setattr(shop, '_check_state', lambda: True)
+    monkeypatch.setattr(shop, '_close_leftover_windows', lambda: True)
     monkeypatch.setattr(cs.buff_bar, 'cancel', lambda template, label: True)
     monkeypatch.setattr(shop, '_unequip_pets', lambda: None)
     monkeypatch.setattr(shop, '_enter_cash_shop', lambda: True)
