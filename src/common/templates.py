@@ -181,6 +181,27 @@ def game_asset_problems() -> list[str]:
     registry, reason = _asset_registry(ASSETS_DIR)
     if registry is None:
         return [reason]
+    return _game_asset_problems(registry)
+
+
+def template_problems() -> list[str]:
+    """What is wrong with the pinned screenshot templates legacy uses, one line each; empty when all pass."""
+    registry, reason = _asset_registry(ASSETS_DIR)
+    if registry is None:
+        return [reason]
+    return _template_problems(registry)
+
+
+def asset_problems() -> list[str]:
+    """The start-up check: the game sprites' lines, then the templates', from one reading of the manifest."""
+    registry, reason = _asset_registry(ASSETS_DIR)
+    if registry is None:
+        return [reason]
+    return _game_asset_problems(registry) + _template_problems(registry)
+
+
+def _game_asset_problems(registry: AssetRegistry) -> list[str]:
+    """The lines for the pinned game sprites."""
     problems = []
     for asset_id in PINNED_GAME_ASSETS:
         if asset_id in registry and not _pins_game_sprite(registry, asset_id):
@@ -196,24 +217,12 @@ def game_asset_problems() -> list[str]:
     return problems
 
 
-def template_problems() -> list[str]:
-    """What is wrong with the pinned screenshot templates legacy uses, one line each; empty when all pass."""
-    registry, reason = _asset_registry(ASSETS_DIR)
-    if registry is None:
-        return [reason]
+def _template_problems(registry: AssetRegistry) -> list[str]:
+    """The lines for the pinned screenshot templates."""
     problems = []
     for filename in dict.fromkeys(PINNED_TEMPLATES + PINNED_TEMPLATES_READ_DIRECTLY):
         problems += _template_problem(registry, filename)
     return problems
-
-
-def asset_problems() -> list[str]:
-    """The start-up check: game_asset_problems, then template_problems, the manifest named at most once."""
-    problems = game_asset_problems()
-    registry, _reason = _asset_registry(ASSETS_DIR)
-    if registry is None:
-        return problems  # game_asset_problems has said why
-    return problems + template_problems()
 
 
 def _template_problem(registry: AssetRegistry, filename: str) -> list[str]:
