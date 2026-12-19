@@ -692,6 +692,34 @@
       "source": "legacy_screenshot"
     },
     {
+      "id": "ui.macro.btok_normal",
+      "wz_path": "UI/UIWindow2.img/Macro/btOK/normal/0",
+      "file": "game/ui.macro.btok_normal.png",
+      "sha256": "1a135c13a4d1f51c6b00e44e22ed4eb96cf5181bc42f0bfc5b64d54e929e8067",
+      "width": 83,
+      "height": 26,
+      "origin": [
+        -177,
+        -109
+      ],
+      "has_alpha": true,
+      "source": "wz"
+    },
+    {
+      "id": "ui.macro.btok_mouseover",
+      "wz_path": "UI/UIWindow2.img/Macro/btOK/mouseOver/0",
+      "file": "game/ui.macro.btok_mouseover.png",
+      "sha256": "25da5101d47203ed42bac9ef997c9d378452be5800cf0c815221ddb0c3db944c",
+      "width": 83,
+      "height": 26,
+      "origin": [
+        -177,
+        -109
+      ],
+      "has_alpha": true,
+      "source": "wz"
+    },
+    {
       "id": "ui.menu.adventure_header",
       "wz_path": "",
       "file": "ui/menu/adventure_header.png",
@@ -1488,20 +1516,6 @@
       ],
       "has_alpha": true,
       "source": "wz"
-    },
-    {
-      "id": "ui.dialog.lie_detector_passed_ok",
-      "wz_path": "",
-      "file": "ui/dialog/lie_detector_passed_ok.png",
-      "sha256": "50c7816653d0e52bfeac9b240897f5dc8c8418a3fa9b4a03a6b4cf402c4b0a85",
-      "width": 81,
-      "height": 25,
-      "origin": [
-        0,
-        0
-      ],
-      "has_alpha": false,
-      "source": "legacy_screenshot"
     },
     {
       "id": "ui.dialog.pin_rejected",

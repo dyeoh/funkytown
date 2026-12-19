@@ -36,8 +36,9 @@ ASSETS = ROOT / "assets"
 GAME = ASSETS / "game"
 LEGACY_CODE = (ROOT / "main.py", ROOT / "src", ROOT / "resources")  # everything legacy runs
 LOADER = "load_game_asset"
-# The manifest names this file, but it is not in the repository (docs/port-backlog.md).
-KNOWN_MISSING = ("ui.dialog.lie_detector_passed_ok",)
+# Manifest entries whose file is not in the repository: none since the stale
+# ui.dialog.lie_detector_passed_ok gave way to the OK button sprites (2026-12-20).
+KNOWN_MISSING: tuple[str, ...] = ()
 # Ids a caller could pass that are not plain pinned sprites: in the manifest with a file
 # elsewhere, on disk but not pinned, other spellings of a pinned id, and no id at all.
 ODD_IDS = (
@@ -45,7 +46,8 @@ ODD_IDS = (
     "",
     "ui.dialog.revive",  # pinned, as a screenshot crop under ui/: legacy reads game/ui.dialog.revive.png
     "app.icon",
-    "ui.dialog.lie_detector_passed_ok",  # pinned, file missing, and not under game/ anyway
+    "ui.dialog.lie_detector_passed_ok",  # the stale entry dropped from the manifest
+    "ui.macro.btok_normal.png",  # a pinned sprite's file name, not its id
     "ui.figure.standby",  # under assets/game, not in the manifest
     "map.minimap.user",
     "UI.CASH_SHOP.PET_UNSELECTED",  # another case: Windows finds the file, the manifest does not
@@ -244,12 +246,11 @@ def test_the_registry_serves_every_pinned_image_as_opencv_reads_it():
     assert served == len(manifest["entries"]) - len(KNOWN_MISSING)
 
 
-def test_the_committed_manifest_pins_the_files_of_the_repository_but_one():
+def test_the_committed_manifest_pins_the_files_of_the_repository():
     manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
-    registry = AssetRegistry.from_dir(ASSETS)
-    with pytest.raises(AssetError) as error:
-        registry.require(entry["id"] for entry in manifest["entries"])
-    assert [(p.asset_id, p.fault) for p in error.value.problems] == [(KNOWN_MISSING[0], AssetFault.MISSING)]
+    assert KNOWN_MISSING == ()
+    assert "ui.dialog.lie_detector_passed_ok" not in {entry["id"] for entry in manifest["entries"]}
+    AssetRegistry.from_dir(ASSETS).require(entry["id"] for entry in manifest["entries"])
 
 
 def test_the_start_up_check_passes_on_the_repository(repo_assets: Path):
@@ -343,7 +344,7 @@ def test_a_sprite_dropped_from_the_manifest_loads_as_legacy_and_is_reported(caps
 
 
 def test_every_fault_at_once_is_reported_line_by_line(capsys, seeded: Path):
-    first, second = templates.PINNED_GAME_ASSETS
+    first, second = templates.PINNED_GAME_ASSETS[:2]
     edit_entry(seeded, first, height=2)
     (seeded / "game" / f"{second}.png").unlink()
     assert_all_load_as_legacy(capsys, seeded)
@@ -362,11 +363,29 @@ def test_without_a_readable_manifest_every_sprite_loads_as_legacy(capsys, seeded
     assert problems[0].startswith("Asset manifest unreadable: ")
 
 
-def test_a_missing_unpinned_sprite_is_not_a_start_up_problem(capsys, seeded: Path):
-    # legacy loads the Lie Detector's OK button quietly, as optional; the check keeps it so
-    (seeded / "game" / f"{templates.UNPINNED_GAME_ASSETS[0]}.png").unlink()
+def test_a_missing_ok_button_sprite_loads_as_legacy_and_is_now_reported(capsys, seeded: Path):
+    # legacy loads the Lie Detector's OK button quietly, as optional: still None and silent,
+    # but since it is pinned (2026-12-20) the start-up check names the missing file
+    asset_id = "ui.macro.btok_mouseover"
+    (seeded / "game" / f"{asset_id}.png").unlink()
+    new, old, new_out, old_out = both_sides(capsys, seeded, asset_id, quiet=True)
+    assert new is None and old is None
+    assert new_out == old_out == ""
     assert_all_load_as_legacy(capsys, seeded)
-    assert templates.game_asset_problems() == []
+    assert templates.game_asset_problems() == [f"Game asset {asset_id}: missing (no file game/{asset_id}.png)"]
+
+
+def test_the_ok_button_sprites_are_pinned_as_the_wz_nodes():
+    registry = AssetRegistry.from_dir(ASSETS)
+    nodes = {
+        "ui.macro.btok_normal": "UI/UIWindow2.img/Macro/btOK/normal/0",
+        "ui.macro.btok_mouseover": "UI/UIWindow2.img/Macro/btOK/mouseOver/0",
+    }
+    for asset_id, wz_path in nodes.items():
+        assert asset_id in templates.PINNED_GAME_ASSETS
+        entry = registry.entry(asset_id)
+        assert (entry.wz_path, entry.source, entry.has_alpha) == (wz_path, "wz", True)
+        assert hashlib.sha256((GAME / f"{asset_id}.png").read_bytes()).hexdigest() == entry.sha256
 
 
 # --- review points (2026-12-19) ----------------------------------------------------------------

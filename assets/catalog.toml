@@ -434,6 +434,20 @@ legacy = "assets/ui/inventory/header.png"
 note = "best WZ candidate too weak (UI/UIWindow5.img/WaterGunGame_UI/Result/button_Re/mouseOver/0 0.533)"
 
 [[asset]]
+id = "ui.macro.btok_normal"
+status = "wz"
+legacy = "assets/game/ui.macro.btok_normal.png"
+wz_path = "UI/UIWindow2.img/Macro/btOK/normal/0"
+note = "the Lie Detector pass notice's OK button; legacy loads this WZ sprite itself (load_game_asset, since b497aa92), so there is no screenshot crop and no find-sources score; byte for byte the WZ node (2026-12-20)"
+
+[[asset]]
+id = "ui.macro.btok_mouseover"
+status = "wz"
+legacy = "assets/game/ui.macro.btok_mouseover.png"
+wz_path = "UI/UIWindow2.img/Macro/btOK/mouseOver/0"
+note = "the same OK button under the cursor; legacy loads this WZ sprite itself, so there is no screenshot crop and no find-sources score; byte for byte the WZ node (2026-12-20)"
+
+[[asset]]
 id = "ui.menu.adventure_header"
 status = "legacy_screenshot"
 legacy = "assets/ui/menu/adventure_header.png"
@@ -1023,12 +1037,6 @@ legacy = "assets/ui/buttons/cancel.png"
 wz_path = "UI/Basic.img/sysPop/button/BtCancel/normal/0"
 score = 0.9757
 color_score = 0.9894
-
-[[asset]]
-id = "ui.dialog.lie_detector_passed_ok"
-status = "legacy_screenshot"
-legacy = "assets/ui/dialog/lie_detector_passed_ok.png"
-note = "best WZ candidate too weak (UI/UIWindow4.img/HonorItem_Use/button_Confirm/normal/0 0.673)"
 
 [[asset]]
 id = "ui.dialog.pin_rejected"

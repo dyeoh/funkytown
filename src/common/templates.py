@@ -12,12 +12,12 @@ from src.detection.meso_cap import red_text
 
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 
-# The game sprites legacy loads with load_game_asset. The manifest pins the first
-# two, and the start-up check (game_asset_problems) verifies them. The Lie
-# Detector's OK button is not in the manifest yet (docs/port-backlog.md, "Found
-# while porting"): it is read as before, unchecked.
-PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unselected')
-UNPINNED_GAME_ASSETS = ('ui.macro.btok_normal', 'ui.macro.btok_mouseover')
+# The game sprites legacy loads with load_game_asset. The manifest pins all of
+# them, and the start-up check (game_asset_problems) verifies them. An id loaded
+# here and not pinned would go in UNPINNED_GAME_ASSETS: read as before, unchecked.
+PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unselected',
+                      'ui.macro.btok_normal', 'ui.macro.btok_mouseover')
+UNPINNED_GAME_ASSETS = ()
 
 # Assets folder -> its AssetRegistry. Only a registry that was built is kept: a
 # manifest missing or half-written at the first call is tried again at the next.

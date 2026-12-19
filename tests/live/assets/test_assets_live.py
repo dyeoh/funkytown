@@ -13,7 +13,7 @@ time includes reading the manifest). The two sides take turns, and the side that
 first alternates, so neither gains from the other having just read the files.
 
 It writes ``logs/live-assets-<time>/summary.json`` with the numbers for the pull request:
-entries checked, the problems found (only the known missing file is expected), the
+entries checked, the problems found (none are expected), the
 start-up check's lines (must be none), differences between the two loaders (must be 0)
 and the load times (median and worst, ms).
 """
