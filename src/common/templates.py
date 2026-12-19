@@ -20,30 +20,49 @@ PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unsel
 UNPINNED_GAME_ASSETS = ()
 
 # The screenshot templates (files under assets/) legacy loads with load_template
-# and the manifest pins by that name. They come from the registry, and the
-# start-up check (template_problems) verifies them. The other templates legacy
-# loads are not pinned and are read as before (docs/port-backlog.md).
+# and the manifest pins by that name: every one of them that is in the
+# repository. They come from the registry, and the start-up check
+# (template_problems) verifies them. A crop whose catalog entry pins a game
+# sprite is pinned by a second entry, <id>.legacy_crop (ADR-0005). The
+# templates legacy asks for that are not in the repository are read as before
+# and give None (docs/port-backlog.md).
 PINNED_TEMPLATES = (
+    'detection/buffs/dark_sight.png',
     'detection/status/exposed.png',
+    'pin/game/key_0.png', 'pin/game/key_1.png', 'pin/game/key_2.png', 'pin/game/key_3.png', 'pin/game/key_4.png',
+    'pin/game/key_5.png', 'pin/game/key_6.png', 'pin/game/key_7.png', 'pin/game/key_8.png', 'pin/game/key_9.png',
+    'pin/game/key_a.png', 'pin/game/key_b.png', 'pin/game/key_c.png', 'pin/game/key_d.png', 'pin/game/key_e.png',
+    'pin/game/key_f.png', 'pin/game/key_g.png', 'pin/game/key_h.png', 'pin/game/key_i.png', 'pin/game/key_j.png',
+    'pin/game/key_k.png', 'pin/game/key_l.png', 'pin/game/key_m.png', 'pin/game/key_n.png', 'pin/game/key_o.png',
+    'pin/game/key_p.png', 'pin/game/key_q.png', 'pin/game/key_r.png', 'pin/game/key_s.png', 'pin/game/key_t.png',
+    'pin/game/key_u.png', 'pin/game/key_v.png', 'pin/game/key_w.png', 'pin/game/key_x.png', 'pin/game/key_y.png',
+    'pin/game/key_z.png',
     'pin/header.png', 'pin/key_1.png', 'pin/key_2.png', 'pin/key_case_game.png', 'pin/key_case_login.png',
     'pin/key_q.png', 'pin/key_q_upper.png',
-    'ui/buttons/yes.png',
-    'ui/cash_shop/storage_header.png',
-    'ui/character/switch_header.png',
-    'ui/daily/maple_admin.png', 'ui/daily/scheduler_header.png', 'ui/daily/scheduler_icon.png',
-    'ui/daily/scheduler_text.png',
-    'ui/dialog/pin_rejected.png', 'ui/dialog/revive.png', 'ui/dialog/unable_cc.png', 'ui/dialog/website_header.png',
-    'ui/game/window/ardent/ardent-okay.png',
+    'ui/buttons/cancel.png', 'ui/buttons/ok.png', 'ui/buttons/yes.png',
+    'ui/cash_shop/equipped_pet_cancel.png', 'ui/cash_shop/equipped_pet_confirm.png',
+    'ui/cash_shop/storage_button.png', 'ui/cash_shop/storage_header.png',
+    'ui/character/now_loading.png', 'ui/character/switch_header.png',
+    'ui/daily/daily_gift_claim.png', 'ui/daily/maple_admin.png', 'ui/daily/scheduler_header.png',
+    'ui/daily/scheduler_icon.png', 'ui/daily/scheduler_text.png',
+    'ui/dialog/end_chat.png', 'ui/dialog/lie_detector_passed_text.png', 'ui/dialog/pin_rejected.png',
+    'ui/dialog/revive.png', 'ui/dialog/unable_cc.png', 'ui/dialog/website_header.png',
+    'ui/game/quickslot/menu_icon.png',
+    'ui/game/window/ardent/ardent-okay.png', 'ui/game/window/ardent/ardent.png',
     'ui/inventory/expand.png', 'ui/inventory/header.png',
-    'ui/menu/adventure_header.png', 'ui/menu/character_header.png', 'ui/menu/equip.png', 'ui/menu/guide.png',
-    'ui/menu/inventory.png',
-    'ui/navigation/bookmark_header.png', 'ui/navigation/bookmark_icon.png',
-    'ui/storage/icon.png', 'ui/storage/max_meso.png',
+    'ui/menu/adventure_header.png', 'ui/menu/change_character.png', 'ui/menu/character_header.png', 'ui/menu/cs.png',
+    'ui/menu/daily_gift.png', 'ui/menu/equip.png', 'ui/menu/guide.png', 'ui/menu/inventory.png', 'ui/menu/union.png',
+    'ui/navigation/bookmark_header.png', 'ui/navigation/bookmark_icon.png', 'ui/navigation/guide_henesys.png',
+    'ui/navigation/world_map_icon.png',
+    'ui/storage/icon.png', 'ui/storage/max_meso.png', 'ui/storage/store_meso.png',
+    'ui/town/quick_move.png',
+    'ui/union/receive_coins.png', 'ui/union/window_tab.png',
 )
 # Pinned templates their callers read with cv2.imread, not with load_template
 # (src/modules/bot.py, the da and viper command books): checked at start-up,
 # but read as before, unchecked. bot.py also reads ui/menu/character_header.png
-# directly; that file is in PINNED_TEMPLATES already.
+# and ui/game/quickslot/menu_icon.png directly; both are in PINNED_TEMPLATES
+# already, so they are checked, but bot.py's own read of them is not.
 PINNED_TEMPLATES_READ_DIRECTLY = (
     'detection/buffs/rune_buff.jpg', 'skills/demon_frenzy.png', 'skills/serpent_screw.png',
 )

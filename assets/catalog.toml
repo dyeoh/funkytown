@@ -14,6 +14,12 @@ legacy = "assets/app/icon.png"
 note = "best WZ candidate too weak (UI/UIWindow2.img/RpsGame2/backgrnd2 0.464)"
 
 [[asset]]
+id = "detection.buffs.dark_sight"
+status = "legacy_screenshot"
+legacy = "assets/detection/buffs/dark_sight.png"
+note = "pinned as the legacy bot loads it (load_template, 2026-12-20); no WZ source was searched for"
+
+[[asset]]
 id = "detection.buffs.rune_buff"
 status = "legacy_screenshot"
 legacy = "assets/detection/buffs/rune_buff.jpg"
@@ -249,12 +255,25 @@ legacy = "assets/ui/buttons/ok.png"
 wz_path = "UI/Basic.img/sysPop/button/BtOK/normal/0"
 score = 1.0
 color_score = 1.0
+pin_legacy = true
 
 [[asset]]
 id = "ui.buttons.yes"
 status = "legacy_screenshot"
 legacy = "assets/ui/buttons/yes.png"
 note = "best WZ candidate too weak (UI/UIWindow4.img/enchantUI/tab_scroll/unitCover 0.788)"
+
+[[asset]]
+id = "ui.cash_shop.equipped_pet_cancel"
+status = "legacy_screenshot"
+legacy = "assets/ui/cash_shop/equipped_pet_cancel.png"
+note = "pinned as the legacy bot loads it (load_template, 2026-12-20); no WZ source was searched for"
+
+[[asset]]
+id = "ui.cash_shop.equipped_pet_confirm"
+status = "legacy_screenshot"
+legacy = "assets/ui/cash_shop/equipped_pet_confirm.png"
+note = "pinned as the legacy bot loads it (load_template, 2026-12-20); no WZ source was searched for"
 
 [[asset]]
 id = "ui.cash_shop.inventory_cash_tab"
@@ -296,6 +315,7 @@ legacy = "assets/ui/cash_shop/storage_button.png"
 wz_path = "UI/UICashShop.img/menu/100/900/normal/0"
 score = 0.9894
 color_score = 0.7695
+pin_legacy = true
 
 [[asset]]
 id = "ui.cash_shop.storage_header"
@@ -310,6 +330,7 @@ legacy = "assets/ui/character/now_loading.png"
 wz_path = "UI/UICharacterSwitching.img/loading/typePatternA/0/loading"
 score = 0.9985
 color_score = 0.8803
+pin_legacy = true
 
 [[asset]]
 id = "ui.character.switch_header"
@@ -329,6 +350,7 @@ alternates = [
     "UI/UIWindow4.img/dailyGift/button_Reward/disabled/0",
     "UI/UIWindow4.img/dailyGift/button_Reward/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.daily.maple_admin"
@@ -378,6 +400,13 @@ alternates = [
     "UI/UIWindow2.img/UtilDlgEx/BtClose/disabled/0",
     "UI/UIWindow2.img/UtilDlgEx/BtClose/pressed/0",
 ]
+pin_legacy = true
+
+[[asset]]
+id = "ui.dialog.lie_detector_passed_text"
+status = "legacy_screenshot"
+legacy = "assets/ui/dialog/lie_detector_passed_text.png"
+note = "pinned as the legacy bot loads it (load_template, 2026-12-20); no WZ source was searched for"
 
 [[asset]]
 id = "ui.dialog.revive"
@@ -402,6 +431,7 @@ alternates = [
     "UI/UITotalMenu.img/main/button_menu/pressed/0",
     "UI/UITotalMenu.img/main/button_menu/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.game.window.ardent.ardent"
@@ -414,6 +444,7 @@ alternates = [
     "UI/UIWindow2.img/ProductionSkill/BtMeisterbill/pressed/0",
     "UI/UIWindow2.img/ProductionSkill/BtMeisterbill/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.game.window.ardent.ardent_okay"
@@ -466,6 +497,7 @@ alternates = [
     "UI/UITotalMenu.img/main/button_characterSwitching/pressed/0",
     "UI/UITotalMenu.img/main/button_characterSwitching/disabled/0",
 ]
+pin_legacy = true
 note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
@@ -485,6 +517,7 @@ alternates = [
     "UI/UITotalMenu.img/main/button_cashShop/pressed/0",
     "UI/UITotalMenu.img/main/button_cashShop/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.menu.daily_gift"
@@ -496,6 +529,7 @@ color_score = 0.8614
 alternates = [
     "UI/UITotalMenu.img/main/menu/buttonEditMode/5/1/disabled/0",
 ]
+pin_legacy = true
 note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
@@ -526,6 +560,7 @@ color_score = 0.8187
 alternates = [
     "UI/UITotalMenu.img/main/menu/buttonEditMode/0/2/disabled/0",
 ]
+pin_legacy = true
 note = "live-confirmed on maple_gamemenu_v255.jpg (2026-11-28)"
 
 [[asset]]
@@ -547,6 +582,7 @@ legacy = "assets/ui/navigation/guide_henesys.png"
 wz_path = "Map/MapHelper.img/mark/Henesys"
 score = 0.9877
 color_score = 0.9692
+pin_legacy = true
 
 [[asset]]
 id = "ui.navigation.world_map_icon"
@@ -558,6 +594,7 @@ color_score = 0.9966
 alternates = [
     "UI/UIMap.img/MiniMap/BtMap/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.storage.icon"
@@ -587,6 +624,7 @@ color_score = 0.999
 alternates = [
     "UI/UIInventory.img/itemTrade/AutoBuild/button_mesoIn/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.town.quick_move"
@@ -599,6 +637,7 @@ alternates = [
     "UI/UIWindow2.img/EasyMove/button_maximize/pressed/0",
     "UI/UIWindow2.img/EasyMove/button_maximize/disabled/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.union.receive_coins"
@@ -612,6 +651,7 @@ alternates = [
     "UI/UIMapleUnion.img/mapleUnion/unionInfo/button_coin/pressed/0",
     "UI/UIMapleUnion.img/mapleUnion/unionInfo/button_coin/mouseOver/0",
 ]
+pin_legacy = true
 
 # --- Added 2026-11-29 for legacy-baseline 9c1f68ae (v255 consolidation, #22). Not yet
 #     reviewed on live frames: wz/review statuses are find-sources scores only.
@@ -625,6 +665,7 @@ color_score = 0.9917
 alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/0/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_1"
@@ -636,6 +677,7 @@ color_score = 0.9934
 alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/1/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_2"
@@ -648,6 +690,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/2/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/2/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_3"
@@ -660,6 +703,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/3/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/3/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_4"
@@ -671,6 +715,7 @@ color_score = 0.9922
 alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/4/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_5"
@@ -683,6 +728,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/5/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/5/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_6"
@@ -695,6 +741,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/6/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/6/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_7"
@@ -706,6 +753,7 @@ color_score = 0.9918
 alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/7/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_8"
@@ -718,6 +766,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/8/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/8/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_9"
@@ -730,6 +779,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtNum/9/normal/0",
     "UI/Login.img/Common/SoftKey/BtNum/9/mouseOver/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_a"
@@ -741,6 +791,7 @@ color_score = 0.9914
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/0/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_b"
@@ -752,6 +803,7 @@ color_score = 0.9928
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/1/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_backspace"
@@ -776,6 +828,7 @@ color_score = 0.992
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/2/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_d"
@@ -787,6 +840,7 @@ color_score = 0.991
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/3/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_e"
@@ -798,6 +852,7 @@ color_score = 0.9928
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/4/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_f"
@@ -809,6 +864,7 @@ color_score = 0.9931
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/5/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_g"
@@ -820,6 +876,7 @@ color_score = 0.9903
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/6/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_h"
@@ -831,6 +888,7 @@ color_score = 0.9914
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/7/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_i"
@@ -842,6 +900,7 @@ color_score = 0.9933
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/8/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_j"
@@ -853,6 +912,7 @@ color_score = 0.9917
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/9/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_k"
@@ -864,6 +924,7 @@ color_score = 0.9913
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/10/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_l"
@@ -875,6 +936,7 @@ color_score = 0.9934
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/11/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_m"
@@ -888,6 +950,7 @@ alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/12/mouseOver/0",
     "UI/Login.img/Common/SoftKey/BtLowCase/12/disabled/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_n"
@@ -899,6 +962,7 @@ color_score = 0.9932
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/13/normal/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_o"
@@ -910,6 +974,7 @@ color_score = 0.9929
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/14/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_p"
@@ -921,6 +986,7 @@ color_score = 0.9927
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/15/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_q"
@@ -932,6 +998,7 @@ color_score = 0.9912
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/16/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_r"
@@ -943,6 +1010,7 @@ color_score = 0.9942
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/17/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_s"
@@ -954,6 +1022,7 @@ color_score = 0.9924
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/18/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_t"
@@ -965,6 +1034,7 @@ color_score = 0.9937
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/19/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_u"
@@ -976,6 +1046,7 @@ color_score = 0.9925
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/20/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_v"
@@ -987,6 +1058,7 @@ color_score = 0.9921
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/21/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_w"
@@ -998,6 +1070,7 @@ color_score = 0.993
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/22/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_x"
@@ -1009,6 +1082,7 @@ color_score = 0.9912
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/23/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_y"
@@ -1020,6 +1094,7 @@ color_score = 0.9933
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/24/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "pin.game.key_z"
@@ -1031,6 +1106,7 @@ color_score = 0.9922
 alternates = [
     "UI/Login.img/Common/SoftKey/BtLowCase/25/pressed/0",
 ]
+pin_legacy = true
 
 [[asset]]
 id = "ui.buttons.cancel"
@@ -1039,6 +1115,7 @@ legacy = "assets/ui/buttons/cancel.png"
 wz_path = "UI/Basic.img/sysPop/button/BtCancel/normal/0"
 score = 0.9757
 color_score = 0.9894
+pin_legacy = true
 
 [[asset]]
 id = "ui.dialog.pin_rejected"
@@ -1051,3 +1128,9 @@ id = "ui.dialog.website_header"
 status = "legacy_screenshot"
 legacy = "assets/ui/dialog/website_header.png"
 note = "best WZ candidate too weak (UI/UIWindow4.img/itemCollection/categoryButton/button_category00/checked/0 0.483)"
+
+[[asset]]
+id = "ui.union.window_tab"
+status = "legacy_screenshot"
+legacy = "assets/ui/union/window_tab.png"
+note = "pinned as the legacy bot loads it (load_template, 2026-12-20); no WZ source was searched for"

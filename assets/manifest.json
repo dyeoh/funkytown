@@ -20,6 +20,20 @@
       "source": "legacy_screenshot"
     },
     {
+      "id": "detection.buffs.dark_sight",
+      "wz_path": "",
+      "file": "detection/buffs/dark_sight.png",
+      "sha256": "afd8ae6530922948357a7f0d7f2f183d114f5b08d19c08c9e0ff9304a5f1f447",
+      "width": 18,
+      "height": 23,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "detection.buffs.rune_buff",
       "wz_path": "",
       "file": "detection/buffs/rune_buff.jpg",
@@ -384,6 +398,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.buttons.ok.legacy_crop",
+      "wz_path": "",
+      "file": "ui/buttons/ok.png",
+      "sha256": "d93e1dd2f0b332080657086a16f078283cbd05975af58aa8a3482cb0b609881d",
+      "width": 72,
+      "height": 22,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.buttons.yes",
       "wz_path": "",
       "file": "ui/buttons/yes.png",
@@ -395,6 +423,34 @@
         0
       ],
       "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "ui.cash_shop.equipped_pet_cancel",
+      "wz_path": "",
+      "file": "ui/cash_shop/equipped_pet_cancel.png",
+      "sha256": "c1dde6ead3834f80f21f6841893cf17c6c388343032f7f3f4bba0084ca255e87",
+      "width": 80,
+      "height": 34,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "ui.cash_shop.equipped_pet_confirm",
+      "wz_path": "",
+      "file": "ui/cash_shop/equipped_pet_confirm.png",
+      "sha256": "b6cb953d967bd0ba424ee656d5d7da62a612aa2c4f935db2cd2a5a0e0fcda20c",
+      "width": 398,
+      "height": 23,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
       "source": "legacy_screenshot"
     },
     {
@@ -454,6 +510,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.cash_shop.storage_button.legacy_crop",
+      "wz_path": "",
+      "file": "ui/cash_shop/storage_button.png",
+      "sha256": "9c9d216b137c5fa906ed79e1c17214e57320a3f406d5620a91ddd68a168175b2",
+      "width": 107,
+      "height": 30,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.cash_shop.storage_header",
       "wz_path": "",
       "file": "ui/cash_shop/storage_header.png",
@@ -482,6 +552,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.character.now_loading.legacy_crop",
+      "wz_path": "",
+      "file": "ui/character/now_loading.png",
+      "sha256": "37dc5429cf3455d20a55fcfee5b06283467298f9530295cd09b7d25b6aeecc69",
+      "width": 225,
+      "height": 53,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.character.switch_header",
       "wz_path": "",
       "file": "ui/character/switch_header.png",
@@ -508,6 +592,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.daily.daily_gift_claim.legacy_crop",
+      "wz_path": "",
+      "file": "ui/daily/daily_gift_claim.png",
+      "sha256": "1789bd72d4bcf123075543801703844cc1ce759a30b295cbd541a3304bdf463f",
+      "width": 174,
+      "height": 34,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.daily.maple_admin",
@@ -594,6 +692,34 @@
       "source": "wz"
     },
     {
+      "id": "ui.dialog.end_chat.legacy_crop",
+      "wz_path": "",
+      "file": "ui/dialog/end_chat.png",
+      "sha256": "005aabad42b05e50b422a95f8060156dbb2ab448aa9dab7f0f2a6c90dca1d0d8",
+      "width": 91,
+      "height": 16,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "ui.dialog.lie_detector_passed_text",
+      "wz_path": "",
+      "file": "ui/dialog/lie_detector_passed_text.png",
+      "sha256": "1278d8dc4ac6410a471b288b1e61ae078dc6e9e437e1351997d4b5cc06039eb0",
+      "width": 314,
+      "height": 19,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.dialog.revive",
       "wz_path": "",
       "file": "ui/dialog/revive.png",
@@ -636,6 +762,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.game.quickslot.menu_icon.legacy_crop",
+      "wz_path": "",
+      "file": "ui/game/quickslot/menu_icon.png",
+      "sha256": "59bee2a1217824bdef0e4296c7d997ca0a78abb7953babbfa6aad6f3c13480bf",
+      "width": 28,
+      "height": 22,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.game.window.ardent.ardent",
       "wz_path": "UI/UIWindow2.img/ProductionSkill/BtMeisterbill/normal/0",
       "file": "game/ui.game.window.ardent.ardent.png",
@@ -648,6 +788,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.game.window.ardent.ardent.legacy_crop",
+      "wz_path": "",
+      "file": "ui/game/window/ardent/ardent.png",
+      "sha256": "8e499e90758f974ce0c20ee55cc2e6b7781ed06e09ba285ecf40e48dfead451d",
+      "width": 87,
+      "height": 17,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.game.window.ardent.ardent_okay",
@@ -748,6 +902,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.menu.change_character.legacy_crop",
+      "wz_path": "",
+      "file": "ui/menu/change_character.png",
+      "sha256": "df2a9bde0b3eeff39ac62f61d1465c6d645102003d7c4dfd8498447165bd0804",
+      "width": 125,
+      "height": 29,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.menu.character_header",
       "wz_path": "",
       "file": "ui/menu/character_header.png",
@@ -776,6 +944,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.menu.cs.legacy_crop",
+      "wz_path": "",
+      "file": "ui/menu/cs.png",
+      "sha256": "740f24f49bd1b11f9652eb0775ba5459cc758dd6213b143c2828db0bcc96e236",
+      "width": 97,
+      "height": 30,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.menu.daily_gift",
       "wz_path": "UI/UITotalMenu.img/main/menu/buttonEditMode/5/1/pressed/0",
       "file": "game/ui.menu.daily_gift.png",
@@ -788,6 +970,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.menu.daily_gift.legacy_crop",
+      "wz_path": "",
+      "file": "ui/menu/daily_gift.png",
+      "sha256": "5a47fc5e2e52f418f7e3131ca4d007a77cff5812cdfb6887fb45bff6347865ba",
+      "width": 77,
+      "height": 22,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.menu.equip",
@@ -846,6 +1042,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.menu.union.legacy_crop",
+      "wz_path": "",
+      "file": "ui/menu/union.png",
+      "sha256": "d90a35e758efcb52d88dbb4d666f0f9d9ac1746c9336e53b2e3d4a7ab1dcdb81",
+      "width": 98,
+      "height": 21,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.navigation.bookmark_header",
       "wz_path": "",
       "file": "ui/navigation/bookmark_header.png",
@@ -888,6 +1098,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.navigation.guide_henesys.legacy_crop",
+      "wz_path": "",
+      "file": "ui/navigation/guide_henesys.png",
+      "sha256": "4b8794a85c47daf41f8e1ed32e604f35a53f97d16b06804aca9ac55fe629cf3f",
+      "width": 33,
+      "height": 35,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.navigation.world_map_icon",
       "wz_path": "UI/UIMap.img/MiniMap/BtMap/normal/0",
       "file": "game/ui.navigation.world_map_icon.png",
@@ -900,6 +1124,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.navigation.world_map_icon.legacy_crop",
+      "wz_path": "",
+      "file": "ui/navigation/world_map_icon.png",
+      "sha256": "5a14e761e9241564ba6d469aea487f868dead5073b28da6c9aafe067916ec3a5",
+      "width": 19,
+      "height": 18,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.storage.icon",
@@ -958,6 +1196,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.storage.store_meso.legacy_crop",
+      "wz_path": "",
+      "file": "ui/storage/store_meso.png",
+      "sha256": "4078937ea332aebfdd0a1def0516b840675865c0ff62faa75ab2fd3b502dcbb7",
+      "width": 31,
+      "height": 18,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.town.quick_move",
       "wz_path": "UI/UIWindow2.img/EasyMove/button_maximize/normal/0",
       "file": "game/ui.town.quick_move.png",
@@ -970,6 +1222,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.town.quick_move.legacy_crop",
+      "wz_path": "",
+      "file": "ui/town/quick_move.png",
+      "sha256": "69f818ad4a4fb4897bfd49da9e4b144bfdd2dbc2aeed0f674ba5ffec2db60d37",
+      "width": 102,
+      "height": 18,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.union.receive_coins",
@@ -986,6 +1252,20 @@
       "source": "wz"
     },
     {
+      "id": "ui.union.receive_coins.legacy_crop",
+      "wz_path": "",
+      "file": "ui/union/receive_coins.png",
+      "sha256": "de243012fd1af5e8ef14bb4d057aa14e1ced5d4d12acbc72dbc42c709f80349f",
+      "width": 92,
+      "height": 31,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_0",
       "wz_path": "UI/Login.img/Common/SoftKey/BtNum/0/pressed/0",
       "file": "game/pin.game.key_0.png",
@@ -998,6 +1278,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_0.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_0.png",
+      "sha256": "e97c942f263e2c2714687593b1a0fa3b7335609a9b9f6cf1f799ca97d7063f3e",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_1",
@@ -1014,6 +1308,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_1.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_1.png",
+      "sha256": "8c023d7caf47c5e69cc9a7752d4b353e0ce3ebfbc4e7643382d66db0bda09a3f",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_2",
       "wz_path": "UI/Login.img/Common/SoftKey/BtNum/2/pressed/0",
       "file": "game/pin.game.key_2.png",
@@ -1026,6 +1334,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_2.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_2.png",
+      "sha256": "9918ebd47cc14cae68d22995fab1f5afe53b01c26b8a8c2ef7cf205b36a3e975",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_3",
@@ -1042,6 +1364,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_3.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_3.png",
+      "sha256": "ec8bdf4dc169cbae94adc933a58dfe30e10049c8891d47cfe940f61aa9c3fba1",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_4",
       "wz_path": "UI/Login.img/Common/SoftKey/BtNum/4/pressed/0",
       "file": "game/pin.game.key_4.png",
@@ -1054,6 +1390,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_4.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_4.png",
+      "sha256": "378bbf7790befe957f8a96251f0185a04d3e7b4b12b584bd8d62e638dc6f0c34",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_5",
@@ -1070,6 +1420,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_5.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_5.png",
+      "sha256": "4fe11e5dc2f04fbab4d6fc669e8115cd71c2a987b6ef5856d117cc32c1e323e4",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_6",
       "wz_path": "UI/Login.img/Common/SoftKey/BtNum/6/pressed/0",
       "file": "game/pin.game.key_6.png",
@@ -1082,6 +1446,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_6.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_6.png",
+      "sha256": "af6bc3d9026d2cae928919e77088805880f7eac5841f629cd05350fa60f84da5",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_7",
@@ -1098,6 +1476,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_7.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_7.png",
+      "sha256": "fc9408766751c0eb36bc3715c10c6804f334554d721f7e0ef4d0f1a75c461aa6",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_8",
       "wz_path": "UI/Login.img/Common/SoftKey/BtNum/8/pressed/0",
       "file": "game/pin.game.key_8.png",
@@ -1110,6 +1502,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_8.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_8.png",
+      "sha256": "7c57957252381d6ed5227e50bbd4b3f80ddbc598c33907a7c2f1e78584483f83",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_9",
@@ -1126,6 +1532,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_9.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_9.png",
+      "sha256": "8d7b6d0a8b0df57c13fa2506549e14f4a6cdf6b12c6d5e32621928045b93e6e0",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_a",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/0/normal/0",
       "file": "game/pin.game.key_a.png",
@@ -1140,6 +1560,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_a.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_a.png",
+      "sha256": "286fd234f9436e26818aaf1c2accfcad2ac1633bc621e02f50c067279490adf6",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_b",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/1/normal/0",
       "file": "game/pin.game.key_b.png",
@@ -1152,6 +1586,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_b.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_b.png",
+      "sha256": "4f89451f094b984d81bc0fd4dae1f64d28b03e6efcda9bfa39c2504192e7200e",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_backspace",
@@ -1182,6 +1630,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_c.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_c.png",
+      "sha256": "65ae5b772936072032aa47ed8ee093faca1cb4ef5afb9a18f60c9c238338ad02",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_d",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/3/pressed/0",
       "file": "game/pin.game.key_d.png",
@@ -1194,6 +1656,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_d.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_d.png",
+      "sha256": "927fe8fb6310491474c5947382b70189cafc3c13c19b375ef409536743333018",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_e",
@@ -1210,6 +1686,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_e.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_e.png",
+      "sha256": "4a12bc334afb5aaa1a8997a35b1fe1b021a48a9b43db7044fb1f284c8fa259c1",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_f",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/5/pressed/0",
       "file": "game/pin.game.key_f.png",
@@ -1222,6 +1712,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_f.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_f.png",
+      "sha256": "0b2dd3a44ec3bb69b14e2d2eebef146123d56712c32bae7be857c6ce8c8d2fb1",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_g",
@@ -1238,6 +1742,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_g.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_g.png",
+      "sha256": "24094643fd50e2ccb31277e9c38574dfe6680f817a161416a79bdb5cca86098f",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_h",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/7/pressed/0",
       "file": "game/pin.game.key_h.png",
@@ -1250,6 +1768,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_h.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_h.png",
+      "sha256": "9ba1ec9a19880dc27aa8659377026e40ac194491073cdbb12cc9a7ec0cdb4413",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_i",
@@ -1266,6 +1798,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_i.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_i.png",
+      "sha256": "05961850f6e5dac85c5c0b24fe94f8e502c560d6234b652f440268f0d5a02044",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_j",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/9/pressed/0",
       "file": "game/pin.game.key_j.png",
@@ -1278,6 +1824,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_j.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_j.png",
+      "sha256": "6304734648e3b40d16ceb12113b58cd735405b1b35bd083c34469fc8df9f8d5f",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_k",
@@ -1294,6 +1854,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_k.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_k.png",
+      "sha256": "011120cdc6284ad8a05a2b89a7bea487c358841a02f081ecef3e6318b8ea8c2e",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_l",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/11/normal/0",
       "file": "game/pin.game.key_l.png",
@@ -1306,6 +1880,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_l.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_l.png",
+      "sha256": "1fcbb662d1370df53f3532a98121dd0621dd31e7c25b9ab5bac190a68833a34e",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_m",
@@ -1322,6 +1910,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_m.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_m.png",
+      "sha256": "6e850ef307387552396ecf88d350e9b6e0499bea29bbf7f136875cac7d4993e6",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_n",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/13/pressed/0",
       "file": "game/pin.game.key_n.png",
@@ -1334,6 +1936,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_n.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_n.png",
+      "sha256": "d0e05e41f7e30b16b96db71182f467b9a00605cd96ad6ea553f3237d57465892",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_o",
@@ -1350,6 +1966,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_o.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_o.png",
+      "sha256": "03d409c2b96fbaa6f951a2bb547b7568ffd73b5ab0a6925d4ed5aa8d201110a5",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_p",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/15/normal/0",
       "file": "game/pin.game.key_p.png",
@@ -1362,6 +1992,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_p.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_p.png",
+      "sha256": "682549245d65fd4a8278809f9684b7e56440ec43a49cd9231b7dbaf1200b6323",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_q",
@@ -1378,6 +2022,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_q.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_q.png",
+      "sha256": "40e37901fd45d319f258c0e6f0019f6c6a1be5777408ec551660867eec9eff89",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_r",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/17/normal/0",
       "file": "game/pin.game.key_r.png",
@@ -1390,6 +2048,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_r.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_r.png",
+      "sha256": "172b865839f79a35a4f676c2e9c0b9d73936e51b20110ea0c42b72e5569611fe",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_s",
@@ -1406,6 +2078,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_s.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_s.png",
+      "sha256": "dbb243c764b073e3d4c7c0565f358c2ddb4be6343406271cf86262398e880c91",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_t",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/19/normal/0",
       "file": "game/pin.game.key_t.png",
@@ -1418,6 +2104,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_t.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_t.png",
+      "sha256": "a3c62ce51d2b2182c63f21b8438bca816c81748a535964d26c03d4489f390b26",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_u",
@@ -1434,6 +2134,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_u.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_u.png",
+      "sha256": "892d07e3e371a6f26c21d28440e82ef0e0a8f2be888514e850d3ce353d1a21a7",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_v",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/21/normal/0",
       "file": "game/pin.game.key_v.png",
@@ -1446,6 +2160,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_v.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_v.png",
+      "sha256": "3569af4eec21f67a5d62622c8364065b0a7b71cc66db06ecf0455d4261a0298c",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_w",
@@ -1462,6 +2190,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_w.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_w.png",
+      "sha256": "5e3340b6e13cc344bff04fadc565eacc65f282450a0bb58233c0f957229cacd2",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_x",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/23/normal/0",
       "file": "game/pin.game.key_x.png",
@@ -1474,6 +2216,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "pin.game.key_x.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_x.png",
+      "sha256": "953c2571c38e211aec3e5aa77e5859a7b0b3bac0753fce3c3999c7c3fcd48dce",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "pin.game.key_y",
@@ -1490,6 +2246,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_y.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_y.png",
+      "sha256": "64995c9339c268b182e023b1227c9ca0641b518eacda3b7190e83c5d2d04b342",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "pin.game.key_z",
       "wz_path": "UI/Login.img/Common/SoftKey/BtLowCase/25/normal/0",
       "file": "game/pin.game.key_z.png",
@@ -1504,6 +2274,20 @@
       "source": "wz"
     },
     {
+      "id": "pin.game.key_z.legacy_crop",
+      "wz_path": "",
+      "file": "pin/game/key_z.png",
+      "sha256": "7419a86484865ea6d1db8f87ef55c79e46b967da702e00742585bc8a8360adc2",
+      "width": 37,
+      "height": 33,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "ui.buttons.cancel",
       "wz_path": "UI/Basic.img/sysPop/button/BtCancel/normal/0",
       "file": "game/ui.buttons.cancel.png",
@@ -1516,6 +2300,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.buttons.cancel.legacy_crop",
+      "wz_path": "",
+      "file": "ui/buttons/cancel.png",
+      "sha256": "96fbabb16c45249f3dca8d1198bd242e48af4b9d3be0ffb1d4af86118329e6ce",
+      "width": 80,
+      "height": 25,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.dialog.pin_rejected",
@@ -1538,6 +2336,20 @@
       "sha256": "b99c7d711f7e29be840309045a37a57a17c8bcb5871f702e5188ef32e7655e32",
       "width": 241,
       "height": 34,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "ui.union.window_tab",
+      "wz_path": "",
+      "file": "ui/union/window_tab.png",
+      "sha256": "5b8e58351647c7ec8d0359d9ef476768dac4cb58fde0cb5be2f8dd6debab626d",
+      "width": 24,
+      "height": 94,
       "origin": [
         0,
         0

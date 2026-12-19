@@ -34,6 +34,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from maple_assettools.catalog import load_catalog
+from maple_assettools.manifest import crop_id, plan
 from maple_vision.assets.registry import AssetRegistry
 from src.common import templates
 
@@ -61,6 +63,9 @@ LATER_READS = {
     "src/modules/capture.py:__init__": "assets/game/map.minimap.user.png, as stored (R6)",
 }
 FLAGS = (True, False)  # grayscale, colour
+# A screenshot crop whose catalog entry pins the WZ sprite and not the crop: notifier.py reads it
+# with cv2.imread, never through load_template, so it is not pinned (2026-12-20).
+UNPINNED_CROP = "detection/minimap/rune.png"
 # Names and flags a caller could pass that are not plain pinned names.
 ODD_NAMES = (
     None,
@@ -82,7 +87,12 @@ ODD_NAMES = (
     " ui/dialog/revive.png",
     "ui/dialog/revive.png\0",
     "game/ui.macro.btok_normal.png",  # a pinned WZ sprite by its file name
-    "ui/buttons/ok.png",  # a screenshot crop whose WZ sprite is pinned under game/
+    "ui/buttons/ok.png",  # a crop pinned by its second entry, ui.buttons.ok.legacy_crop; its WZ sprite is under game/
+    "UI/Buttons/OK.png",  # the same crop in another case: Windows finds the file, the manifest does not
+    "pin/game/KEY_A.png",
+    "ui.buttons.ok.legacy_crop",  # a second entry's id, not a file
+    "game/ui.buttons.ok.png",  # the sprite whose crop has a second entry, by its file name
+    UNPINNED_CROP,
     "ui/dialog/lie_detector_passed_ok.png",  # the stale entry, gone from the manifest
     str(ASSETS / "ui" / "dialog" / "revive.png"),  # absolute
     b"ui/dialog/revive.png",
@@ -325,12 +335,12 @@ def test_odd_flags_load_as_legacy_loads_them(capsys, repo_assets: Path, grayscal
 @pytest.mark.parametrize("base_dir", ["", None, str(ASSETS), str(ASSETS) + "/", "assets"], ids=repr)
 def test_every_base_dir_loads_as_legacy(capsys, monkeypatch, repo_assets: Path, base_dir):
     monkeypatch.chdir(ROOT)  # "assets" is relative: without this both sides would find nothing and agree
-    for filename in templates.PINNED_TEMPLATES[:3] + ("ui/buttons/ok.png", "nothing.png"):
+    for filename in templates.PINNED_TEMPLATES[:3] + ("ui/buttons/ok.png", UNPINNED_CROP, "nothing.png"):
         assert_same_load(capsys, repo_assets, filename, base_dir=base_dir)
 
 
 def test_reload_template_reloads_as_legacy(capsys, repo_assets: Path):
-    for filename in (templates.PINNED_TEMPLATES[0], "ui/buttons/ok.png", "nothing.png"):
+    for filename in (templates.PINNED_TEMPLATES[0], "ui/buttons/ok.png", UNPINNED_CROP, "nothing.png"):
         for grayscale in FLAGS:
             printed(capsys)
             old = legacy.reload_template(str(repo_assets), filename, grayscale=grayscale)
@@ -353,6 +363,60 @@ def test_the_start_up_check_passes_on_the_repository(repo_assets: Path):
     assert templates.asset_problems() == []
 
 
+# --- the second entries: crops of catalog entries that pin a WZ sprite -------------------------------
+
+
+def test_every_template_legacy_loads_from_the_repository_is_pinned(recorded: dict):
+    on_disk = {name for name in shared_tree_files(recorded) if isinstance(name, str) and (ASSETS / name).is_file()}
+    assert on_disk == set(templates.PINNED_TEMPLATES)
+    assert len(templates.PINNED_TEMPLATES) == 89  # noqa: PLR2004 (31 before 2026-12-20, then the other 58)
+
+
+def test_each_pinned_template_is_pinned_as_a_screenshot_crop_under_the_id_the_rule_gives():
+    registry = AssetRegistry.from_dir(ASSETS)
+    catalog = {entry.legacy: entry for entry in load_catalog(ASSETS / "catalog.toml")}
+    second_entries = 0
+    for name in templates.PINNED_TEMPLATES + templates.PINNED_TEMPLATES_READ_DIRECTLY:
+        entry = registry.entry_for_file(name)
+        assert (entry.source, entry.wz_path, entry.origin) == ("legacy_screenshot", "", (0, 0))
+        owner = catalog[f"assets/{name}"]
+        if owner.pins_sprite:
+            assert entry.id == crop_id(owner.id)
+            assert registry.entry(owner.id).file == f"game/{owner.id}.png"
+            second_entries += 1
+        else:
+            assert entry.id == owner.id
+    assert second_entries == 53  # noqa: PLR2004 (50 wz, 3 review: the 36 PIN caps among them)
+
+
+def test_the_committed_manifest_holds_exactly_the_entries_the_catalog_plans():
+    manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
+    planned = plan(load_catalog(ASSETS / "catalog.toml"), ASSETS)
+    entries = [(e["id"], e["file"], e["source"], e["wz_path"]) for e in manifest["entries"]]
+    assert entries == [(p.id, p.file, p.source, p.wz_path) for p in planned]
+
+
+def test_no_two_entries_name_one_file_in_any_case():
+    # entry_for_file gives the first entry of a file, and Windows reads Ok.png for ok.png:
+    # with every file named once, in one spelling, a name legacy reads finds one entry or none
+    manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
+    files = [entry["file"] for entry in manifest["entries"]]
+    ids = [entry["id"] for entry in manifest["entries"]]
+    assert len({name.casefold() for name in files}) == len(files) == 168  # noqa: PLR2004 (110 + 58, 2026-12-20)
+    assert len({name.casefold() for name in ids}) == len(ids)
+    for name in files:
+        assert spelled_on_disk(name) == name  # so a case-sensitive file system (CI) finds it too
+
+
+def spelled_on_disk(name: str) -> str:
+    """``name`` (relative to assets/) spelled as the folders and file are on disk, whatever the file system's case rule."""
+    folder, parts = ASSETS, []
+    for part in name.split("/"):
+        folder = next(path for path in folder.iterdir() if path.name.casefold() == part.casefold())
+        parts.append(folder.name)
+    return "/".join(parts)
+
+
 # --- the grayscale question ---------------------------------------------------------------------
 
 
@@ -367,8 +431,8 @@ def converted(stored: np.ndarray, grayscale: bool) -> np.ndarray:
 
 def test_converting_the_stored_image_would_not_give_legacys_gray():
     # Why the adapter decodes the checked bytes again with legacy's flag: the reader's gray
-    # is not cvtColor's. Measured 2026-12-20: 30 of the 31 pinned templates differ in gray,
-    # by up to 71 levels (the PNG reader applies the file's gamma chunks); in colour none does.
+    # is not cvtColor's. Measured 2026-12-20: 88 of the 89 pinned templates differ in
+    # gray, by up to 71 levels (the PNG reader applies the file's gamma chunks); in colour none does.
     registry = AssetRegistry.from_dir(ASSETS)
     differ = {True: 0, False: 0}
     for name in templates.PINNED_TEMPLATES:
@@ -418,7 +482,7 @@ def entry_id(filename: str) -> str:
 
 
 def assert_all_load_as_legacy(capsys, assets_dir: Path) -> None:
-    for filename in (*CHECKED, "ui/buttons/ok.png"):
+    for filename in (*CHECKED, UNPINNED_CROP):
         for grayscale in FLAGS:
             for quiet in (False, True):
                 assert_same_load(capsys, assets_dir, filename, grayscale=grayscale, quiet=quiet)
@@ -476,6 +540,16 @@ def test_a_template_dropped_from_the_manifest_loads_as_legacy_and_is_reported(ca
     write_manifest(seeded, manifest)
     assert_all_load_as_legacy(capsys, seeded)
     assert templates.template_problems() == [f"Template {filename}: not in the manifest"]
+
+
+def test_a_missing_crop_pinned_by_a_second_entry_gives_none_and_is_reported(capsys, seeded: Path):
+    filename = "ui/buttons/ok.png"
+    (seeded / filename).unlink()
+    printed(capsys)
+    assert templates.load_template(filename) is None
+    assert printed(capsys) == f"[!] Warning: Failed to load template: {filename}\n"
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.template_problems() == [f"Template ui.buttons.ok.legacy_crop: missing (no file {filename})"]
 
 
 def test_a_template_read_directly_is_checked_too(seeded: Path):

@@ -55,6 +55,9 @@ ODD_IDS = (
     "ui.dialog.revive",  # pinned, as a screenshot crop under ui/: legacy reads game/ui.dialog.revive.png
     "app.icon",
     "ui.dialog.lie_detector_passed_ok",  # the stale entry dropped from the manifest
+    "ui.buttons.ok.legacy_crop",  # a second entry: pins the crop ui/buttons/ok.png, not a sprite under game/
+    "ui.buttons.ok",  # pinned as a WZ sprite, its crop by the entry above: legacy reads game/ui.buttons.ok.png
+    "UI.BUTTONS.OK.LEGACY_CROP",
     "ui.macro.btok_normal.png",  # a pinned sprite's file name, not its id
     "ui.figure.standby",  # under assets/game, not in the manifest
     "map.minimap.user",
