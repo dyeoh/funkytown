@@ -1,8 +1,9 @@
-"""The manifest: the second entry for a crop legacy still loads, on small made-up folders."""
+"""The manifest: the second entry for a crop legacy loads, and ``extract --add-only``, on small made-up folders."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,7 +12,14 @@ import numpy as np
 import pytest
 from maple_assettools.catalog import Entry, Status, load_catalog, to_toml
 from maple_assettools.cli import main
-from maple_assettools.manifest import CROP_SUFFIX, crop_id, plan
+from maple_assettools.manifest import (
+    CROP_SUFFIX,
+    add_missing,
+    crop_id,
+    plan,
+    read_manifest,
+    serialise,
+)
 from maple_contracts.assets import AssetManifest
 
 OK_NODE = "UI/Basic.img/BtOK/normal/0"
@@ -54,6 +62,14 @@ class Repo:
     def write_catalog(self, entries: list[Entry]) -> None:
         self.catalog.write_text(to_toml(entries), encoding="utf-8")
 
+    def add_only(self, *, wz: Path | None = None) -> int:
+        return main(
+            [
+                *("extract", "--add-only", "--catalog", str(self.catalog), "--assets", str(self.assets)),
+                *("--wz", str(wz or self.wz)),
+            ]
+        )
+
     def extract(self) -> int:
         return main(
             [
@@ -94,6 +110,16 @@ def _with(repo: Repo, *added: Entry, pin_legacy: set[str] | frozenset[str] = fro
     repo.write_catalog(sorted(entries, key=lambda e: e.id))
 
 
+def _entry_texts(text: str) -> list[str]:
+    """Each entry of a written manifest as its own text (the indent ``extract`` writes)."""
+    data = json.loads(text)
+    return [json.dumps(entry, indent=2) for entry in data["entries"]]
+
+
+def _header(text: str) -> dict[str, object]:
+    return {key: value for key, value in json.loads(text).items() if key != "entries"}
+
+
 # --- the second entry: a crop legacy still loads ------------------------------------------------
 
 
@@ -115,7 +141,7 @@ def test_a_pinned_crop_gets_a_second_entry_right_after_its_sprite(repo: Repo):
 def test_the_full_extract_writes_the_second_entry_too(repo: Repo):
     _with(repo, pin_legacy={"ui.buttons.ok"})
     assert repo.extract() == 0
-    by_id = AssetManifest.model_validate_json(repo.manifest.read_bytes()).by_id()
+    by_id = read_manifest(repo.manifest).by_id()
     crop = by_id["ui.buttons.ok.legacy_crop"]
     assert (crop.source, crop.wz_path, crop.file, crop.has_alpha) == (
         "legacy_screenshot",
@@ -175,3 +201,195 @@ def test_the_catalog_keeps_pin_legacy_through_a_round_trip(repo: Repo):
     _with(repo, pin_legacy={"ui.buttons.ok"})
     assert "pin_legacy = true" in repo.catalog.read_text(encoding="utf-8")
     assert {e.id: e.pin_legacy for e in repo.entries()} == {"ui.buttons.ok": True, "ui.text.label": False}
+
+
+# --- extract --add-only ---------------------------------------------------------------------------
+
+
+def test_with_nothing_to_add_nothing_changes(repo: Repo, tmp_path: Path):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == game
+
+
+def test_a_screenshot_crop_is_added_without_the_export(repo: Repo, tmp_path: Path):
+    before, game = repo.manifest.read_text(encoding="utf-8"), repo.game_files()
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    after = repo.manifest.read_text(encoding="utf-8")
+    assert [e["id"] for e in json.loads(after)["entries"]] == ["ui.buttons.ok", "ui.text.label", "ui.text.other"]
+    assert _entry_texts(after)[:2] == _entry_texts(before)
+    assert _header(after) == _header(before)
+    assert repo.game_files() == game
+    added = read_manifest(repo.manifest).by_id()["ui.text.other"]
+    assert (added.source, added.wz_path, added.file) == ("legacy_screenshot", "", "ui/text/other.png")
+
+
+def test_a_wz_entrys_crop_is_added_after_its_sprite_without_the_export(repo: Repo, tmp_path: Path):
+    before, game = repo.manifest.read_text(encoding="utf-8"), repo.game_files()
+    _with(repo, pin_legacy={"ui.buttons.ok"})
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    after = repo.manifest.read_text(encoding="utf-8")
+    ids = [e["id"] for e in json.loads(after)["entries"]]
+    assert ids == ["ui.buttons.ok", "ui.buttons.ok.legacy_crop", "ui.text.label"]
+    assert [text for text in _entry_texts(after) if json.loads(text)["id"] in ("ui.buttons.ok", "ui.text.label")] == (
+        _entry_texts(before)
+    )
+    assert _header(after) == _header(before)
+    assert repo.game_files() == game
+    # only lines were added: every line of the old file is still there, in order
+    old_lines, new_lines = before.splitlines(), iter(after.splitlines())
+    assert all(any(line == new for new in new_lines) for line in old_lines)
+
+
+def test_a_new_wz_entry_is_added_from_the_export(repo: Repo):
+    game = repo.game_files()
+    _with(repo, Entry("ui.buttons.no", "assets/ui/buttons/no.png", Status.REVIEW, NO_NODE, 0.9, 0.8))
+    assert repo.add_only() == 0
+    entry = read_manifest(repo.manifest).by_id()["ui.buttons.no"]
+    assert (entry.source, entry.wz_path, entry.file, entry.origin) == (
+        "wz",
+        NO_NODE,
+        "game/ui.buttons.no.png",
+        (-3, -4),
+    )
+    assert (repo.assets / entry.file).read_bytes() == (repo.wz / f"{NO_NODE}.png").read_bytes()
+    assert {name: data for name, data in repo.game_files().items() if name != entry.file} == game
+
+
+def test_a_new_wz_entry_without_the_export_stops_and_writes_nothing(repo: Repo, tmp_path: Path):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _with(
+        repo,
+        Entry("ui.buttons.no", "assets/ui/buttons/no.png", Status.WZ, NO_NODE, 0.99, 0.97),
+        Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT),
+    )
+    assert repo.add_only(wz=tmp_path / "no_export") == 1
+    assert repo.manifest.read_bytes() == before  # the crop that could be added is not: all or nothing
+    assert repo.game_files() == game
+    addition = add_missing(repo.entries(), repo.assets, tmp_path / "no_export", read_manifest(repo.manifest))
+    assert addition.added == []
+    assert len(addition.problems) == 1
+    assert addition.problems[0].startswith("ui.buttons.no: needs the WZ export")
+
+
+def test_an_existing_entry_whose_file_changed_stops_and_writes_nothing(repo: Repo):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _write(repo.assets / "ui/text/label.png", _crop(99))
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only() == 1
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == game
+    problems = add_missing(repo.entries(), repo.assets, repo.wz, read_manifest(repo.manifest)).problems
+    assert len(problems) == 1
+    assert problems[0].startswith("ui.text.label: ui/text/label.png no longer matches its entry (sha256 ")
+
+
+def test_an_existing_sprite_that_changed_stops_and_is_not_refreshed(repo: Repo):
+    before = repo.manifest.read_bytes()
+    _write(repo.assets / "game/ui.buttons.ok.png", _sprite(42))
+    changed = repo.game_files()
+    _with(repo, pin_legacy={"ui.buttons.ok"})
+    assert repo.add_only() == 1  # the export is at hand, and still nothing is copied from it
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == changed
+
+
+def test_an_existing_entry_the_catalog_moved_or_dropped_stops(repo: Repo):
+    current = read_manifest(repo.manifest)
+    entries = repo.entries()
+    moved = [replace(entries[0], wz_path=NO_NODE), entries[1]]
+    assert add_missing(moved, repo.assets, repo.wz, current).problems == [
+        f"ui.buttons.ok: wz_path is '{OK_NODE}' in the manifest, '{NO_NODE}' by the catalog"
+    ]
+    assert add_missing(entries[:1], repo.assets, repo.wz, current).problems == [
+        "ui.text.label: in the manifest, not asked for by the catalog"
+    ]
+
+
+def test_a_new_wz_entry_whose_sprite_is_there_already_is_pinned_as_it_is(repo: Repo):
+    # one of the sprites under assets/game that no entry names, catalogued later
+    standby = "UI/UIWindow.img/Figure/standby/0"
+    (repo.wz / standby).parent.mkdir(parents=True)
+    (repo.wz / f"{standby}.png").write_bytes((repo.assets / UNPINNED).read_bytes())
+    game = repo.game_files()
+    _with(repo, Entry("ui.figure.standby", "assets/game/ui.figure.standby.png", Status.WZ, standby, 1.0, 1.0))
+    assert repo.add_only() == 0
+    assert repo.game_files() == game
+    assert read_manifest(repo.manifest).by_id()["ui.figure.standby"].file == UNPINNED
+
+
+def test_a_new_wz_entry_whose_sprite_there_differs_from_the_export_stops(repo: Repo):
+    standby = "UI/UIWindow.img/Figure/standby/0"
+    _write(repo.wz / f"{standby}.png", _sprite(8))
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _with(repo, Entry("ui.figure.standby", "assets/game/ui.figure.standby.png", Status.WZ, standby, 1.0, 1.0))
+    assert repo.add_only() == 1
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == game
+
+
+def test_an_unpinned_sprite_under_game_survives_add_only_but_not_the_full_extract(repo: Repo, tmp_path: Path):
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    assert (repo.assets / UNPINNED).exists()
+    assert repo.extract() == 0  # the full extract prunes it: why add-only exists
+    assert not (repo.assets / UNPINNED).exists()
+
+
+def test_a_second_run_changes_nothing(repo: Repo, tmp_path: Path):
+    _with(
+        repo,
+        Entry("ui.buttons.no", "assets/ui/buttons/no.png", Status.WZ, NO_NODE, 0.99, 0.97),
+        Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT),
+        pin_legacy={"ui.buttons.ok"},
+    )
+    assert repo.add_only() == 0
+    once, game = repo.manifest.read_bytes(), repo.game_files()
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    assert repo.manifest.read_bytes() == once
+    assert repo.game_files() == game
+
+
+def test_add_only_from_no_entries_gives_the_full_extracts_entries(repo: Repo):
+    _with(
+        repo,
+        Entry("ui.buttons.no", "assets/ui/buttons/no.png", Status.WZ, NO_NODE, 0.99, 0.97),
+        Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT),
+        pin_legacy={"ui.buttons.ok"},
+    )
+    empty = read_manifest(repo.manifest).model_copy(update={"entries": []})
+    added = add_missing(repo.entries(), repo.assets, repo.wz, empty).manifest.entries
+    assert repo.extract() == 0
+    assert added == read_manifest(repo.manifest).entries
+
+
+def test_a_manifest_in_another_form_is_refused(repo: Repo):
+    compact = AssetManifest.model_validate_json(repo.manifest.read_bytes()).model_dump_json()
+    repo.manifest.write_text(compact, encoding="utf-8")
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only() == 1
+    assert repo.manifest.read_text(encoding="utf-8") == compact
+
+
+def test_a_manifest_with_crlf_line_ends_is_read_and_written_with_lf(repo: Repo):
+    text = repo.manifest.read_text(encoding="utf-8")
+    repo.manifest.write_bytes(text.replace("\n", "\r\n").encode())
+    assert read_manifest(repo.manifest) == AssetManifest.model_validate_json(text)
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only() == 0
+    assert b"\r\n" not in repo.manifest.read_bytes()
+    assert serialise(read_manifest(repo.manifest)) == repo.manifest.read_text(encoding="utf-8")
+
+
+def test_no_manifest_is_refused(repo: Repo):
+    repo.manifest.unlink()
+    assert repo.add_only() == 1
+    assert not repo.manifest.exists()
+
+
+def test_a_game_version_with_add_only_is_refused(repo: Repo):
+    with pytest.raises(SystemExit) as stopped:
+        main(["extract", "--add-only", "--assets", str(repo.assets), "--game-version", "v2"])
+    assert stopped.value.code == 2  # argparse's usage error

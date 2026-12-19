@@ -10,6 +10,10 @@ For each catalog entry:
 * ``legacy_screenshot``: reference the existing screenshot crop, flagged
   ``source="legacy_screenshot"`` so it is visible in every review.
 
+``build_manifest`` rebuilds the whole manifest (``maple-assets extract``).
+``add_missing`` adds the entries the manifest lacks and changes nothing else
+(``maple-assets extract --add-only``).
+
 The manifest validates against ``maple_contracts.assets.AssetManifest``.
 """
 
@@ -18,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -30,8 +34,10 @@ from .catalog import Entry
 from .sprites import has_alpha, imread_any
 
 GAME_DIR = "game"  # under assets/
+MANIFEST_NAME = "manifest.json"  # under assets/
 CROP_SUFFIX = ".legacy_crop"  # the id of a second entry, the one that pins a wz entry's screenshot crop
 VEC_PARTS = 2
+SHORT_HASH = 12  # characters of a sha256 shown in a problem
 
 
 def sha256(path: Path) -> str:
@@ -42,6 +48,11 @@ def sha256(path: Path) -> str:
 def crop_id(asset_id: str) -> str:
     """The id of the entry that pins the screenshot crop of a ``wz`` or ``review`` entry: ``<id>.legacy_crop``."""
     return f"{asset_id}{CROP_SUFFIX}"
+
+
+def serialise(manifest: AssetManifest) -> str:
+    """The manifest as ``extract`` writes it: indented JSON, LF line ends, a final newline."""
+    return manifest.model_dump_json(indent=2) + "\n"
 
 
 def read_origins(properties_tsv: Path) -> dict[str, tuple[int, int]]:
@@ -212,3 +223,157 @@ def build_manifest(entries: list[Entry], assets_dir: Path, wz_root: Path, game_v
         extractor_sha=git_sha(assets_dir.parent),
         entries=described,
     )
+
+
+# --- add-only --------------------------------------------------------------------------------
+
+
+def read_manifest(path: Path) -> AssetManifest:
+    """The manifest at ``path``, which must be exactly as ``serialise`` writes it (CRLF line ends aside).
+
+    Raises ``ValueError`` otherwise: rewriting a manifest that was edited into
+    another form would change the bytes of entries that did not change.
+    """
+    text = path.read_text(encoding="utf-8")  # universal newlines: a CRLF checkout reads as LF
+    manifest = AssetManifest.model_validate_json(text)
+    if serialise(manifest) != text:
+        raise ValueError(f"{path} is not in the form extract writes; run the full extract")
+    return manifest
+
+
+@dataclass(frozen=True)
+class Addition:
+    """What ``add_missing`` did: the new entries, or the problems that stopped it."""
+
+    manifest: AssetManifest  # with the new entries in place; the one given when nothing was added
+    added: list[AssetEntry] = field(default_factory=list[AssetEntry])
+    problems: list[str] = field(default_factory=list[str])
+
+
+@dataclass(frozen=True)
+class _Pending:
+    """A new entry, described, and the sprite to copy for it (None for a crop, or a sprite already there)."""
+
+    entry: AssetEntry
+    copy_from: Path | None
+
+
+def add_missing(entries: list[Entry], assets_dir: Path, wz_root: Path, current: AssetManifest) -> Addition:
+    """Add the entries the catalog asks for and ``current`` lacks; change nothing else.
+
+    Every entry already in ``current`` stays as it is, in its place; a new one
+    goes right after the entry that comes before it in catalog order. The
+    header (game version, extraction time, extractor sha) is kept: it says
+    when the WZ sprites were extracted. Nothing under ``assets/game`` is
+    changed or deleted; the only file written there is the sprite of a new
+    ``wz`` or ``review`` entry, copied from the export at ``wz_root``, which is
+    read for nothing else. When the export lacks a sprite a new entry needs,
+    when an entry already there no longer matches its file or the catalog, or
+    when the manifest has an entry the catalog does not ask for, nothing is
+    written and ``problems`` names each one.
+    """
+    planned = plan(entries, assets_dir)
+    have = current.by_id()
+    problems = _existing_problems(have, planned, assets_dir)
+    pending, new_problems = _new_entries([p for p in planned if p.id not in have], assets_dir, wz_root)
+    problems += new_problems
+    if problems:
+        return Addition(current, problems=problems)
+    for item in pending:
+        if item.copy_from is not None:
+            target = assets_dir / item.entry.file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(item.copy_from, target)
+    added = [item.entry for item in pending]
+    merged = _merged(current.entries, planned, {entry.id: entry for entry in added})
+    return Addition(current.model_copy(update={"entries": merged}), added=added)
+
+
+class _NotAddableError(Exception):
+    """A new entry that cannot be described."""
+
+
+def _existing_problems(have: dict[str, AssetEntry], planned: list[Planned], assets_dir: Path) -> list[str]:
+    """What is wrong with the entries already in the manifest: one not asked for, or one unlike its file."""
+    asked = {item.id for item in planned}
+    orphans = [asset_id for asset_id in have if asset_id not in asked]
+    problems = [f"{asset_id}: in the manifest, not asked for by the catalog" for asset_id in orphans]
+    for item in planned:
+        if item.id in have:
+            problems += _entry_problems(have[item.id], item, assets_dir)
+    return problems
+
+
+def _new_entries(new: list[Planned], assets_dir: Path, wz_root: Path) -> tuple[list[_Pending], list[str]]:
+    """The new entries described, and a problem for each that cannot be; the export is read only for a sprite."""
+    origins = read_origins(wz_root / "properties.tsv") if any(item.sprite for item in new) else {}
+    pending: list[_Pending] = []
+    problems: list[str] = []
+    for item in new:
+        try:
+            pending.append(_pending(item, assets_dir, wz_root, origins))
+        except _NotAddableError as error:
+            problems.append(f"{item.id}: {error}")
+    return pending, problems
+
+
+def _entry_problems(entry: AssetEntry, item: Planned, assets_dir: Path) -> list[str]:
+    """How an entry already in the manifest differs from the catalog and its file; empty when it does not."""
+    expected = {"file": item.file, "wz_path": item.wz_path, "source": item.source}
+    actual = {"file": entry.file, "wz_path": entry.wz_path, "source": entry.source}
+    problems = [
+        f"{entry.id}: {key} is {actual[key]!r} in the manifest, {expected[key]!r} by the catalog"
+        for key in expected
+        if actual[key] != expected[key]
+    ]
+    try:
+        facts = file_facts(assets_dir / entry.file)
+    except FileNotFoundError:
+        return [*problems, f"{entry.id}: no readable file {entry.file}"]
+    pinned = FileFacts(entry.sha256, entry.width, entry.height, entry.has_alpha)
+    if facts != pinned:
+        problems.append(f"{entry.id}: {entry.file} no longer matches its entry ({_difference(facts, pinned)})")
+    return problems
+
+
+def _difference(facts: FileFacts, pinned: FileFacts) -> str:
+    if facts.sha256 != pinned.sha256:
+        return f"sha256 {facts.sha256[:SHORT_HASH]}, pinned {pinned.sha256[:SHORT_HASH]}"
+    return f"{facts.width}x{facts.height} alpha={facts.has_alpha}, pinned {pinned.width}x{pinned.height}"
+
+
+def _pending(item: Planned, assets_dir: Path, wz_root: Path, origins: dict[str, tuple[int, int]]) -> _Pending:
+    """Describe a new entry without writing anything; ``_NotAddableError`` says why it cannot be."""
+    if not item.sprite:
+        try:
+            return _Pending(_described(item, file_facts(assets_dir / item.file), (0, 0)), None)
+        except FileNotFoundError:
+            raise _NotAddableError(f"no readable screenshot crop {item.file}") from None
+    source = wz_root / f"{item.wz_path}.png"
+    try:
+        facts = file_facts(source)
+    except FileNotFoundError:
+        raise _NotAddableError(f"needs the WZ export: no readable {source}") from None
+    entry = _described(item, facts, origins.get(item.wz_path, (0, 0)))
+    target = assets_dir / item.file
+    if not target.exists():
+        return _Pending(entry, source)
+    if sha256(target) != facts.sha256:
+        raise _NotAddableError(f"{item.file} is there already and differs from the export's {item.wz_path}")
+    return _Pending(entry, None)
+
+
+def _merged(entries: list[AssetEntry], planned: list[Planned], new: dict[str, AssetEntry]) -> list[AssetEntry]:
+    """``entries`` as they are, each new entry inserted right after its predecessor in catalog order."""
+    merged = list(entries)
+    previous: str | None = None
+    for item in planned:
+        if item.id in new:
+            at = 0 if previous is None else _index(merged, previous) + 1
+            merged.insert(at, new[item.id])
+        previous = item.id
+    return merged
+
+
+def _index(entries: list[AssetEntry], asset_id: str) -> int:
+    return next(i for i, entry in enumerate(entries) if entry.id == asset_id)
