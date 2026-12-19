@@ -172,6 +172,14 @@ def test_a_tie_goes_to_the_first_text_in_sorted_order():
     assert reading.answer == "acd"
 
 
+def test_a_three_letter_text_is_an_answer_and_outruns_a_shorter_one():
+    unsure_c = _columns({3: "a", 9: "b", 15: "c"}, sure=0.5)
+    sure_ab = _columns({3: "a", 9: "b"}, sure=0.99)
+    reading = vote([unsure_c, sure_ab], CHARSET)
+    assert reading.texts == ("abc", "ab")
+    assert reading.answer == "abc"  # "ab" is likelier, but too short to answer while a network read "abc"
+
+
 def test_vote_lets_a_sure_network_outweigh_two_unsure_ones():
     unsure = _columns({9: "u", 15: "a", 21: "n"}, sure=0.5)
     unsure[3] = np.log(np.full(len(CHARSET) + 1, 0.01))
@@ -280,6 +288,17 @@ def test_a_search_within_its_time_reads_the_clock_once_per_candidate():
     found = name_answer(log_probs, CHARSET, reading, NAMES, clock=clock, time_limit_s=1000.0)
     assert found == NameAnswer("FurPu")
     assert clock.reads > 10
+
+
+def test_only_the_beams_and_the_edits_that_are_names_are_scored():
+    log_probs = _furvpu(0.6)
+    reading = vote(log_probs, CHARSET)
+    clock = _StepClock(step_s=0.0)
+    name_answer(log_probs, CHARSET, reading, NAMES, clock=clock, time_limit_s=1000.0)
+    named_edits = [edit for edit in one_letter_edits("FurvPu", CHARSET) if NAMES.kind(edit) is not None]
+    beams = {text for lp in log_probs for text in ctc.prefix_beam(lp, CHARSET)}
+    assert 0 < len(named_edits) < 50
+    assert clock.reads <= 1 + len(beams | set(named_edits))  # the deadline, then one look per candidate
 
 
 def test_the_time_limit_is_a_strict_bound():
