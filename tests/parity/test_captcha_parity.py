@@ -41,7 +41,7 @@ from maple_solver.captcha import ctc
 from maple_solver.captcha.names import NameList, letters_of, read_name_list
 from maple_solver.captcha.reader import CAPTCHA_MODEL_ID, CaptchaReader, load_captcha_reader
 from maple_solver.loading import ModelSlot
-from maple_solver.manifest import NoModel, sha256_of
+from maple_solver.manifest import sha256_of
 
 from . import legacy_captcha_reference as legacy
 from .captcha_cases import NO_TIME_LIMIT_S, ROOT, differences, readings, recorded_strips
