@@ -4,7 +4,9 @@ Two geometric relations are tried for every size-compatible sprite:
 
 * **sprite in template**: the template is a screenshot crop around a whole
   sprite (e.g. a button with some background). The sprite is slid over the
-  template using its alpha as the mask, so background pixels never count.
+  template, and only its fully opaque pixels count: the game blends a
+  half-transparent pixel over whatever lies behind it, so that pixel looks
+  different in every screenshot. See ``sprite_pixels`` for the exceptions.
 * **template in sprite**: the template is a crop of part of a bigger sprite
   (e.g. the header strip of a window background).
 
@@ -23,13 +25,19 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .sprites import Sprite, imread_any, load_bgr_and_mask, load_gray_and_mask
+from .sprites import ALPHA_OPAQUE, Sprite, imread_any, load_bgr_and_mask, load_gray_and_mask
 
 MIN_SPRITE_SIDE = 6  # smaller sprites match anything
 MIN_COVER_INSIDE = 0.30  # sprite must cover >= 30% of the template's area
 MIN_COVER_CROP = 0.15  # template must cover >= 15% of the sprite's area
 SIZE_SLACK_PX = 2  # templates are sometimes cropped a pixel tight
 MIN_MASK_FRACTION = 0.25  # sprites that are mostly transparent are unreliable
+# The opaque pixels themselves must also cover this much of the template. Without it a
+# small opaque core (a digit, an arrow) matches part of an unrelated button.
+MIN_OPAQUE_COVER = 0.30
+# Opaque pixels with less spread than one grey level hold no picture: the sprite's
+# shape is in its alpha (white text, for one). Such a sprite is scored as before.
+FLAT_GRAY_STD = 1.0
 ACCEPT_SCORE = 0.90  # strong enough to replace the screenshot template
 TOP_K = 5
 SHORTLIST_FACTOR = 4  # grayscale shortlist size = TOP_K * this
@@ -118,19 +126,66 @@ def _best(result: np.ndarray) -> tuple[float, tuple[int, int]]:
     return float(score), (int(loc[0]), int(loc[1]))
 
 
+@dataclass(frozen=True)
+class SpritePixels:
+    """A sprite's pixels as they are compared inside a screenshot crop.
+
+    ``mask`` is 255 on the pixels that count. ``min_cover`` is the share of the
+    template's area those pixels must cover for the score to mean anything.
+    """
+
+    bgr: np.ndarray
+    mask: np.ndarray
+    min_cover: float
+
+    @property
+    def gray(self) -> np.ndarray:
+        """Grayscale pixels, as the legacy matcher sees them."""
+        return cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY)
+
+
+def sprite_pixels(path: Path) -> SpritePixels | None:
+    """The pixels of a sprite that count when it is found inside a screenshot crop.
+
+    Normally only the fully opaque ones. When there are none, or they are all one
+    grey level (``FLAT_GRAY_STD``), the sprite's shape is in its alpha; then every
+    visible pixel counts, put on black, as ``load_bgr_and_mask`` gives them. That
+    is the old measure, and it is right on a dark background only.
+    """
+    opaque = load_bgr_and_mask(path, min_alpha=ALPHA_OPAQUE)
+    if opaque is None:
+        return None
+    bgr, mask = opaque
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    if np.any(mask) and float(np.std(gray[mask > 0])) >= FLAT_GRAY_STD:
+        return SpritePixels(bgr, mask, MIN_OPAQUE_COVER)
+    visible = load_bgr_and_mask(path)
+    if visible is None:
+        return None
+    return SpritePixels(visible[0], visible[1], 0.0)
+
+
+def _too_few_pixels(template: TemplateImage, pixels: SpritePixels) -> bool:
+    counted = float(np.count_nonzero(pixels.mask))
+    if counted < MIN_MASK_FRACTION * pixels.mask.size:
+        return True
+    return counted < pixels.min_cover * template.width * template.height
+
+
 def score_pair(template: TemplateImage, sprite: Sprite, relation: Relation) -> Candidate | None:
     """Score one sprite against one template under the given relation."""
-    loaded = load_gray_and_mask(sprite.path)
-    if loaded is None:
-        return None
-    sprite_gray, mask = loaded
     if relation is Relation.SPRITE_IN_TEMPLATE:
-        if float(np.count_nonzero(mask)) < MIN_MASK_FRACTION * mask.size:
+        pixels = sprite_pixels(sprite.path)
+        if pixels is None or _too_few_pixels(template, pixels):
             return None
+        sprite_gray = pixels.gray
         haystack = _pad_to(template.gray, sprite_gray.shape[0], sprite_gray.shape[1])
-        result = cv2.matchTemplate(haystack, sprite_gray, cv2.TM_CCOEFF_NORMED, mask=mask)
+        result = cv2.matchTemplate(haystack, sprite_gray, cv2.TM_CCOEFF_NORMED, mask=pixels.mask)
     else:
-        result = cv2.matchTemplate(sprite_gray, template.gray, cv2.TM_CCOEFF_NORMED)
+        loaded = load_gray_and_mask(sprite.path)
+        if loaded is None:
+            return None
+        result = cv2.matchTemplate(loaded[0], template.gray, cv2.TM_CCOEFF_NORMED)
     score, offset = _best(result)
     return Candidate(sprite, relation, score, offset)
 
@@ -138,22 +193,28 @@ def score_pair(template: TemplateImage, sprite: Sprite, relation: Relation) -> C
 def color_score(template: TemplateImage, candidate: Candidate) -> float:
     """Masked colour agreement at the matched offset, in [0, 1] (1 = identical colours).
 
-    1 - mean absolute BGR difference over visible sprite pixels, so a grey
-    disabled button scores far below the coloured normal state even when their
-    grayscale structure is identical.
+    1 - mean absolute BGR difference over the sprite pixels the score counted
+    (``sprite_pixels`` for a sprite in the template, every visible pixel for a
+    template in a sprite), so a grey disabled button scores far below the
+    coloured normal state even when their grayscale structure is identical.
     """
+    x, y = candidate.offset
+    if candidate.relation is Relation.SPRITE_IN_TEMPLATE:
+        pixels = sprite_pixels(candidate.sprite.path)
+        if pixels is None:
+            return 0.0
+        h, w = pixels.bgr.shape[:2]
+        haystack = _pad_to(template.bgr, h, w)
+        return _colour_agreement(haystack[y : y + h, x : x + w], pixels.bgr, pixels.mask > 0)
     loaded = load_bgr_and_mask(candidate.sprite.path)
     if loaded is None:
         return 0.0
     sprite_bgr, mask = loaded
-    x, y = candidate.offset
-    if candidate.relation is Relation.SPRITE_IN_TEMPLATE:
-        h, w = sprite_bgr.shape[:2]
-        haystack = _pad_to(template.bgr, h, w)
-        window, reference, visible = haystack[y : y + h, x : x + w], sprite_bgr, mask > 0
-    else:
-        h, w = template.bgr.shape[:2]
-        window, reference, visible = sprite_bgr[y : y + h, x : x + w], template.bgr, mask[y : y + h, x : x + w] > 0
+    h, w = template.bgr.shape[:2]
+    return _colour_agreement(sprite_bgr[y : y + h, x : x + w], template.bgr, mask[y : y + h, x : x + w] > 0)
+
+
+def _colour_agreement(window: np.ndarray, reference: np.ndarray, visible: np.ndarray) -> float:
     if window.shape != reference.shape or not visible.any():
         return 0.0
     diff = np.abs(window.astype(np.int16) - reference.astype(np.int16))[visible]
