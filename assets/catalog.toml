@@ -6,7 +6,10 @@
 # roi = [x, y, w, h] limits matching to where the element appears (reference 1366x768 px).
 # legacy_stale = true: reviewed on live frames, the legacy crop misses instances the WZ
 #   sprite finds, so verify-live's parity gate ignores that entry's wz_only frames.
-# After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json.
+# pin_legacy = true (wz and review only): the legacy bot still loads the screenshot crop, so
+#   the manifest pins it too, as a second entry with the id `<id>.legacy_crop`.
+# After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json,
+#   or `maple-assets extract --add-only` to add new entries and change nothing else.
 [[asset]]
 id = "app.icon"
 status = "legacy_screenshot"
