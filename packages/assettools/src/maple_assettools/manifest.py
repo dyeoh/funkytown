@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +54,40 @@ def crop_id(asset_id: str) -> str:
 def serialise(manifest: AssetManifest) -> str:
     """The manifest as ``extract`` writes it: indented JSON, LF line ends, a final newline."""
     return manifest.model_dump_json(indent=2) + "\n"
+
+
+def write_manifest(target: Path, manifest: AssetManifest) -> None:
+    """Put the manifest at ``target`` in one step: a write that fails leaves the old file whole.
+
+    The text goes to a file beside ``target`` first, which then takes its place.
+    """
+    beside = target.with_name(f"{target.name}.tmp")
+    try:
+        beside.write_text(serialise(manifest), encoding="utf-8", newline="\n")
+        beside.replace(target)
+    except OSError:
+        beside.unlink(missing_ok=True)
+        raise
+
+
+def remove_files(paths: Iterable[Path]) -> None:
+    """Delete files this run made, to take back a half-done addition."""
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def spelled_as_on_disk(assets_dir: Path, file: str) -> bool:
+    """True when every part of ``file`` (relative to assets/) is spelled as its folder lists it.
+
+    Windows opens a file under another letter case too; the manifest must hold
+    the spelling on disk, or a case-sensitive file system (CI) does not find it.
+    """
+    folder = assets_dir
+    for part in file.split("/"):
+        if not folder.is_dir() or part not in {path.name for path in folder.iterdir()}:
+            return False
+        folder = folder / part
+    return True
 
 
 def read_origins(properties_tsv: Path) -> dict[str, tuple[int, int]]:
@@ -115,24 +150,36 @@ def plan(entries: list[Entry], assets_dir: Path) -> list[Planned]:
 
     Each catalog entry gives one, and a ``wz`` or ``review`` entry with
     ``pin_legacy`` a second one for its crop, right after it. Raises
-    ``ValueError`` when ``pin_legacy`` is set on an entry with no WZ sprite, or
-    when two entries would share an id or a file, also in another letter case
-    (Windows would take them for one file, and a lookup by file name would find
-    only the first).
+    ``ValueError`` when ``pin_legacy`` is set on an entry with no WZ sprite,
+    when an id or a file is not a plain name under assets/ (a ``..`` would name
+    one file two ways, or a file outside), or when two entries would share an
+    id or a file, also in another letter case (Windows would take them for one
+    file, and a lookup by file name would find only the first).
     """
     planned: list[Planned] = []
     for entry in entries:
         if entry.pin_legacy and not entry.pins_sprite:
             raise ValueError(f"{entry.id}: pin_legacy needs a wz or review entry with a wz_path")
+        if not entry.id or "/" in entry.id or "\\" in entry.id:
+            raise ValueError(f"{entry.id!r}: an id is one file name under assets/game, with no folder in it")
         if entry.pins_sprite:
             planned.append(Planned(entry.id, entry, f"{GAME_DIR}/{entry.id}.png", sprite=True))
         else:
             planned.append(Planned(entry.id, entry, _crop_file(entry, assets_dir), sprite=False))
         if entry.pin_legacy:
             planned.append(Planned(crop_id(entry.id), entry, _crop_file(entry, assets_dir), sprite=False))
+    for item in planned:
+        _check_plain(item)
     _check_unique([p.id for p in planned], "id")
     _check_unique([p.file for p in planned], "file")
     return planned
+
+
+def _check_plain(item: Planned) -> None:
+    """``ValueError`` unless the file is named one way only: folders and a name, with ``/`` between."""
+    parts = item.file.split("/")
+    if "\\" in item.file or any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"{item.id}: {item.file!r} is not a plain path under assets/")
 
 
 def _crop_file(entry: Entry, assets_dir: Path) -> str:
@@ -248,6 +295,8 @@ class Addition:
     manifest: AssetManifest  # with the new entries in place; the one given when nothing was added
     added: list[AssetEntry] = field(default_factory=list[AssetEntry])
     problems: list[str] = field(default_factory=list[str])
+    # the sprites this run copied into assets/game: to delete if the manifest cannot be written
+    created: list[Path] = field(default_factory=list[Path])
 
 
 @dataclass(frozen=True)
@@ -270,7 +319,11 @@ def add_missing(entries: list[Entry], assets_dir: Path, wz_root: Path, current: 
     read for nothing else. When the export lacks a sprite a new entry needs,
     when an entry already there no longer matches its file or the catalog, or
     when the manifest has an entry the catalog does not ask for, nothing is
-    written and ``problems`` names each one.
+    written and ``problems`` names each one. A sprite that cannot be copied
+    is a problem too, and the sprites copied before it are deleted again.
+
+    Raises ``ValueError`` when the catalog or the manifest is not usable at all
+    (``plan``, a manifest with one id twice); nothing is written then either.
     """
     planned = plan(entries, assets_dir)
     have = current.by_id()
@@ -279,14 +332,50 @@ def add_missing(entries: list[Entry], assets_dir: Path, wz_root: Path, current: 
     problems += new_problems
     if problems:
         return Addition(current, problems=problems)
-    for item in pending:
-        if item.copy_from is not None:
-            target = assets_dir / item.entry.file
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(item.copy_from, target)
+    created, problems = _copy_sprites(pending, assets_dir)
+    if problems:
+        return Addition(current, problems=problems)
     added = [item.entry for item in pending]
     merged = _merged(current.entries, planned, {entry.id: entry for entry in added})
-    return Addition(current.model_copy(update={"entries": merged}), added=added)
+    return Addition(current.model_copy(update={"entries": merged}), added=added, created=created)
+
+
+def _copy_sprites(pending: list[_Pending], assets_dir: Path) -> tuple[list[Path], list[str]]:
+    """Copy each new sprite into ``assets/game``: the files made, or none of them and the problem."""
+    created: list[Path] = []
+    for item in pending:
+        if item.copy_from is None:
+            continue
+        target = assets_dir / item.entry.file
+        try:
+            copy_new(item.copy_from, target, item.entry.sha256)
+        except OSError as error:
+            remove_files(created)
+            return [], [f"{item.entry.id}: {item.entry.file} not copied: {error}"]
+        created.append(target)
+    return created, []
+
+
+def copy_new(source: Path, target: Path, expected_sha256: str) -> None:
+    """Write the bytes of ``source`` to ``target``, a file that must not be there yet.
+
+    The bytes are read once and must have ``expected_sha256``, the hash the
+    entry was described with: the export may have changed since. ``OSError``
+    otherwise, and when ``target`` exists (it is left as it is) or cannot be
+    written (what was written of it is deleted).
+    """
+    data = source.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise OSError(f"{source} changed while it was being added")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with target.open("xb") as out:  # "x": never over a file that is there
+            out.write(data)
+    except FileExistsError:
+        raise
+    except OSError:
+        target.unlink(missing_ok=True)
+        raise
 
 
 class _NotAddableError(Exception):
@@ -330,6 +419,8 @@ def _entry_problems(entry: AssetEntry, item: Planned, assets_dir: Path) -> list[
         facts = file_facts(assets_dir / entry.file)
     except FileNotFoundError:
         return [*problems, f"{entry.id}: no readable file {entry.file}"]
+    if not spelled_as_on_disk(assets_dir, entry.file):
+        problems.append(f"{entry.id}: {entry.file} is spelled in another letter case on disk")
     pinned = FileFacts(entry.sha256, entry.width, entry.height, entry.has_alpha)
     if facts != pinned:
         problems.append(f"{entry.id}: {entry.file} no longer matches its entry ({_difference(facts, pinned)})")
@@ -339,16 +430,14 @@ def _entry_problems(entry: AssetEntry, item: Planned, assets_dir: Path) -> list[
 def _difference(facts: FileFacts, pinned: FileFacts) -> str:
     if facts.sha256 != pinned.sha256:
         return f"sha256 {facts.sha256[:SHORT_HASH]}, pinned {pinned.sha256[:SHORT_HASH]}"
-    return f"{facts.width}x{facts.height} alpha={facts.has_alpha}, pinned {pinned.width}x{pinned.height}"
+    found = f"{facts.width}x{facts.height} alpha={facts.has_alpha}"
+    return f"{found}, pinned {pinned.width}x{pinned.height} alpha={pinned.has_alpha}"
 
 
 def _pending(item: Planned, assets_dir: Path, wz_root: Path, origins: dict[str, tuple[int, int]]) -> _Pending:
     """Describe a new entry without writing anything; ``_NotAddableError`` says why it cannot be."""
     if not item.sprite:
-        try:
-            return _Pending(_described(item, file_facts(assets_dir / item.file), (0, 0)), None)
-        except FileNotFoundError:
-            raise _NotAddableError(f"no readable screenshot crop {item.file}") from None
+        return _Pending(_described(item, _crop_facts(item, assets_dir), (0, 0)), None)
     source = wz_root / f"{item.wz_path}.png"
     try:
         facts = file_facts(source)
@@ -358,9 +447,22 @@ def _pending(item: Planned, assets_dir: Path, wz_root: Path, origins: dict[str, 
     target = assets_dir / item.file
     if not target.exists():
         return _Pending(entry, source)
-    if sha256(target) != facts.sha256:
+    if not target.is_file() or sha256(target) != facts.sha256:
         raise _NotAddableError(f"{item.file} is there already and differs from the export's {item.wz_path}")
+    if not spelled_as_on_disk(assets_dir, item.file):
+        raise _NotAddableError(f"{item.file} is spelled in another letter case on disk")
     return _Pending(entry, None)
+
+
+def _crop_facts(item: Planned, assets_dir: Path) -> FileFacts:
+    """What the manifest records about a new entry's screenshot crop; ``_NotAddableError`` when it has none."""
+    try:
+        facts = file_facts(assets_dir / item.file)
+    except FileNotFoundError:
+        raise _NotAddableError(f"no readable screenshot crop {item.file}") from None
+    if not spelled_as_on_disk(assets_dir, item.file):
+        raise _NotAddableError(f"{item.file} is spelled in another letter case on disk")
+    return facts
 
 
 def _merged(entries: list[AssetEntry], planned: list[Planned], new: dict[str, AssetEntry]) -> list[AssetEntry]:

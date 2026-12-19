@@ -10,15 +10,19 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from maple_assettools import manifest as manifest_module
 from maple_assettools.catalog import Entry, Status, load_catalog, to_toml
-from maple_assettools.cli import main
+from maple_assettools.cli import extract_cmd, main
 from maple_assettools.manifest import (
     CROP_SUFFIX,
     add_missing,
+    copy_new,
     crop_id,
     plan,
     read_manifest,
     serialise,
+    spelled_as_on_disk,
+    write_manifest,
 )
 from maple_contracts.assets import AssetManifest
 
@@ -222,6 +226,10 @@ def test_a_screenshot_crop_is_added_without_the_export(repo: Repo, tmp_path: Pat
     assert _entry_texts(after)[:2] == _entry_texts(before)
     assert _header(after) == _header(before)
     assert repo.game_files() == game
+    # the text itself, not a reading of it: the old file up to its last entry starts the new one
+    kept = before.removesuffix("\n  ]\n}\n")
+    assert kept != before
+    assert after.startswith(f"{kept},\n")
     added = read_manifest(repo.manifest).by_id()["ui.text.other"]
     assert (added.source, added.wz_path, added.file) == ("legacy_screenshot", "", "ui/text/other.png")
 
@@ -299,13 +307,18 @@ def test_an_existing_sprite_that_changed_stops_and_is_not_refreshed(repo: Repo):
 def test_an_existing_entry_the_catalog_moved_or_dropped_stops(repo: Repo):
     current = read_manifest(repo.manifest)
     entries = repo.entries()
+    before, game = repo.manifest.read_bytes(), repo.game_files()
     moved = [replace(entries[0], wz_path=NO_NODE), entries[1]]
-    assert add_missing(moved, repo.assets, repo.wz, current).problems == [
-        f"ui.buttons.ok: wz_path is '{OK_NODE}' in the manifest, '{NO_NODE}' by the catalog"
-    ]
-    assert add_missing(entries[:1], repo.assets, repo.wz, current).problems == [
-        "ui.text.label: in the manifest, not asked for by the catalog"
-    ]
+    addition = add_missing(moved, repo.assets, repo.wz, current)
+    assert addition.problems == [f"ui.buttons.ok: wz_path is '{OK_NODE}' in the manifest, '{NO_NODE}' by the catalog"]
+    assert (addition.added, addition.created, addition.manifest) == ([], [], current)
+    addition = add_missing(entries[:1], repo.assets, repo.wz, current)
+    assert addition.problems == ["ui.text.label: in the manifest, not asked for by the catalog"]
+    assert (addition.added, addition.created, addition.manifest) == ([], [], current)
+    assert (repo.manifest.read_bytes(), repo.game_files()) == (before, game)
+    repo.write_catalog(entries[:1])
+    assert repo.add_only() == 1  # the same through the command
+    assert (repo.manifest.read_bytes(), repo.game_files()) == (before, game)
 
 
 def test_a_new_wz_entry_whose_sprite_is_there_already_is_pinned_as_it_is(repo: Repo):
@@ -393,3 +406,140 @@ def test_a_game_version_with_add_only_is_refused(repo: Repo):
     with pytest.raises(SystemExit) as stopped:
         main(["extract", "--add-only", "--assets", str(repo.assets), "--game-version", "v2"])
     assert stopped.value.code == 2  # argparse's usage error
+    with pytest.raises(ValueError, match="game version"):  # and for a caller of the function itself
+        extract_cmd(repo.catalog, repo.assets, repo.wz, "v2", add_only=True)
+
+
+# --- found in review: a half-done addition, a catalog that cannot be used, spelling ---------------
+
+
+def _two_new_sprites(repo: Repo) -> None:
+    standby = "UI/UIWindow.img/Figure/other/0"
+    _write(repo.wz / f"{standby}.png", _sprite(9))
+    _with(
+        repo,
+        Entry("ui.buttons.no", "assets/ui/buttons/no.png", Status.WZ, NO_NODE, 0.99, 0.97),
+        Entry("ui.figure.other", "assets/ui/text/other.png", Status.WZ, standby, 0.99, 0.97),
+    )
+
+
+def test_a_sprite_that_cannot_be_copied_takes_back_the_ones_copied_before_it(repo: Repo, monkeypatch):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _two_new_sprites(repo)
+    copied: list[Path] = []
+
+    def second_copy_fails(source: Path, target: Path, expected_sha256: str) -> None:
+        if copied:
+            raise OSError("disk full")
+        copy_new(source, target, expected_sha256)
+        copied.append(target)
+
+    monkeypatch.setattr(manifest_module, "copy_new", second_copy_fails)
+    assert repo.add_only() == 1
+    assert len(copied) == 1  # one sprite was copied, then the next failed
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == game
+
+
+def test_a_manifest_that_cannot_be_written_is_left_whole_and_the_new_sprites_go(repo: Repo, monkeypatch):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _two_new_sprites(repo)
+
+    def replace_fails(_beside: Path, _target: Path) -> None:
+        raise OSError("access denied")
+
+    monkeypatch.setattr(Path, "replace", replace_fails)
+    assert repo.add_only() == 1
+    assert repo.manifest.read_bytes() == before
+    assert repo.game_files() == game
+    assert sorted(p.name for p in repo.assets.iterdir() if p.is_file()) == ["catalog.toml", "manifest.json"]
+
+
+def test_the_manifest_is_put_in_place_in_one_step(repo: Repo):
+    manifest = read_manifest(repo.manifest)
+    write_manifest(repo.manifest, manifest.model_copy(update={"game_version": "v9"}))
+    assert read_manifest(repo.manifest).game_version == "v9"
+    assert not repo.manifest.with_name("manifest.json.tmp").exists()
+
+
+def test_a_sprite_is_never_copied_over_a_file_that_is_there(tmp_path: Path):
+    source, target = _write(tmp_path / "raw/a.png", _sprite(1)), _write(tmp_path / "game/a.png", _sprite(2))
+    there = target.read_bytes()
+    with pytest.raises(FileExistsError):
+        copy_new(source, target, hashlib.sha256(source.read_bytes()).hexdigest())
+    assert target.read_bytes() == there
+
+
+def test_a_sprite_that_changed_since_it_was_described_is_not_copied(tmp_path: Path):
+    source, target = _write(tmp_path / "raw/a.png", _sprite(1)), tmp_path / "game/a.png"
+    described = hashlib.sha256(source.read_bytes()).hexdigest()
+    _write(source, _sprite(2))
+    with pytest.raises(OSError, match="changed"):
+        copy_new(source, target, described)
+    assert not target.exists()
+
+
+def test_a_catalog_that_cannot_be_used_stops_the_command_without_a_traceback(repo: Repo, capsys):
+    before, game = repo.manifest.read_bytes(), repo.game_files()
+    _with(repo, pin_legacy={"ui.text.label"})  # pin_legacy on an entry with no sprite
+    assert repo.add_only() == 1
+    assert "pin_legacy" in capsys.readouterr().out
+    repo.catalog.write_text("[[asset]\nid = ", encoding="utf-8")  # not TOML
+    assert repo.add_only() == 1
+    repo.catalog.unlink()
+    assert repo.add_only() == 1
+    assert (repo.manifest.read_bytes(), repo.game_files()) == (before, game)
+
+
+def test_a_manifest_with_one_id_twice_stops_the_command(repo: Repo):
+    manifest = read_manifest(repo.manifest)
+    twice = manifest.model_copy(update={"entries": [*manifest.entries, manifest.entries[0]]})
+    repo.manifest.write_text(serialise(twice), encoding="utf-8", newline="\n")
+    before = repo.manifest.read_bytes()
+    _with(repo, Entry("ui.text.other", "assets/ui/text/other.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only() == 1
+    assert repo.manifest.read_bytes() == before
+
+
+def test_new_entries_before_every_entry_there_go_first_in_catalog_order(repo: Repo, tmp_path: Path):
+    _write(repo.assets / "a/first.png", _crop(10))
+    _write(repo.assets / "a/second.png", _crop(11))
+    _with(
+        repo,
+        Entry("a.first", "assets/a/first.png", Status.LEGACY_SCREENSHOT),
+        Entry("a.second", "assets/a/second.png", Status.LEGACY_SCREENSHOT),
+    )
+    assert repo.add_only(wz=tmp_path / "no_export") == 0
+    ids = [entry.id for entry in read_manifest(repo.manifest).entries]
+    assert ids == ["a.first", "a.second", "ui.buttons.ok", "ui.text.label"]
+
+
+@pytest.mark.parametrize("legacy", ["assets/ui/../ui/text/other.png", "assets/../outside.png"])
+def test_a_file_named_a_roundabout_way_is_refused(repo: Repo, legacy: str):
+    _with(repo, Entry("ui.text.other", legacy, Status.LEGACY_SCREENSHOT))
+    with pytest.raises(ValueError, match="plain path"):
+        plan(repo.entries(), repo.assets)
+
+
+@pytest.mark.parametrize("asset_id", ["ui/other", "..\\other", ""])
+def test_an_id_that_is_not_one_file_name_is_refused(repo: Repo, asset_id: str):
+    entries = [*repo.entries(), Entry(asset_id, "assets/ui/buttons/no.png", Status.WZ, NO_NODE, 0.99, 0.97)]
+    with pytest.raises(ValueError, match="file name"):
+        plan(entries, repo.assets)
+
+
+def test_spelling_is_checked_against_what_the_folders_list(repo: Repo):
+    assert spelled_as_on_disk(repo.assets, "ui/buttons/ok.png")
+    assert not spelled_as_on_disk(repo.assets, "ui/Buttons/ok.png")
+    assert not spelled_as_on_disk(repo.assets, "ui/buttons/OK.png")
+    assert not spelled_as_on_disk(repo.assets, "ui/buttons/missing.png")
+    assert not spelled_as_on_disk(repo.assets, "ui/buttons/ok.png/deeper")
+
+
+def test_a_crop_spelled_in_another_letter_case_is_not_added(repo: Repo, tmp_path: Path, capsys):
+    # Windows opens ui/text/OTHER.png as ui/text/other.png; a case-sensitive file system finds no such file
+    before = repo.manifest.read_bytes()
+    _with(repo, Entry("ui.text.other", "assets/ui/text/OTHER.png", Status.LEGACY_SCREENSHOT))
+    assert repo.add_only(wz=tmp_path / "no_export") == 1
+    assert "ui.text.other: " in capsys.readouterr().out
+    assert repo.manifest.read_bytes() == before

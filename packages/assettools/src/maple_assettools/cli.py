@@ -22,7 +22,7 @@ import numpy as np
 from .capture import capture
 from .catalog import Status, build_catalog, load_catalog, to_toml
 from .live import Verdict, load_frames, parity_failures, result_json, verify_live
-from .manifest import MANIFEST_NAME, add_missing, build_manifest, read_manifest, serialise
+from .manifest import MANIFEST_NAME, Addition, add_missing, build_manifest, read_manifest, remove_files, write_manifest
 from .sources import ACCEPT_SCORE, Candidate, find_sources, load_template
 from .sprites import GRAY_NDIM, Sprite, has_alpha, imread_any, iter_sprites
 
@@ -143,13 +143,16 @@ def extract_cmd(
 ) -> int:
     """Copy catalogued WZ sprites into assets/game and write assets/manifest.json.
 
-    With ``add_only``: ``extract_add_only_cmd`` (``game_version`` is not used).
+    With ``add_only``: ``extract_add_only_cmd``, which keeps the manifest's header,
+    so a ``game_version`` with it is a ``ValueError``.
     """
+    if add_only and game_version is not None:
+        raise ValueError("a game version cannot be given with add_only, which keeps the manifest's header")
     if add_only:
         return extract_add_only_cmd(catalog_path, assets_dir, wz_root)
     manifest = build_manifest(load_catalog(catalog_path), assets_dir, wz_root, game_version)
     target = assets_dir / MANIFEST_NAME
-    target.write_text(serialise(manifest), encoding="utf-8", newline="\n")
+    write_manifest(target, manifest)
     wz_count = sum(1 for e in manifest.entries if e.source == "wz")
     print(f"{len(manifest.entries)} assets ({wz_count} from WZ) -> {target}")  # noqa: T201
     return 0
@@ -160,21 +163,33 @@ def extract_add_only_cmd(catalog_path: Path, assets_dir: Path, wz_root: Path) ->
     target = assets_dir / MANIFEST_NAME
     try:
         current = read_manifest(target)
-    except (OSError, ValueError) as error:
+        addition = add_missing(load_catalog(catalog_path), assets_dir, wz_root, current)
+    except (OSError, ValueError) as error:  # no manifest or catalog, or one that cannot be used
         print(f"cannot add to {target}: {error}")  # noqa: T201
         return 1
-    addition = add_missing(load_catalog(catalog_path), assets_dir, wz_root, current)
     for problem in addition.problems:
         print(f"PROBLEM {problem}")  # noqa: T201
     if addition.problems:
         print(f"{len(addition.problems)} problem(s): nothing written")  # noqa: T201
         return 1
+    if addition.added and not _written(target, addition):
+        return 1
     for entry in addition.added:
         print(f"added {entry.source:17} {entry.id}  ({entry.file})")  # noqa: T201
-    if addition.added:
-        target.write_text(serialise(addition.manifest), encoding="utf-8", newline="\n")
     print(f"{len(addition.added)} added, {len(current.entries)} kept as they were -> {target}")  # noqa: T201
     return 0
+
+
+def _written(target: Path, addition: Addition) -> bool:
+    """Write the manifest with its new entries; if that fails, delete the sprites copied for them and say so."""
+    try:
+        write_manifest(target, addition.manifest)
+    except OSError as error:
+        remove_files(addition.created)
+        print(f"PROBLEM {target} not written: {error}")  # noqa: T201
+        print("1 problem(s): nothing written")  # noqa: T201
+        return False
+    return True
 
 
 def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo_root: Path, out: Path) -> int:
