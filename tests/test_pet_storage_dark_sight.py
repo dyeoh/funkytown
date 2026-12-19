@@ -27,6 +27,7 @@ SLOT_PX = 32
 DIALOG_AT = (408, 240)            # where the dialog fixture was cut from the client
 PANEL_AT = (16, 60)
 OK_BOX = (520, 445, 679, 486)     # the dialog's OK button, client px
+CANCEL_BOX = (689, 445, 848, 486)  # and its Cancel button
 
 
 @pytest.fixture(autouse=True)
@@ -280,34 +281,45 @@ def _dialog_frame():
     return _client(_load('equipped_pet_dialog.png'), DIALOG_AT)
 
 
-def test_confirm_clicks_ok_in_the_equipped_pet_dialog(shop, monkeypatch):
+def test_decline_clicks_cancel_in_the_equipped_pet_dialog(shop, monkeypatch):
+    # storing pets that are still equipped keeps the shop from being left: the move is declined
     capture = FakeCapture(_dialog_frame())
     monkeypatch.setattr(config, 'capture', capture)
     clicks = []
 
     def click(pos, **_kwargs):
         clicks.append((pos[0] - WINDOW['left'], pos[1] - WINDOW['top']))
-        capture.frame = _client()          # OK closes the dialog
+        capture.frame = _client()          # Cancel closes the dialog
         return True
 
     monkeypatch.setattr(cs, 'verified_interception_click', click)
-    assert shop._confirm_equipped_pets() is True
+    assert shop._decline_equipped_pets() is True
     assert len(clicks) == 1
-    assert _in_box(clicks[0], OK_BOX)
+    assert _in_box(clicks[0], CANCEL_BOX)
+    assert not _in_box(clicks[0], OK_BOX)
 
 
-def test_confirm_reports_a_dialog_that_stays_open(shop, monkeypatch):
+def test_the_equipped_pet_dialog_leaves_a_picture(shop, monkeypatch, tmp_path):
+    # the unequip before it did not work; the picture is the only record of why
     monkeypatch.setattr(config, 'capture', FakeCapture(_dialog_frame()))
     monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **_kwargs: False)
-    assert shop._confirm_equipped_pets() is False
+    shop._decline_equipped_pets()
+    names = [p.name.split('_', 2)[2] for p in (tmp_path / 'cashshop').iterdir()]
+    assert names == ['equipped_pet_dialog.png']
 
 
-def test_no_confirm_without_the_dialog(shop, monkeypatch):
+def test_decline_reports_a_dialog_that_stays_open(shop, monkeypatch):
+    monkeypatch.setattr(config, 'capture', FakeCapture(_dialog_frame()))
+    monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **_kwargs: False)
+    assert shop._decline_equipped_pets() is False
+
+
+def test_no_decline_without_the_dialog(shop, monkeypatch):
     frame = _client(_load('cash_storage_panel.png'), PANEL_AT)
     monkeypatch.setattr(config, 'capture', FakeCapture(frame))
     clicks = []
     monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **_kwargs: clicks.append(pos))
-    assert shop._confirm_equipped_pets() is False
+    assert shop._decline_equipped_pets() is None
     assert clicks == []
 
 
@@ -321,32 +333,38 @@ def _move_clicks(shop, monkeypatch, registered, dialog):
         return registered
 
     monkeypatch.setattr(cs, 'verified_interception_click', click)
-    monkeypatch.setattr(shop, '_confirm_equipped_pets', lambda: dialog)
+    monkeypatch.setattr(shop, '_decline_equipped_pets', lambda: dialog)
     return shop._click_move_to_storage((300, 500)), clicks
 
 
 def test_move_click_that_registers_needs_no_dialog(shop, monkeypatch):
-    done, clicks = _move_clicks(shop, monkeypatch, registered=True, dialog=False)
+    done, clicks = _move_clicks(shop, monkeypatch, registered=True, dialog=None)
     assert done is True
     assert len(clicks) == 1
 
 
-def test_move_click_answers_the_dialog_instead_of_clicking_again(shop, monkeypatch):
+def test_move_click_declines_the_dialog_instead_of_clicking_again(shop, monkeypatch):
     done, clicks = _move_clicks(shop, monkeypatch, registered=False, dialog=True)
-    assert done is True
+    assert done == cs.PETS_EQUIPPED
     assert len(clicks) == 1
 
 
 def test_a_dialog_that_came_late_is_answered_before_another_click(shop, monkeypatch):
-    clicks, answers = [], iter([False, True])       # not there after the click, there before the next one
+    clicks, answers = [], iter([None, True])        # not there after the click, there before the next one
     monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **k: clicks.append(pos) or False)
-    monkeypatch.setattr(shop, '_confirm_equipped_pets', lambda: next(answers))
-    assert shop._click_move_to_storage((300, 500)) is True
+    monkeypatch.setattr(shop, '_decline_equipped_pets', lambda: next(answers))
+    assert shop._click_move_to_storage((300, 500)) == cs.PETS_EQUIPPED
+    assert len(clicks) == 1
+
+
+def test_a_dialog_that_will_not_close_fails_the_move(shop, monkeypatch):
+    done, clicks = _move_clicks(shop, monkeypatch, registered=False, dialog=False)
+    assert done is False
     assert len(clicks) == 1
 
 
 def test_move_click_fails_after_its_attempts(shop, monkeypatch):
-    done, clicks = _move_clicks(shop, monkeypatch, registered=False, dialog=False)
+    done, clicks = _move_clicks(shop, monkeypatch, registered=False, dialog=None)
     assert done is False
     assert len(clicks) == cs._MOVE_CLICK_ATTEMPTS
 
@@ -354,10 +372,11 @@ def test_move_click_fails_after_its_attempts(shop, monkeypatch):
 def test_dark_sight_is_cancelled_before_the_unequip(shop, monkeypatch):
     steps = []
     monkeypatch.setattr(shop, '_check_state', lambda: True)
+    monkeypatch.setattr(shop, '_close_leftover_windows', lambda: steps.append('close windows') or True)
     monkeypatch.setattr(cs.buff_bar, 'cancel',
                         lambda template, label: steps.append(f'cancel {label}') or True)
     monkeypatch.setattr(shop, '_unequip_pets', lambda: steps.append('unequip'))
     monkeypatch.setattr(shop, '_enter_cash_shop', lambda: False)
     monkeypatch.setattr(shop, '_abort', lambda reason: steps.append('abort'))
     assert shop.store_pets() is False
-    assert steps == ['cancel Dark Sight', 'unequip', 'abort']
+    assert steps == ['close windows', 'cancel Dark Sight', 'unequip', 'abort']
