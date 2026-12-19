@@ -1,0 +1,23 @@
+*, x=0.266, y=0.240, frequency=1, skip=False, adjust=False
+    JumpPiercing, direction=right
+*, x=0.401, y=0.240, frequency=1, skip=False, adjust=False
+    JumpPiercing, direction=right
+*, x=0.536, y=0.240, frequency=1, skip=False, adjust=False
+    JumpPiercing, direction=right
+*, x=0.688, y=0.240, frequency=1, skip=False, adjust=False
+    ArrowIllusion
+*, x=0.688, y=0.127, frequency=1, skip=False, adjust=True
+    SolJanus
+    Walk, direction=right, duration=0.3
+    JumpPiercing, direction=left
+*, x=0.549, y=0.127, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpPiercing, direction=left
+*, x=0.426, y=0.127, frequency=1, skip=False, adjust=False
+    SolJanus
+    JumpPiercing, direction=left
+*, x=0.300, y=0.127, frequency=1, skip=False, adjust=False
+    ErdaShower
+    JumpDown
+*, x=0.291, y=0.181, frequency=1, skip=False, adjust=False
+    JumpDown
