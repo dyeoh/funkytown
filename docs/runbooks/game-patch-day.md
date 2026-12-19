@@ -8,7 +8,7 @@ before letting the fleet farm on new templates.
    `.\tools\wzdump\wzexport.ps1 -Paths <imgs listed in assets/catalog.toml>`
 3. **Re-extract:** `uv run maple-assets extract --game-version <patch>`.
    Then check `git diff assets/manifest.json`: a changed `sha256` or size means the sprite changed in the patch.
-   `extract` deletes every file under `assets/game` that the catalog does not list. Nine sprites the bot uses are not listed yet
+   `extract` deletes every file under `assets/game` that the catalog does not list. Seven sprites the bot uses are not listed yet
    (`docs/port-backlog.md`): restore each with `git checkout -- assets/game/<file>` before committing.
    A missing WZ path makes `extract` fail. Search for the new node with
    `uv run maple-assets find-sources` and fix that entry in `assets/catalog.toml`.
