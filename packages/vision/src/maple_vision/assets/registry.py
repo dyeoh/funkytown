@@ -12,6 +12,17 @@ declare ``ASSETS``, roadmap R6).
 Images are decoded as they are stored (``IMREAD_UNCHANGED``): a game sprite
 keeps its alpha channel, which the matcher uses as a mask. Each ``load``
 decodes the file again and returns a new array the caller owns.
+
+A caller that matches in grayscale or in colour asks ``load`` for that
+decoding (``Decode``). The file is checked as stored first, then decoded
+again by OpenCV with that flag. Decoding with the flag is not the same as
+converting the stored image: OpenCV's PNG and JPEG readers make the gray
+themselves. On the legacy screenshot templates the two differ by up to 71
+levels where a PNG carries gamma chunks (gAMA, sRGB), by one level of
+rounding elsewhere, and by up to 12 on the one JPEG (measured 2026-12-20).
+
+``entry_for_file`` finds the entry that pins a given file, for a caller that
+knows its assets by file name rather than by id.
 """
 
 from __future__ import annotations
@@ -19,7 +30,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from pathlib import Path
 
 import cv2
@@ -32,6 +43,14 @@ MANIFEST_NAME = "manifest.json"
 COLOUR_NDIM = 3  # height, width, channels
 ALPHA_CHANNELS = 4
 SHORT_HASH = 12  # characters of a sha256 shown in a problem
+
+
+class Decode(IntEnum):
+    """How ``load`` decodes a checked file: OpenCV's ``imread`` flag of the same name."""
+
+    AS_STORED = cv2.IMREAD_UNCHANGED  # every channel the file has, alpha included
+    GRAY = cv2.IMREAD_GRAYSCALE  # one channel, made by OpenCV's reader
+    COLOUR = cv2.IMREAD_COLOR  # three channels, BGR, made by OpenCV's reader
 
 
 class AssetFault(StrEnum):
@@ -75,6 +94,9 @@ class AssetRegistry:
     def __init__(self, assets_dir: Path, manifest: AssetManifest) -> None:
         self._dir = assets_dir
         self._entries = manifest.by_id()
+        self._by_file: dict[str, AssetEntry] = {}
+        for entry in manifest.entries:
+            self._by_file.setdefault(entry.file, entry)
 
     @classmethod
     def from_dir(cls, assets_dir: Path) -> AssetRegistry:
@@ -96,13 +118,23 @@ class AssetRegistry:
             raise AssetError([AssetProblem(str(asset_id), AssetFault.UNKNOWN, "not in the manifest")])
         return entry
 
+    def entry_for_file(self, file: str) -> AssetEntry | None:
+        """The entry whose ``file`` is exactly ``file``, as the manifest writes it; None if there is none.
+
+        No path is normalised: ``ui/a.png`` and ``UI/a.png`` or ``./ui/a.png``
+        are different names here, whatever the file system makes of them. If
+        two entries name the same file, the first in the manifest is given.
+        """
+        return self._by_file.get(file)
+
     def path(self, asset_id: str) -> Path:
         """Where the file of ``asset_id`` should be; ``AssetError`` (unknown) if it has no entry."""
         return self._dir / self.entry(asset_id).file
 
-    def load(self, asset_id: str) -> Image:
-        """The image of ``asset_id``, as stored, once its file has passed every check.
+    def load(self, asset_id: str, *, decode: Decode = Decode.AS_STORED) -> Image:
+        """The image of ``asset_id`` once its file has passed every check, decoded as ``decode`` says.
 
+        The checks are made on the file as stored, whatever ``decode`` is.
         Raises ``AssetError`` with the one problem found: unknown id, a file
         outside the assets folder, missing file, changed file, wrong size or
         alpha, or a file that cannot be read or decoded.
@@ -113,9 +145,11 @@ class AssetRegistry:
         if digest != entry.sha256:
             detail = f"sha256 {digest[:SHORT_HASH]}, pinned {entry.sha256[:SHORT_HASH]}"
             raise AssetError([AssetProblem(entry.id, AssetFault.CHANGED, detail)])
-        image = _decode(entry, data)
+        image = _decode(entry, data, Decode.AS_STORED)
         _check_size(entry, image)
-        return image
+        if decode is Decode.AS_STORED:
+            return image
+        return _decode(entry, data, decode)
 
     def require(self, asset_ids: Iterable[str]) -> None:
         """Check every asset of ``asset_ids``; ``AssetError`` naming each one that fails.
@@ -161,14 +195,14 @@ class AssetRegistry:
         return path
 
 
-def _decode(entry: AssetEntry, data: bytes) -> Image:
-    """The image in ``data``, as stored.
+def _decode(entry: AssetEntry, data: bytes, decode: Decode) -> Image:
+    """The image in ``data``, decoded with ``decode``'s flag.
 
     OpenCV refuses some files by raising rather than returning None (an empty
     buffer, or a header over its pixel limit); both are unreadable here.
     """
     try:
-        decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED) if data else None
+        decoded = cv2.imdecode(np.frombuffer(data, np.uint8), int(decode)) if data else None
     except cv2.error:
         decoded = None
     if decoded is None:

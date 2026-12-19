@@ -18,6 +18,7 @@ from maple_vision.assets.registry import (
     AssetFault,
     AssetProblem,
     AssetRegistry,
+    Decode,
 )
 
 SPRITE = "ui.test.sprite"  # BGRA, like a WZ sprite
@@ -122,6 +123,84 @@ def test_an_entry_and_its_path_come_from_the_manifest(assets: Path):
     assert SPRITE in registry
     assert "ui.test.other" not in registry
     assert None not in registry
+
+
+# --- decoding and file names ---------------------------------------------------------------
+
+
+FILES = ((SPRITE, f"game/{SPRITE}.png"), (CROP, "ui/crop.png"), (GRAY, "ui/gray.png"))
+
+
+@pytest.mark.parametrize("decode", list(Decode), ids=lambda d: d.name)
+def test_each_decoding_is_what_imread_gives_with_the_same_flag(assets: Path, decode: Decode):
+    registry = AssetRegistry.from_dir(assets)
+    for asset_id, file in FILES:
+        expected = cv2.imread(str(assets / file), int(decode))
+        served = registry.load(asset_id, decode=decode)
+        assert served.dtype == expected.dtype
+        assert served.shape == expected.shape
+        assert served.strides == expected.strides
+        assert served.tobytes() == expected.tobytes()
+
+
+def test_the_flags_are_opencvs():
+    assert (int(Decode.AS_STORED), int(Decode.GRAY), int(Decode.COLOUR)) == (
+        cv2.IMREAD_UNCHANGED,
+        cv2.IMREAD_GRAYSCALE,
+        cv2.IMREAD_COLOR,
+    )
+
+
+def test_a_gray_load_still_checks_the_file_as_stored(assets: Path):
+    path = assets / "game" / f"{SPRITE}.png"
+    path.write_bytes(path.read_bytes() + b"\0")
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets).load(SPRITE, decode=Decode.GRAY)
+    assert _fault(error) == [(SPRITE, AssetFault.CHANGED)]
+
+
+def test_a_gray_load_still_checks_the_stored_alpha(assets: Path):
+    registry = _registry_with(assets, _entry(assets, SPRITE, f"game/{SPRITE}.png", has_alpha=False))
+    with pytest.raises(AssetError) as error:
+        registry.load(SPRITE, decode=Decode.GRAY)
+    assert _fault(error) == [(SPRITE, AssetFault.SIZE)]
+
+
+def test_a_gray_load_of_a_sprite_pinned_with_alpha_is_one_channel(assets: Path):
+    image = AssetRegistry.from_dir(assets).load(SPRITE, decode=Decode.GRAY)
+    assert image.shape == (12, 30)
+
+
+def test_a_colour_load_of_a_gray_picture_has_three_channels(assets: Path):
+    image = AssetRegistry.from_dir(assets).load(GRAY, decode=Decode.COLOUR)
+    assert image.shape == (5, 7, 3)
+
+
+def test_a_16_bit_picture_is_unreadable_in_every_decoding(assets: Path):
+    cv2.imwrite(str(assets / "ui" / "deep.png"), np.full((4, 4), 1000, np.uint16))
+    registry = _pin_bytes(assets, "ui/deep.png", (assets / "ui" / "deep.png").read_bytes())
+    for decode in Decode:
+        with pytest.raises(AssetError) as error:
+            registry.load(CROP, decode=decode)
+        assert _fault(error) == [(CROP, AssetFault.UNREADABLE)]
+
+
+def test_the_entry_for_a_file_is_found_by_its_exact_name(assets: Path):
+    registry = AssetRegistry.from_dir(assets)
+    for asset_id, file in FILES:
+        entry = registry.entry_for_file(file)
+        assert entry is not None
+        assert entry.id == asset_id
+    for other in ("UI/crop.png", "./ui/crop.png", "ui\\crop.png", "ui//crop.png", "crop.png", "", "ui/crop.png "):
+        assert registry.entry_for_file(other) is None
+
+
+def test_two_entries_for_one_file_give_the_first(assets: Path):
+    first = _entry(assets, CROP, "ui/crop.png")
+    second = _entry(assets, "ui.test.again", "ui/crop.png")
+    found = _registry_with(assets, first, second).entry_for_file("ui/crop.png")
+    assert found is not None
+    assert found.id == CROP
 
 
 # --- faults ---------------------------------------------------------------------------------
