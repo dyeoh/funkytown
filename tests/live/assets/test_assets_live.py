@@ -12,12 +12,17 @@ loads each game sprite legacy uses, and every picture under ``assets/`` and
 frozen legacy loaders and through the adapter (arrays, flags and printed lines compared),
 and times the start-up load of the sprites and of the pinned templates both ways (the
 adapter's time includes reading the manifest). The two sides take turns, and the side that
-goes first alternates, so neither gains from the other having just read the files.
+goes first alternates, so neither gains from the other having just read the files. It also
+times the start-up check itself, which reads the manifest and checks every pinned sprite
+and template.
 
 It writes ``logs/live-assets-<time>/summary.json`` with the numbers for the pull request:
 entries checked, the problems found (none are expected), the start-up check's lines (must
 be none), differences between the loaders (must be none) and the load times (median and
 worst, ms).
+
+2026-12-20: 89 pinned templates (31 before). On the development PC, 30 runs each, the
+start-up check took a median of 97.5 ms with 31 and 252.0 ms with 89.
 """
 
 from __future__ import annotations
@@ -121,6 +126,17 @@ def adapter_template_loads() -> None:
         templates.load_template(filename, quiet=True)
 
 
+def start_up_check_times() -> list[float]:
+    """Milliseconds per run of the start-up check, the manifest read again each time, ``ROUNDS`` runs."""
+    times: list[float] = []
+    for _ in range(ROUNDS):
+        templates._REGISTRIES.clear()  # noqa: SLF001 (the check reads the manifest at start-up: time it too)
+        start = time.perf_counter()
+        templates.asset_problems()
+        times.append((time.perf_counter() - start) * MS)
+    return times
+
+
 def summary_of(times: list[float]) -> dict[str, float]:
     return {"median_ms": round(statistics.median(times), 3), "worst_ms": round(max(times), 3)}
 
@@ -152,6 +168,7 @@ def test_the_registry_on_this_machines_files(capsys, monkeypatch):
 
     old_times, new_times = time_loads({"legacy": legacy_loads, "adapter": adapter_loads})
     old_template_times, new_template_times = time_loads({"legacy": legacy_template_loads, "adapter": adapter_template_loads})
+    check_times = start_up_check_times()
     out = ROOT / "logs" / f"live-assets-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
     out.mkdir(parents=True, exist_ok=True)
     summary = {
@@ -167,6 +184,7 @@ def test_the_registry_on_this_machines_files(capsys, monkeypatch):
         "template_differences": template_differences,
         "legacy_template_load": summary_of(old_template_times),
         "adapter_template_load": summary_of(new_template_times),
+        "start_up_check_time": summary_of(check_times),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     with capsys.disabled():
