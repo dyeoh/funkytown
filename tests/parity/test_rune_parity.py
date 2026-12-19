@@ -220,10 +220,10 @@ def new_real(legacy_real):
 
 @pytest.mark.model
 def test_the_same_numbers_and_directions_on_every_saved_picture_with_the_real_network(legacy_real, new_real):
-    differences = []
+    found = []
     for name, picture in SAVED.items():
-        differences += differences(name, legacy_real, new_real, picture)
-    assert differences == []
+        found += differences(name, legacy_real, new_real, picture)
+    assert found == []
 
 
 @pytest.mark.model
@@ -551,6 +551,18 @@ def test_solve_rune_gives_prints_and_asks_the_same(stand_in, service, monkeypatc
         assert first == second  # the same path and the same PNG, byte for byte
 
 
+def test_a_connect_timeout_is_a_timeout_on_both(stand_in, service, monkeypatch, capsys, tmp_path):
+    import requests
+
+    def post(*args, **kwargs):
+        raise requests.exceptions.ConnectTimeout("connect timed out")
+
+    monkeypatch.setattr(requests, "post", post)
+    legacy_outcome, new_outcome = _run_both(monkeypatch, capsys, tmp_path, mode="api", url=service.url)
+    assert "[Rune] Request to rune solver timed out" in legacy_outcome[1]
+    assert new_outcome == legacy_outcome
+
+
 @pytest.mark.parametrize(
     "capture_kwargs",
     [{"frame": False}, {"error": RuntimeError("capture gone")}, {"shape": (100, 100, 3)}],
@@ -582,15 +594,15 @@ def test_solve_rune_in_local_mode_gives_the_same_directions_on_the_saved_crops(
     monkeypatch.setattr(config, "gui", _gui("local"), raising=False)
     adapter_solver = rs._make_solver()
     monkeypatch.setattr(rs, "_solver", RuneSolver(ModelSlot("rune", lambda: new_real), adapter_solver.api))
-    differences = []
+    unequal = []
     for name in sorted(n for n in SAVED if n.startswith("rune/")):
         outcomes = []
         for side, side_config in ((legacy, legacy.config), (rs, config)):
             monkeypatch.setattr(side_config, "capture", Capture(SAVED[name]), raising=False)
             outcomes.append((side.solve_rune(), capsys.readouterr().out))
         if outcomes[0] != outcomes[1]:
-            differences.append((name, outcomes))
-    assert differences == []
+            unequal.append((name, outcomes))
+    assert unequal == []
     assert service.requests == []
 
 

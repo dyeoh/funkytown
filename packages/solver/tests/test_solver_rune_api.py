@@ -224,3 +224,13 @@ def test_an_injected_post_is_used(service):
     client = RuneApiClient(RuneApiSettings(base_url=lambda: service.url), post=post)
     assert client.read(_crop()).directions == ("up", "down", "left", "right")
     assert calls == [(service.url + "/predict", (3.0, 10.0))]
+
+
+def test_a_connect_timeout_is_a_timeout_although_it_is_also_a_connection_error():
+    import requests
+
+    def post(url, *, json, timeout):
+        raise requests.exceptions.ConnectTimeout("connect timed out")
+
+    reading = RuneApiClient(RuneApiSettings(base_url=lambda: "http://127.0.0.1:1"), post=post).read(_crop())
+    assert reading == ApiReading((), ApiFailure.TIMEOUT)

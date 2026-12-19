@@ -390,3 +390,21 @@ def test_the_rune_model_id_is_the_default(tmp_path):
     with pytest.raises(ModelError) as raised:
         load_rune_network(manifest, "captcha", read_net=lambda path: _Net())
     assert raised.value.fault is ModelFault.MANIFEST
+
+
+def test_a_box_that_overlaps_exactly_at_the_limit_is_kept():
+    boxes = np.array([[0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.5, 1.0]], np.float32)  # IoU exactly 0.5
+    scores = np.array([[0.9, 0, 0, 0], [0.8, 0, 0, 0]], np.float32)
+    assert len(detect(boxes, scores, conf=0.4, nms=0.5)) == 2
+    assert len(detect(boxes, scores, conf=0.4, nms=0.49)) == 1
+
+
+def test_decode_divides_rows_and_columns_each_by_their_own_count():
+    head = np.full((3 * FIELDS, 10, 13), OFF, np.float32)  # 10 rows, 13 columns
+    head[FIELDS : FIELDS + 4, 4, 7] = 0.0  # anchor 1, centred in its cell
+    head[FIELDS + 4, 4, 7] = ON
+    head[FIELDS + 5, 4, 7] = ON
+    boxes, scores = decode([head], _settings())
+    x1, y1, x2, y2 = boxes[int(scores.max(axis=1).argmax())]
+    assert (x1 + x2) / 2 == pytest.approx((7 + 0.5) / 13, abs=1e-5)
+    assert (y1 + y2) / 2 == pytest.approx((4 + 0.5) / 10, abs=1e-5)
