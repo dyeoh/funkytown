@@ -12,9 +12,10 @@ dialogs.
 
 import time
 
-from src.common import config, utils
+from src.common import config, debug_shots, utils
 from src.common.bot_state import BotState
-from src.common.templates import load_template
+from src.common.templates import load_template, thresholds
+from src.common.timing import wait_with_timeout
 from src.common.ui_interfaces import CursorSafety, DetectionResult, WindowInterface
 from src.common.vkeys import operational_click, operational_press
 
@@ -28,6 +29,17 @@ DAILY_GIFT_CLAIM = load_template('ui/daily/daily_gift_claim.png')
 OK_BUTTON = load_template('ui/buttons/ok.png')
 UNION_RECEIVE_COINS = load_template('ui/union/receive_coins.png')
 MAPLE_ADMIN = load_template('ui/daily/maple_admin.png')
+# The Maple Union window's ATTACK UNIT side tab (Maple2 2026-12-19, the window
+# left open over the buff bar). 1.0 there, at most 0.67 on 17 other buff bar
+# pictures and the game-world fixtures.
+UNION_WINDOW_TAB = load_template('ui/union/window_tab.png')
+_TH_UNION_WINDOW = thresholds.DEFAULT
+
+# Esc closes the Union window; with no window open it opens the game MENU, so
+# Esc is pressed only while the window is seen, at most this many more times.
+UNION_CLOSE_PRESSES = 3
+UNION_CLOSE_WAIT_S = 2.0   # after an Esc, wait this long for the window to go
+UNION_CLOSE_POLL_S = 0.3
 
 # Pixel offsets from scheduler header center for button clicks
 _START_BUTTON_OFFSET = (200, 75)
@@ -159,6 +171,7 @@ class Dailies(WindowInterface):
             time.sleep(1)
             operational_press('esc', 1, down_time=0.5)
             time.sleep(1)
+            self._confirm_union_closed()
             return
 
         window = config.capture.window
@@ -177,6 +190,36 @@ class Dailies(WindowInterface):
 
         print("\n[~] Union coins collected.")
         time.sleep(1)
+        self._confirm_union_closed()
+
+    def _confirm_union_closed(self) -> bool:
+        """Look that the Maple Union window is gone after its Esc; Esc again while it is seen (bounded).
+
+        The Esc was pressed blind, and the window stayed open over the buff
+        bar into the pet storage, hiding Dark Sight (Maple2 2026-12-19).
+        """
+        if UNION_WINDOW_TAB is None:
+            print("\n[!] Union window template not loaded, cannot confirm the window closed")
+            return False
+        CursorSafety.move_cursor_safe()
+        for attempt in range(1, UNION_CLOSE_PRESSES + 1):
+            if self._union_window_gone():
+                return True
+            print(f"\n[!] Maple Union window still open, pressing Esc ({attempt}/{UNION_CLOSE_PRESSES})")
+            operational_press('esc', 1, down_time=0.5)
+        if self._union_window_gone():
+            return True
+        print(f"\n[!] Maple Union window is still open after {UNION_CLOSE_PRESSES} more Esc presses")
+        debug_shots.save('dailies', 'union_window_open')
+        return False
+
+    def _union_window_gone(self) -> bool:
+        """Wait up to UNION_CLOSE_WAIT_S for the Union window to leave the screen."""
+        def gone():
+            return not utils.multi_match(config.capture.frame, UNION_WINDOW_TAB,
+                                         threshold=_TH_UNION_WINDOW)
+
+        return wait_with_timeout(gone, UNION_CLOSE_WAIT_S, UNION_CLOSE_POLL_S)
 
     # ------------------------------------------------------------------
     # Internal — Scheduler
