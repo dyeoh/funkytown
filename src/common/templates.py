@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from maple_vision.assets.registry import AssetError, AssetRegistry
+from maple_vision.assets.registry import AssetError, AssetRegistry, Decode
 
 from src.common import utils
 from src.detection.meso_cap import red_text
@@ -18,6 +18,35 @@ ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unselected',
                       'ui.macro.btok_normal', 'ui.macro.btok_mouseover')
 UNPINNED_GAME_ASSETS = ()
+
+# The screenshot templates (files under assets/) legacy loads with load_template
+# and the manifest pins by that name. They come from the registry, and the
+# start-up check (template_problems) verifies them. The other templates legacy
+# loads are not pinned and are read as before (docs/port-backlog.md).
+PINNED_TEMPLATES = (
+    'detection/status/exposed.png',
+    'pin/header.png', 'pin/key_1.png', 'pin/key_2.png', 'pin/key_case_game.png', 'pin/key_case_login.png',
+    'pin/key_q.png', 'pin/key_q_upper.png',
+    'ui/buttons/yes.png',
+    'ui/cash_shop/storage_header.png',
+    'ui/character/switch_header.png',
+    'ui/daily/maple_admin.png', 'ui/daily/scheduler_header.png', 'ui/daily/scheduler_icon.png',
+    'ui/daily/scheduler_text.png',
+    'ui/dialog/pin_rejected.png', 'ui/dialog/revive.png', 'ui/dialog/unable_cc.png', 'ui/dialog/website_header.png',
+    'ui/game/window/ardent/ardent-okay.png',
+    'ui/inventory/expand.png', 'ui/inventory/header.png',
+    'ui/menu/adventure_header.png', 'ui/menu/character_header.png', 'ui/menu/equip.png', 'ui/menu/guide.png',
+    'ui/menu/inventory.png',
+    'ui/navigation/bookmark_header.png', 'ui/navigation/bookmark_icon.png',
+    'ui/storage/icon.png', 'ui/storage/max_meso.png',
+)
+# Pinned templates their callers read with cv2.imread, not with load_template
+# (src/modules/bot.py, the da and viper command books): checked at start-up,
+# but read as before, unchecked. bot.py also reads ui/menu/character_header.png
+# directly; that file is in PINNED_TEMPLATES already.
+PINNED_TEMPLATES_READ_DIRECTLY = (
+    'detection/buffs/rune_buff.jpg', 'skills/demon_frenzy.png', 'skills/serpent_screw.png',
+)
 
 # Assets folder -> its AssetRegistry. Only a registry that was built is kept: a
 # manifest missing or half-written at the first call is tried again at the next.
@@ -89,13 +118,38 @@ def load_template(filename: str, grayscale: bool = True,
                      Pass a module-local assets dir (e.g. src/login/assets) for
                      templates that don't live under the shared assets tree.
     :return: Loaded template or None if failed
+
+    A file under the shared assets tree that the asset manifest pins by this
+    very name comes from maple_vision's AssetRegistry, once it has passed the
+    manifest's checks, decoded with the same flag cv2.imread is given here: the
+    same array. Anything else, and a pinned file that fails a check, is read as
+    before; the start-up check (asset_problems) names the failure. Whatever
+    goes wrong in the registry, the legacy read is the answer.
     """
     path = os.path.join(base_dir, filename) if base_dir else asset_path(filename)
     flag = 0 if grayscale else cv2.IMREAD_COLOR
+    if not base_dir:
+        template = _registry_template(filename, flag)
+        if template is not None:
+            return template
     template = cv2.imread(path, flag)
     if template is None and not quiet:
         print(f"[!] Warning: Failed to load template: {filename}")
     return template
+
+
+def _registry_template(filename, flag: int) -> np.ndarray | None:
+    """The pinned template at assets/<filename>, checked and decoded with flag; None to read it the legacy way."""
+    registry, _reason = _asset_registry(ASSETS_DIR)
+    if registry is None or not isinstance(filename, str):
+        return None
+    try:
+        entry = registry.entry_for_file(filename)
+        if entry is None:
+            return None
+        return registry.load(entry.id, decode=Decode(flag))
+    except Exception:  # any failure falls back to what legacy always did; the start-up check names it
+        return None
 
 
 def load_game_asset(asset_id: str, quiet: bool = False) -> np.ndarray | None:
@@ -140,6 +194,40 @@ def game_asset_problems() -> list[str]:
     except Exception as error:  # reported, never raised: legacy carries on
         problems.append(f"Asset registry error: {type(error).__name__}: {error}")
     return problems
+
+
+def template_problems() -> list[str]:
+    """What is wrong with the pinned screenshot templates legacy uses, one line each; empty when all pass."""
+    registry, reason = _asset_registry(ASSETS_DIR)
+    if registry is None:
+        return [reason]
+    problems = []
+    for filename in dict.fromkeys(PINNED_TEMPLATES + PINNED_TEMPLATES_READ_DIRECTLY):
+        problems += _template_problem(registry, filename)
+    return problems
+
+
+def asset_problems() -> list[str]:
+    """The start-up check: game_asset_problems, then template_problems, the manifest named at most once."""
+    problems = game_asset_problems()
+    registry, _reason = _asset_registry(ASSETS_DIR)
+    if registry is None:
+        return problems  # game_asset_problems has said why
+    return problems + template_problems()
+
+
+def _template_problem(registry: AssetRegistry, filename: str) -> list[str]:
+    """The lines for one pinned template: none when its file passes every check."""
+    try:
+        entry = registry.entry_for_file(filename)
+        if entry is None:
+            return [f"Template {filename}: not in the manifest"]
+        registry.load(entry.id)
+    except AssetError as error:
+        return [f"Template {problem}" for problem in error.problems]
+    except Exception as error:  # reported, never raised: legacy carries on
+        return [f"Asset registry error: {type(error).__name__}: {error}"]
+    return []
 
 
 def _asset_registry(assets_dir: str) -> tuple[AssetRegistry | None, str]:
