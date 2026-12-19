@@ -22,7 +22,7 @@ What the bot sees: the capture frame path (R1), the minimap with the player's po
 | `matching.scale` | `TemplateScaler`, `resize_template`, `scale_offset`: templates and offsets cut at the reference client (1366x768) resized to the client in use |
 | `matching.region` | `named_region` (halves, quarters, the minimap area) and `crop`: the part of a frame to match in |
 | `matching.fingerprint` | `dhash`, `distance`, `resembles`: a cheap look at whether a picture is roughly there before a match |
-| `assets.registry` | `AssetRegistry`: images by asset id from the files `assets/manifest.json` pins (ADR-0005), each checked (sha256, then width, height and alpha) as it is loaded; `require(ids)` checks a set at once and raises one `AssetError` naming every `AssetProblem` (`AssetFault`: unknown, missing, changed, size, unreadable) |
+| `assets.registry` | `AssetRegistry`: images by asset id from the files `assets/manifest.json` pins (ADR-0005), each checked (sha256, then width, height and alpha) as it is loaded; `require(ids)` checks a set at once and raises one `AssetError` naming every `AssetProblem` (`AssetFault`: unknown, outside the assets folder, missing, changed, size, unreadable) |
 
 ## Rules
 - **Frames are shared and read-only.** Copy before drawing on one.
