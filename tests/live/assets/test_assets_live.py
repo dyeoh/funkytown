@@ -66,13 +66,13 @@ def differs(capsys, asset_id) -> bool:
 def template_differs(capsys, filename: str, *, grayscale: bool, base_dir: str | None) -> bool:
     """True if load_template and the frozen legacy one give arrays a caller could tell apart, or print differently."""
     capsys.readouterr()
-    old = legacy_templates.load_template(str(ASSETS), filename, grayscale=grayscale, base_dir=base_dir)
-    old_out = capsys.readouterr().out
-    new = templates.load_template(filename, grayscale=grayscale, base_dir=base_dir)
-    new_out = capsys.readouterr().out
     try:
+        old = legacy_templates.load_template(str(ASSETS), filename, grayscale=grayscale, base_dir=base_dir)
+        old_out = capsys.readouterr().out
+        new = templates.load_template(filename, grayscale=grayscale, base_dir=base_dir)
+        new_out = capsys.readouterr().out
         assert_same_image(new, old)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (a load that raises is a difference to record, not a reason to lose the run)
         return True
     return new_out != old_out
 

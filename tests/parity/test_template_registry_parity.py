@@ -305,7 +305,8 @@ def test_every_picture_loads_the_same_through_the_shared_tree(capsys, repo_asset
         if path.is_relative_to(ASSETS):
             assert_same_load(capsys, repo_assets, path.relative_to(ASSETS).as_posix(), grayscale=grayscale)
         else:
-            assert_same_load(capsys, repo_assets, path.name, grayscale=grayscale, base_dir=str(LOGIN_ASSETS))
+            name = path.relative_to(LOGIN_ASSETS).as_posix()  # not path.name: a file in a sub-folder must be found
+            assert_same_load(capsys, repo_assets, name, grayscale=grayscale, base_dir=str(LOGIN_ASSETS))
 
 
 @pytest.mark.parametrize("filename", ODD_NAMES, ids=repr)
@@ -322,7 +323,8 @@ def test_odd_flags_load_as_legacy_loads_them(capsys, repo_assets: Path, grayscal
 
 
 @pytest.mark.parametrize("base_dir", ["", None, str(ASSETS), str(ASSETS) + "/", "assets"], ids=repr)
-def test_every_base_dir_loads_as_legacy(capsys, repo_assets: Path, base_dir):
+def test_every_base_dir_loads_as_legacy(capsys, monkeypatch, repo_assets: Path, base_dir):
+    monkeypatch.chdir(ROOT)  # "assets" is relative: without this both sides would find nothing and agree
     for filename in templates.PINNED_TEMPLATES[:3] + ("ui/buttons/ok.png", "nothing.png"):
         assert_same_load(capsys, repo_assets, filename, base_dir=base_dir)
 
@@ -549,6 +551,34 @@ def test_an_unexpected_error_finding_the_entry_leaves_every_template_as_legacy(c
     monkeypatch.setattr(AssetRegistry, "entry_for_file", broken)
     assert_all_load_as_legacy(capsys, seeded)
     assert templates.template_problems()[0] == "Asset registry error: RuntimeError: not foreseen"
+
+
+def test_an_unexpected_error_building_the_registry_leaves_every_template_as_legacy(capsys, seeded: Path, monkeypatch):
+    def broken(_cls, _assets_dir):
+        raise RuntimeError("not foreseen")
+
+    monkeypatch.setattr(AssetRegistry, "from_dir", classmethod(broken))
+    assert_all_load_as_legacy(capsys, seeded)
+    unreadable = ["Asset manifest unreadable: RuntimeError: not foreseen"]
+    assert templates.template_problems() == unreadable
+    assert templates.asset_problems() == unreadable
+
+
+def test_the_start_up_check_reads_the_manifest_once(seeded: Path, monkeypatch):
+    # A manifest that appears between two readings must not give "unreadable" and template lines together.
+    built = []
+    from_dir = AssetRegistry.from_dir
+
+    def counted(assets_dir):
+        built.append(assets_dir)
+        return from_dir(assets_dir)
+
+    monkeypatch.setattr(AssetRegistry, "from_dir", counted)
+    (seeded / "manifest.json").unlink()  # a failed reading is not kept, so every asking reads again
+    problems = templates.asset_problems()
+    assert len(problems) == 1
+    assert problems[0].startswith("Asset manifest unreadable: ")
+    assert len(built) == 1
 
 
 def test_a_manifest_that_appears_after_the_first_load_is_used(capsys, seeded: Path, monkeypatch):
