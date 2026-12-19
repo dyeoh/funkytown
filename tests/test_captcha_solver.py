@@ -1,11 +1,18 @@
-"""Lie Detector captcha: strip reading, pass notice, notifier flow."""
+"""Lie Detector captcha: the reader adapter, pass notice, notifier flow.
 
+The reading itself (the networks, their vote, the names) is tested in packages/solver and
+held to the legacy code by tests/parity/test_captcha_parity.py.
+"""
+
+import hashlib
 import importlib
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
+from maple_solver.captcha.reader import CaptchaReader
+from src.detection import captcha_names as cn
 from src.detection import captcha_solver as cs
 from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
@@ -16,121 +23,22 @@ from src.game.lie_detector import _find_pass_notice
 FIX = Path(__file__).parent / 'fixtures' / 'lie_detector'
 
 
-CHARSET = 'abcdefghijklmnopqrstuvwxyzABDEFGHIJKLMNPQRTY'   # as in the reader's meta file
-WIDTH = cs.MODEL_W // 4
-SMALL_META = '{"charset": "abc", "top_share": 0.25, "models": ["a"]}'   # not the networks' 44 letters
-
-
-def _columns(letters, sure=0.9, width=WIDTH):
-    """W x classes log-probabilities with ``sure`` on each column's class: {col: char}, blank elsewhere."""
-    probs = np.full((width, len(CHARSET) + 1), (1 - sure) / len(CHARSET), np.float64)
-    classes = np.zeros(width, int)
-    for col, ch in letters.items():
-        classes[col] = 1 + CHARSET.index(ch)
-    probs[np.arange(width), classes] = sure
-    return np.log(probs)
-
-
-def test_best_path_merges_repeats_and_drops_blanks():
-    log_probs = _columns({3: 'i', 4: 'i', 8: 'n', 13: 'g', 22: 'M', 23: 'M', 26: 'a', 38: 'r', 43: 'k'})
-    assert cs.best_path(log_probs, CHARSET) == 'ingMark'
-    assert cs.best_path(_columns({5: 'o', 7: 'o'}), CHARSET) == 'oo'      # a blank between: two letters
-    assert cs.best_path(_columns({}), CHARSET) == ''
-
-
-def test_ctc_log_likelihood_sums_every_placement():
-    # two columns, classes (blank, 'a'): 'a' can be a-, -a or aa; '' is --; 'aa' needs a blank between
-    probs = np.array([[0.6, 0.4], [0.3, 0.7]])
-    log_probs = np.log(probs)
-    assert np.isclose(cs.ctc_log_likelihood(log_probs, 'a', 'a'), np.log(0.4 * 0.3 + 0.6 * 0.7 + 0.4 * 0.7))
-    assert np.isclose(cs.ctc_log_likelihood(log_probs, '', 'a'), np.log(0.6 * 0.3))
-    assert cs.ctc_log_likelihood(log_probs, 'aa', 'a') == -np.inf
-    three = np.log(np.array([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]]))
-    assert np.isclose(cs.ctc_log_likelihood(three, 'aa', 'a'), np.log(0.125))   # only a-a
-
-
-def test_fuse_is_the_mean_and_the_mean_of_the_strongest_frames():
-    features = np.zeros((8, 2, 1, 3), np.float32)
-    features[:, 0, 0, 0] = np.arange(8)            # channel 0, column 0: 0..7 over the frames
-    fused = cs.fuse(features, top_share=0.25)
-    assert fused.shape == (1, 4, 1, 3) and fused.dtype == np.float32
-    assert fused[0, 0, 0, 0] == 3.5                # mean
-    assert fused[0, 2, 0, 0] == 6.5                # mean of the strongest quarter (6 and 7)
-
-
-def test_vote_takes_the_text_the_networks_agree_on():
-    right = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'})
-    wrong = _columns({9: 'u', 15: 'a', 21: 'n'})           # one network misses the first letter
-    reading = cs.vote([right, wrong, right], CHARSET)
-    assert reading.answer == 'duan'
-    assert reading.texts == ('duan', 'uan', 'duan')
-    assert np.isclose(reading.agreement, 2 / 3)
-
-
-def test_vote_compares_networks_that_place_a_letter_in_different_columns():
-    # two networks read 'Mad' two columns apart (no column agrees), a third, surer one reads 'Mbd' in between
-    shifted = [_columns({10: 'M', 20: 'a', 30: 'd'}), _columns({12: 'M', 22: 'a', 32: 'd'})]
-    rival = _columns({11: 'M', 21: 'b', 31: 'd'}, sure=0.95)
-    reading = cs.vote(shifted + [rival], CHARSET)
-    assert reading.texts == ('Mad', 'Mad', 'Mbd')
-    assert reading.answer == 'Mad'
-    # per column the rival would win the middle letter: 'a' has 0.9 in one network at each of its columns
-    assert cs.best_path(np.mean(shifted + [rival], axis=0), CHARSET) != 'Mad'
-
-
-def test_a_network_that_saw_nothing_does_not_win_with_nothing():
-    blind = _columns({}, sure=0.999)                       # very sure of an empty strip
-    seeing = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'}, sure=0.6)
-    reading = cs.vote([blind, seeing, blind], CHARSET)
-    assert reading.answer == 'duan' and np.isclose(reading.agreement, 1 / 3)
-    assert cs.vote([blind, blind], CHARSET).answer == ''   # nobody read an answer: nothing to type
-
-
-def test_networks_with_other_classes_than_the_meta_file_are_not_used(tmp_path):
-    for path in Path(cs.MODEL_DIR).glob('a_*.onnx'):
-        (tmp_path / path.name).write_bytes(path.read_bytes())
-    if not list(tmp_path.glob('*.onnx')):
-        pytest.skip('captcha networks not exported')
-    (tmp_path / cs.META_FILE).write_text(SMALL_META, encoding='utf-8')
-    assert not cs.ClipReader(str(tmp_path)).available
-
-
-def test_a_file_that_is_not_a_network_means_no_reader(tmp_path):
-    for part in ('frames', 'head'):
-        (tmp_path / f'a_{part}.onnx').write_bytes(b'not an onnx file')
-    (tmp_path / cs.META_FILE).write_text(SMALL_META, encoding='utf-8')
-    assert not cs.ClipReader(str(tmp_path)).available
-
-
-def test_vote_lets_a_sure_network_outweigh_two_unsure_ones():
-    unsure = _columns({9: 'u', 15: 'a', 21: 'n'}, sure=0.5)
-    unsure[3] = np.log(np.full(len(CHARSET) + 1, 0.01))
-    unsure[3, 0], unsure[3, 1 + CHARSET.index('d')] = np.log(0.52), np.log(0.48)   # 'd' just lost to blank
-    sure = _columns({3: 'd', 9: 'u', 15: 'a', 21: 'n'}, sure=0.99)
-    reading = cs.vote([unsure, unsure, sure], CHARSET)
-    assert reading.answer == 'duan' and np.isclose(reading.agreement, 1 / 3)
-
-
-def test_no_networks_or_no_frames_is_no_reading(tmp_path):
-    assert cs.vote([], CHARSET) == cs.NO_READING
-    missing = cs.ClipReader(str(tmp_path))                 # no meta file: not available, reads nothing
-    assert not missing.available
-    assert missing.read([np.zeros((cs.MODEL_H, cs.MODEL_W, 3), np.uint8)]) == cs.NO_READING
-    assert cs.ClipReader().read([]) == cs.NO_READING
-
-
-def test_a_meta_file_without_its_networks_is_not_available(tmp_path):
-    meta = '{"charset": "ab", "top_share": 0.25, "models": ["a"]}'
-    (tmp_path / cs.META_FILE).write_text(meta, encoding='utf-8')
-    assert not cs.ClipReader(str(tmp_path)).available
+ROOT = Path(__file__).resolve().parents[1]
+CLIP = ROOT / 'assets' / 'detection' / 'lie_detector' / 'captcha_clip'
 
 
 @pytest.fixture(scope='module')
 def reader():
     loaded = cs.ClipReader()
-    if not loaded.available:
-        pytest.skip('captcha networks not exported')
+    assert loaded.available
     return loaded
+
+
+def test_the_adapter_uses_the_repository_manifest_and_name_list():
+    assert cs.MODELS_FILE == ROOT / 'assets' / 'models.toml'
+    assert cs.MODELS_FILE.is_file()
+    assert Path(cn.NAMES_FILE).resolve() == CLIP / 'names.txt'
+    assert (cs.READ_FRAMES, cs.MIN_ANSWER_LEN, cs.MODEL_W, cs.MODEL_H) == (70, 3, 192, 48)
 
 
 @pytest.mark.parametrize('fixture, answer', [
@@ -139,24 +47,98 @@ def reader():
     ('real_Papyru_strips.npz', 'Papyru'),          # one network drops the 'P' at the left edge
     ('real_PacPin_strips.npz', 'PacPin'),
 ])
-def test_networks_read_recorded_strips(reader, fixture, answer):
+def test_the_bots_reader_reads_recorded_strips_with_and_without_the_names(reader, fixture, answer):
     strips = np.load(FIX / fixture)['strips'][:cs.READ_FRAMES]
     reading = reader.read(strips)
-    assert reading.answer == answer
+    assert type(reading) is cs.Reading
+    assert reading.answer == answer and reading.listed == answer
     assert len(reading.texts) == 3 and reading.agreement >= 2 / 3
 
 
-def test_readings_of_any_length_follow_each_other(reader):
+def test_no_frames_is_no_reading(reader):
+    assert reader.read([]) == cs.NO_READING
+    assert cs.NO_READING == ('', 0.0, (), '')
+
+
+def _manifest(folder, meta='{"charset": "abc", "top_share": 0.25, "models": ["a"]}', files=None):
+    """reader.json, network files and a manifest of them in FOLDER."""
+    (folder / 'reader.json').write_text(meta, encoding='utf-8')
+    files = {'a_frames': b'not an onnx file', 'a_head': b'not an onnx file'} if files is None else files
+    entries = []
+    for stem, data in files.items():
+        (folder / f'{stem}.onnx').write_bytes(data)
+        entries.append(f'[[model]]\nid = "captcha_{stem}"\nfile = "{stem}.onnx"\nsettings = "reader.json"\n'
+                       f'size_bytes = {len(data)}\nsha256 = "{hashlib.sha256(data).hexdigest()}"\n'
+                       'research_commit = "unknown"\nadded_in = "test"\n')
+    manifest = folder / 'models.toml'
+    manifest.write_text('schema_version = 1\n\n' + '\n'.join(entries), encoding='utf-8')
+    return manifest
+
+
+def test_no_reader_files_is_no_reader_and_nothing_is_printed(tmp_path, capsys):
+    (tmp_path / 'models.toml').write_text('schema_version = 1\n\n[[model]]\nid = "captcha_a_frames"\n'
+                                          'file = "a_frames.onnx"\nsettings = "reader.json"\nsize_bytes = 1\n'
+                                          f'sha256 = "{"0" * 64}"\nresearch_commit = "unknown"\n'
+                                          'added_in = "test"\n', encoding='utf-8')
+    missing = cs.ClipReader(tmp_path / 'models.toml')
+    assert not missing.available
+    assert missing.read([np.zeros((cs.MODEL_H, cs.MODEL_W, 3), np.uint8)]) == cs.NO_READING
+    assert '[LieDetector]' not in capsys.readouterr().out
+
+
+def test_a_file_that_is_not_a_network_means_no_reader_and_opencvs_words(tmp_path, capsys):
+    reader = cs.ClipReader(_manifest(tmp_path))
+    assert not reader.available
+    assert '[LieDetector] captcha networks not usable: OpenCV(' in capsys.readouterr().out
+
+
+def test_networks_with_other_letters_than_the_settings_are_not_used(tmp_path, capsys):
+    files = {stem: (CLIP / f'{stem}.onnx').read_bytes() for stem in ('a_frames', 'a_head')}
+    reader = cs.ClipReader(_manifest(tmp_path, files=files))
+    assert not reader.available
+    printed = capsys.readouterr().out
+    assert "[LieDetector] captcha network 'a': 45 classes, not the meta file's letters" in printed
+
+
+def test_a_missing_name_list_is_said_and_readings_have_no_names_answer(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cn, 'NAMES_FILE', str(tmp_path / 'names.txt'))
+    reader = cs.ClipReader()
+    assert reader.available
+    assert '[LieDetector] no name list: readings without the names' in capsys.readouterr().out
+    strips = np.load(FIX / 'real_PacPin_strips.npz')['strips'][:cs.READ_FRAMES]
+    assert reader.read(strips) == ('PacPin', 1.0, ('PacPin',) * 3, '')
+    assert cn.load_names(str(tmp_path / 'names.txt')) is None
+
+
+def test_names_given_to_the_reader_are_used():
+    reader = cs.ClipReader(names=cn.NameList(['Papy-rus']))
+    strips = np.load(FIX / 'real_Papyru_strips.npz')['strips'][:cs.READ_FRAMES]
+    assert reader.read(strips).listed == 'Papy-ru'   # spelled as the given list has it
+    assert isinstance(reader._reader, CaptchaReader)
+
+
+def test_the_names_module_keeps_what_the_name_tool_uses():
+    assert cn.letters_of('Dave & Iris') == 'daveiris'
+    assert cn.PIECE == 'piece' and cn.JOIN == 'join'
+    names = cn.load_names()
+    assert names is not None and len(names) > 10000
+
+
+def test_replay_prints_each_reading_of_a_recording(tmp_path, capsys):
     strips = np.load(FIX / 'real_PacPin_strips.npz')['strips']
-    first = reader.read(strips).answer
-    for frames in (1, 16):                                 # the batch size changes between calls
-        assert len(reader.read(strips[:frames]).texts) == 3
-    assert first == reader.read(strips).answer == 'PacPin'
+    path = tmp_path / 'strips.npz'
+    np.savez_compressed(path, strips=np.concatenate([strips, strips[:20]]), attempt=np.array([1] * 70 + [2] * 20))
+    cs.replay(str(path))
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('attempt')]
+    assert lines[0] == "attempt 1 frames    0-  69: 'PacPin' (agreement 1.00, each ['PacPin', 'PacPin', 'PacPin'])"
+    assert lines[1].startswith('attempt 2 frames    0-  19: ')
+    assert len(lines) == 2
 
 
-def test_size_only_capitals_are_answered_in_lower_case(reader):
-    assert not set('COSUVWXZ') & set(reader._charset)
-    assert set('cosuvwxz') <= set(reader._charset)
+def test_the_legacy_reading_code_is_gone():
+    text = Path(cs.__file__).read_text(encoding='utf-8')
+    assert 'def ctc_log_likelihood' not in text and 'def vote' not in text
+    assert 'class NameList' not in Path(cn.__file__).read_text(encoding='utf-8')
 
 
 def _scene(rng=0):
@@ -291,128 +273,3 @@ def test_solver_fails_when_a_read_panel_then_vanishes(monkeypatch):
     monkeypatch.setattr(solver, '_enter', lambda *a, **k: None)
     monkeypatch.setattr(solver, '_outcome', lambda rec: (False, None))  # wrong, no panel after
     assert solver._attempts((900, 120), _Recorder()) == ld.FAILED
-
-
-# ---------------------------------------------------------------------------
-# NPC/monster names (2026-12-18): every known answer is a piece of one, or of two side by side
-# ---------------------------------------------------------------------------
-
-from src.detection.captcha_names import JOIN, PIECE, NameList  # noqa: E402
-
-NAMES = NameList(['PacPinky', 'FurPuff', 'OrangeMushroom', 'Dave&Iris', "LusterlessSummerDo'oul",
-                  'YabberDoo', '[MY]MapleFirecracker', 'MYMapleTV', 'Airu', 'Sly', 'Mr.Du', 'Boogie'])
-
-
-@pytest.mark.parametrize('text, kind', [
-    ('PacPin', PIECE), ('angeM', PIECE), ('nvik', None),
-    ('DaveIr', PIECE),                     # symbols are not compared
-    ('pacpin', PIECE), ('PACPIN', PIECE),  # nor is case (the game ignores it)
-    ('AiruSl', JOIN), ('DuBoogi', JOIN),   # the end of one name, the start of the next
-    ('uSlx', None),                        # the second one not from its start
-])
-def test_names_tell_pieces_and_joins(text, kind):
-    assert NAMES.kind(text) == kind
-
-
-def test_a_piece_never_runs_from_one_name_into_the_next():
-    assert NameList(['abc', 'def']).kind('cde') == JOIN    # not PIECE, though the list is abc, def
-
-
-@pytest.mark.parametrize('text, typed', [
-    ('DaveIr', 'Dave&Ir'),     # only Dave & Iris holds it: the & is typed
-    ('rDoo', 'rDoo'),          # Yabber Doo gives it plainly (passed in the game as typed)
-    ('MYMap', 'MYMap'),        # MY Maple TV gives it plainly
-    ('rDoou', "rDo'ou"),       # only Summer Do'oul holds it
-    ('PacPin', 'PacPin'),
-    ('zzz', 'zzz'),            # in no name: as read
-])
-def test_symbols_are_put_back_only_when_every_name_has_them(text, typed):
-    assert NAMES.spelling(text) == typed
-
-
-def test_the_name_list_file_loads():
-    names = NameList.load()
-    if names is None:
-        pytest.skip('name list not made (tools/make_captcha_names.py)')
-    assert len(names) > 10000
-    assert names.kind('PacPin') == PIECE and names.spelling('DaveIr') == 'Dave&Ir'
-
-
-def test_a_missing_name_list_is_none(tmp_path):
-    assert NameList.load(str(tmp_path / 'names.txt')) is None
-
-
-def _furvpu(v_sure):
-    """Three networks reading 'FurvPu', the 'v' at V_SURE against blank (the true answer: FurPu)."""
-    log_probs = _columns({3: 'F', 8: 'u', 13: 'r', 18: 'v', 23: 'P', 28: 'u'})
-    log_probs[18] = np.log(np.full(len(CHARSET) + 1, 0.001))
-    log_probs[18, cs.BLANK], log_probs[18, 1 + CHARSET.index('v')] = np.log(1 - v_sure), np.log(v_sure)
-    return [log_probs] * 3
-
-
-def test_the_names_outweigh_a_letter_the_networks_were_unsure_of():
-    log_probs = _furvpu(0.6)
-    reading = cs.vote(log_probs, CHARSET)
-    assert reading.answer == 'FurvPu'
-    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'FurPu'
-
-
-def test_the_names_do_not_outweigh_a_sure_letter():
-    log_probs = _furvpu(0.999)                    # blank at 0.001: 3 x 6.9 more than the bonus
-    reading = cs.vote(log_probs, CHARSET)
-    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'FurvPu'
-
-
-def test_a_reading_in_no_name_stays_as_read():
-    log_probs = [_columns({3: 'q', 9: 'b', 15: 'k', 21: 'w'})] * 3
-    reading = cs.vote(log_probs, CHARSET)
-    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'qbkw'
-
-
-def test_the_names_answer_is_spelled_to_type():
-    log_probs = [_columns({3: 'D', 8: 'a', 13: 'v', 18: 'e', 23: 'I', 28: 'r'})] * 3
-    reading = cs.vote(log_probs, CHARSET)
-    assert reading.answer == 'DaveIr'
-    assert cs.name_answer(log_probs, CHARSET, reading, NAMES) == 'Dave&Ir'
-
-
-def test_a_search_past_its_time_keeps_the_vote():
-    log_probs = _furvpu(0.6)
-    reading = cs.vote(log_probs, CHARSET)
-    assert cs.name_answer(log_probs, CHARSET, reading, NAMES, time_limit=-1.0) == 'FurvPu'
-
-
-def test_too_short_a_reading_is_not_looked_up():
-    reading = cs.Reading('ab', 1.0, ('ab', 'ab', 'ab'))
-    assert cs.name_answer([_columns({3: 'a', 9: 'b'})] * 3, CHARSET, reading, NAMES) == 'ab'
-
-
-def test_the_beam_holds_the_best_path_and_close_rivals():
-    log_probs = _furvpu(0.6)[0]
-    texts = cs.prefix_beam(log_probs, CHARSET)
-    assert texts[0] == cs.best_path(log_probs, CHARSET) == 'FurvPu'
-    assert 'FurPu' in texts and len(texts) <= cs.BEAM_WIDTH
-
-
-def test_one_letter_edits():
-    edits = cs.one_letter_edits('ab', 'abc')
-    assert {'b', 'a', 'cb', 'ac', 'abc', 'cab', 'aab'} <= edits and 'ab' not in edits
-    assert all(abs(len(e) - 2) <= 1 for e in edits)
-
-
-def test_a_reader_without_a_name_list_has_no_listed_answer(tmp_path):
-    assert cs.ClipReader(names=None).read([]) == cs.NO_READING
-    assert cs.NO_READING.listed == ''
-
-
-@pytest.mark.parametrize('fixture, listed', [
-    ('maple2_ingMark_strips.npz', 'ingMark'),
-    ('real_itmentB_strips.npz', 'itmentB'),
-    ('real_Papyru_strips.npz', 'Papyru'),
-    ('real_PacPin_strips.npz', 'PacPin'),
-])
-def test_names_keep_the_recorded_answers(reader, fixture, listed):
-    if reader._names is None:
-        pytest.skip('name list not made')
-    strips = np.load(FIX / fixture)['strips'][:cs.READ_FRAMES]
-    assert reader.read(strips).listed == listed
