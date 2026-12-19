@@ -20,6 +20,7 @@ import hashlib
 import json
 import shutil
 import struct
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -27,6 +28,7 @@ import cv2
 import numpy as np
 import pytest
 from maple_vision.assets.registry import AssetError, AssetFault, AssetRegistry
+from maple_vision.matching.search import score_map
 from src.common import templates
 
 from . import legacy_assets_reference as legacy
@@ -39,6 +41,10 @@ LOADER = "load_game_asset"
 # Manifest entries whose file is not in the repository: none since the stale
 # ui.dialog.lie_detector_passed_ok gave way to the OK button sprites (2026-12-20).
 KNOWN_MISSING: tuple[str, ...] = ()
+# The real pass notice, cut from frames of passed rounds (Maple, 2026-11-30 and 2026-12-09), and its OK button's place.
+PASS_NOTICES = {"passed_notice_real.png": (172, 124), "passed_notice_violetta.png": (162, 94)}
+LIE_DETECTOR_FIXTURES = ROOT / "tests" / "fixtures" / "lie_detector"
+OPAQUE = 255
 # Ids a caller could pass that are not plain pinned sprites: in the manifest with a file
 # elsewhere, on disk but not pinned, other spellings of a pinned id, and no id at all.
 ODD_IDS = (
@@ -570,3 +576,23 @@ def test_new_bytes_with_the_same_pixels_load_as_legacy_and_are_reported(capsys, 
     problems = templates.game_asset_problems()
     assert len(problems) == 1
     assert problems[0].startswith(f"Game asset {asset_id}: changed (")
+
+
+@pytest.mark.parametrize("notice", sorted(PASS_NOTICES), ids=str)
+def test_the_ok_buttons_catalog_score_is_what_the_matcher_reads_on_the_real_notice(notice: str):
+    # The catalog's score for the OK button was not measured by find-sources (legacy never had a
+    # crop of it) but on the pass notice itself. This keeps the number honest: the same sprite,
+    # the same matcher, a real notice.
+    catalog = tomllib.loads((ASSETS / "catalog.toml").read_text(encoding="utf-8"))
+    entry = next(asset for asset in catalog["asset"] if asset["id"] == "ui.macro.btok_normal")
+    sprite = cv2.imread(str(GAME / "ui.macro.btok_normal.png"), cv2.IMREAD_UNCHANGED)
+    frame = cv2.imread(str(LIE_DETECTOR_FIXTURES / notice), cv2.IMREAD_COLOR)
+    scores = np.nan_to_num(score_map(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), sprite), nan=-1.0, posinf=-1.0, neginf=-1.0)
+    _, score, _, place = cv2.minMaxLoc(scores)
+    assert place == PASS_NOTICES[notice]
+    assert round(float(score), 4) == entry["score"]
+    x, y = place
+    height, width = sprite.shape[:2]
+    opaque = sprite[..., 3] == OPAQUE
+    assert opaque.sum() > 0.9 * opaque.size  # noqa: PLR2004 (2005 of 2158 pixels)
+    assert np.array_equal(frame[y : y + height, x : x + width][opaque], sprite[..., :3][opaque])

@@ -438,14 +438,16 @@ id = "ui.macro.btok_normal"
 status = "wz"
 legacy = "assets/game/ui.macro.btok_normal.png"
 wz_path = "UI/UIWindow2.img/Macro/btOK/normal/0"
-note = "the Lie Detector pass notice's OK button; legacy loads this WZ sprite itself (load_game_asset, since b497aa92), so there is no screenshot crop and no find-sources score; byte for byte the WZ node (2026-12-20)"
+score = 0.984
+color_score = 0.9695
+note = "the Lie Detector pass notice's OK button; legacy loads this WZ sprite itself (load_game_asset, since b497aa92), so there is no screenshot crop; byte for byte the WZ node. Scores measured 2026-12-20 on the real notice, not by find-sources: 38 lossless frames of 19 passed text rounds (Maple 11, Maple2 8, 2026-11-30 to 2026-12-19), every one at (642, 414) with all 2005 opaque pixels equal to the sprite. score is the matcher's own (gray TM_CCOEFF_NORMED, alpha as mask); the bot's pass check (colour TM_CCORR_NORMED, alpha as mask) reads 0.9984; color_score is find-sources' measure at that place. find-sources' gray measure reads 0.5549 there, because it puts the 137 half-transparent edge pixels on black. 54 JPEG frames of 12 passed Violetta rounds agree (0.9800). With the mouse cursor lying on the button (one round, Maple 2026-12-14) the matcher reads 0.7986"
 
 [[asset]]
 id = "ui.macro.btok_mouseover"
 status = "wz"
 legacy = "assets/game/ui.macro.btok_mouseover.png"
 wz_path = "UI/UIWindow2.img/Macro/btOK/mouseOver/0"
-note = "the same OK button under the cursor; legacy loads this WZ sprite itself, so there is no screenshot crop and no find-sources score; byte for byte the WZ node (2026-12-20)"
+note = "the same OK button under the cursor; legacy loads this WZ sprite itself, so there is no screenshot crop; byte for byte the WZ node. No score: none of the 92 recorded pass-notice frames (31 passed rounds, both VMs, to 2026-12-19) shows this state. The notice is gone by the frame after the cursor arrives, and a notice that opens under a resting cursor keeps the normal state. On the normal-state button this sprite reads 0.9147 with the matcher and 0.9939 with the bot's pass check, against 0.984 and 0.9984 for the normal sprite (2026-12-20)"
 
 [[asset]]
 id = "ui.menu.adventure_header"
