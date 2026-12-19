@@ -47,7 +47,7 @@ def _union_over_world():
 @pytest.fixture(autouse=True)
 def fresh_gray_cache():
     """utils caches the last frame's grayscale; a test starts without one."""
-    utils._gray_cache['last'] = (None, None)
+    utils._gray_cache.clear()
 
 
 class Screens:

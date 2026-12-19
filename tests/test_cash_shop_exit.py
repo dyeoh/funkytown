@@ -28,7 +28,7 @@ WINDOW = {'left': 0, 'top': 0, 'width': 1366, 'height': 768}
 @pytest.fixture(autouse=True)
 def fresh_gray_cache():
     """utils caches the last frame's grayscale; a test starts without one."""
-    utils._gray_cache['last'] = (None, None)
+    utils._gray_cache.clear()
 
 
 class StillScreen:
