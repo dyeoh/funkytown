@@ -1,6 +1,5 @@
 """Centralized template loading and detection thresholds for all modules."""
 
-import functools
 import os
 from pathlib import Path
 
@@ -19,6 +18,10 @@ ASSETS_DIR = os.path.join(os.path.dirname(__file__), '../../assets')
 # while porting"): it is read as before, unchecked.
 PINNED_GAME_ASSETS = ('ui.cash_shop.inventory_cash_tab', 'ui.cash_shop.pet_unselected')
 UNPINNED_GAME_ASSETS = ('ui.macro.btok_normal', 'ui.macro.btok_mouseover')
+
+# Assets folder -> its AssetRegistry. Only a registry that was built is kept: a
+# manifest missing or half-written at the first call is tried again at the next.
+_REGISTRIES = {}
 
 
 #############################
@@ -105,14 +108,17 @@ def load_game_asset(asset_id: str, quiet: bool = False) -> np.ndarray | None:
     once its file has passed the manifest's checks: the same array cv2.imread
     gives. Any other id, and a pinned sprite that fails a check, is read as
     before (a missing file warns and gives None); the start-up check
-    (game_asset_problems) reports the failure.
+    (game_asset_problems) reports the failure. Whatever goes wrong in the
+    registry, the legacy read is the answer: this never raises where the old
+    loader did not.
     """
     registry, _reason = _asset_registry(ASSETS_DIR)
-    if registry is not None and _pins_game_sprite(registry, asset_id):
+    if registry is not None:
         try:
-            return registry.load(asset_id)
-        except AssetError:
-            pass  # read as before; game_asset_problems names the fault at start-up
+            if _pins_game_sprite(registry, asset_id):
+                return registry.load(asset_id)
+        except Exception:  # any failure falls back to what legacy always did; the start-up check names it
+            pass
     return _read_game_asset(asset_id, quiet)
 
 
@@ -121,20 +127,36 @@ def game_asset_problems() -> list[str]:
     registry, reason = _asset_registry(ASSETS_DIR)
     if registry is None:
         return [reason]
+    problems = []
+    for asset_id in PINNED_GAME_ASSETS:
+        if asset_id in registry and not _pins_game_sprite(registry, asset_id):
+            # load_game_asset would read game/<id>.png unchecked; checking the other file proves nothing
+            problems.append(f"Game asset {asset_id}: pinned at {registry.entry(asset_id).file}, "
+                            f"but legacy reads game/{asset_id}.png")
     try:
         registry.require(PINNED_GAME_ASSETS)
     except AssetError as error:
-        return [f"Game asset {problem}" for problem in error.problems]
-    return []
+        problems += [f"Game asset {problem}" for problem in error.problems]
+    except Exception as error:  # reported, never raised: legacy carries on
+        problems.append(f"Asset registry error: {type(error).__name__}: {error}")
+    return problems
 
 
-@functools.lru_cache(maxsize=None)
 def _asset_registry(assets_dir: str) -> tuple[AssetRegistry | None, str]:
-    """The registry of assets_dir's manifest, or None and why it could not be read."""
+    """The registry of assets_dir's manifest, or None and why it could not be built.
+
+    Any failure counts, not only a missing or invalid manifest: the caller then
+    reads as legacy did, which is always safe. A failure is not kept.
+    """
+    registry = _REGISTRIES.get(assets_dir)
+    if registry is not None:
+        return registry, ''
     try:
-        return AssetRegistry.from_dir(Path(assets_dir)), ''
-    except (OSError, ValueError) as error:
+        registry = AssetRegistry.from_dir(Path(assets_dir))
+    except Exception as error:
         return None, f"Asset manifest unreadable: {type(error).__name__}: {error}"
+    _REGISTRIES[assets_dir] = registry
+    return registry, ''
 
 
 def _pins_game_sprite(registry: AssetRegistry, asset_id) -> bool:

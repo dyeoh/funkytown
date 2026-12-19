@@ -15,9 +15,12 @@ what legacy returns, and the start-up check names the fault.
 
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
-import re
 import shutil
+import struct
+import zlib
 from pathlib import Path
 
 import cv2
@@ -31,8 +34,8 @@ from . import legacy_assets_reference as legacy
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 GAME = ASSETS / "game"
-SOURCES = ROOT / "src"
-LEGACY_LOADS = re.compile(r"load_game_asset\(\s*'([^']+)'")
+LEGACY_CODE = (ROOT / "main.py", ROOT / "src", ROOT / "resources")  # everything legacy runs
+LOADER = "load_game_asset"
 # The manifest names this file, but it is not in the repository (docs/port-backlog.md).
 KNOWN_MISSING = ("ui.dialog.lie_detector_passed_ok",)
 # Ids a caller could pass that are not plain pinned sprites: in the manifest with a file
@@ -86,12 +89,58 @@ def assert_same_load(capsys, assets_dir: Path, asset_id, *, quiet: bool = False)
     assert new_out == old_out
 
 
-def legacy_game_asset_ids() -> set[str]:
-    """Every id the legacy sources pass to ``load_game_asset``."""
+def scan_loads(source: str, where: str = "<source>") -> tuple[set[str], list[str]]:
+    """The ids ``source`` passes to ``load_game_asset``, and every use whose id cannot be read.
+
+    Any spelling of a call counts: quotes of either kind, the id by keyword, the function
+    reached through a module. A call with an id that is not a literal string, or the
+    function used other than by calling it, is listed as unreadable.
+    """
     ids: set[str] = set()
-    for path in SOURCES.rglob("*.py"):
-        ids.update(LEGACY_LOADS.findall(path.read_text(encoding="utf-8")))
-    return ids
+    unreadable: list[str] = []
+    callees: set[int] = set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or loader_name(node.func) != LOADER:
+            continue
+        callees.add(id(node.func))
+        arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "asset_id"), None)
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            ids.add(arg.value)
+        else:
+            unreadable.append(f"{where}:{node.lineno}")
+    for node in ast.walk(tree):
+        if loader_name(node) == LOADER and id(node) not in callees:
+            unreadable.append(f"{where}:{node.lineno}")
+    return ids, unreadable
+
+
+def loader_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def legacy_game_asset_ids() -> tuple[set[str], list[str]]:
+    """Every id legacy code passes to ``load_game_asset``, and every use whose id cannot be read."""
+    ids: set[str] = set()
+    unreadable: list[str] = []
+    for root in LEGACY_CODE:
+        for path in [root] if root.is_file() else sorted(root.rglob("*.py")):
+            found, odd = scan_loads(path.read_text(encoding="utf-8-sig"), str(path.relative_to(ROOT)))
+            ids |= found
+            unreadable += odd
+    return ids, unreadable
+
+
+@pytest.fixture(autouse=True)
+def fresh_registries():
+    """Each test starts with no registry kept from another, and leaves none behind."""
+    templates._REGISTRIES.clear()  # noqa: SLF001 (test isolation)
+    yield
+    templates._REGISTRIES.clear()  # noqa: SLF001
 
 
 @pytest.fixture
@@ -104,8 +153,28 @@ def repo_assets(monkeypatch) -> Path:
 # --- the sprites legacy loads ---------------------------------------------------------------
 
 
+def test_the_scan_finds_every_spelling_of_a_call():
+    source = """
+from src.common.templates import load_game_asset
+from src.common import templates
+a = load_game_asset('single')
+b = load_game_asset("double")
+c = load_game_asset(asset_id='keyword', quiet=True)
+d = templates.load_game_asset(
+    "through.a.module")
+e = load_game_asset(f"made.{a}")
+f = load_game_asset(NAME)
+loader = load_game_asset
+g = load_game_asset()
+"""
+    ids, unreadable = scan_loads(source)
+    assert ids == {"single", "double", "keyword", "through.a.module"}
+    assert unreadable == ["<source>:9", "<source>:10", "<source>:12", "<source>:11"]
+
+
 def test_the_lists_name_every_sprite_legacy_loads():
-    used = legacy_game_asset_ids()
+    used, unreadable = legacy_game_asset_ids()
+    assert unreadable == []
     assert used == set(templates.PINNED_GAME_ASSETS) | set(templates.UNPINNED_GAME_ASSETS)
     assert len(used) == len(templates.PINNED_GAME_ASSETS) + len(templates.UNPINNED_GAME_ASSETS)
 
@@ -298,3 +367,187 @@ def test_a_missing_unpinned_sprite_is_not_a_start_up_problem(capsys, seeded: Pat
     (seeded / "game" / f"{templates.UNPINNED_GAME_ASSETS[0]}.png").unlink()
     assert_all_load_as_legacy(capsys, seeded)
     assert templates.game_asset_problems() == []
+
+
+# --- review points (2026-12-19) ----------------------------------------------------------------
+
+
+def outcome(load):
+    """What a call gave: ("value", result) or ("raised", the exception's type)."""
+    try:
+        return "value", load()
+    except Exception as error:  # noqa: BLE001 (any exception is part of what legacy does)
+        return "raised", type(error)
+
+
+def assert_same_outcome(capsys, assets_dir: Path, asset_id, *, quiet: bool = False) -> None:
+    capsys.readouterr()
+    old = outcome(lambda: legacy.load_game_asset(str(assets_dir), asset_id, quiet=quiet))
+    old_out = capsys.readouterr().out
+    new = outcome(lambda: templates.load_game_asset(asset_id, quiet=quiet))
+    new_out = capsys.readouterr().out
+    assert new[0] == old[0]
+    if old[0] == "raised":
+        assert new[1] is old[1]
+    else:
+        assert_same_image(new[1], old[1])
+    assert new_out == old_out
+
+
+def png_header(width: int, height: int) -> bytes:
+    """A PNG that claims ``width`` x ``height``: OpenCV raises on it, in imread and imdecode alike."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\0")) + chunk(b"IEND", b"")
+
+
+def pin_file(assets_dir: Path, asset_id: str, data: bytes, **changes) -> None:
+    """Write ``data`` as the sprite of ``asset_id`` and pin its sha256, as a fresh extraction would."""
+    (assets_dir / "game" / f"{asset_id}.png").write_bytes(data)
+    edit_entry(assets_dir, asset_id, sha256=hashlib.sha256(data).hexdigest(), **changes)
+
+
+def add_entry(assets_dir: Path, **entry) -> None:
+    manifest = json.loads((assets_dir / "manifest.json").read_text(encoding="utf-8"))
+    template = dict(manifest["entries"][0])
+    template.update(entry)
+    manifest["entries"].append(template)
+    write_manifest(assets_dir, manifest)
+
+
+def test_a_pinned_sprite_opencv_refuses_raises_as_legacy_and_is_reported(capsys, seeded: Path):
+    asset_id = templates.PINNED_GAME_ASSETS[0]
+    pin_file(seeded, asset_id, png_header(100_000, 100_000))
+    for quiet in (False, True):
+        assert_same_outcome(capsys, seeded, asset_id, quiet=quiet)
+    problems = templates.game_asset_problems()
+    assert len(problems) == 1
+    assert problems[0].startswith(f"Game asset {asset_id}: unreadable (")
+
+
+def test_an_id_with_a_null_character_loads_as_legacy(capsys, seeded: Path):
+    asset_id = "ui.cash_shop.null\0id"
+    add_entry(seeded, id=asset_id, file=f"game/{asset_id}.png")
+    for quiet in (False, True):
+        assert_same_outcome(capsys, seeded, asset_id, quiet=quiet)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"extracted_at": "2026-12-19T00:00:00Z", "entries": [{"id": 1}]}',
+        "[" * 100_000 + "]" * 100_000,
+        '{"a":' * 100_000 + "1" + "}" * 100_000,
+    ],
+    ids=["wrong types", "deep list", "deep object"],
+)
+def test_a_manifest_of_the_wrong_shape_leaves_every_sprite_as_legacy(capsys, seeded: Path, text: str):
+    (seeded / "manifest.json").write_text(text, encoding="utf-8")
+    assert_all_load_as_legacy(capsys, seeded)
+    problems = templates.game_asset_problems()
+    assert len(problems) == 1
+    assert problems[0].startswith("Asset manifest unreadable: ")
+
+
+def test_a_manifest_that_is_not_utf8_leaves_every_sprite_as_legacy(capsys, seeded: Path):
+    (seeded / "manifest.json").write_bytes(b"\xff\xfe{")
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems()[0].startswith("Asset manifest unreadable: ")
+
+
+def test_a_manifest_that_is_a_folder_leaves_every_sprite_as_legacy(capsys, seeded: Path):
+    (seeded / "manifest.json").unlink()
+    (seeded / "manifest.json").mkdir()
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems()[0].startswith("Asset manifest unreadable: ")
+
+
+def test_a_manifest_that_repeats_an_id_leaves_every_sprite_as_legacy(capsys, seeded: Path):
+    manifest = json.loads((seeded / "manifest.json").read_text(encoding="utf-8"))
+    manifest["entries"].append(manifest["entries"][0])
+    write_manifest(seeded, manifest)
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems()[0].startswith("Asset manifest unreadable: ")
+
+
+def test_an_unexpected_error_building_the_registry_leaves_every_sprite_as_legacy(capsys, seeded: Path, monkeypatch):
+    def broken(_assets_dir):
+        raise RuntimeError("not foreseen")
+
+    monkeypatch.setattr(AssetRegistry, "from_dir", broken)
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems() == ["Asset manifest unreadable: RuntimeError: not foreseen"]
+
+
+def test_an_unexpected_error_loading_leaves_every_sprite_as_legacy(capsys, seeded: Path, monkeypatch):
+    def broken(_registry, _asset_id):
+        raise MemoryError
+
+    monkeypatch.setattr(AssetRegistry, "load", broken)
+    assert_all_load_as_legacy(capsys, seeded)
+    problems = templates.game_asset_problems()
+    assert len(problems) == 1
+    assert problems[0].startswith("Asset registry error: MemoryError")
+
+
+def test_a_pinned_sprite_the_manifest_puts_elsewhere_is_reported(capsys, seeded: Path):
+    asset_id = templates.PINNED_GAME_ASSETS[0]
+    (seeded / "ui").mkdir()
+    shutil.copyfile(seeded / "game" / f"{asset_id}.png", seeded / "ui" / "elsewhere.png")
+    edit_entry(seeded, asset_id, file="ui/elsewhere.png")
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems() == [
+        f"Game asset {asset_id}: pinned at ui/elsewhere.png, but legacy reads game/{asset_id}.png"
+    ]
+
+
+def test_a_sprite_above_the_assets_folder_loads_as_legacy(capsys, tmp_path: Path, monkeypatch):
+    assets_dir = tmp_path / "assets"
+    (assets_dir / "game").mkdir(parents=True)
+    shutil.copyfile(GAME / f"{templates.PINNED_GAME_ASSETS[0]}.png", tmp_path / "outside.png")
+    entry = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))["entries"][0]
+    asset_id = "../../outside"
+    entry.update(id=asset_id, file=f"game/{asset_id}.png")
+    data = (tmp_path / "outside.png").read_bytes()
+    entry.update(sha256=hashlib.sha256(data).hexdigest())
+    write_manifest(assets_dir, {**json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8")), "entries": [entry]})
+    monkeypatch.setattr(templates, "ASSETS_DIR", str(assets_dir))
+    new, old, new_out, old_out = both_sides(capsys, assets_dir, asset_id, quiet=False)
+    assert old is not None
+    assert_same_image(new, old)
+    assert new_out == old_out
+    with pytest.raises(AssetError) as error:
+        AssetRegistry.from_dir(assets_dir).load(asset_id)
+    assert [p.fault for p in error.value.problems] == [AssetFault.OUTSIDE]
+
+
+def test_a_manifest_that_appears_after_the_first_load_is_used(capsys, seeded: Path, monkeypatch):
+    manifest = (seeded / "manifest.json").read_bytes()
+    (seeded / "manifest.json").unlink()
+    assert_all_load_as_legacy(capsys, seeded)
+    assert templates.game_asset_problems()[0].startswith("Asset manifest unreadable: ")
+    (seeded / "manifest.json").write_bytes(manifest)  # the pull or copy finished
+    assert templates.game_asset_problems() == []
+
+    def no_legacy_read(asset_id, quiet):
+        raise AssertionError(f"{asset_id} was read the legacy way")
+
+    monkeypatch.setattr(templates, "_read_game_asset", no_legacy_read)
+    assert templates.load_game_asset(templates.PINNED_GAME_ASSETS[0]) is not None
+
+
+def test_new_bytes_with_the_same_pixels_load_as_legacy_and_are_reported(capsys, seeded: Path):
+    asset_id = templates.PINNED_GAME_ASSETS[0]
+    path = seeded / "game" / f"{asset_id}.png"
+    before = path.read_bytes()
+    image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    cv2.imwrite(str(path), image, [cv2.IMWRITE_PNG_COMPRESSION, 0])
+    assert path.read_bytes() != before
+    assert np.array_equal(cv2.imread(str(path), cv2.IMREAD_UNCHANGED), image)
+    assert_all_load_as_legacy(capsys, seeded)
+    problems = templates.game_asset_problems()
+    assert len(problems) == 1
+    assert problems[0].startswith(f"Game asset {asset_id}: changed (")
