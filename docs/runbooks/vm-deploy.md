@@ -47,6 +47,14 @@ A new build of our own packages therefore goes in while the VM is off:
 ```
 `maple_input` goes in the same way. Its one third-party dependency, the Interception package, is the legacy bot's own and is already on the VM; `Build-Wheelhouse.ps1` therefore builds the `maple_input` wheel without exporting that dependency. Before the first deploy of bot code that uses `maple_input`, check the VM's copy of the package: export `.venv\Lib\site-packages\interception` with `-ExportFolder` and confirm its `key_down` takes a `delay`.
 
+`maple_solver` goes in the same way. Its third-party dependencies are numpy and OpenCV
+(which `maple_vision` brings) and requests, the legacy bot's own; `Build-Wheelhouse.ps1`
+builds its wheel without exporting them. The bot code that uses it needs two more files on
+the VM: `assets/models.toml` (the model manifest) and the new `src/modules/rune_solver.py`;
+`src/detection/rune_model.py` is no longer used. The model file
+`assets/detection/rune/rune_yolov4_mish_416.onnx` must be the one the manifest names (size
+and sha256), or the bot runs the rune solver without a model.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.
