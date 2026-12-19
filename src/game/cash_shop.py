@@ -83,6 +83,7 @@ ENTER_BLACK_MAX_S = 60.0
 UI_APPEAR_MIN_S = 30.0  # after the loading screen, wait this long for the shop UI
 ABORT_BLACK_WAIT_S = 15.0   # an abort on a loading screen waits this long for it to end
 ABORT_MENU_LOOK_S = 5.0     # then looks this long for the game world's menu icon
+EXIT_MENU_LOOK_S = 5.0      # an exit with no loading screen looks this long for the menu icon
 # What an abort finds on screen
 STILL_BLACK, GAME_WORLD, IN_SHOP, UNKNOWN = 'still_black', 'game_world', 'in_shop', 'unknown'
 UI_WAIT_SHOT_S = 5.0    # debug screenshot interval while waiting for it
@@ -137,17 +138,13 @@ class CashShop(ScreenInterface):
 
     def _detect(self) -> DetectionResult:
         """
-        Detect if we are inside the cash shop.
+        Detect if we are inside the cash shop (see _in_shop).
 
-        Looks for the Cash Storage button in the bottom nav bar,
-        which is always visible while in the cash shop.
+        is_active() parks the cursor top-left before this, where it can hide
+        the CASH STORAGE header; code that must not miss the Cash Storage
+        tab calls _in_shop() itself.
         """
-        result = self.detect_template(
-            CASH_STORAGE_BUTTON,
-            threshold=_TH_TAB,
-            move_cursor_safe=True,
-        )
-        return result
+        return self._in_shop()
 
     def _do_open(self) -> bool:
         """
@@ -382,8 +379,10 @@ class CashShop(ScreenInterface):
 
         # Wait for the transition out (black screen → game world)
         if not self._wait_for_transition_out():
-            # Retry once — sometimes the first ESC closes a sub-panel
+            # Retry once — sometimes the first ESC closes a sub-panel. The
+            # picture keeps what the first attempt left on screen.
             print(f"[{self.name}] First exit attempt may have closed a sub-panel, retrying...")
+            debug_shots.save('cashshop', 'exit_not_left')
             operational_press('esc', 1, down_time=0.5)
             time.sleep(_SERVER_DELAY)
             operational_press('enter', 1, down_time=0.5)
@@ -644,6 +643,8 @@ class CashShop(ScreenInterface):
         if not self._match(EQUIPPED_PET_CONFIRM, _TH_HEADER).found:
             return False
         print(f"[{self.name}] Pets are still equipped, confirming the move in the game's dialog")
+        # The unequip before this did not work; the picture shows what was on screen
+        debug_shots.save('cashshop', 'equipped_pet_dialog')
         ok_button = self._match(EQUIPPED_PET_OK, _TH_HEADER)
         if not ok_button.found or ok_button.position is None:
             print(f"[{self.name}] Equipped-pet dialog: OK button not found")
@@ -786,8 +787,8 @@ class CashShop(ScreenInterface):
         Wait for the transition out of the cash shop.
 
         Sequence: cash shop → black screen → game world loaded.
-        Confirms return by detecting the menu icon or by the
-        cash shop elements disappearing.
+        Without a loading screen the return counts only when the game
+        world's menu icon is seen (_left_without_loading_screen).
         """
         # Lazy import to avoid circular dependency (notifier imports cash_shop)
         from src.modules.notifier import is_black_screen, wait_black_screen
@@ -803,11 +804,7 @@ class CashShop(ScreenInterface):
         )
 
         if not saw_black:
-            # Check if we're already back in the game (no black screen)
-            if not self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
-                return True
-            print(f"[{self.name}] Exit transition not detected")
-            return False
+            return self._left_without_loading_screen()
 
         # Phase 2: Wait for black screen to clear
         remaining = max(timeout - (time.time() - start), 5)
@@ -823,6 +820,34 @@ class CashShop(ScreenInterface):
 
         time.sleep(_SERVER_DELAY)
         return True
+
+    def _left_without_loading_screen(self) -> bool:
+        """No loading screen came after Esc and Enter: left only if the game world's menu icon shows.
+
+        A missing Cash Storage button is no proof: on its own tab it is drawn
+        selected and does not match, and the game was still in the shop
+        when that was taken for an exit (Maple2 2026-12-19).
+        """
+        if self._in_shop().found:
+            print(f"[{self.name}] Exit transition not detected, still in the cash shop")
+            return False
+        if self._wait_for_menu_icon(timeout=EXIT_MENU_LOOK_S):
+            return True
+        print(f"[{self.name}] Exit transition not detected, and no menu icon")
+        return False
+
+    def _in_shop(self) -> DetectionResult:
+        """The cash shop on screen: its Cash Storage button, or on the Cash Storage tab its header.
+
+        The button is drawn in its selected look while its own tab is open
+        and scores 0.54 there (Maple2 2026-12-19), so that tab is known by
+        its CASH STORAGE header. The button comes first: every other tab
+        shows it.
+        """
+        button = self._match(CASH_STORAGE_BUTTON, _TH_TAB)
+        if button.found:
+            return button
+        return self._match(CASH_STORAGE_HEADER, _TH_HEADER)
 
     def _wait_for_menu_icon(self, timeout: float = 10) -> bool:
         """Wait for the game world menu icon to appear."""
@@ -963,7 +988,7 @@ class CashShop(ScreenInterface):
         was_loading = self._on_loading_screen()
         if was_loading and not self._loading_screen_ends():
             return STILL_BLACK
-        if self._match(CASH_STORAGE_BUTTON, _TH_TAB).found:
+        if self._in_shop().found:
             return IN_SHOP
         if self._wait_for_menu_icon(timeout=ABORT_MENU_LOOK_S):
             return GAME_WORLD
@@ -1004,7 +1029,8 @@ class CashShop(ScreenInterface):
             if self._on_loading_screen() and not self._loading_screen_ends():
                 print(f"[{self.name}] Loading screen after abort attempt {attempt + 1}/3 did not clear")
                 break
-            if not self.is_active(use_cache=False):
+            # Not is_active(): its top-left cursor park can hide the storage tab's header
+            if not self._in_shop().found:
                 break
             print(f"[{self.name}] Still in cash shop after abort attempt {attempt + 1}/3")
 

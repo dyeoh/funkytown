@@ -296,6 +296,15 @@ def test_confirm_clicks_ok_in_the_equipped_pet_dialog(shop, monkeypatch):
     assert _in_box(clicks[0], OK_BOX)
 
 
+def test_the_equipped_pet_dialog_leaves_a_picture(shop, monkeypatch, tmp_path):
+    # the unequip before it did not work; the picture is the only record of why
+    monkeypatch.setattr(config, 'capture', FakeCapture(_dialog_frame()))
+    monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **_kwargs: False)
+    shop._confirm_equipped_pets()
+    names = [p.name.split('_', 2)[2] for p in (tmp_path / 'cashshop').iterdir()]
+    assert names == ['equipped_pet_dialog.png']
+
+
 def test_confirm_reports_a_dialog_that_stays_open(shop, monkeypatch):
     monkeypatch.setattr(config, 'capture', FakeCapture(_dialog_frame()))
     monkeypatch.setattr(cs, 'verified_interception_click', lambda pos, **_kwargs: False)
