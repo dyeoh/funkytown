@@ -387,3 +387,36 @@ def test_the_cursor_goes_to_the_corner_farthest_from_the_strip(strip, farthest):
 def test_of_corners_equally_far_the_first_is_taken():
     corners = [("a", (0, 0)), ("b", (10, 0)), ("c", (5, 5))]
     assert farthest_corner((5.0, 0.0), corners) == "a"
+
+
+# --- cases added after breaking the code (a change each of these catches survived the tests above) ---
+
+
+def test_the_shortest_answer_is_typed():
+    shortest = AttemptReading("abc", 1.0, 70, "frames")
+    steps = Steps(FakeClock(), [shortest], outcomes=[Outcome(True, None)])
+    assert _run(steps) is Verdict.PASSED
+    assert [call[1] for call in steps.calls if call[0] == "enter"] == ["abc"]
+
+
+def test_the_time_left_is_noted_to_a_tenth_of_a_second():
+    steps = Steps(FakeClock(), [RIGHT], outcomes=[Outcome(True, None)], read_s=2.46)
+    _run(steps)
+    note = next(call[2] for call in steps.calls if call[0] == "note" and call[1] is Note.READING)
+    assert note["left_s"] == 52.5
+
+
+def test_the_solve_stops_as_the_deadline_is_reached():
+    clock = FakeClock()
+    steps = Steps(clock, [AttemptReading("ab", 0.3, 20, "time")] * 5, read_s=10.0)
+    assert _run(steps, budget_s=10.0) is Verdict.FAILED
+    assert steps.kinds().count("read") == 1
+    assert steps.calls[-1] == ("note", Note.GAVE_UP, {"attempt": 1, "relocations": 0})
+
+
+def test_a_fading_panel_is_followed_before_it_is_bright_enough_to_be_detected(panels):
+    alpha = 0.35  # a panel fading in: 0.79 on this frame, between the following and the detection bars
+    frame = (PANEL.astype(np.float32) * alpha + EMPTY.astype(np.float32) * (1 - alpha)).astype(np.uint8)
+    match = shown_panel(panels, frame)
+    assert match is not None
+    assert MATCH_THRESHOLD <= match.score < 0.82

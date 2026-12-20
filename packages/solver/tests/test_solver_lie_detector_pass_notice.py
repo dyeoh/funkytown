@@ -188,3 +188,47 @@ def test_without_the_text_picture_there_is_never_a_notice(pictures):
     assert notice.shows_at(frame, OK_CENTRE) is False
     assert notice.passed_text_above(frame, (642, 414)) is False
     assert notice.ok_button_at(frame) is not None  # the button alone still matches; it decides nothing
+
+
+# --- cases added after breaking the code (a change each of these catches survived the tests above) ---
+
+
+def test_a_black_area_is_no_ok_button(notice):
+    """Correlation with a black patch divides by nothing: those places count as no match, not as the best."""
+    assert notice.ok_button_at(np.zeros((768, 1366, 3), np.uint8)) is None
+    frame = _with()
+    frame[600:700, 100:250] = 0
+    frame[600:700, 250:400] = 200  # beside a bright patch the correlation is infinite: still no match
+    assert notice.ok_button_at(frame, (100, 600, 400, 700)) is None
+
+
+def test_a_region_exactly_the_buttons_size_holds_it(notice):
+    frame = _with()
+    button = notice.ok_button_at(frame)
+    assert button is not None
+    (x, y), (w, h) = button
+    assert _near(notice.find(frame, (x, y, x + w, y + h)))
+    assert notice.find(frame, (x + 1, y, x + w, y + h)) is None
+    assert notice.find(frame, (x, y, x + w - 1, y + h)) is None
+    assert notice.find(frame, (x, y + 1, x + w, y + h)) is None
+    assert notice.find(frame, (x, y, x + w, y + h - 1)) is None
+
+
+def test_the_text_line_is_looked_for_with_slack_past_the_regions_right_side(notice):
+    frame = _with()
+    button = notice.ok_button_at(frame)
+    assert button is not None
+    (x, y), (w, h) = button
+    assert notice.passed_text_at(frame, (x, y, x + w - 10, y + h)) == notice.passed_text_at(frame)
+
+
+def test_half_of_the_passed_line_is_not_the_line(notice):
+    frame = _with()
+    text = notice.passed_text_at(frame)
+    assert text is not None
+    assert notice.passed_text is not None
+    th, tw = notice.passed_text.shape[:2]
+    frame[text[1] : text[1] + th, text[0] + tw // 2 : text[0] + tw] = frame[text[1] - 2, text[0] - 2]
+    assert notice.passed_text_at(frame) is None
+    assert notice.find(frame) is None
+    assert notice.shows_at(frame, OK_CENTRE) is False

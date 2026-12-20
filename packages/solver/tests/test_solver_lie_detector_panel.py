@@ -234,3 +234,56 @@ def test_present_checks_one_frame_anywhere_or_at_a_place(finder):
     assert detector.present(panel, found)
     assert not detector.present(panel, (found[0] + 200, found[1]))
     assert not detector.present(_scene())
+
+
+# --- cases added after breaking the code (a change each of these catches survived the tests above) ---
+
+
+def test_a_panel_found_only_at_the_third_peak_of_a_busy_frame(finder):
+    """On this game frame the first two half-resolution peaks lie on the scenery: the third is the panel."""
+    frame = _scene()
+    game = cv2.imread(str(FIX / "starburst_neg_effects2.jpg"))
+    assert game is not None
+    frame[:] = game
+    frame = _paste(frame, "panel_tall_cursor_3.png", (880, 255))  # the classic box at (900, 300)
+    assert len(finder.candidates(frame)) == 3
+    score, found = finder.find(frame)
+    assert score >= DETECT_THRESHOLD
+    assert _near(found, (900, 300), 3)
+
+
+def _put(crop, top):
+    """A flat client with CROP at x 380 and row TOP (cut where it runs above the client)."""
+    frame = np.full((768, 1366, 3), 30, np.uint8)
+    cut = max(0, -top)
+    frame[top + cut : top + crop.shape[0], 380 : 380 + crop.shape[1]] = crop[cut:]
+    return frame
+
+
+def _tall_without_its_right_side():
+    """The taller panel with its right side painted over: the panel's sides then hold only with the taller top."""
+    crop = _picture("panel_tall_cursor_1.png").copy()
+    right = 20 + PANEL_W
+    crop[:, right - 6 : right + 4] = crop[:, right - 12 : right - 11]
+    return crop
+
+
+@pytest.mark.parametrize("y", [24, 25, 60])
+def test_the_taller_top_side_counts_from_the_first_spot_with_enough_rows_above(y):
+    crop = _tall_without_its_right_side()
+    assert layout_score(_put(crop, y - 44), (400, y)) == layout_score(_put(crop, 200), (400, 244)) >= DETECT_THRESHOLD
+
+
+def test_with_too_few_rows_above_the_taller_top_side_is_not_looked_for():
+    crop = _tall_without_its_right_side()
+    assert layout_score(_put(crop, 23 - 44), (400, 23)) < MATCH_THRESHOLD
+
+
+@pytest.mark.parametrize("name", ["panel_58s.jpg", "panel_tall_cursor_2.png"])
+def test_the_strip_check_finds_the_strip_two_pixels_off(finder, name):
+    frame = _paste(_scene(), name, (380, 290))
+    found = finder.find(frame).at
+    assert found is not None
+    x, y = found
+    here = strip_score(frame, (x, y))
+    assert strip_score(frame, (x - 2, y - 2)) == here  # the same best spot, reached at the slack's far end
