@@ -34,15 +34,13 @@ from maple_vision.matching.search import score_map
 from src.common import templates
 
 from . import legacy_assets_reference as legacy
+from .asset_cases import KNOWN_MISSING, assert_same_image
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 GAME = ASSETS / "game"
 LEGACY_CODE = (ROOT / "main.py", ROOT / "src", ROOT / "resources")  # everything legacy runs
 LOADER = "load_game_asset"
-# Manifest entries whose file is not in the repository: none since the stale
-# ui.dialog.lie_detector_passed_ok gave way to the OK button sprites (2026-12-20).
-KNOWN_MISSING: tuple[str, ...] = ()
 # The real pass notice, cut from frames of passed rounds (Maple, 2026-11-30 and 2026-12-09), and its OK button's place.
 PASS_NOTICES = {"passed_notice_real.png": (172, 124), "passed_notice_violetta.png": (162, 94)}
 LIE_DETECTOR_FIXTURES = ROOT / "tests" / "fixtures" / "lie_detector"
@@ -69,21 +67,6 @@ ODD_IDS = (
     "does.not.exist",
     ["ui.cash_shop.pet_unselected"],  # not even a string
 )
-
-
-def assert_same_image(new, old) -> None:
-    """Both None, or two arrays a caller cannot tell apart."""
-    if old is None:
-        assert new is None
-        return
-    assert type(new) is type(old) is np.ndarray
-    assert new.dtype == old.dtype
-    assert new.shape == old.shape
-    assert new.strides == old.strides
-    assert new.flags.c_contiguous == old.flags.c_contiguous
-    assert new.flags.writeable == old.flags.writeable
-    assert new.flags.owndata == old.flags.owndata
-    assert new.tobytes() == old.tobytes()
 
 
 def both_sides(capsys, assets_dir: Path, asset_id, *, quiet: bool):
