@@ -102,6 +102,27 @@ status = "planned"
 phase = "R2"
 what = "One key event through the Interception driver, from the call to the driver's return (measured on a VM)"
 
+# The rune solver runs once per rune, on the bot thread, while the rune's arrows are shown;
+# the bot tries up to three times. The network's forward pass is OpenCV's and takes most of
+# the read: 0.21 s per crop on a CPU when the model was added (commit 770a98a4). The
+# decoding is our numpy code: 1.2 ms on the development PC (2026-12-20) for some 20 arrows.
+# The read is measured only where the model file is (Git LFS); CI has a pointer and skips it.
+[[budget]]
+name = "solver.rune_decode"
+limit = 10
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "Decoding, threshold, NMS and left-to-right order of the three outputs of one 416x416 rune read"
+
+[[budget]]
+name = "solver.rune_read"
+limit = 1000
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One rune read of a 576x228 crop with the real network: resize, forward pass, decoding (needs the model file)"
+
 [[budget]]
 name = "solver.figure_frame"
 limit = 8

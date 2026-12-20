@@ -14,6 +14,8 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `vision.minimap_find` | 20 ms | enforced | R2 | One border search of a 683x256 area whose border the cursor has cut (the slow path) |
 | `input.guard_overhead` | 50 us | enforced | R2 | One key down and up through the KeyGuard on the fake backend: name already resolved, bookkeeping under the lock |
 | `input.driver_dispatch` | 0.5 ms | planned | R2 | One key event through the Interception driver, from the call to the driver's return (measured on a VM) |
+| `solver.rune_decode` | 10 ms | enforced | R4 | Decoding, threshold, NMS and left-to-right order of the three outputs of one 416x416 rune read |
+| `solver.rune_read` | 1000 ms | enforced | R4 | One rune read of a 576x228 crop with the real network: resize, forward pass, decoding (needs the model file) |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |

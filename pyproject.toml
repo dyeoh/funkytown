@@ -73,6 +73,7 @@ maple-agent = { workspace = true }
 maple-devtools = { workspace = true }
 maple-vision = { workspace = true }
 maple-input = { workspace = true }
+maple-solver = { workspace = true }
 
 [tool.ruff]
 line-length = 110
@@ -99,5 +100,6 @@ markers = [
     "live: needs the real game client (set MAPLE_LIVE=1)",
     "slow: long-running simulator/accuracy gates (nightly)",
     "bench: performance budgets (docs/standards/performance.md); run with -m bench",
+    "model: needs a real model file from Git LFS (skipped without it); leave out with -m 'not model'",
 ]
 addopts = "-m 'not live and not slow and not bench'"

@@ -10,7 +10,8 @@
          Packages named in -GuestHasDependencies are built, but their dependencies
          are left out: the VM has had them since before the rewrite, as the legacy
          bot's own (maple-input needs only the Interception package, which comes
-         from a git source and cannot be downloaded as a hashed wheel);
+         from a git source and cannot be downloaded as a hashed wheel; maple-solver
+         needs numpy and OpenCV, which maple-vision brings, and requests);
       3. requirements.txt (pinned, with hashes) and wheelhouse.json (file list with
          sha256) so the guest and the deploy tool can check what they got.
 
@@ -23,9 +24,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Package = @('maple-contracts', 'maple-core', 'maple-vision', 'maple-input'),
+    [string[]]$Package = @('maple-contracts', 'maple-core', 'maple-vision', 'maple-input', 'maple-solver'),
     # packages of -Package whose dependencies the VM already has (they are not exported or downloaded)
-    [string[]]$GuestHasDependencies = @('maple-input'),
+    [string[]]$GuestHasDependencies = @('maple-input', 'maple-solver'),
     [string]$PythonVersion = '3.11',
     # default: dist\wheelhouse in the repository
     [string]$OutDir
