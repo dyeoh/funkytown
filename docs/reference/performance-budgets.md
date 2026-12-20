@@ -21,6 +21,9 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `solver.rune_read` | 1000 ms | enforced | R4 | One rune read of a 576x228 crop with the real network: resize, forward pass, decoding (needs the model file) |
 | `solver.captcha_read` | 3000 ms | enforced | R4 | One captcha reading: 70 strip frames through the three networks and their vote, without the names |
 | `solver.captcha_names` | 1500 ms | enforced | R4 | The name search of one reading: beam search, one-letter edits and the names' scores |
+| `solver.lie_panel_find` | 400 ms | enforced | R4 | The Lie Detector panel searched for in a whole 1366x768 frame (half-resolution outlines, three spots checked) |
+| `solver.lie_strip_frames` | 33 ms | enforced | R4 | Five frames of a strip reading: five crops and one strip check |
+| `solver.lie_outcome_look` | 1000 ms | enforced | R4 | One frame after an answer with neither outcome on it: the pass notice in the whole frame, then the panel |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |
