@@ -40,7 +40,7 @@ from src.common import templates
 
 from tests.parity import legacy_assets_reference as legacy
 from tests.parity import legacy_templates_reference as legacy_templates
-from tests.parity.test_asset_registry_parity import KNOWN_MISSING, assert_same_image
+from tests.parity.asset_cases import KNOWN_MISSING, assert_same_image
 
 pytestmark = [
     pytest.mark.live,

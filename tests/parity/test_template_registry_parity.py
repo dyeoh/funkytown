@@ -41,7 +41,8 @@ from src.common import templates
 
 from . import legacy_templates_reference as legacy
 from .legacy_template_reads import legacy_modules
-from .test_asset_registry_parity import assert_same_image, png_header
+from .asset_cases import assert_same_image
+from .test_asset_registry_parity import png_header
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
