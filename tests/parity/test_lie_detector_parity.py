@@ -113,7 +113,10 @@ def test_the_adapter_returns_legacys_types():
     frame = DETECTION["panel_tan.jpg@(60, 480)/dark"]
     assert type(det.find_panel(frame)) is tuple
     assert det.find_panel(cases.flat(0)) == legacy.find_panel(cases.flat(0)) == (0.0, None)
-    assert type(det.strip_score(frame, (0, 0))) is float
+    assert type(det.strip_score(frame, (0, 0))) is float                      # off the frame: a plain 0.0
+    inside = (60, 480)                                                      # where this frame's panel is
+    assert type(det.strip_score(frame, inside)) is type(legacy.strip_score(frame, inside)) is np.float64
+    assert type(det.find_panel(frame)[0]) is type(legacy.find_panel(frame)[0])
 
 
 # --- the pass notice ----------------------------------------------------------------------------

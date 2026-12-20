@@ -246,10 +246,16 @@ def test_a_panel_found_only_at_the_third_peak_of_a_busy_frame(finder):
     assert game is not None
     frame[:] = game
     frame = _paste(frame, "panel_tall_cursor_3.png", (880, 255))  # the classic box at (900, 300)
-    assert len(finder.candidates(frame)) == 3
     score, found = finder.find(frame)
     assert score >= DETECT_THRESHOLD
     assert _near(found, (900, 300), 3)
+    candidates = finder.candidates(frame)
+    assert len(candidates) == 3
+    assert [_near(candidate, found, 12) for candidate in candidates] == [
+        False,
+        False,
+        True,
+    ]  # only the third is the panel
 
 
 def _put(crop, top):

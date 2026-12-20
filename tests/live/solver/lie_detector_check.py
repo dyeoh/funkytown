@@ -157,6 +157,11 @@ class _LiveTotals:
         self.differences: list[str] = []
         self.panels_seen = 0
         self.notices_seen = 0
+        # what was pasted onto live frames and not found, by both sides alike: no difference, still worth knowing
+        self.pasted_panels = 0
+        self.pasted_panels_missed = 0
+        self.pasted_notices = 0
+        self.pasted_notices_missed = 0
         self.times: dict[str, list[float]] = {name: [] for name in (
             "legacy_find_panel", "new_find_panel", "legacy_notice_whole", "new_notice_whole",
             "legacy_notice_middle", "new_notice_middle")}
@@ -188,9 +193,13 @@ def _compare_live(frame: np.ndarray, detection, controller, totals: _LiveTotals,
         dx, dy = cases.PANELS[crop]
         pasted = cases.paste(frame, cases.picture(crop), (at[0] - dx, at[1] - dy))
         totals.differences += cases.panel_differences(f"{name} + {crop}", pasted, legacy, detection)
+        totals.pasted_panels += 1
+        totals.pasted_panels_missed += detection.find_panel(pasted)[0] < legacy.DETECT_THRESHOLD
     with_notice = cases.paste(frame, cases.picture("passed_notice_real.png"), cases.NOTICE_AT)
     totals.differences += cases.notice_differences(f"{name} + notice", with_notice, legacy, controller,
                                                    regions=(None, MIDDLE))
+    totals.pasted_notices += 1
+    totals.pasted_notices_missed += controller._find_pass_notice(with_notice, None) is None
 
 
 def live(folder: Path, duration_s: float = DURATION_S) -> dict:
@@ -231,6 +240,10 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
         "differences": totals.differences,
         "panels_seen_on_live_frames": totals.panels_seen,
         "notices_seen_on_live_frames": totals.notices_seen,
+        "pasted_panels": totals.pasted_panels,
+        "pasted_panels_missed": int(totals.pasted_panels_missed),
+        "pasted_notices": totals.pasted_notices,
+        "pasted_notices_missed": int(totals.pasted_notices_missed),
         **{name: _ms(samples) for name, samples in totals.times.items()},
     }
 

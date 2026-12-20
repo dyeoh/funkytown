@@ -116,8 +116,12 @@ class AttemptSteps(Protocol):
         ...
 
 
-def run_attempts(at: PanelAt, steps: AttemptSteps, *, clock: Clock, budget_s: float = ANSWER_BUDGET_S) -> Verdict:
+def run_attempts(
+    at: PanelAt | None, steps: AttemptSteps, *, clock: Clock, budget_s: float = ANSWER_BUDGET_S
+) -> Verdict:
     """Answer the panel found at ``at`` within ``budget_s``: up to ``MAX_ATTEMPTS`` answers, read, typed, checked.
+
+    ``at`` is None when the panel that was detected is no longer found: it is looked for again first.
 
     A reading lost to a panel that moved costs no attempt: the panel is looked for again, up to
     ``MAX_RELOCATIONS`` times. A reading too short to be an answer is not typed (the game has not

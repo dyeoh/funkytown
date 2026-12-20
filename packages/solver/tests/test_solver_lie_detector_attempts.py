@@ -144,7 +144,7 @@ def test_a_wrong_answer_brings_the_next_attempt_on_the_new_panel_with_the_box_cl
     assert ("note", Note.WRONG, {"attempt": 1, "next_panel": [80, 500]}) in steps.calls
     assert ("note", Note.PASSED_ANSWER, {"attempt": 2, "answer": "PacPin"}) in steps.calls
     reading_notes = [call[2] for call in steps.calls if call[0] == "note" and call[1] is Note.READING]
-    assert reading_notes[1]["confidence"] == round(2 / 3, 3) or reading_notes[0]["confidence"] == 0.667
+    assert [note["confidence"] for note in reading_notes] == [0.667, 1.0]  # the wrong reading, then the right one
 
 
 def test_four_wrong_answers_fail_without_a_fifth():
@@ -173,7 +173,7 @@ def test_a_panel_gone_before_a_single_reading_and_not_back_is_a_false_alarm():
 
 def test_no_panel_at_all_is_a_false_alarm_and_nothing_is_done():
     steps = Steps(FakeClock(), [])
-    assert run_attempts(None, steps, clock=steps.clock) is Verdict.FALSE_ALARM  # type: ignore[arg-type]
+    assert run_attempts(None, steps, clock=steps.clock) is Verdict.FALSE_ALARM
     assert steps.calls == [("note", Note.FALSE_ALARM, {"attempt": 1})]
 
 
