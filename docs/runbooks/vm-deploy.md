@@ -55,6 +55,14 @@ the VM: `assets/models.toml` (the model manifest) and the new `src/modules/rune_
 `assets/detection/rune/rune_yolov4_mish_416.onnx` must be the one the manifest names (size
 and sha256), or the bot runs the rune solver without a model.
 
+The captcha reader (`maple_solver.captcha`) is in the same wheel. Its bot code is the new
+`src/detection/captcha_solver.py` and `src/detection/captcha_names.py`, with an
+`assets/models.toml` that lists the six captcha network files; the network files
+themselves (`assets/detection/lie_detector/captcha_clip/*.onnx`), `reader.json` and
+`names.txt` are unchanged and already on the VM. A network file that differs from the
+manifest (size or sha256) means no captcha reader: the bot then hands every Lie Detector to
+a person, as it does when the files are missing.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.
