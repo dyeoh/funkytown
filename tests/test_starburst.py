@@ -26,6 +26,12 @@ NEGATIVES = ['starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg', 'starbu
 # Maple2 2026-12-09: drawn turned ~12 degrees clockwise, dim grey text on wavy stripes (crops around it)
 TILTED = ['starburst_tilted_1.png', 'starburst_tilted_2.png', 'starburst_tilted_3.png']
 TILT_SEEN = 12
+# Maple 2026-12-18, Maple2 2026-12-20: an elite boss's banner under a green rune message, taken for
+# a notice (lossless crops of the frames it was confirmed on, and of one a moment before)
+BOSS_BANNER = ['starburst_neg_boss_banner_1.png', 'starburst_neg_boss_banner_2.png', 'starburst_neg_boss_banner_3.png']
+# A third bot, 2026-12-19: the faintest notice recorded that was found (turned 16 degrees, dim text):
+# of all confirming sightings on record these show the least of some text line
+TURNED_FAINT = ['starburst_turned_faint_1.png', 'starburst_turned_faint_2.png']
 ROUND = len(sb.TILTS) + sb.PIN_CHECKS + 1     # updates that show a still frame at every tilt and confirm it
 
 
@@ -53,6 +59,38 @@ def test_detector_confirms_a_confident_sighting_at_once():
     detector = sb.StarburstDetector()
     assert detector.update(cv2.imread(str(FIX / 'starburst_green.jpg')))
     assert not sb.StarburstDetector().update(cv2.imread(str(FIX / 'starburst_neg_effects1.jpg')))
+
+
+# --- text that scores like the notice ---------------------------------------------
+
+@pytest.mark.parametrize('name', BOSS_BANNER)
+def test_a_boss_banner_scores_like_a_notice_and_lacks_its_lines(name):
+    frame = cv2.imread(str(FIX / name))
+    found = sb.best_match(frame)
+    assert found.score >= sb.MIN_SCORE                      # why it was taken for one: two checks of this
+    assert sb.lines_present(frame, found) < sb.CONFIRM_LINES
+    assert not sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', BOSS_BANNER)
+def test_the_detector_does_not_take_a_boss_banner_for_the_notice(name):
+    # also not by the turned check: turned back by a degree the banner scores 0.54-0.57
+    n, _found = _confirmed_after(cv2.imread(str(FIX / name)), updates=3 * ROUND)
+    assert n is None
+
+
+@pytest.mark.parametrize('name', TURNED_FAINT)
+def test_the_faintest_notice_on_record_still_has_every_line_and_is_confirmed(name):
+    frame = cv2.imread(str(FIX / name))
+    n, found = _confirmed_after(frame)
+    assert n is not None and n <= ROUND
+    assert found.angle and sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', POSITIVES)
+def test_real_notices_have_every_line(name):
+    frame = cv2.imread(str(FIX / name))
+    assert sb.has_every_line(frame, sb.find_starburst(frame))
 
 
 # --- a notice drawn turned -------------------------------------------------------
@@ -103,14 +141,18 @@ def test_nothing_else_is_confirmed_at_any_tilt(name):
     assert _confirmed_after(cv2.imread(str(FIX / name))) == (None, None)
 
 
-def _scripted_matches(monkeypatch, by_tilt):
-    """best_match answers from BY_TILT: tilt -> list of scores, one per call (the last one repeats)."""
+def _scripted_matches(monkeypatch, by_tilt, lines=1.0):
+    """best_match answers from BY_TILT: tilt -> list of scores, one per call (the last one repeats).
+
+    A scripted match has no picture behind it, so the share of its text lines is LINES (all there).
+    """
     def best_match(frame, tilt=0.0):
         scores = by_tilt.get(tilt, [0.2])
         score = scores.pop(0) if len(scores) > 1 else scores[0]
         return sb.Starburst(score=score, box=(316, 228, 168, 144), centre=(400, 300), angle=float(tilt))
     monkeypatch.setattr(sb, 'best_match', best_match)
     monkeypatch.setattr(sb, 'score_frame', lambda frame: (0.2, (0, 0)))
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: lines)
 
 
 def _updates(detector, n):
@@ -129,6 +171,27 @@ def test_two_sightings_at_a_pinned_tilt_confirm_only_with_one_sure(monkeypatch):
     assert not any(_updates(sb.StarburstDetector(), 1 + sb.PIN_CHECKS))
     _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.51, 0.53, 0.56]})
     assert _updates(sb.StarburstDetector(), 3) == [False, False, True]
+
+
+def test_sightings_at_a_pinned_tilt_do_not_confirm_without_every_text_line(monkeypatch):
+    # the same scores as the confirming run above, of a match with a text line missing: a banner turned back
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.51, 0.53, 0.56]}, lines=sb.CONFIRM_LINES - 0.01)
+    assert not any(_updates(sb.StarburstDetector(), 1 + sb.PIN_CHECKS + 2))
+    _scripted_matches(monkeypatch, {sb.TILTS[0]: [0.51, 0.53, 0.56]}, lines=sb.CONFIRM_LINES)
+    assert _updates(sb.StarburstDetector(), 3) == [False, False, True]
+
+
+def test_an_upright_match_does_not_confirm_without_every_text_line(monkeypatch):
+    score = (sb.MIN_SCORE + sb.CONFIDENT) / 2
+    monkeypatch.setattr(sb, 'score_frame', lambda frame: (score, (316, 228)))
+    monkeypatch.setattr(sb, 'best_match', lambda frame, tilt=0.0: None)          # nothing at any tilt
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: sb.CONFIRM_LINES - 0.01)
+    assert not any(_updates(sb.StarburstDetector(), 2 * sb.CONFIRM_CHECKS))
+    monkeypatch.setattr(sb, 'score_frame', lambda frame: (sb.CONFIDENT, (316, 228)))  # however sure the score
+    assert not any(_updates(sb.StarburstDetector(), 2))
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: sb.CONFIRM_LINES)
+    monkeypatch.setattr(sb, 'score_frame', lambda frame: (score, (316, 228)))
+    assert _updates(sb.StarburstDetector(), sb.CONFIRM_CHECKS) == [False] * (sb.CONFIRM_CHECKS - 1) + [True]
 
 
 def test_a_confirmed_turned_notice_is_followed_until_it_has_gone(monkeypatch):
@@ -212,6 +275,7 @@ def test_confirming_sightings_may_drift(monkeypatch):
         return sb.Starburst(score=0.56, box=(x - 84, y - 72, 168, 144), centre=(x, y), angle=float(tilt))
     monkeypatch.setattr(sb, 'best_match', best_match)
     monkeypatch.setattr(sb, 'score_frame', lambda frame: (0.2, (0, 0)))
+    monkeypatch.setattr(sb, 'lines_present', lambda frame, found: 1.0)           # scripted: every line there
     assert _updates(sb.StarburstDetector(), 3) == [False, False, True]
 
 
