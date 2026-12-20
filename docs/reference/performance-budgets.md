@@ -19,7 +19,7 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `input.driver_dispatch` | 0.5 ms | planned | R2 | One key event through the Interception driver, from the call to the driver's return (measured on a VM) |
 | `solver.rune_decode` | 10 ms | enforced | R4 | Decoding, threshold, NMS and left-to-right order of the three outputs of one 416x416 rune read |
 | `solver.rune_read` | 1000 ms | enforced | R4 | One rune read of a 576x228 crop with the real network: resize, forward pass, decoding (needs the model file) |
-| `solver.captcha_read` | 5000 ms | enforced | R4 | One captcha reading: 70 strip frames through the three networks and their vote, without the names |
+| `solver.captcha_read` | 3000 ms | enforced | R4 | One captcha reading: 70 strip frames through the three networks and their vote, without the names |
 | `solver.captcha_names` | 1500 ms | enforced | R4 | The name search of one reading: beam search, one-letter edits and the names' scores |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
