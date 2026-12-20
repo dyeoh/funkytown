@@ -812,7 +812,7 @@ def test_the_menu_check_looks_at_this_frame_not_at_a_cached_one(monkeypatch):
     clicks = _menu_clicks(monkeypatch)
     notice = cv2.imread(str(FIX / 'starburst_green.jpg'))
     menu_gray = cv2.cvtColor(cv2.imread(str(FIX / 'starburst_neg_game_menu.jpg')), cv2.COLOR_BGR2GRAY)
-    monkeypatch.setitem(utils._gray_cache, 'last', (notice, menu_gray))
+    monkeypatch.setattr(utils, 'get_gray_frame', lambda frame: menu_gray)  # the cache answers with another frame's
     assert popups.login_popups.close_menu(notice) is False
     assert clicks == []
 

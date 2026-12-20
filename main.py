@@ -73,6 +73,13 @@ def run_health_checks() -> Tuple[bool, List[str]]:
     except Exception as e:
         errors.append(f"Template system error: {e}")
     
+    # Check 1b: the game sprites and screenshot templates legacy uses are the files the asset manifest pins
+    try:
+        from src.common.templates import asset_problems
+        errors.extend(asset_problems())
+    except Exception as e:
+        errors.append(f"Asset registry error: {e}")
+
     # Check 2: Verify interception driver
     try:
         import interception

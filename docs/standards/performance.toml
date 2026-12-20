@@ -81,6 +81,37 @@ status = "enforced"
 phase = "R2"
 what = "One border search of a 683x256 area whose border the cursor has cut (the slow path)"
 
+# Template matching (R3), the legacy matcher moved into maple_vision.matching unchanged.
+# Measured on the development PC (2026-12-19), the same for legacy and new: 4.1 ms for a
+# 82x29 template in the middle half of a 1366x768 client (the revive check, every frame),
+# 13 ms for an 83x26 game sprite masked by its alpha in the same area, and 17 ms for the
+# grayscale of a whole client plus a 28x22 template over all of it. The last breaks the
+# hot-path rule "match in a region of interest": legacy callers still search whole frames
+# (docs/port-backlog.md). The limits carry the factor of about three a shared CI runner needs.
+[[budget]]
+name = "vision.match_region"
+limit = 12
+unit = "ms"
+status = "enforced"
+phase = "R3"
+what = "Multi-hit match of an 82x29 grayscale template in a 683x384 region of a 1366x768 grayscale client"
+
+[[budget]]
+name = "vision.match_sprite"
+limit = 40
+unit = "ms"
+status = "enforced"
+phase = "R3"
+what = "Multi-hit match of an 83x26 BGRA sprite, masked by its alpha, in a 683x384 region"
+
+[[budget]]
+name = "vision.match_frame"
+limit = 50
+unit = "ms"
+status = "enforced"
+phase = "R3"
+what = "Grayscale of a 1366x768 client plus a multi-hit match of a 28x22 template over all of it"
+
 # A key event costs what our own code adds plus what the driver takes. The first is
 # measured in CI on the fake backend. The second needs the kernel driver, so it is
 # measured by hand on a VM when the package goes live there, and recorded here.

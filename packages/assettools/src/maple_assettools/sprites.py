@@ -21,6 +21,7 @@ COLOR_TYPE_OFFSET = 25
 PNG_RGBA = 6
 PNG_GRAY_ALPHA = 4
 ALPHA_VISIBLE = 16  # alpha below this counts as transparent
+ALPHA_OPAQUE = 255  # only here does a screenshot show the sprite's own colour
 GRAY_NDIM = 2  # single-channel image
 BGRA_CHANNELS = 4
 
@@ -83,11 +84,13 @@ def imread_any(path: Path, flags: int = cv2.IMREAD_UNCHANGED) -> np.ndarray | No
     return cv2.imdecode(data, flags)
 
 
-def load_bgr_and_mask(path: Path) -> tuple[np.ndarray, np.ndarray] | None:
-    """BGR pixels plus a uint8 visibility mask (255 = opaque enough).
+def load_bgr_and_mask(path: Path, *, min_alpha: int = ALPHA_VISIBLE) -> tuple[np.ndarray, np.ndarray] | None:
+    """BGR pixels plus a uint8 mask: 255 where alpha is at least ``min_alpha``.
 
     Semi-transparent pixels are composited onto black first, matching how a
     faint overlay reads in a screenshot more closely than its raw colour.
+    With ``min_alpha=ALPHA_OPAQUE`` the mask holds only the pixels the game
+    draws as they are, whatever lies behind.
     """
     img = imread_any(path)
     if img is None:
@@ -98,13 +101,13 @@ def load_bgr_and_mask(path: Path) -> tuple[np.ndarray, np.ndarray] | None:
         return img, np.full(img.shape[:2], 255, np.uint8)
     alpha = img[..., 3].astype(np.float32) / 255.0
     bgr = (img[..., :3].astype(np.float32) * alpha[..., None]).astype(np.uint8)
-    mask = np.where(img[..., 3] >= ALPHA_VISIBLE, 255, 0).astype(np.uint8)
+    mask = np.where(img[..., 3] >= min_alpha, 255, 0).astype(np.uint8)
     return bgr, mask
 
 
-def load_gray_and_mask(path: Path) -> tuple[np.ndarray, np.ndarray] | None:
-    """Grayscale pixels plus the visibility mask (see ``load_bgr_and_mask``)."""
-    loaded = load_bgr_and_mask(path)
+def load_gray_and_mask(path: Path, *, min_alpha: int = ALPHA_VISIBLE) -> tuple[np.ndarray, np.ndarray] | None:
+    """Grayscale pixels plus the mask (see ``load_bgr_and_mask``)."""
+    loaded = load_bgr_and_mask(path, min_alpha=min_alpha)
     if loaded is None:
         return None
     bgr, mask = loaded

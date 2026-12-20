@@ -1,7 +1,7 @@
 [project]
 name = "maple-vision"
 version = "0.1.0"
-description = "What the bot sees: capture, frame buffer, recorder; later minimap, matching and the asset registry"
+description = "What the bot sees: capture, frame buffer, recorder, minimap, template matching, the asset registry"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -12,4 +12,4 @@ The allowed import directions are enforced by `.importlinter`.
 | `maple-devtools` | Repository checks and generated references (ADR-0010); never imported at run time | — | — |
 | `maple-input` | What the bot presses: key and mouse backends, the held-key guard, key state and device self-test | `maple-contracts`, `maple-core` | `interception-python` |
 | `maple-solver` | What the bot works out from pictures: the model manifest and the solvers (rune today), frames in and answers out | `maple-core` | `numpy`, `opencv-python-headless`, `requests` |
-| `maple-vision` | What the bot sees: capture, frame buffer, recorder; later minimap, matching and the asset registry | `maple-contracts`, `maple-core` | `numpy`, `opencv-python-headless`, `windows-capture` |
+| `maple-vision` | What the bot sees: capture, frame buffer, recorder, minimap, template matching, the asset registry | `maple-contracts`, `maple-core` | `numpy`, `opencv-python-headless`, `windows-capture` |

@@ -56,6 +56,14 @@ class Entry:
     # reviewed on live frames: the legacy crop misses real instances the WZ sprite
     # finds (e.g. baked-in map background), so its wz_only frames are not failures
     legacy_stale: bool = False
+    # the legacy bot still loads the screenshot crop of a wz/review entry: the manifest
+    # pins it too, as a second entry (``manifest.crop_id``)
+    pin_legacy: bool = False
+
+    @property
+    def pins_sprite(self) -> bool:
+        """True when the manifest entry of this id pins a WZ sprite, not the screenshot crop."""
+        return self.status is not Status.LEGACY_SCREENSHOT and bool(self.wz_path)
 
 
 def asset_id(legacy_path: str) -> str:
@@ -120,7 +128,10 @@ CATALOG_HEADER = """\
 # roi = [x, y, w, h] limits matching to where the element appears (reference 1366x768 px).
 # legacy_stale = true: reviewed on live frames, the legacy crop misses instances the WZ
 #   sprite finds, so verify-live's parity gate ignores that entry's wz_only frames.
-# After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json.
+# pin_legacy = true (wz and review only): the legacy bot still loads the screenshot crop, so
+#   the manifest pins it too, as a second entry with the id `<id>.legacy_crop`.
+# After editing, run `maple-assets extract` to refresh assets/game/ + assets/manifest.json,
+#   or `maple-assets extract --add-only` to add new entries and change nothing else.
 """
 
 
@@ -137,6 +148,8 @@ def to_toml(entries: list[Entry]) -> str:
             row["roi"] = list(e.roi)
         if e.legacy_stale:
             row["legacy_stale"] = True
+        if e.pin_legacy:
+            row["pin_legacy"] = True
         if e.note:
             row["note"] = e.note
         rows.append(row)
@@ -159,6 +172,7 @@ def load_catalog(path: Path) -> list[Entry]:
             note=row.get("note", ""),
             roi=_roi(row.get("roi")),
             legacy_stale=bool(row.get("legacy_stale", False)),
+            pin_legacy=bool(row.get("pin_legacy", False)),
         )
         for row in data.get("asset", [])
     ]

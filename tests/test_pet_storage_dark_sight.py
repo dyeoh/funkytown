@@ -33,7 +33,7 @@ CANCEL_BOX = (689, 445, 848, 486)  # and its Cancel button
 @pytest.fixture(autouse=True)
 def fresh_gray_cache():
     """utils caches the last frame's grayscale; a test starts without one."""
-    utils._gray_cache['last'] = (None, None)
+    utils._gray_cache.clear()
 
 
 @pytest.fixture(autouse=True)

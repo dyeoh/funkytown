@@ -22,7 +22,7 @@ import numpy as np
 from .capture import capture
 from .catalog import Status, build_catalog, load_catalog, to_toml
 from .live import Verdict, load_frames, parity_failures, result_json, verify_live
-from .manifest import build_manifest
+from .manifest import MANIFEST_NAME, Addition, add_missing, build_manifest, read_manifest, remove_files, write_manifest
 from .sources import ACCEPT_SCORE, Candidate, find_sources, load_template
 from .sprites import GRAY_NDIM, Sprite, has_alpha, imread_any, iter_sprites
 
@@ -138,14 +138,58 @@ def catalog_cmd(report_path: Path, out: Path, *, force: bool) -> int:
     return 0
 
 
-def extract_cmd(catalog_path: Path, assets_dir: Path, wz_root: Path, game_version: str | None) -> int:
-    """Copy catalogued WZ sprites into assets/game and write assets/manifest.json."""
+def extract_cmd(
+    catalog_path: Path, assets_dir: Path, wz_root: Path, game_version: str | None, *, add_only: bool = False
+) -> int:
+    """Copy catalogued WZ sprites into assets/game and write assets/manifest.json.
+
+    With ``add_only``: ``extract_add_only_cmd``, which keeps the manifest's header,
+    so a ``game_version`` with it is a ``ValueError``.
+    """
+    if add_only and game_version is not None:
+        raise ValueError("a game version cannot be given with add_only, which keeps the manifest's header")
+    if add_only:
+        return extract_add_only_cmd(catalog_path, assets_dir, wz_root)
     manifest = build_manifest(load_catalog(catalog_path), assets_dir, wz_root, game_version)
-    target = assets_dir / "manifest.json"
-    target.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
+    target = assets_dir / MANIFEST_NAME
+    write_manifest(target, manifest)
     wz_count = sum(1 for e in manifest.entries if e.source == "wz")
     print(f"{len(manifest.entries)} assets ({wz_count} from WZ) -> {target}")  # noqa: T201
     return 0
+
+
+def extract_add_only_cmd(catalog_path: Path, assets_dir: Path, wz_root: Path) -> int:
+    """Add the entries assets/manifest.json lacks and change nothing else; exit 1, writing nothing, on a problem."""
+    target = assets_dir / MANIFEST_NAME
+    try:
+        current = read_manifest(target)
+        addition = add_missing(load_catalog(catalog_path), assets_dir, wz_root, current)
+    except (OSError, ValueError) as error:  # no manifest or catalog, or one that cannot be used
+        print(f"cannot add to {target}: {error}")  # noqa: T201
+        return 1
+    for problem in addition.problems:
+        print(f"PROBLEM {problem}")  # noqa: T201
+    if addition.problems:
+        print(f"{len(addition.problems)} problem(s): nothing written")  # noqa: T201
+        return 1
+    if addition.added and not _written(target, addition):
+        return 1
+    for entry in addition.added:
+        print(f"added {entry.source:17} {entry.id}  ({entry.file})")  # noqa: T201
+    print(f"{len(addition.added)} added, {len(current.entries)} kept as they were -> {target}")  # noqa: T201
+    return 0
+
+
+def _written(target: Path, addition: Addition) -> bool:
+    """Write the manifest with its new entries; if that fails, delete the sprites copied for them and say so."""
+    try:
+        write_manifest(target, addition.manifest)
+    except OSError as error:
+        remove_files(addition.created)
+        print(f"PROBLEM {target} not written: {error}")  # noqa: T201
+        print("1 problem(s): nothing written")  # noqa: T201
+        return False
+    return True
 
 
 def verify_live_cmd(catalog_path: Path, assets_dir: Path, frames_dir: Path, repo_root: Path, out: Path) -> int:
@@ -194,6 +238,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ext.add_argument("--assets", type=Path, default=Path("assets"))
     ext.add_argument("--wz", type=Path, default=Path("assets/wz/raw"))
     ext.add_argument("--game-version", default=None)
+    ext.add_argument(
+        "--add-only",
+        action="store_true",
+        help="add the entries the manifest lacks; keep every other entry, the header and assets/game as they are",
+    )
     live = sub.add_parser("verify-live", help="check WZ sprites against live game frames")
     live.add_argument("--catalog", type=Path, default=Path("assets/catalog.toml"))
     live.add_argument("--assets", type=Path, default=Path("assets"))
@@ -219,7 +268,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "catalog":
         return catalog_cmd(args.report, args.out, force=args.force)
     if args.command == "extract":
-        return extract_cmd(args.catalog, args.assets, args.wz, args.game_version)
+        if args.add_only and args.game_version is not None:
+            parser.error("--game-version cannot be used with --add-only, which keeps the manifest's header")
+        return extract_cmd(args.catalog, args.assets, args.wz, args.game_version, add_only=args.add_only)
     if args.command == "verify-live":
         return verify_live_cmd(args.catalog, args.assets, args.frames, args.repo_root, args.out)
     return 2

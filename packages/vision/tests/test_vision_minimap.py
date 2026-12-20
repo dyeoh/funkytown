@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from maple_vision.matching.search import refine_peak
 from maple_vision.minimap.box import Box
 from maple_vision.minimap.cache import DETECTOR_VERSION, MapBoxStore
 from maple_vision.minimap.finder import (
@@ -20,7 +21,7 @@ from maple_vision.minimap.finder import (
     plausible,
     search_area,
 )
-from maple_vision.minimap.player import MatchSettings, PlayerMatcher, refine_peak, relative
+from maple_vision.minimap.player import MatchSettings, PlayerMatcher, relative
 from structlog.testing import capture_logs
 
 BACKGROUND, STROKE = 40, (230, 230, 230)

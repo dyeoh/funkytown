@@ -12,6 +12,9 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `vision.player_match` | 3 ms | enforced | R2 | Player marker match on one 237x72 minimap picture |
 | `vision.player_match_edge` | 5 ms | enforced | R2 | Player marker match on one 237x72 minimap picture without a whole marker: both searches |
 | `vision.minimap_find` | 20 ms | enforced | R2 | One border search of a 683x256 area whose border the cursor has cut (the slow path) |
+| `vision.match_region` | 12 ms | enforced | R3 | Multi-hit match of an 82x29 grayscale template in a 683x384 region of a 1366x768 grayscale client |
+| `vision.match_sprite` | 40 ms | enforced | R3 | Multi-hit match of an 83x26 BGRA sprite, masked by its alpha, in a 683x384 region |
+| `vision.match_frame` | 50 ms | enforced | R3 | Grayscale of a 1366x768 client plus a multi-hit match of a 28x22 template over all of it |
 | `input.guard_overhead` | 50 us | enforced | R2 | One key down and up through the KeyGuard on the fake backend: name already resolved, bookkeeping under the lock |
 | `input.driver_dispatch` | 0.5 ms | planned | R2 | One key event through the Interception driver, from the call to the driver's return (measured on a VM) |
 | `solver.rune_decode` | 10 ms | enforced | R4 | Decoding, threshold, NMS and left-to-right order of the three outputs of one 416x416 rune read |
