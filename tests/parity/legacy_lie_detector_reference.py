@@ -2,7 +2,9 @@
 """Frozen copy of the legacy text Lie Detector, for parity tests and the live check only.
 
 Copied verbatim from ``main`` @ 2f4d9b96 (= ``develop`` @ f355c36c, the base of this port; both
-files are the same at 21c7abf7, the base of the captcha reference): ``src/detection/lie_detector.py``
+files are the same at 21c7abf7, the base of the captcha reference), with the one legacy fix made
+since (#77, ``main`` @ 3c41dd3a: a failed solve returns without the tail recording, so the siren
+comes 4 s sooner): ``src/detection/lie_detector.py``
 (the panel and its strip), then ``src/game/lie_detector.py`` (the controller: the attempts, typing,
 the pass notice, the recording). The legacy copies were reduced to adapters over
 ``maple_solver.lie_detector`` (ADR-0009); this file keeps what they did, so
@@ -448,7 +450,11 @@ class LieDetectorSolver:
         try:
             outcome = self._attempts(panel_loc, recorder)
         finally:
-            self._record_tail(recorder)
+            # A failed solve returns at once: the Notifier's siren is what a person needs now, and
+            # record_until_gone records the screen from here. The tail cost them RECORD_TAIL_S of the
+            # countdown (the solve can use 55 of its 60 s, so they had about a second left).
+            if outcome != FAILED:  # reference: legacy fix #77, applied here as on main
+                self._record_tail(recorder)
             recorder.event('outcome', result=outcome)
             recorder.close()
         return outcome

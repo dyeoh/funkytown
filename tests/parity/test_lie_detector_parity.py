@@ -258,7 +258,7 @@ def test_the_same_solve_in_the_simulated_game(tmp_path, scenario, real_reader):
 def test_the_reference_is_the_legacy_copy_and_legacy_keeps_only_the_adapters():
     """Guard against an edit: the verbatim parts still hold legacy's own lines."""
     text = Path(legacy.__file__).read_text(encoding="utf-8")
-    assert text.count("# reference: ") == 3
+    assert text.count("# reference: ") == 4  # three changes for the port, one legacy fix since (#77)
     assert "def _best_near(frame, panel_loc, radius):" in text
     assert "    def _attempts(self, panel_loc, recorder):" in text
     assert "PASSED_TEXT_OFFSET = (-121, -91)" in text
