@@ -63,6 +63,14 @@ themselves (`assets/detection/lie_detector/captcha_clip/*.onnx`), `reader.json` 
 manifest (size or sha256) means no captcha reader: the bot then hands every Lie Detector to
 a person, as it does when the files are missing.
 
+The text Lie Detector around the reader (`maple_solver.lie_detector`) is in the same wheel.
+Its bot code is the new `src/detection/lie_detector.py` and `src/game/lie_detector.py`; they
+need the `maple_solver` wheel of the same build (an older wheel has no `lie_detector` module
+and the bot stops at import). They read the notice's pictures as before, through
+`src/common/templates.py` and the asset registry (`assets/manifest.json`, the OK button
+sprites and `ui/dialog/lie_detector_passed_text.png`), which the VMs already have. No other
+file changes.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.

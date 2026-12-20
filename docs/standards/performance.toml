@@ -179,6 +179,42 @@ status = "enforced"
 phase = "R4"
 what = "The name search of one reading: beam search, one-letter edits and the names' scores"
 
+# The text Lie Detector around the reader (maple_solver.lie_detector), set from what the game needs:
+# - The panel search runs on the Notifier's thread every third frame (about 150 ms) and a panel is
+#   acted on after two checks in a row; ADR-0003 gives detection 1.5 s. Two checks of 400 ms each
+#   with the 150 ms between them stay inside it. 24 to 30 ms on a whole 1366x768 frame on the
+#   development PC (2026-12-20), legacy the same.
+# - While a strip is read every captured frame is cropped and every fifth is checked: a frame must
+#   be done before the next one comes, 33 ms at the game's 30 images a second, or the reading drops
+#   frames. Five frames, one of them checked, are held to that: 2.2 ms on the development PC.
+# - After an answer each frame is searched for the pass notice, then for a new panel; the watch
+#   lasts 8 s. A look of at most 1 s still sees the outcome within a second of it showing and looks
+#   at least eight times. 100 ms on a frame with neither on the development PC (the worst case:
+#   both searches run), legacy the same.
+[[budget]]
+name = "solver.lie_panel_find"
+limit = 400
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "The Lie Detector panel searched for in a whole 1366x768 frame (half-resolution outlines, three spots checked)"
+
+[[budget]]
+name = "solver.lie_strip_frames"
+limit = 33
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "Five frames of a strip reading: five crops and one strip check"
+
+[[budget]]
+name = "solver.lie_outcome_look"
+limit = 1000
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One frame after an answer with neither outcome on it: the pass notice in the whole frame, then the panel"
+
 [[budget]]
 name = "solver.figure_frame"
 limit = 8

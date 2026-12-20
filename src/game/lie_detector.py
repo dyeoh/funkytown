@@ -1,28 +1,28 @@
 """
-Lie Detector Controller
-========================
+Lie Detector Controller: an adapter over maple_solver.lie_detector (ADR-0009)
+==============================================================================
 
 Answers the v255 text captcha. Called by the Notifier once the panel is
 confirmed, with the bot already IDLE and every key released.
 
-Observed flow (Maple, 2026-11-29): a wrong answer brings a new captcha in a
-new panel (new tint, new position, "Ntimes left"); the countdown carries on
-across attempts; a right answer closes the panel and shows "You have
-successfully passed the Lie Detector test." with an OK button.
+What to do next and what each frame shows is decided by maple_solver: the
+attempts (``attempts.run_attempts``), which frames go into a reading
+(``strips.StripReading``), what follows an answer (``attempts.OutcomeWatch``),
+the panel and its strip (``panel``), the pass notice (``pass_notice``) and the
+answer to type (``keys``). This module does what the library may not:
 
-Each attempt:
-1. Read the strip of the panel over many frames; the strip is animated and
-   one frame never shows the whole answer.
-2. Click the answer box under the strip, type the answer (Shift for
-   capitals), press Enter.
-3. Pass notice -> click OK, passed. A panel again (anywhere) -> next
-   attempt on it. No panel for a while -> passed.
+* it takes the frames from the capture, waiting for new ones;
+* it sends the input: the click on the answer box, the typing, the click on
+  the notice's OK button, the cursor parked off the strip;
+* it sleeps where the game needs time;
+* it reads the setting ``lie_detector.name_list``;
+* it records each appearance to logs/captcha/<timestamp>/ for training data and
+  debugging: a full screenshot every second, every strip crop (npz, with its
+  attempt number), and session.json with the readings, clicks and outcome; a
+  passed attempt logs ``passed_answer``, a verified label. When the solver
+  fails, ``record_until_gone`` keeps recording while a human answers.
 
-Everything is recorded to logs/captcha/<timestamp>/ for training data and
-debugging: a full screenshot every second, every strip crop (npz, with its
-attempt number), and session.json with the readings, clicks and outcome; a
-passed attempt logs ``passed_answer``, a verified label. When the solver
-fails, ``record_until_gone`` keeps recording while a human answers.
+The names, return values, printed lines and recorded events are legacy's.
 """
 
 import json
@@ -32,6 +32,37 @@ import time
 
 import cv2
 import numpy as np
+from maple_solver.lie_detector.attempts import (
+    ANSWER_BUDGET_S,
+    FIND_PANEL_S,
+    GONE_FOR_S,
+    MAX_ATTEMPTS,
+    MAX_RELOCATIONS,
+    AttemptReading,
+    HumanWatch,
+    Outcome,
+    OutcomeWatch,
+    farthest_corner,
+    run_attempts,
+    shown_panel,
+    slice_deadline,
+    strip_shows,
+)
+from maple_solver.lie_detector.keys import PLAIN_SYMBOLS, SHIFTED_SYMBOLS, answer_to_type, key_of
+from maple_solver.lie_detector.pass_notice import (
+    PASSED_OK_THRESHOLD,
+    PASSED_TEXT_OFFSET,
+    PASSED_TEXT_SLACK,
+    PASSED_TEXT_THRESHOLD,
+    PassNotice,
+)
+from maple_solver.lie_detector.strips import (
+    MIN_READ_FRAMES,
+    PANEL_CHECK_EVERY,
+    PANEL_GONE_CHECKS,
+    StripReading,
+    next_low_checks,
+)
 
 from src.common import config
 from src.common.local_settings import local_settings
@@ -41,68 +72,36 @@ from src.common.vkeys import key_down, key_up, mouse_move_to, operational_click,
 from src.detection.captcha_solver import MIN_ANSWER_LEN, READ_FRAMES, ClipReader, crop_strip
 from src.detection.lie_detector import (
     MATCH_THRESHOLD,
+    PANEL_FINDER,
     STRIP_THRESHOLD,
-    find_panel,
     input_point,
     strip_box,
-    strip_score,
 )
 
-# The game gives ONE 60 s countdown for all four tries (a wrong answer shows a new
-# captcha, the clock keeps running); timeout and a 4th wrong answer both mean the
-# Room of Truth. Detection, typing and the outcome wait come out of the margin.
-ANSWER_BUDGET_S = 55.0      # from the solver's start, all attempts together
+__all__ = ['ANSWER_BUDGET_S', 'FAILED', 'FALSE_ALARM', 'FIND_PANEL_S', 'GONE_FOR_S', 'MATCH_THRESHOLD',
+           'MAX_ATTEMPTS', 'MAX_RELOCATIONS', 'MIN_ANSWER_LEN', 'MIN_READ_FRAMES', 'PANEL_CHECK_EVERY',
+           'PANEL_GONE_CHECKS', 'PASSED', 'PASSED_OK_THRESHOLD', 'PASSED_TEXT_OFFSET', 'PASSED_TEXT_SLACK',
+           'PASSED_TEXT_THRESHOLD', 'PASS_NOTICE', 'PLAIN_SYMBOLS', 'READ_FRAMES', 'SHIFTED_SYMBOLS',
+           'STRIP_THRESHOLD', 'CaptchaRecorder', 'ClipReader', 'LieDetectorSolver', 'crop_strip',
+           'find_pass_notice', 'lie_detector_solver', 'pass_notice_at']
+
 POLL_S = 0.05
 FRAME_POLL_S = 0.005        # new-frame wait while reading: 0.05 s missed ~1/3 of the 30 fps images
-# A reading is READ_FRAMES strip frames in a row (~2.5 s), collected first and
-# read once at the end: that is what the networks were tested with, and running
-# them while collecting would drop frames. Offline (bubut, 2026-12-11, 18 real
-# captchas each read by networks that had not seen it): 16 right; fewer, spread
-# frames read worse (16 frames: 13 right).
-# Fewer frames than this by the deadline: no answer (a guess would use up a try and bring a new strip).
-MIN_READ_FRAMES = 16
-MAX_ATTEMPTS = 4
-PANEL_CHECK_EVERY = 5       # frames between panel-still-there checks while reading
-# A panel being read is followed by its strip's border alone (strip_score):
-# the outer box grew a countdown row and the old whole-panel check then
-# called a live panel gone nine times in 5 s (Maple 2026-12-09, no answer typed).
-# Mobs and effects passing over the panel dip the score for a moment;
-# on Maple2 (2026-11-30, panel bottom-left under the mobs) every dip restarted
-# the reading and cost an attempt, so all four went in 5 s without an answer.
-PANEL_GONE_CHECKS = 3       # consecutive low checks (~0.5 s) before the panel counts as gone
-MAX_RELOCATIONS = 8         # re-finds of the panel (which cost no attempt) per solve
-FIND_PANEL_S = 3.0          # time to find the panel again before giving up
 SETTLE_S = 1.0              # after Enter: let the old panel close / the next one open
 OUTCOME_S = 8.0             # then watch this long for the pass notice or a new panel (a wrong answer shows one at once)
-GONE_FOR_S = 2.5            # no panel this long: the human-answer recording stops
 CLEAR_BACKSPACES = 12
 TYPE_DOWN_S = 0.04
 TYPE_GAP_S = 0.06
 # Type the answer with the NPC/monster names weighed in (Reading.listed) instead of the networks'
 # vote; both are logged either way ('votes' event). On unless the setting says false (the owner's
-# word, 2026-12-18): logged on the VMs first, the names were right on 5 of 5 readings and the vote
-# on 4 (it typed 'lmpe' for 'Impe': capital I and small L look alike to the networks).
+# word, 2026-12-18): see maple_solver.lie_detector.keys.
 SETTING_NAME_LIST = 'lie_detector.name_list'
 NAME_LIST_DEFAULT = True
-# Symbols of the names typed with Shift (US layout): the key under each. The others (' . - / [ ]
-# \ , ; = `) are keys of their own, like digits and letters.
-SHIFTED_SYMBOLS = {'!': '1', '%': '5', '&': '7', '*': '8', '(': '9', ')': '0', '_': '-', '+': '=',
-                   ':': ';', '<': ',', '>': '.', '?': '/', '"': "'"}
-PLAIN_SYMBOLS = set("'.-/[]\\,;=`")
 CLICK_SETTLE_S = 0.25
 # The cursor's hand hid a letter of the strip for a whole reading (Maple
 # 2026-12-09: the last click on the notice was where the strip then opened).
 CURSOR_CORNERS = ('top_left', 'top_right', 'bottom_left', 'bottom_right')
 CURSOR_PARK_SETTLE_S = 0.05   # cursor moved -> the next frames show the strip without it
-# The pass notice is known by its text line: 1.000 on the real notice, 0.49 at most on 62
-# frames without it (both VMs, 2026-12-08 to 2026-12-14). The OK button under it only gives
-# the place to click. It cannot be what decides: the mouse cursor resting on it lowers its
-# match from 0.998 to 0.974 (Maple 2026-12-14: the notice went unseen at the old 0.98 limit
-# and a passed test was counted as failed) and, lying across its middle, to 0.88.
-PASSED_TEXT_THRESHOLD = 0.85  # the "successfully passed" line
-PASSED_OK_THRESHOLD = 0.88    # the OK sprite under it; below this the button is taken to be where the text puts it
-PASSED_TEXT_OFFSET = (-121, -91)  # text line top-left from the OK button's top-left (real notice)
-PASSED_TEXT_SLACK = 30            # px around that offset: the box is sized to its text
 FULL_SHOT_EVERY_S = 1.0
 RECORD_TAIL_S = 4.0
 HUMAN_RECORD_S = 180.0      # recording while a human answers after a failed solve
@@ -112,6 +111,21 @@ RECORD_ROOT = os.path.join('logs', 'captcha')
 PASSED = 'passed'
 FAILED = 'failed'
 FALSE_ALARM = 'false_alarm'   # gone before one reading and not back: not a real panel
+
+# The "You have successfully passed the Lie Detector test" notice, with the pictures the asset
+# registry serves (src/common/templates.py).
+PASS_NOTICE = PassNotice(LIE_DETECTOR_PASSED_TEXT, LIE_DETECTOR_OK_SPRITES)
+_OK_SPRITES = PASS_NOTICE.ok_sprites   # (BGR, 3-channel alpha mask) of each OK sprite
+
+
+class _PerfClock:
+    """time.perf_counter as maple_core's Clock, read through this module's ``time``."""
+
+    def now(self):
+        return time.perf_counter()
+
+
+_CLOCK = _PerfClock()
 
 
 class CaptchaRecorder:
@@ -186,46 +200,8 @@ class LieDetectorSolver:
         if not self.available:
             recorder.event('no_model')
             return FAILED
-        deadline = time.perf_counter() + ANSWER_BUDGET_S
-        _park_cursor(panel_loc)
-        read_any = False
-        attempt, relocations = 1, 0
-        while attempt <= MAX_ATTEMPTS:
-            if panel_loc is None and not read_any:
-                recorder.event('false_alarm', attempt=attempt)
-                return FALSE_ALARM
-            if panel_loc is None or time.perf_counter() >= deadline or relocations > MAX_RELOCATIONS:
-                recorder.event('gave_up', attempt=attempt, relocations=relocations)
-                return FAILED
-            reading = self._read(panel_loc, attempt, _slice_deadline(deadline, attempt), recorder)
-            if reading is None:
-                # Lost the panel mid-reading: find it again; only answers use up attempts.
-                relocations += 1
-                panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
-                continue
-            read_any = True
-            answer, confidence, frames, why = reading
-            this_attempt = attempt  # the strips of this reading are recorded under it
-            recorder.event('reading', attempt=this_attempt, panel=list(panel_loc), answer=answer,
-                           confidence=round(confidence, 3), frames=frames, why=why,
-                           left_s=round(deadline - time.perf_counter(), 1))
-            if len(answer) < MIN_ANSWER_LEN:
-                continue  # nothing typed: the game has not counted a try, read the same captcha again
-            if not _panel_on_screen(panel_loc):
-                # it closed during the last frames of the reading: never type into the game itself
-                recorder.event('panel_gone_before_typing', attempt=this_attempt)
-                relocations += 1
-                panel_loc = self._find_panel(time.perf_counter() + FIND_PANEL_S, recorder)
-                continue
-            attempt += 1
-            self._enter(answer, panel_loc, clear=this_attempt > 1)
-            _park_cursor(panel_loc)   # the answer box is where the pass notice appears: leave nothing on it
-            passed, panel_loc = self._outcome(recorder)
-            if passed:
-                recorder.event('passed_answer', attempt=this_attempt, answer=answer)  # a verified training label
-                return PASSED
-            recorder.event('wrong', attempt=this_attempt, next_panel=panel_loc and list(panel_loc))
-        return FAILED
+        verdict = run_attempts(panel_loc, _Steps(self, recorder), clock=_CLOCK, budget_s=ANSWER_BUDGET_S)
+        return verdict.value
 
     def _frames(self, deadline):
         """New capture frames (copies) until ``deadline``."""
@@ -245,46 +221,37 @@ class LieDetectorSolver:
         None if the panel left ``panel_loc`` meanwhile, or fewer than MIN_READ_FRAMES strip frames
         came before ``deadline``.
         """
-        box = strip_box(panel_loc)
-        crops = []
-        count, low_checks = 0, 0
+        reading = StripReading(panel_loc)
         for frame in self._frames(deadline):
-            count += 1
             recorder.frame(frame)
-            if count % PANEL_CHECK_EVERY == 0:
-                score = strip_score(frame, panel_loc)
-                low_checks = _next_low_checks(low_checks, score)
-                if low_checks:
-                    # Recorded with the frame number, to match against the screenshots.
-                    recorder.event('panel_dip', attempt=attempt, frame=count, score=round(float(score), 3))
-            if low_checks >= PANEL_GONE_CHECKS:
-                recorder.event('panel_moved_or_gone', attempt=attempt, frame=count, score=round(float(score), 3))
+            step = reading.add(frame)
+            if step.dipped:
+                # Recorded with the frame number, to match against the screenshots.
+                recorder.event('panel_dip', attempt=attempt, frame=step.frame, score=round(float(step.score), 3))
+            if step.gone:
+                recorder.event('panel_moved_or_gone', attempt=attempt, frame=step.frame,
+                               score=round(float(step.score), 3))
                 return None
-            if low_checks:
-                continue  # covered for the moment: keep these frames out of the reading
-            crop = crop_strip(frame, box)
-            recorder.strip(crop, attempt)
-            crops.append(crop)
-            if len(crops) >= READ_FRAMES:
+            if step.crop is not None:
+                recorder.strip(step.crop, attempt)
+            if step.full:
                 break
-        if len(crops) < MIN_READ_FRAMES:
-            recorder.event('too_few_frames', attempt=attempt, frames=len(crops))
+        if not reading.enough:
+            recorder.event('too_few_frames', attempt=attempt, frames=len(reading.crops))
             return None
-        reading = self._reader.read(crops)
+        read = self._reader.read(reading.crops)
         # Each network's own text: shows later which of them a wrong (or right) answer came from;
         # and the answer with and without the names, typed or not.
-        recorder.event('votes', attempt=attempt, texts=list(reading.texts), vote=reading.answer,
-                       listed=reading.listed)
-        why = 'frames' if len(crops) >= READ_FRAMES else 'time'
-        return _answer_to_type(reading), reading.agreement, len(crops), why
+        recorder.event('votes', attempt=attempt, texts=list(read.texts), vote=read.answer, listed=read.listed)
+        return _answer_to_type(read), read.agreement, len(reading.crops), reading.end.value
 
     def _find_panel(self, deadline, recorder):
         """The panel's current top-left, or None if none shows before ``deadline``."""
         for frame in self._frames(deadline):
-            score, loc = find_panel(frame)
-            if score >= MATCH_THRESHOLD:
-                recorder.event('panel', at=list(loc), score=round(score, 3))
-                return loc
+            match = shown_panel(PANEL_FINDER, frame)
+            if match is not None:
+                recorder.event('panel', at=list(match.at), score=round(match.score, 3))
+                return match.at
         return None
 
     def _enter(self, answer, panel_loc, clear):
@@ -303,15 +270,16 @@ class LieDetectorSolver:
         """(True, None) when passed, else (False, next panel's top-left or None)."""
         time.sleep(SETTLE_S)
         last_panel = time.perf_counter()
+        watch = OutcomeWatch(PANEL_FINDER, PASS_NOTICE)
         for frame in self._frames(time.perf_counter() + OUTCOME_S):
             recorder.frame(frame)
-            ok_button = _find_pass_notice(frame)
-            if ok_button is not None:
-                self._click_ok(frame, ok_button, recorder)
+            seen = watch.look(frame)
+            if seen is None:
+                continue
+            if seen.ok_button is not None:
+                self._click_ok(frame, seen.ok_button, recorder)
                 return True, None
-            score, loc = find_panel(frame)
-            if score >= MATCH_THRESHOLD:
-                return False, loc
+            return False, seen.next_panel
         # No pass notice and no new panel: not a pass (e.g. 4 wrong answers -> Room of Truth).
         recorder.event('gone_no_notice', waited_s=round(time.perf_counter() - last_panel, 1))
         return False, None
@@ -336,38 +304,25 @@ class LieDetectorSolver:
     def _record_human(self, panel_loc, on_passed):
         recorder = CaptchaRecorder()
         recorder.event('human_answering', panel=panel_loc and list(panel_loc))
-        last_seen = time.perf_counter()
+        watch = HumanWatch(PANEL_FINDER, PASS_NOTICE, panel_loc, clock=_CLOCK)
         passed = False
         try:
             for frame in self._frames(time.perf_counter() + HUMAN_RECORD_S):
                 recorder.frame(frame)
-                if panel_loc is None or strip_score(frame, panel_loc) < STRIP_THRESHOLD:
-                    panel_loc = self._panel_now(frame)
-                if panel_loc is not None:
-                    last_seen = time.perf_counter()
-                    recorder.strip(crop_strip(frame, strip_box(panel_loc)), 0)
+                look = watch.look(frame)
+                if look.crop is not None:
+                    recorder.strip(look.crop, 0)
                     continue
-                passed = self._closed_pass_notice(frame, recorder)
-                if passed or time.perf_counter() - last_seen >= GONE_FOR_S:
+                if look.ok_button is not None:
+                    self._click_ok(frame, look.ok_button, recorder)
+                    passed = True
+                if look.over:
                     break
         finally:
             recorder.event('human_done', passed=passed)
             recorder.close()
         if passed and on_passed is not None:
             on_passed()
-
-    def _closed_pass_notice(self, frame, recorder):
-        """Close the pass notice if it shows; True when it did."""
-        ok_button = _find_pass_notice(frame)
-        if ok_button is None:
-            return False
-        self._click_ok(frame, ok_button, recorder)
-        return True
-
-    @staticmethod
-    def _panel_now(frame):
-        score, loc = find_panel(frame)
-        return loc if score >= MATCH_THRESHOLD else None
 
     def _record_tail(self, recorder):
         """A few more screenshots after the attempt: notices, the next panel, the map."""
@@ -376,18 +331,44 @@ class LieDetectorSolver:
             time.sleep(POLL_S * 4)
 
 
+class _Steps:
+    """The steps maple_solver's attempts hand this controller (AttemptSteps): its own methods, looked up per call."""
+
+    def __init__(self, solver, recorder):
+        self._solver = solver
+        self._recorder = recorder
+
+    def park_cursor(self, at):
+        _park_cursor(at)
+
+    def read(self, at, attempt, until):
+        reading = self._solver._read(at, attempt, until, self._recorder)
+        return None if reading is None else AttemptReading(*reading)
+
+    def find_panel(self, until):
+        return self._solver._find_panel(until, self._recorder)
+
+    def panel_on_screen(self, at):
+        return _panel_on_screen(at)
+
+    def enter(self, answer, at, *, clear):
+        self._solver._enter(answer, at, clear=clear)
+
+    def outcome(self):
+        return Outcome(*self._solver._outcome(self._recorder))
+
+    def note(self, note, data):
+        self._recorder.event(note.value, **data)
+
+
 def _slice_deadline(deadline, attempt):
     """This attempt's share of the time left: the rest split over the attempts still to come."""
-    now = time.perf_counter()
-    attempts_left = MAX_ATTEMPTS - attempt + 1
-    return now + max(0.0, deadline - now) / max(1, attempts_left)
+    return slice_deadline(deadline, attempt, time.perf_counter())
 
 
 def _next_low_checks(low_checks, score):
     """Consecutive strip checks below STRIP_THRESHOLD, counting this one (0 once it scores again)."""
-    if score >= STRIP_THRESHOLD:
-        return 0
-    return low_checks + 1
+    return next_low_checks(low_checks, score)
 
 
 def _panel_on_screen(panel_loc):
@@ -395,7 +376,7 @@ def _panel_on_screen(panel_loc):
     frame = getattr(config.capture, 'frame', None)
     if frame is None:
         return True
-    return strip_score(frame, panel_loc) >= STRIP_THRESHOLD
+    return strip_shows(frame, panel_loc)
 
 
 def _park_cursor(panel_loc):
@@ -405,13 +386,9 @@ def _park_cursor(panel_loc):
         return
     x, y, w, h = strip_box(panel_loc)
     strip_x, strip_y = window['left'] + x + w / 2, window['top'] + y + h / 2
-
-    def distance(corner):
-        corner_x, corner_y = CursorSafety.get_safe_position(corner)
-        return (corner_x - strip_x) ** 2 + (corner_y - strip_y) ** 2
-
     try:
-        target = CursorSafety.get_safe_position(max(CURSOR_CORNERS, key=distance))
+        corners = [(corner, CursorSafety.get_safe_position(corner)) for corner in CURSOR_CORNERS]
+        target = CursorSafety.get_safe_position(farthest_corner((strip_x, strip_y), corners))
         mouse_move_to(target[0], target[1])
     except Exception as e:   # the reading goes on with the cursor where it is
         print(f"[LieDetector] cursor not parked: {e}")
@@ -422,22 +399,13 @@ def _park_cursor(panel_loc):
 def _answer_to_type(reading):
     """The answer with the names weighed in; the networks' vote if SETTING_NAME_LIST is off, there
     is no such answer, or it holds a character the typer has no key for."""
-    if not local_settings.get(SETTING_NAME_LIST, NAME_LIST_DEFAULT):
-        return reading.answer
-    if not reading.listed or not all(_key_of(ch) for ch in reading.listed):
-        return reading.answer
-    return reading.listed
+    use_names = bool(local_settings.get(SETTING_NAME_LIST, NAME_LIST_DEFAULT))
+    return answer_to_type(reading, use_names=use_names)
 
 
 def _key_of(ch):
     """(key, with Shift) that types CH, or None if the typer has none."""
-    if ch.isascii() and ch.isalpha():
-        return ch.lower(), ch.isupper()
-    if (ch.isascii() and ch.isdigit()) or ch in PLAIN_SYMBOLS:
-        return ch, False
-    if ch in SHIFTED_SYMBOLS:
-        return SHIFTED_SYMBOLS[ch], True
-    return None
+    return key_of(ch)
 
 
 def _type_char(ch):
@@ -458,30 +426,11 @@ def _type_char(ch):
 
 
 def _find_pass_notice(frame, region=None):
-    """Centre of the OK button of the "successfully passed" notice, or None.
+    """Centre of the OK button of the "successfully passed" notice, or None (see PassNotice.find).
 
-    Only that notice is a pass: it is known by its line "You have successfully
-    passed the Lie Detector test". The same popup and button carry other
-    messages, which are not a pass. The OK button is then looked for where the
-    notice puts it under that line; a cursor lying on the button can hide it
-    from the match, and then that place itself is the answer.
-
-    REGION (x0, y0, x1, y1): only a notice whose OK button lies there counts
-    (a full frame costs ~85 ms, the middle of the screen a quarter of that).
+    REGION (x0, y0, x1, y1): only a notice whose OK button lies there counts.
     """
-    text = _find_passed_text(frame, region)
-    if text is None:
-        return None
-    width, height = _OK_SIZE
-    ok_x, ok_y = text[0] - PASSED_TEXT_OFFSET[0], text[1] - PASSED_TEXT_OFFSET[1]
-    seen = _find_ok_sprite(frame, (ok_x - PASSED_TEXT_SLACK, ok_y - PASSED_TEXT_SLACK,
-                                   ok_x + width + PASSED_TEXT_SLACK, ok_y + height + PASSED_TEXT_SLACK))
-    if seen is not None:
-        (ok_x, ok_y), (width, height) = seen
-    if region is not None and not (region[0] <= ok_x and ok_x + width <= region[2]
-                                   and region[1] <= ok_y and ok_y + height <= region[3]):
-        return None
-    return ok_x + width // 2, ok_y + height // 2
+    return PASS_NOTICE.find(frame, region)
 
 
 def find_pass_notice(frame, region=None):
@@ -499,82 +448,7 @@ def pass_notice_at(frame, ok_centre):
     The line sits 91 px above the button, so a cursor resting on the button
     does not cover it: this is the check made right before a click.
     """
-    sizes = {bgr.shape[:2] for bgr, _mask in _OK_SPRITES}      # the centre was found with one of them
-    return any(_passed_text_above(frame, ok_centre[0] - width // 2, ok_centre[1] - height // 2)
-               for height, width in sizes)
-
-
-# (BGR, 3-channel alpha mask) of each OK sprite, built once
-_OK_SPRITES = [(np.ascontiguousarray(sprite[..., :3]), cv2.merge([sprite[..., 3]] * 3))
-               for sprite in LIE_DETECTOR_OK_SPRITES]
-
-
-_OK_SIZE = max(((bgr.shape[1], bgr.shape[0]) for bgr, _mask in _OK_SPRITES), default=(83, 26))   # width, height
-
-
-def _find_passed_text(frame, region=None):
-    """Top-left of the "successfully passed" line in FRAME, or None.
-
-    REGION (x0, y0, x1, y1) is where the notice's OK button may lie; the line
-    is looked for where such a button would have it.
-    """
-    if LIE_DETECTOR_PASSED_TEXT is None:
-        return None
-    th, tw = LIE_DETECTOR_PASSED_TEXT.shape[:2]
-    left, top, area = 0, 0, frame
-    if region is not None:
-        ok_w, ok_h = _OK_SIZE
-        left = max(0, region[0] + PASSED_TEXT_OFFSET[0] - PASSED_TEXT_SLACK)
-        top = max(0, region[1] + PASSED_TEXT_OFFSET[1] - PASSED_TEXT_SLACK)
-        right = region[2] - ok_w + PASSED_TEXT_OFFSET[0] + tw + PASSED_TEXT_SLACK
-        bottom = region[3] - ok_h + PASSED_TEXT_OFFSET[1] + th + PASSED_TEXT_SLACK
-        area = frame[top:max(top, bottom), left:max(left, right)]
-    if area.shape[0] < th or area.shape[1] < tw:
-        return None
-    result = cv2.matchTemplate(area, LIE_DETECTOR_PASSED_TEXT, cv2.TM_CCOEFF_NORMED)
-    result[~np.isfinite(result)] = 0
-    _, score, _, loc = cv2.minMaxLoc(result)
-    if score < PASSED_TEXT_THRESHOLD:
-        return None
-    return loc[0] + left, loc[1] + top
-
-
-def _find_ok_sprite(frame, region=None):
-    """((x, y) top-left, (w, h)) of the best OK sprite match above PASSED_OK_THRESHOLD, or None.
-
-    REGION (x0, y0, x1, y1) limits the search; the position is in frame pixels either way.
-    """
-    left, top, area = 0, 0, frame
-    if region is not None:
-        left, top = max(0, region[0]), max(0, region[1])
-        area = frame[top:region[3], left:region[2]]
-    best, found = 0.0, None
-    for bgr, mask in _OK_SPRITES:
-        if area.shape[0] < bgr.shape[0] or area.shape[1] < bgr.shape[1]:
-            continue
-        result = cv2.matchTemplate(area, bgr, cv2.TM_CCORR_NORMED, mask=mask)
-        result[~np.isfinite(result)] = 0
-        _, score, _, loc = cv2.minMaxLoc(result)
-        if score > best:
-            best, found = score, ((loc[0] + left, loc[1] + top), (bgr.shape[1], bgr.shape[0]))
-    if best < PASSED_OK_THRESHOLD:
-        return None
-    return found
-
-
-def _passed_text_above(frame, ok_x, ok_y):
-    """True if the "successfully passed" line sits where the notice puts it above the OK button."""
-    if LIE_DETECTOR_PASSED_TEXT is None:
-        return False
-    th, tw = LIE_DETECTOR_PASSED_TEXT.shape[:2]
-    x0 = max(0, ok_x + PASSED_TEXT_OFFSET[0] - PASSED_TEXT_SLACK)
-    y0 = max(0, ok_y + PASSED_TEXT_OFFSET[1] - PASSED_TEXT_SLACK)
-    region = frame[y0:ok_y + PASSED_TEXT_OFFSET[1] + th + PASSED_TEXT_SLACK,
-                   x0:ok_x + PASSED_TEXT_OFFSET[0] + tw + PASSED_TEXT_SLACK]
-    if region.shape[0] < th or region.shape[1] < tw:
-        return False
-    result = cv2.matchTemplate(region, LIE_DETECTOR_PASSED_TEXT, cv2.TM_CCOEFF_NORMED)
-    return float(result.max()) >= PASSED_TEXT_THRESHOLD
+    return PASS_NOTICE.shows_at(frame, ok_centre)
 
 
 lie_detector_solver = LieDetectorSolver()

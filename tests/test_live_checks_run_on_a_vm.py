@@ -14,7 +14,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 OFFLINE_TOOLS = ('maple_assettools', 'maple_devtools')     # in the workspace, never on a VM
 LIVE_CHECKS = ['tests.live.assets.test_assets_live', 'tests.live.solver.test_rune_live',
-               'tests.live.solver.test_captcha_live', 'tests.live.matching.test_matching_live']
+               'tests.live.solver.test_captcha_live', 'tests.live.solver.test_lie_detector_live',
+               'tests.live.matching.test_matching_live']
 RUNNER = ROOT / 'scripts' / 'vm' / 'live-check' / 'live_run.py'
 
 
