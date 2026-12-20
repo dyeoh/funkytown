@@ -128,9 +128,13 @@ what = "One rune read of a 576x228 crop with the real network: resize, forward p
 # the 70 frames through OpenCV's DNN module and vote: about 0.25 s on the development PC
 # (2026-12-20). The name search that follows gives up at 3 s (NAME_SEARCH_S) and took 0.4 s at
 # most on 18 real readings when it was added; 0.2 to 0.3 s on the development PC.
+# The read's limit comes from the countdown, not from the development PC: an attempt has 15 s of
+# the 60, of which the frames take 2.5 s and the name search 3 s at most, so a read of 5 s still
+# leaves time to type. GitHub's Windows runners took 1.3 and 2.0 s (2026-12-20), which a limit
+# of 1 s failed on. To be set again from a VM's live check.
 [[budget]]
 name = "solver.captcha_read"
-limit = 1000
+limit = 5000
 unit = "ms"
 status = "enforced"
 phase = "R4"
