@@ -116,6 +116,7 @@ def test_an_adr_missing_from_the_index_is_found(repo: Path):
 
 def test_the_legacy_bot_and_the_changelog_are_not_scanned(repo: Path):
     _put(repo, "src/common/old.py", f"# {ADR}003\n")
+    _put(repo, "dist/live-check/src/common/old.py", f"# {ADR}003\n")  # build output: a copy of the legacy file
     _put(repo, "CHANGELOG.md", f"{ADR}0099\n")
     assert adr_refs.check(repo) == []
 

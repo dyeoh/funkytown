@@ -22,7 +22,8 @@ DIGITS = 4
 TEXT_SUFFIXES = frozenset({".md", ".py", ".toml", ".json", ".yml", ".yaml", ".cfg", ".ps1"})
 TEXT_NAMES = frozenset({".importlinter"})
 SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache"})
-SKIP_TOP_DIRS = frozenset({"src", "assets", "resources", "logs", ".settings"})  # the legacy bot and its data
+# The legacy bot and its data, and build output (dist holds copies of legacy files: the live-check bundle).
+SKIP_TOP_DIRS = frozenset({"src", "assets", "resources", "logs", ".settings", "dist", "build"})
 SKIP_FILES = frozenset({"CHANGELOG.md", "uv.lock"})
 
 
