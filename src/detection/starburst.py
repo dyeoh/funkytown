@@ -45,6 +45,20 @@ row of the screen (scrolling banners: they move along x only), 11 were the
 game menu (it does not move), 21 were notices (0.45-1.0 of every line) and
 the other 10 had 0.19 or less of some line. JPEG frames score about 0.1
 lower than the capture's own: recordings and screenshots understate it.
+
+Maple 2026-12-18 and Maple2 2026-12-20 (Sunken Ruins 3): an elite boss's
+banner ("Leader of the Abyss: The darkness of the abyss will consume you...")
+under a green rune message scored 0.58-0.60 upright, two checks in a row,
+and was taken for a notice; nothing was clicked, the bot stood still for a
+second. Turned by a degree it scored 0.54-0.57, so the turned check would
+have let it in as well. Of the notice's four text lines it had 0.21 at
+most (0.00 in most frames): two lines of text match two of the four. So a
+sighting confirms the notice only with something of every line
+(CONFIRM_LINES). The 414 sightings of the eleven recorded notices that
+score enough to confirm (lossless crops, upright and turned) have 0.37 and
+more; the 124 near misses kept of that banner and of the buff bar's row
+0.11 at most. The game menu has all four lines (0.64-0.77) and still needs
+its own check (the notifier's).
 """
 
 import os
@@ -98,6 +112,9 @@ DIM_MIN = 0.45          # an upright match this good ...
 DIM_S = 1.0             # ... that keeps its place and drifts like the notice (TRACK_*) for this long
 DIM_RISE_PX = 8         # ... moving this far up or down (a banner's row jitters by 2 px; the notice: ~30 px)
 DIM_LINES = 0.3         # ... with this share of every text line
+# A sighting that confirms the notice, upright or turned, has this share of every text line:
+# notices 0.37 and more, a boss banner with a rune message over it 0.21 at most.
+CONFIRM_LINES = 0.3
 LINE_GAP_ROWS = 2       # template rows without an edge inside one text line
 NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
@@ -236,6 +253,11 @@ def still_notice(found):
     if found is None:
         return False
     return found.score >= (TILTED_HOLD if found.angle else MIN_SCORE)
+
+
+def has_every_line(frame, found):
+    """True when the match FOUND in FRAME shows enough of each of the notice's text lines to confirm it."""
+    return lines_present(frame, found) >= CONFIRM_LINES
 
 
 def same_place(a, b):
@@ -405,7 +427,7 @@ class StarburstDetector:
         score, top_left = score_frame(frame)
         self.last_score = score
         self.best = None if top_left is None else _sighting(score, top_left)
-        if top_left is None or score < MIN_SCORE:
+        if top_left is None or score < MIN_SCORE or not has_every_line(frame, self.best):
             self._streak = 0
             return False
         self.last = self.best
@@ -421,7 +443,7 @@ class StarburstDetector:
         self.best_tilted = found
         if pin.confirmed:
             return self._follow(pin, found)
-        return self._confirm(pin, found)
+        return self._confirm(pin, found, frame)
 
     def _scan(self, frame):
         """One tilt of the round; pins it when it scores like a notice."""
@@ -432,9 +454,10 @@ class StarburstDetector:
         if found is not None and found.score >= TILTED_PIN:
             self._pin = _Pin(found)
 
-    def _confirm(self, pin, found):
+    def _confirm(self, pin, found, frame):
         pin.checks += 1
-        if is_notice(found) and same_place(found, pin.hits[-1] if pin.hits else pin.first):
+        near = is_notice(found) and same_place(found, pin.hits[-1] if pin.hits else pin.first)
+        if near and has_every_line(frame, found):
             pin.hits.append(found)
         if len(pin.hits) >= PIN_HITS and max(hit.score for hit in pin.hits) >= TILTED_SURE:
             pin.confirmed = True
