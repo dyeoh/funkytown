@@ -442,10 +442,11 @@ def test_a_network_file_other_than_the_manifest_lists_is_refused(tmp_path, capsy
 
 
 def test_the_bots_reader_gives_the_same_readings_and_prints_nothing_more(legacy_reader, reader, capsys):
+    capsys.readouterr()
     adapter = cs.ClipReader()
     assert adapter.available
+    assert capsys.readouterr().out == ""  # making it prints nothing, as legacy
     adapter._reader = reader  # the same networks, with the name search's time limit taken away as for legacy
-    capsys.readouterr()
     for name, run in RUNS.items():
         assert adapter.read(run) == legacy_reader.read(run), name
     assert adapter.read([]) == legacy_reader.read([]) == legacy.NO_READING

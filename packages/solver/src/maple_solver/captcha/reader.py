@@ -24,6 +24,7 @@ hold it to that code.
 from __future__ import annotations
 
 import json
+import math
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -268,7 +269,8 @@ def _parse_settings(meta: Any, name: str) -> ReaderSettings:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """A finite number: JSON as Python reads it also has NaN and Infinity, and a flag is an int."""
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _read_onnx(path: str) -> Net:

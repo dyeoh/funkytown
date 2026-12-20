@@ -55,7 +55,7 @@ class ClipReader:
     """The trained networks together (maple_solver's CaptchaReader), loaded when made."""
 
     def __init__(self, manifest=None, names=None):
-        manifest = MODELS_FILE if manifest is None else manifest
+        manifest = MODELS_FILE if manifest is None else Path(manifest)
         self._load_error = None
         self.model = ModelSlot(CAPTCHA_MODEL_ID, lambda: self._load(manifest))
         loaded = self.model.get(Deadline.after(LOAD_WAIT_S))
@@ -66,6 +66,8 @@ class ClipReader:
                 print(line)
         else:
             self._reader = loaded
+        # an error's traceback holds the loader's frame, and with it the networks loaded before the fault
+        self._load_error = None
         self.available = self._reader is not None
         self._names = names if names is not None else load_names()
         if self.available and self._names is None:

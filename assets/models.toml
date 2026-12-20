@@ -46,6 +46,9 @@ out_of = 8
 dataset = "tests/fixtures/rune (answers.json)"
 source = "packages/solver/tests/test_solver_rune_model.py"
 
+# The ids "captcha_<network>_<frames|head>" are the text captcha reader's: it takes every
+# "captcha_*" entry for one of its networks, and all of them must name the same settings file.
+# Another model of the Lie Detector needs another prefix.
 [[model]]
 id = "captcha_a_frames"
 file = "detection/lie_detector/captcha_clip/a_frames.onnx"

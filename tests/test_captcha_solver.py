@@ -47,12 +47,16 @@ def test_the_adapter_uses_the_repository_manifest_and_name_list():
     ('real_Papyru_strips.npz', 'Papyru'),          # one network drops the 'P' at the left edge
     ('real_PacPin_strips.npz', 'PacPin'),
 ])
-def test_the_bots_reader_reads_recorded_strips_with_and_without_the_names(reader, fixture, answer):
+def test_the_bots_reader_reads_recorded_strips_with_and_without_the_names(reader, fixture, answer, monkeypatch):
     strips = np.load(FIX / fixture)['strips'][:cs.READ_FRAMES]
     reading = reader.read(strips)
     assert type(reading) is cs.Reading
     assert reading.answer == answer and reading.listed == answer
     assert len(reading.texts) == 3 and reading.agreement >= 2 / 3
+    monkeypatch.setattr(reader, '_names', None)  # the same networks with no name list
+    plain = reader.read(strips)
+    assert (plain.answer, plain.agreement, plain.texts) == (reading.answer, reading.agreement, reading.texts)
+    assert plain.listed == ''
 
 
 def test_no_frames_is_no_reading(reader):
@@ -75,7 +79,15 @@ def _manifest(folder, meta='{"charset": "abc", "top_share": 0.25, "models": ["a"
     return manifest
 
 
-def test_no_reader_files_is_no_reader_and_nothing_is_printed(tmp_path, capsys):
+def test_a_missing_network_file_is_no_reader_and_nothing_is_printed(tmp_path, capsys):
+    manifest = _manifest(tmp_path)
+    (tmp_path / 'a_head.onnx').unlink()
+    missing = cs.ClipReader(str(manifest))  # a path as text, as legacy's callers could give one
+    assert not missing.available
+    assert '[LieDetector]' not in capsys.readouterr().out
+
+
+def test_no_settings_file_is_no_reader_and_nothing_is_printed(tmp_path, capsys):
     (tmp_path / 'models.toml').write_text('schema_version = 1\n\n[[model]]\nid = "captcha_a_frames"\n'
                                           'file = "a_frames.onnx"\nsettings = "reader.json"\nsize_bytes = 1\n'
                                           f'sha256 = "{"0" * 64}"\nresearch_commit = "unknown"\n'
@@ -90,6 +102,7 @@ def test_a_file_that_is_not_a_network_means_no_reader_and_opencvs_words(tmp_path
     reader = cs.ClipReader(_manifest(tmp_path))
     assert not reader.available
     assert '[LieDetector] captcha networks not usable: OpenCV(' in capsys.readouterr().out
+    assert reader._load_error is None  # not kept: its traceback would hold what the loader had loaded
 
 
 def test_networks_with_other_letters_than_the_settings_are_not_used(tmp_path, capsys):

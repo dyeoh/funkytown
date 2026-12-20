@@ -301,7 +301,7 @@ def test_only_the_beams_and_the_edits_that_are_names_are_scored():
     assert clock.reads <= 1 + len(beams | set(named_edits))  # the deadline, then one look per candidate
 
 
-def test_the_time_limit_is_a_strict_bound():
+def test_a_search_that_ends_at_the_time_limit_has_not_run_out():
     log_probs = _furvpu(0.6)
     reading = vote(log_probs, CHARSET)
     assert name_answer(log_probs, CHARSET, reading, NAMES, clock=FakeClock(), time_limit_s=0.0).text == "FurPu"
