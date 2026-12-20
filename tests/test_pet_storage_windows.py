@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import cv2
 import pytest
-from src.common import config, debug_shots, utils
+from src.common import config, debug_shots, utils, vkeys
 from src.game import buff_bar
 
 cs = importlib.import_module('src.game.cash_shop')
@@ -167,8 +167,9 @@ def menu_game(monkeypatch, tmp_path):
 
     def build(screens):
         game = Screens(monkeypatch, tmp_path, screens)
-        monkeypatch.setattr(gm, 'operational_press', game.press)
-        monkeypatch.setattr(gm, 'press', game.press)
+        # Faked below press() and operational_press(), so the real rule stays in force:
+        # press() sends nothing unless the bot is enabled, and here it is idle.
+        monkeypatch.setattr(vkeys, '_press_core', lambda key, n, *_a: [game.press(key) for _ in range(n)])
         return game
     return build
 
@@ -179,6 +180,26 @@ def test_leftover_windows_are_closed_through_the_game_menu(menu_game):
     # Union closed, MENU opened (so nothing else is open), MENU closed
     assert game.keys == ['esc', 'esc']
     assert len(game.screens) == 1
+
+
+def test_the_menu_is_closed_while_the_bot_is_idle(menu_game):
+    # Both VMs, 2026-12-20: the midnight swap runs with the bot idle, the Esc that closes
+    # the MENU went through press(), which sends nothing then, and the swap stopped at
+    # "Store pets" with the MENU open.
+    assert config.state_manager.state is cs.BotState.IDLE
+    game = menu_game([_load(MENU), _load(WORLD)])
+    assert gm.game_menu.close(timeout=cs.MENU_CLOSE_TIMEOUT_S, max_attempts=cs.MENU_CLOSE_ATTEMPTS) is True
+    assert game.keys == ['esc']
+    assert len(game.screens) == 1
+
+
+def test_a_plain_press_sends_nothing_while_the_bot_is_idle(menu_game):
+    # The rule the fault ran into, kept visible: a controller used outside farming needs operational_press.
+    game = menu_game([_load(MENU), _load(WORLD)])
+    vkeys.press('esc', 1, down_time=0.5)
+    assert game.keys == []
+    vkeys.operational_press('esc', 1, down_time=0.5)
+    assert game.keys == ['esc']
 
 
 def test_windows_that_will_not_close_are_reported(menu_game, capsys):

@@ -30,11 +30,38 @@ NOW_LOADING = load_template('ui/character/now_loading.png')
 _PRESET_SLOT_WIDTH = 115
 _PRESET_SLOT_Y_OFFSET = 100
 _MAX_PRESETS = 4
-_LOADING_TIMEOUT = 30  # Max seconds to wait for loading screen to clear
+# The new character loads in 8-17 s as a rule (13 swaps on both VMs, 2026-12-17 to 2026-12-20);
+# on Maple2 on 2026-12-20 it took over 46 s. The wait then ended at 30 s, the swap was reported
+# complete under the loading screen, and the pet retrieval could not see the Cash Shop button.
+_LOADING_TIMEOUT = 120.0   # seconds the loading screen may stay before the swap counts as failed
+_LOADING_POLL_S = 0.5
+_LOADED_CHECKS = 3         # checks in a row without the loading screen: it fades out, it does not vanish
 
 
 class SwapError(Exception):
     """Raised when a character swap cannot complete."""
+
+
+def wait_until_loaded(showing, timeout=_LOADING_TIMEOUT, clock=time.perf_counter, sleep=time.sleep):
+    """True once the loading screen has been gone for _LOADED_CHECKS checks in a row; False after TIMEOUT.
+
+    SHOWING() says whether the loading screen is on the current frame.
+    """
+    deadline = clock() + timeout
+    clear = 0
+    while clock() < deadline:
+        if showing():
+            clear = 0
+        else:
+            clear += 1
+        if clear >= _LOADED_CHECKS:
+            return True
+        sleep(_LOADING_POLL_S)
+    return False
+
+
+def _loading_screen_showing():
+    return bool(utils.multi_match_scaled(config.capture.frame, NOW_LOADING, threshold=0.8))
 
 
 class CharacterSwap(WindowInterface):
@@ -170,16 +197,20 @@ class CharacterSwap(WindowInterface):
         if not game_pin.enter_pin():
             raise SwapError("PIN entry failed. Aborting swap.")
 
-        # Wait for loading screen to finish (with timeout)
         time.sleep(1)
-        start = time.time()
-        while time.time() - start < _LOADING_TIMEOUT:
-            if not utils.multi_match_scaled(config.capture.frame, NOW_LOADING, threshold=0.8):
-                break
-            time.sleep(0.5)
+        self._finish_swap(next_preset)
 
-        # Update preset tracking after successful swap
+    def _finish_swap(self, next_preset: int):
+        """Wait for the new character to load, then record the preset; SwapError if it never loads.
+
+        The preset is recorded either way: the PIN was taken, so the game is
+        on the new character whether or not its loading screen ever clears.
+        """
+        loaded = wait_until_loaded(_loading_screen_showing)
         config.save_preset(next_preset)
+        if not loaded:
+            raise SwapError(f"Preset {next_preset} was still loading after {_LOADING_TIMEOUT:.0f} s. "
+                            "Nothing more was done.")
         print(f"[~] Character swap complete. Now on preset {next_preset}.")
         time.sleep(1)
 
