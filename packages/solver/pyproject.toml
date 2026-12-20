@@ -1,0 +1,22 @@
+[project]
+name = "maple-solver"
+version = "0.1.0"
+description = "What the bot works out from pictures: the model manifest and the solvers (rune today), frames in and answers out"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "maple-core",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "requests>=2.31",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maple_solver"]
+
+[tool.uv.sources]
+maple-core = { workspace = true }

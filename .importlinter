@@ -7,6 +7,7 @@ root_packages =
     maple_devtools
     maple_vision
     maple_input
+    maple_solver
 include_external_packages = True
 
 # ADR-0001 (amended 2026-12-14): contracts < core < (vision, input) < solver < agent;
@@ -14,10 +15,11 @@ include_external_packages = True
 # A package is added to the layers and to the third-party rules below when it lands.
 
 [importlinter:contract:layers]
-name = Layering: contracts < core < (vision, input) < agent (assettools beside them), never the reverse
+name = Layering: contracts < core < (vision, input) < solver < agent (assettools beside them), never the reverse
 type = layers
 layers =
     maple_agent
+    maple_solver
     maple_vision | maple_input | maple_assettools
     maple_core
     maple_contracts
@@ -39,6 +41,7 @@ source_modules =
     maple_agent
     maple_vision
     maple_input
+    maple_solver
 forbidden_modules =
     maple_assettools
 
@@ -52,6 +55,7 @@ source_modules =
     maple_assettools
     maple_vision
     maple_input
+    maple_solver
 forbidden_modules =
     maple_devtools
 
@@ -67,6 +71,7 @@ forbidden_modules =
     maple_assettools
     maple_vision
     maple_input
+    maple_solver
 
 # ADR-0010: third-party imports a package must not use. Each rule protects a property:
 # contracts stay pure wire models, core stays free of image and UI libraries, and the
@@ -128,6 +133,21 @@ forbidden_modules =
     fastapi
     requests
     httpx
+    PySide6
+    tkinter
+
+# The solver sits above vision but beside input: it answers, the bot thread presses (ADR-0008).
+# It may call the rune service over HTTP (requests); it serves nothing (no web framework).
+[importlinter:contract:solver-third-party]
+name = The solver sends no input and imports no capture, UI or web-framework libraries
+type = forbidden
+source_modules =
+    maple_solver
+forbidden_modules =
+    maple_input
+    interception
+    windows_capture
+    fastapi
     PySide6
     tkinter
 

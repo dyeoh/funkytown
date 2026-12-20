@@ -1,31 +1,37 @@
-"""
-Rune solver module providing two solver backends:
-- API solver: sends the rune crop to the external rune solver service
-- Local solver: the service's YOLO network run inside the bot
-  (src/detection/rune_model.py)
+"""Rune solver for the legacy bot: an adapter over maple_solver.rune (ADR-0009).
 
-The active solver is selected via GUI config (Automation > Rune Solver Mode).
-Each backs the other up: API mode falls back to the local model when the
-service gives fewer than four arrows, and local mode uses the API when the
-bot has no model file.
+The solving is done by maple_solver: the rune service's YOLO network inside the
+bot (checked against assets/models.toml before it loads) and the service's
+HTTP API, each the other's fallback. API mode falls back to the local model
+when the service gives fewer than four arrows; local mode uses the API when
+the bot has no model.
+
+This module keeps what is legacy-only:
+
+* the names the bot calls (``solve_rune``, ``preload``) and ``local_model``;
+* where the crop comes from (the capture's frame, cut to the rune area), the
+  mode (GUI: Automation > Rune Solver Mode) and the API's address
+  (``rune_solver.base_url``), read on every rune as before;
+* the lines legacy printed, from each step the solver reports as it happens.
 """
 
-import base64
-import json
 import threading
+from pathlib import Path
 
-import cv2
-import requests
+from maple_solver.loading import ModelSlot
+from maple_solver.manifest import NoModel
+from maple_solver.rune.api import ApiFailure, ApiReading, RuneApiClient, RuneApiSettings
+from maple_solver.rune.network import RUNE_MODEL_ID, load_rune_network
+from maple_solver.rune.solver import Fallback, FallbackReason, ModelFailure, RuneMode, RuneSolver
 
 from src.common import config
 from src.common.local_settings import local_settings
-from src.detection.rune_model import RuneModel
 
-ARROWS_WANTED = 4
 API_TIMEOUT_S = (3.0, 10.0)     # to connect, to answer: a service that is not there fails fast
+MODELS_FILE = Path(__file__).resolve().parents[2] / 'assets' / 'models.toml'
 
-_model = None
-_model_lock = threading.Lock()
+_solver = None
+_solver_lock = threading.Lock()
 
 
 def solve_rune():
@@ -40,34 +46,45 @@ def solve_rune():
         list[str]: Arrow directions (e.g. ['up', 'down', 'left', 'right']),
                    or empty list on failure.
     """
-    if _get_solver_mode() == 'local':
-        return _solve_local()
-
-    # API mode with automatic local fallback
-    result = _solve_api()
-    if len(result) >= ARROWS_WANTED:
-        return result
-
-    print("[Rune] API returned insufficient results, falling back to the local model")
-    # A fresh crop for the model. What the API did find is kept when the model
-    # finds nothing, so the caller still sees that a rune is on screen.
-    return _solve_model() or result
+    mode = RuneMode.LOCAL if _get_solver_mode() == 'local' else RuneMode.API
+    answer = solver().solve(_capture_rune_region, mode=mode, on_step=_print_step)
+    return list(answer.directions)
 
 
 def preload():
     """Load the local model in the background, so the first rune does not wait for it."""
-    thread = threading.Thread(target=local_model, name='rune-model-load', daemon=True)
-    thread.start()
-    return thread
+    return solver().model.preload()
 
 
 def local_model():
-    """The local model, loaded on first use (once; a failed load is not retried)."""
-    global _model
-    with _model_lock:
-        if _model is None:
-            _model = RuneModel()
-        return _model
+    """The local model (a maple_solver RuneNetwork), or NoModel with the reason; loaded once."""
+    return solver().network()
+
+
+def solver():
+    """The bot's one RuneSolver, made on first use."""
+    global _solver
+    with _solver_lock:
+        if _solver is None:
+            _solver = _make_solver()
+        return _solver
+
+
+def _make_solver():
+    api = RuneApiClient(RuneApiSettings(
+        base_url=local_settings.get_rune_solver_url,
+        connect_timeout_s=API_TIMEOUT_S[0],
+        read_timeout_s=API_TIMEOUT_S[1],
+    ))
+    model = ModelSlot(RUNE_MODEL_ID, lambda: load_rune_network(MODELS_FILE, RUNE_MODEL_ID), on_load=_print_load)
+    return RuneSolver(model, api)
+
+
+def _print_load(result, load_s):
+    if isinstance(result, NoModel):
+        print(f"[Rune] Local model not usable: {result.detail}")
+        return
+    print(f"[Rune] Local model ready in {load_s:.1f} s")
 
 
 def _get_solver_mode():
@@ -107,123 +124,52 @@ def _capture_rune_region():
 
 
 # ---------------------------------------------------------------------------
-# API solver
+# What legacy printed for each step
 # ---------------------------------------------------------------------------
 
-def _solve_api():
-    """
-    Capture a screenshot and send it to the external rune solver API.
-
-    Sends the image as base64-encoded PNG for compact payloads (~50-100x
-    smaller than raw array format) and improved latency (~2s faster).
-
-    Returns:
-        list[str]: Arrow directions, or empty list on failure.
-    """
-    screenshot = _capture_rune_region()
-    if screenshot is None:
-        return []
-
-    # Encode as base64 PNG for efficient transmission
-    try:
-        # Convert BGR frame to RGB for API compatibility
-        img = cv2.cvtColor(screenshot, cv2.COLOR_BGR2RGB)
-
-        # Encode to PNG and then base64
-        success, png_buffer = cv2.imencode('.png', img)
-        if not success:
-            print("[Rune] Failed to encode image to PNG")
-            return []
-
-        base64_image = base64.b64encode(png_buffer).decode('utf-8')
-        payload = {'image': base64_image}
-    except Exception as e:
-        print(f"[Rune] Failed to prepare payload: {e}")
-        return []
-
-    # Send request
-    r = None
-    try:
-        link = local_settings.get_rune_solver_url() + '/predict'
-        r = requests.post(url=link, json=payload, timeout=API_TIMEOUT_S)
-        r.raise_for_status()
-    except requests.exceptions.Timeout:
-        print("[Rune] Request to rune solver timed out")
-        return []
-    except requests.exceptions.ConnectionError:
-        print("[Rune] Failed to connect to rune solver API")
-        return []
-    except requests.exceptions.HTTPError as e:
-        print(f"[Rune] HTTP error from rune solver API: {e}")
-        return []
-    except Exception as e:
-        print(f"[Rune] Request to rune solver failed: {e}")
-        return []
-
-    # Parse response
-    try:
-        json_data = json.loads(r.text)
-        if 'prediction' not in json_data:
-            print("[Rune] Invalid response format from rune solver")
-            return []
-
-        sms = json_data['prediction']
-        print(json_data['prediction'])
-
-        if not sms:
-            print("[Rune] Empty prediction received")
-            return []
-    except json.JSONDecodeError as e:
-        print(f"[Rune] Failed to parse JSON response: {e}")
-        return []
-    except Exception as e:
-        print(f"[Rune] Failed to process API response: {e}")
-        return []
-    finally:
-        if r is not None:
-            r.close()
-            del r
-
-    direction_map = {'u': 'up', 'd': 'down', 'l': 'left', 'r': 'right'}
-    return [direction_map[c] for c in sms if c in direction_map]
+_API_LINES = {
+    ApiFailure.ENCODE_FAILED: "[Rune] Failed to encode image to PNG",
+    ApiFailure.PAYLOAD_FAILED: "[Rune] Failed to prepare payload: {detail}",
+    ApiFailure.TIMEOUT: "[Rune] Request to rune solver timed out",
+    ApiFailure.CONNECTION_FAILED: "[Rune] Failed to connect to rune solver API",
+    ApiFailure.HTTP_ERROR: "[Rune] HTTP error from rune solver API: {detail}",
+    ApiFailure.REQUEST_FAILED: "[Rune] Request to rune solver failed: {detail}",
+    ApiFailure.NO_PREDICTION: "[Rune] Invalid response format from rune solver",
+    ApiFailure.EMPTY_PREDICTION: "[Rune] Empty prediction received",
+    ApiFailure.NOT_JSON: "[Rune] Failed to parse JSON response: {detail}",
+    ApiFailure.BAD_REPLY: "[Rune] Failed to process API response: {detail}",
+}
 
 
-# ---------------------------------------------------------------------------
-# Local solver: the YOLO network inside the bot
-# ---------------------------------------------------------------------------
-
-def _solve_local():
-    """
-    Local mode: the model, or the API when the bot has no model.
-
-    Returns:
-        list[str]: Arrow directions left to right, or empty list on failure.
-    """
-    model = local_model()
-    if model.available:
-        return _solve_model()
-    print(f"[Rune] No local model ({model.problem}), using the API")
-    return _solve_api()
+def _print_step(step):
+    if isinstance(step, ApiReading):
+        _print_api(step)
+    elif isinstance(step, Fallback):
+        _print_fallback(step)
+    else:
+        _print_model(step)
 
 
-def _solve_model():
-    """
-    Read the rune crop with the local model.
+def _print_api(reading):
+    if reading.prediction is not None:
+        print(reading.prediction)
+    line = _API_LINES.get(reading.failure)
+    if line is not None:
+        print(line.format(detail=reading.detail))
 
-    Returns:
-        list[str]: Arrow directions left to right, or empty list on failure.
-    """
-    model = local_model()
-    if not model.available:
-        print(f"[Rune] No local model ({model.problem})")
-        return []
-    crop = _capture_rune_region()
-    if crop is None:
-        return []
-    try:
-        directions = model.read(crop)
-    except cv2.error as e:
-        print(f"[Rune] Local model failed: {e}")
-        return []
-    print(f"[Rune] Local model found {len(directions)} arrows: {directions}")
-    return directions
+
+def _print_fallback(fallback):
+    if fallback.reason is FallbackReason.API_TOO_FEW:
+        print("[Rune] API returned insufficient results, falling back to the local model")
+        return
+    print(f"[Rune] No local model ({fallback.detail}), using the API")
+
+
+def _print_model(reading):
+    if reading.failure is ModelFailure.NO_MODEL:
+        print(f"[Rune] No local model ({reading.detail})")
+    elif reading.failure is ModelFailure.READ_FAILED:
+        print(f"[Rune] Local model failed: {reading.detail}")
+    elif reading.failure is None:
+        directions = list(reading.directions)
+        print(f"[Rune] Local model found {len(directions)} arrows: {directions}")

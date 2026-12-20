@@ -24,6 +24,7 @@ CONTRIBUTING.md    text eol=lf
 # generated files are written with LF
 uv.lock text eol=lf
 assets/catalog.toml text eol=lf
+assets/models.toml text eol=lf
 assets/manifest.json text eol=lf
 
 # The rune network (256 MB) lives in Git LFS.

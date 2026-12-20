@@ -2,7 +2,7 @@
 // basic config). Ported agent/vision/input modules opt in file by file as they
 // graduate from the legacy port (ADR-0010).
 {
-  "include": ["contracts/src", "core/src", "assettools/src", "agent/src", "devtools/src", "vision/src", "input/src"],
+  "include": ["contracts/src", "core/src", "assettools/src", "agent/src", "devtools/src", "vision/src", "input/src", "solver/src"],
   "pythonVersion": "3.11",
   "typeCheckingMode": "strict",
   "venvPath": "..",
