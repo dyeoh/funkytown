@@ -429,3 +429,48 @@ def test_an_ampersand_is_shift_7_and_shift_is_let_go(monkeypatch):
         ld._type_char(ch)
     assert keys == [('press', 'e'), ('down', 'shift'), ('press', '7'), ('up', 'shift'),
                     ('down', 'shift'), ('press', 'i'), ('up', 'shift')]
+
+
+# --- what a solve does after its last attempt ----------------------------------------------
+
+
+def _ended_with(monkeypatch, outcome):
+    """A solve whose attempts end with OUTCOME: (what it returned, its events, tail recordings)."""
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = _Reader()
+    recorder = _Recorder()
+    monkeypatch.setattr(ld, 'CaptchaRecorder', lambda: recorder)
+    tails = []
+    monkeypatch.setattr(solver, '_record_tail', lambda rec: tails.append(rec))
+    monkeypatch.setattr(solver, '_attempts', lambda panel_loc, rec: outcome)
+    return solver.solve(np.zeros((2, 2, 3), np.uint8), (10, 10)), recorder.events, tails
+
+
+def test_a_failed_solve_returns_without_the_tail_recording(monkeypatch):
+    # the Notifier sounds the siren only once solve returns: every second here is the person's
+    returned, events, tails = _ended_with(monkeypatch, ld.FAILED)
+    assert returned == ld.FAILED
+    assert tails == []
+    assert events[-1] == 'outcome'
+
+
+@pytest.mark.parametrize('outcome', [ld.PASSED, ld.FALSE_ALARM])
+def test_a_solve_that_did_not_fail_still_records_the_tail(monkeypatch, outcome):
+    returned, events, tails = _ended_with(monkeypatch, outcome)
+    assert returned == outcome
+    assert len(tails) == 1
+    assert events[-1] == 'outcome'
+
+
+def test_a_solve_that_raised_counts_as_failed_and_skips_the_tail(monkeypatch):
+    recorder = _Recorder()
+    monkeypatch.setattr(ld, 'CaptchaRecorder', lambda: recorder)
+    solver = object.__new__(ld.LieDetectorSolver)
+    solver._reader = _Reader()
+    tails = []
+    monkeypatch.setattr(solver, '_record_tail', lambda rec: tails.append(rec))
+    monkeypatch.setattr(solver, '_attempts', lambda *a: (_ for _ in ()).throw(RuntimeError('a step broke')))
+    with pytest.raises(RuntimeError):
+        solver.solve(np.zeros((2, 2, 3), np.uint8), (10, 10))
+    assert tails == []
+    assert recorder.events[-1] == 'outcome'

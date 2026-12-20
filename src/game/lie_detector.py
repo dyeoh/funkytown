@@ -189,7 +189,11 @@ class LieDetectorSolver:
         try:
             outcome = self._attempts(panel_loc, recorder)
         finally:
-            self._record_tail(recorder)
+            # A failed solve returns at once: the Notifier's siren is what a person needs now, and
+            # record_until_gone records the screen from here. The tail cost them RECORD_TAIL_S of the
+            # countdown (the solve can use 55 of its 60 s, so they had about a second left).
+            if outcome != FAILED:
+                self._record_tail(recorder)
             recorder.event('outcome', result=outcome)
             recorder.close()
         return outcome
