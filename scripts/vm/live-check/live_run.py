@@ -10,7 +10,9 @@ and ``all_done.json`` when all have run: the status page serves that folder
 
 The rune and captcha checks run their networks on every core. Next to a farming bot that cut
 the bot's capture from 30 to between 4 and 16 pictures a second (Maple2, 2026-12-20), so those
-two run below normal priority: the game and the bot go first, the check takes what is left.
+two run below normal priority: the game and the bot go first, the check takes what is left. The
+Lie Detector check runs no network, but it keeps a core busy for minutes with whole-frame
+searches and loads the bot's captcha reader at import: it runs below normal priority too.
 Their timings are then of a machine that is busy with the game, the same for the legacy side
 and the new one.
 """
@@ -35,6 +37,7 @@ CHECKS = (
     ("assets", "tests/live/assets", "live-assets-", "under a minute", False),
     ("rune", "tests/live/solver/test_rune_live.py", "live-solver-rune-", "one to two minutes", True),
     ("captcha", "tests/live/solver/test_captcha_live.py", "live-solver-captcha-", "about four minutes", True),
+    ("lie_detector", "tests/live/solver/test_lie_detector_live.py", "live-solver-lie-detector-", "about six minutes", True),
     ("matching", "tests/live/matching", "live-matching-", "five minutes", False),
 )
 

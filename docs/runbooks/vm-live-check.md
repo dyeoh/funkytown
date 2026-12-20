@@ -11,6 +11,7 @@ bot's status page.
 | `assets` | every pinned picture, loaded the legacy way and through the registry; the start-up check's time | no | under a minute |
 | `rune` | the rune model loaded both ways, on the saved rune pictures and through `solve_rune()` | no | one to two minutes |
 | `captcha` | both captcha readers on the recorded strips | no | about four minutes |
+| `lie_detector` | the text Lie Detector both ways: the panel, the pass notice and 18 simulated solves on recorded pictures, then the panel and notice searches on frames of the running game (alone and with a recorded panel and notice put on them) | yes | about six minutes |
 | `matching` | the legacy matcher and `maple_vision.matching` on frames of the running game | yes | five minutes |
 
 ## 1. Build the bundle (host)
@@ -35,7 +36,7 @@ git lfs pull                               # the rune model, if the checkout has
 - Run `C:\funkytown\live-check\run-live-checks.cmd`. It can be started right after logon: it
   waits until the bot is in the game world.
 - Leave its window open until it says `Done`. Closing the window stops the checks.
-- It sends no input to the game. The rune and captcha checks run below normal priority, because
+- It sends no input to the game. The rune, captcha and Lie Detector checks run below normal priority, because
   at normal priority they cut a farming bot's capture from 30 to between 4 and 16 pictures a
   second (Maple2, 2026-12-20).
 
@@ -44,7 +45,7 @@ Each check's summary and output are served by the bot's status page as soon as t
 ```powershell
 $vm = 'http://10.0.100.11:8377'
 Invoke-RestMethod "$vm/debug/file?path=debug/live/all_done.json"          # exit codes; there when all have run
-Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, matching
+Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, lie_detector, matching
 Invoke-WebRequest -UseBasicParsing "$vm/debug/file?path=debug/live/captcha_run.log" | Select-Object -Expand Content
 ```
 - Use a timeout of 40 s or more while a check runs: the status page answers slowly then.
