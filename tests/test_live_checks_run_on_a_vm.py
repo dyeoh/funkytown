@@ -5,6 +5,8 @@ module that imports maple_assettools, an offline tool that is not on a VM; on th
 where the tool is installed, nothing showed.
 """
 
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -95,3 +97,24 @@ def test_the_entry_notice_checks_summary_takes_numpy_numbers_and_its_verdict_ign
     result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
                             timeout=180)
     assert result.returncode == 0, result.stderr[-1500:]
+
+
+def test_the_runner_refuses_a_check_it_does_not_have(tmp_path):
+    env = {**os.environ, 'LIVE_ONLY': 'lie_detector, captha', 'LIVE_SKIP_WAIT': '1', 'LIVE_OUT': str(tmp_path)}
+    result = subprocess.run([sys.executable, str(RUNNER)], capture_output=True, text=True, timeout=60, env=env)
+    assert result.returncode == 1
+    assert 'no such check: captha' in result.stdout and 'nothing was run' in result.stdout
+    assert not (tmp_path / 'all_done.json').exists()            # an earlier run's results are left as they are
+
+
+def test_the_starter_for_one_check_runs_the_same_runner_as_the_one_for_all():
+    folder = RUNNER.parent
+    whole = (folder / 'run-live-checks.cmd').read_text(encoding='ascii').splitlines()
+    one = (folder / 'run-one-live-check.cmd').read_text(encoding='ascii').splitlines()
+    for start in ('set PYTHONPATH=', '"C:\\funkytown\\.venv', 'set MAPLE_LIVE=1'):
+        assert [line for line in whole if line.startswith(start)] == [line for line in one if line.startswith(start)]
+    assert any(line.startswith('set /p LIVE_ONLY=') for line in one)
+    names = re.findall(r'^    \("(\w+)", "tests/live', RUNNER.read_text(encoding='utf-8'), flags=re.MULTILINE)
+    assert len(names) >= 6 and 'entry_notice' in names
+    offered = next(line for line in one if line.startswith('echo Checks:'))
+    assert [name.strip() for name in offered.split(':', 1)[1].split(',')] == names   # it offers the runner's, all of them
