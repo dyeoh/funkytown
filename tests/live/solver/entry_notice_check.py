@@ -18,10 +18,13 @@ It sends no input to the game and clicks nothing: the game's frames are only loo
    compares both sides on the live frame (the results of one picture, upright and at one tilt of
    the round in turn, so that a frame is done in about a second on a VM) and on the live frame
    with a recorded notice put on it (so the positive has the game's own background), and feeds
-   both to a detector of each side on the frames' own capture times. It times each side's
-   ``score_frame`` and detector update per frame, and counts what the detectors confirmed on
-   the live frames themselves (nothing is expected unless an entry notice shows) and on the
-   pasted ones. The sampled frames are written as a frame folder that
+   both to a detector of each side on the frames' own capture times. Three recorded notices take
+   turns (``PASTES``: one confirmed by a single check, one by two in a row, one turned), each at
+   its place for ``PLACE_FRAMES`` sampled frames, so every door of the detector can open. It
+   times each side's ``score_frame`` and detector update per frame, and counts what the
+   detectors confirmed on the live frames themselves (nothing is expected unless an entry
+   notice shows) and on the pasted ones, by door; a paste that does not fit the client is
+   counted apart. ``passed`` needs at least one confirmation with a notice put on. The sampled frames are written as a frame folder that
    ``maple_vision.capture.replay`` reads.
 
 Nothing here depends on legacy's waits: the detectors are timed by the frames' capture times,
@@ -30,7 +33,7 @@ summary all the same).
 
 It writes ``logs/live-solver-entry-notice-<time>/`` with ``summary.json`` (the numbers for the
 pull request, plain numbers only) and prints the summary. ``differences`` must be empty. The run
-keeps one core busy for about five minutes, at below normal priority from ``live_run.py``.
+keeps one core busy for about six minutes, at below normal priority from ``live_run.py``.
 
 Files it needs besides the bot's own: ``tests/__init__.py``, ``tests/live/__init__.py``,
 ``tests/live/solver/``, ``tests/parity/__init__.py``, ``tests/parity/entry_notice_cases.py``,
@@ -60,9 +63,17 @@ FRAME_WAIT_S = 2.0
 MIN_FRAMES = 40  # a run with fewer live frames than this measured too little
 RANDOM_RUNS = 400
 RANDOM_SEED = 7
-PASTED = "starburst_green.jpg"  # a recorded upright notice, cut out with its blob ...
-PASTED_BOX = (556, 106, 352, 324)  # ... x, y, w, h in that picture
-PASTE_PLACES = ((120, 90), (500, 300), (900, 380), (300, 420))
+# Recorded notices put on the live frames, each with its blob: (picture, x, y, w, h of the cut, where it goes).
+# An upright one that scores over CONFIDENT (confirmed by one check), an upright one under it (two checks in
+# a row) and one turned 12 degrees (a tilt of the round pinned, then followed).
+PASTES = (
+    ("starburst_green.jpg", (556, 106, 352, 324), (120, 90)),
+    ("starburst_pink.jpg", (42, 148, 348, 294), (900, 380)),
+    ("starburst_tilted_1.png", (0, 0, 500, 368), (500, 300)),
+)
+# Sampled frames each paste stays at its place: a round of tilts, the pinned tilt's checks and one more, so
+# every door can open on both sides before the notice moves on.
+PLACE_FRAMES = 16
 PERCENTILE_95 = 0.95
 MS = 1000.0
 
@@ -113,12 +124,14 @@ def recorded() -> dict:
     scripted = cases.legacy_test_runs(legacy) + cases.random_runs(legacy, RANDOM_RUNS, RANDOM_SEED)
     for run in scripted:
         found += cases.scripted_detector_differences(cases.detector_times(run), legacy)
-    for run in cases.legacy_tracker_runs(legacy) + cases.random_runs(legacy, RANDOM_RUNS, RANDOM_SEED):
+    tracked = cases.legacy_tracker_runs(legacy) + cases.random_runs(legacy, RANDOM_RUNS, RANDOM_SEED)
+    for run in tracked:
         found += cases.scripted_tracker_differences(run, legacy)
     return {
         "pictures": len(stills),
         "real_frame_runs": runs,
-        "scripted_runs": len(scripted) * 2,
+        "scripted_detector_runs": len(scripted),
+        "scripted_tracker_runs": len(tracked),
         "differences": found,
         "legacy_score_frame": _ms(times["legacy"][1:]),
         "new_score_frame": _ms(times["new"][1:]),
@@ -131,8 +144,9 @@ class _LiveTotals:
         self.client_sizes: set[tuple[int, int]] = set()
         self.differences: list[str] = []
         self.confirmed_live = 0
-        self.confirmed_pasted = 0
+        self.confirmed_pasted: dict[str, int] = {}  # by door
         self.pasted = 0
+        self.paste_did_not_fit = 0
         self.times: dict[str, list[float]] = {name: [] for name in (
             "legacy_score_frame", "new_score_frame", "legacy_update", "new_update")}
 
@@ -148,30 +162,60 @@ class _Detectors:
                        "new": _sides()[1].StarburstDetector(clock=self.clock)}
 
     def update(self, which: dict, frame: np.ndarray, name: str, totals: _LiveTotals, *, timed: bool,
-               legacy_first: bool) -> bool:
+               legacy_first: bool) -> str | None:
+        """Both detectors of WHICH on FRAME; the door legacy's confirmed by, or None.
+
+        An exception on either side is an answer (``outcome``): the same on both is no difference,
+        and it never loses the summary.
+        """
         order = ["legacy", "new"] if legacy_first else ["new", "legacy"]
         answers = {}
+        doors = {}
         for side in order:
-            answer, took = _timed(which[side].update, frame)
-            answers[side] = (cases.plain(answer), cases.detector_state(which[side]))
+            detector = which[side]
+            followed = detector._pin is not None and detector._pin.confirmed
+            answer, took = _timed(cases.outcome, lambda detector=detector: detector.update(frame))
+            answers[side] = (answer, cases.detector_state(detector))
+            doors[side] = _door(detector, followed) if answer == ("value", True) else None
             if timed:
                 totals.times[f"{side}_update"].append(took)
         if answers["legacy"] != answers["new"]:
             totals.differences.append(f"{name} detector: {answers['legacy']} / {answers['new']}")
-        return bool(answers["legacy"][0])
+        return doors["legacy"]
 
 
-def _pasted(frame: np.ndarray, number: int, notice: np.ndarray) -> np.ndarray:
-    """FRAME with the recorded notice put on it at the NUMBERth place."""
-    x, y = PASTE_PLACES[number % len(PASTE_PLACES)]
+def _door(detector, followed: bool) -> str:
+    """Which rule confirmed the notice at the detector's latest update."""
+    last = detector.last
+    if last.angle:
+        return "turned_followed" if followed else "turned_pinned"
+    if detector._dim and detector._dim[-1][1] is last:
+        return "dim"
+    if last.score >= legacy.CONFIDENT:
+        return "upright_confident"
+    return "upright_in_a_row"
+
+
+def paste_pieces() -> list[tuple[np.ndarray, tuple[int, int]]]:
+    """(the cut of each recorded notice in PASTES, where it goes)."""
+    pieces = []
+    for name, (x, y, w, h), place in PASTES:
+        pieces.append((cases.picture(name)[y : y + h, x : x + w].copy(), place))
+    return pieces
+
+
+def _pasted(frame: np.ndarray, number: int, pieces) -> np.ndarray | None:
+    """FRAME with the NUMBERth frame's notice put on it; None when it does not fit (a small client)."""
+    notice, (x, y) = pieces[(number // PLACE_FRAMES) % len(pieces)]
     height, width = notice.shape[:2]
+    if y + height > frame.shape[0] or x + width > frame.shape[1]:
+        return None
     out = frame.copy()
-    if y + height <= out.shape[0] and x + width <= out.shape[1]:
-        out[y : y + height, x : x + width] = notice
+    out[y : y + height, x : x + width] = notice
     return out
 
 
-def _compare_live(frame: np.ndarray, captured_s: float, detectors: _Detectors, notice: np.ndarray,
+def _compare_live(frame: np.ndarray, captured_s: float, detectors: _Detectors, pieces,
                   totals: _LiveTotals) -> None:
     """Both sides on one live frame and on it with the notice put on: every result, and the detectors."""
     _legacy, detection, _text = _sides()
@@ -187,14 +231,19 @@ def _compare_live(frame: np.ndarray, captured_s: float, detectors: _Detectors, n
     name = f"live {totals.frames}"
     tilts = (0.0, legacy.TILTS[totals.frames % len(legacy.TILTS)])  # every tilt in turn, a round in 12 frames
     totals.differences += cases.still_differences(name, frame, legacy, tilts=tilts)
-    with_notice = _pasted(frame, totals.frames, notice)
-    totals.differences += cases.still_differences(f"{name} + notice", with_notice, legacy, tilts=tilts)
-    totals.pasted += 1
     detectors.clock.t = captured_s
-    totals.confirmed_live += int(detectors.update(detectors.live, frame, name, totals, timed=timed,
-                                                  legacy_first=first))
-    totals.confirmed_pasted += int(detectors.update(detectors.pasted, with_notice, f"{name} + notice", totals,
-                                                    timed=False, legacy_first=first))
+    door = detectors.update(detectors.live, frame, name, totals, timed=timed, legacy_first=first)
+    totals.confirmed_live += int(door is not None)
+    with_notice = _pasted(frame, totals.frames, pieces)
+    if with_notice is None:
+        totals.paste_did_not_fit += 1
+        return
+    totals.pasted += 1
+    totals.differences += cases.still_differences(f"{name} + notice", with_notice, legacy, tilts=tilts)
+    door = detectors.update(detectors.pasted, with_notice, f"{name} + notice", totals, timed=False,
+                            legacy_first=first)
+    if door is not None:
+        totals.confirmed_pasted[door] = totals.confirmed_pasted.get(door, 0) + 1
 
 
 def live(folder: Path, duration_s: float = DURATION_S) -> dict:
@@ -205,8 +254,7 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
     from maple_vision.capture.wgc import open_game_window
     from maple_vision.frames import FrameBuffer
 
-    x, y, w, h = PASTED_BOX
-    notice = cases.picture(PASTED)[y : y + h, x : x + w].copy()
+    pieces = paste_pieces()
     detectors = _Detectors()
     buffer = FrameBuffer()
     service = CaptureService(open_game_window, buffer)
@@ -226,7 +274,7 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
                 seq, next_at = frame.seq, time.perf_counter() + SAMPLE_EVERY_S
                 writer.add(frame)
                 image = np.ascontiguousarray(frame.image)
-                _compare_live(image, float(frame.captured_at), detectors, notice, totals)
+                _compare_live(image, float(frame.captured_at), detectors, pieces, totals)
                 totals.frames += 1
                 totals.client_sizes.add(frame.client_size)
     finally:
@@ -237,7 +285,9 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
         "differences": totals.differences,
         "confirmed_on_live_frames": int(totals.confirmed_live),
         "pasted": int(totals.pasted),
-        "confirmed_with_the_notice_put_on": int(totals.confirmed_pasted),
+        "paste_did_not_fit": int(totals.paste_did_not_fit),
+        "confirmed_with_the_notice_put_on": int(sum(totals.confirmed_pasted.values())),
+        "confirmed_with_the_notice_put_on_by_door": {door: int(n) for door, n in sorted(totals.confirmed_pasted.items())},
         **{name: _ms(samples) for name, samples in totals.times.items()},
     }
 
@@ -262,8 +312,11 @@ def run_check(duration_s: float = DURATION_S) -> dict:
 
 
 def summary_text(summary: dict) -> str:
-    """The summary as JSON; a numpy number that got into it is written as the plain number it is (PR #83)."""
-    return json.dumps(summary, indent=2, default=_plain_number)
+    """The summary as JSON; a numpy number that got into it is written as the plain number it is (PR #83).
+
+    Not-a-number and infinity are refused (``allow_nan``): JSON has neither.
+    """
+    return json.dumps(summary, indent=2, default=_plain_number, allow_nan=False)
 
 
 def _plain_number(value: object) -> object:
@@ -280,12 +333,16 @@ def timing_multiplier() -> float:
 
 
 def passed(summary: dict) -> bool:
-    """True when the live part ran on enough frames and the two sides never differed.
+    """True when the live part ran on enough frames, confirmed a notice put on them, and the sides never differed.
 
-    Nothing in it depends on the machine's timing multiplier: the same verdict at 1.0 and at 3.5.
+    A run in which nothing is ever confirmed proves little: at least one confirmation with a recorded
+    notice put on the live frames is required. Nothing in it depends on the machine's timing
+    multiplier: the same verdict at 1.0 and at 3.5.
     """
     live_part = summary["live"]
-    return "error" not in live_part and live_part["frames"] >= MIN_FRAMES and not summary["differences"]
+    if "error" in live_part or summary["differences"]:
+        return False
+    return live_part["frames"] >= MIN_FRAMES and live_part["confirmed_with_the_notice_put_on"] > 0
 
 
 def main() -> int:
