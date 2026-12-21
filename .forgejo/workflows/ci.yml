@@ -17,6 +17,8 @@ name: CI
 
 on:
   push:
+    # a branch with a pull request is checked by the pull request: both made every change run twice
+    branches: [main, develop]
   pull_request:
 
 jobs:
