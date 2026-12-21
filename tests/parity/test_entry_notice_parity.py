@@ -119,25 +119,11 @@ def test_the_same_tracker_decisions_on_random_runs(seed):
 
 
 def test_the_random_runs_reach_every_decision():
-    """The random runs confirm upright, dimly and turned, follow, hold and track: they test something."""
-    confirmed, held = set(), 0
-    for run in cases.random_runs(legacy, RANDOM_RUNS // RANDOM_SEEDS, 0):
-        script, clock = cases._script(run), cases.Clock()
-        detector = sb.StarburstDetector(clock=clock)
-        with cases.scripted(sb, script):
-            for number, at in enumerate(cases.detector_times(run).times):
-                script.frame, clock.t = number, at
-                if detector.update(None):
-                    confirmed.add("turned" if detector.last.angle else "upright")
-        script = cases._script(run)
-        tracker = sb.NoticeTracker(tilt=run.tilt)
-        with cases.scripted(sb, script):
-            for number, now in enumerate(run.times):
-                script.frame = number
-                found, is_it = tracker.find(None, now)
-                held += int(is_it and found is not None and found.score < sb.MIN_SCORE)
-    assert confirmed == {"upright", "turned"}
-    assert held > 0
+    """Over every seed the suite runs, each decision is taken: the runs above test something."""
+    runs = [run for seed in range(RANDOM_SEEDS) for run in cases.random_runs(legacy, RANDOM_RUNS // RANDOM_SEEDS, seed)]
+    counts = cases.decision_counts(sb, runs)
+    print(counts)  # noqa: T201 (the counts, for the record)
+    assert all(count > 0 for count in counts.values()), counts
 
 
 # --- the text check --------------------------------------------------------------------------------
@@ -150,6 +136,27 @@ def test_the_same_weights_from_the_repository(capsys):
     finally:
         st._cache.clear()
     assert capsys.readouterr().out == ""
+
+
+def test_the_weights_are_read_once_for_every_score(monkeypatch):
+    frame = STILLS["starburst_green.jpg"]
+    reads = {"n": 0}
+    load = np.load
+
+    def counted(*args, **kwargs):
+        reads["n"] += 1
+        return load(*args, **kwargs)
+
+    monkeypatch.setattr(np, "load", counted)
+    counts, scores = {}, {}
+    for side in cases.sides(legacy):
+        monkeypatch.setattr(side.text, "_cache", {})
+        reads["n"] = 0
+        found = side.detection.find_starburst(frame)
+        scores[side.name] = cases.plain([side.text.text_score(frame, found), side.text.text_score(frame, found)])
+        counts[side.name] = reads["n"]
+    assert counts == {"legacy": 1, "new": 1}
+    assert scores["legacy"] == scores["new"]
 
 
 def test_no_weights_without_the_file_and_nothing_said(tmp_path):
@@ -215,25 +222,26 @@ def test_the_template_is_the_same_array_through_the_registry():
     assert legacy._line_bands() == sb.MATCHER.bands
 
 
-def test_a_detectors_clock_can_be_replaced_as_legacys_could(monkeypatch):
+def test_a_detectors_clock_can_be_replaced_as_legacys_could():
     # the legacy tests set detector._clock on a detector made earlier; the dim rule reads the new one
-    run = cases.legacy_test_runs(legacy)
-    wandering = next(r for r in run if r.name == "dim wandering")
+    wandering = next(run for run in cases.legacy_test_runs(legacy) if run.name == "dim wandering")
     answers = {}
     for side in cases.sides(legacy):
         script, first, second = cases._script(wandering), cases.Clock(), cases.Clock()
         detector = side.detection.StarburstDetector(clock=first)
         detector._clock = second
+        steps = []
         with cases.scripted(side.detection, script):
             for number, at in enumerate(wandering.times):
                 script.frame, second.t = number, at
-                detector.update(None)
-        answers[side.name] = cases.detector_state(detector)
+                steps.append((cases.outcome(lambda detector=detector: detector.update(None)),
+                              cases.detector_state(detector)))
+        answers[side.name] = steps
     assert answers["legacy"] == answers["new"]
-    assert answers["new"] != cases.plain(None)
+    assert ("value", True) in [answer for answer, _state in answers["new"]]  # dim-confirmed: the new clock was read
 
 
-def test_weights_the_manifest_describes_with_another_count_print_legacys_line(tmp_path, monkeypatch, capsys):
+def test_weights_the_manifest_describes_with_another_count_print_legacys_line(tmp_path, monkeypatch):
     from maple_solver.manifest import sha256_of
 
     wrong = tmp_path / "weights.npy"

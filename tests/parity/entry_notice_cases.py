@@ -183,14 +183,37 @@ def still_differences(name: str, frame: np.ndarray, legacy, *, text: bool = True
     found: list[str] = []
     if tilts is None:
         _pictures(name, frame, old, new, found)
+        _known_sightings(name, frame, old, new, found)
     _matches(name, frame, old, new, found, text=text, tilts=tilts)
+    _compare(f"{name} text_score without a sighting", outcome(lambda: old.text.text_score(frame, None)),
+             outcome(lambda: new.text.text_score(frame, None)), found)
     return found
 
 
+KNOWN = ((648, 196, 168, 144), (732, 268))  # the green notice's box and centre (starburst_green.jpg)
+
+
+def _known_sightings(name: str, frame: np.ndarray, old: Side, new: Side, found: list[str]) -> None:
+    """The lines and the text at a sighting taken from the BGR notice picture, upright and turned, on FRAME.
+
+    So a grey, BGRA or cut frame is measured at a place where a notice was, not only where its own
+    best match lies.
+    """
+    box, centre = KNOWN
+    for angle in (0.0, 12.0, -16.0):
+        made = {side.name: side.detection.Starburst(score=0.6, box=box, centre=centre, angle=angle) for side in (old, new)}
+        for key, check in (("lines_present", lambda side: side.detection.lines_present(frame, made[side.name])),
+                           ("has_every_line", lambda side: side.detection.has_every_line(frame, made[side.name])),
+                           ("text_score", lambda side: side.text.text_score(frame, made[side.name]))):
+            _compare(f"{name} known sighting {angle} {key}", outcome(lambda check=check: check(old)),
+                     outcome(lambda check=check: check(new)), found)
+
+
 def _pictures(name: str, frame: np.ndarray, old: Side, new: Side, found: list[str]) -> None:
-    """The stroke and edge pictures (at full and half size), and the frame turned back at a few tilts."""
-    if frame.ndim not in (2, 3) or (frame.ndim == 3 and frame.shape[2] != 3):
-        return
+    """The stroke and edge pictures (at full and half size), and the frame turned back at a few tilts.
+
+    Every call goes through ``outcome``: on a grey or BGRA frame raising on both sides is equal.
+    """
     small = cv2.resize(frame, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
     for label, image in (("full", frame), ("half", small)):
         for fn in ("stroke_map", "edge_map"):
@@ -249,6 +272,10 @@ def _sighting(label: str, frame, olds, news, old: Side, new: Side, found: list[s
         "tilts_near": lambda side, s: side.detection.tilts_near(s.angle),
         "min_score": lambda side, s: side.detection.min_score(s.angle),
         "same_place": lambda side, s: side.detection.same_place(s, s),
+        "same_place at the edge": lambda side, s: [
+            side.detection.same_place(s, _moved(side, s, dx, dy))
+            for dx, dy in _edge_steps(side.detection.SAME_PLACE_PX)
+        ],
         "notice_crop": lambda side, s: side.detection.notice_crop(frame, s.box),
     }
     if olds is None or news is None:
@@ -257,16 +284,33 @@ def _sighting(label: str, frame, olds, news, old: Side, new: Side, found: list[s
         _compare(f"{label} {key}", outcome(lambda: check(old, olds)), outcome(lambda: check(new, news)), found)
     if not text or olds is None or news is None:
         return
-    _compare(f"{label} text_score", outcome(lambda: old.text.text_score(frame, olds)),
-             outcome(lambda: new.text.text_score(frame, news)), found)
+    scores = {side.name: outcome(lambda side=side, s=s: side.text.text_score(frame, s))
+              for side, s in ((old, olds), (new, news))}
+    _compare(f"{label} text_score", scores["legacy"], scores["new"], found)
+    for side, s in ((old, olds), (new, news)):
+        score = side.text.text_score(frame, s)
+        scores[f"{side.name} other"] = outcome(lambda side=side, score=score: side.text.is_other_text(score))
+    _compare(f"{label} is_other_text", scores["legacy other"], scores["new other"], found)
     if frame.ndim != 3:
         return
     for turn in old.text.TURNS:
         old_cut = outcome(lambda turn=turn: old.text.cutout(frame, olds, turn))
         _compare(f"{label} cutout {turn}", old_cut, outcome(lambda turn=turn: new.text.cutout(frame, news, turn)), found)
-    cut = old.text.cutout(frame, olds)
-    _compare(f"{label} features", outcome(lambda: old.text.features(cut)), outcome(lambda: new.text.features(cut)),
-             found)
+        cut = old.text.cutout(frame, olds, turn)
+        _compare(f"{label} features {turn}", outcome(lambda cut=cut: old.text.features(cut)),
+                 outcome(lambda cut=cut: new.text.features(cut)), found)
+
+
+def _edge_steps(bar: int) -> tuple[tuple[int, int], ...]:
+    """Moves to the edge of the same place and one past it, along each axis and both ways."""
+    return tuple((dx, dy) for step in (bar, bar + 1) for dx, dy in ((step, 0), (-step, 0), (0, step), (0, -step)))
+
+
+def _moved(side: Side, sighting, dx: int, dy: int):
+    """SIGHTING (of SIDE's class) moved by (DX, DY)."""
+    x, y, w, h = sighting.box
+    return side.detection.Starburst(score=sighting.score, box=(x + dx, y + dy, w, h),
+                                    centre=(sighting.centre[0] + dx, sighting.centre[1] + dy), angle=sighting.angle)
 
 
 # --- sequences of real frames --------------------------------------------------------------------
@@ -331,8 +375,10 @@ class TrackStep:
 def tracker_differences(name: str, tilt: float, seen_of, steps: list[TrackStep], legacy) -> list[str]:
     """A tracker of each side made at TILT with SEEN_OF(side) over STEPS: every answer and the state after it."""
     old, new = sides(legacy)
-    trackers = {side.name: side.detection.NoticeTracker(tilt, seen_of(side)) for side in (old, new)}
+    seen = {side.name: seen_of(side) for side in (old, new)}
     found: list[str] = []
+    _compare(f"{name} seen", plain(seen["legacy"]), plain(seen["new"]), found)
+    trackers = {side.name: side.detection.NoticeTracker(tilt, seen[side.name]) for side in (old, new)}
     for number, step in enumerate(steps):
         answers = {}
         for side in (old, new):
@@ -364,6 +410,12 @@ def still_runs(legacy) -> dict[str, list[np.ndarray]]:
     runs["mix/tilted_comes_and_goes"] = (tilted * (rounds // 3) + [picture("starburst_neg_boss_banner_1.png")] * 8
                                          + tilted * 4)
     runs["mix/rainbow_then_faint"] = rainbow * (rounds // 3) + [picture("starburst_turned_faint_1.png")] * rounds
+    # frames that are not a BGR picture between notice frames: each update compared through outcome(), so an
+    # exception on both sides counts as the same answer
+    made = made_pictures()
+    odd = [None, made["grey"], made["too_small"], made["bgra"]]
+    runs["mix/odd_frames"] = [full["starburst_green.jpg"], *odd, full["starburst_pink.jpg"], *odd,
+                              *[full["starburst_pink.jpg"]] * 3, *odd]
     return runs
 
 
@@ -458,7 +510,7 @@ def scripted(module, script: Script) -> Iterator[None]:
                     angle=float(tilt))
 
     def lines_present(frame, found):
-        script.calls.append(("lines_present", None if found is None else found.centre))
+        script.calls.append(("lines_present", plain(found)))  # the whole sighting: centre, angle, score, box
         return script.lines(script.frame)
 
     saved = {name: getattr(module, name) for name in ("score_frame", "best_match", "lines_present")}
@@ -483,6 +535,7 @@ class ScriptedRun:
     seen: tuple[int, int, float] | None = None
     clicks: dict[int, tuple[int, int]] = field(default_factory=dict)  # before frame i: a click at this spot
     jumps: frozenset[int] = frozenset()  # before frame i: the notice jumped
+    resets: frozenset[int] = frozenset()  # before frame i: the detector is reset (a detector run only)
 
 
 def _script(run: ScriptedRun) -> Script:
@@ -503,10 +556,13 @@ def scripted_detector_differences(run: ScriptedRun, legacy) -> list[str]:
         with scripted(side.detection, script):
             for number, at in enumerate(run.times):
                 script.frame, clock.t = number, at
+                if number in run.resets:  # the state before and after, both compared
+                    before = detector_state(detector)
+                    answers.append((outcome(detector.reset), before, detector_state(detector)))
                 answers.append((outcome(lambda detector=detector: detector.update(None)), detector_state(detector)))
         seen[side.name] = (answers, plain(script.calls))
     for number, (old_answer, new_answer) in enumerate(zip(seen["legacy"][0], seen["new"][0], strict=True)):
-        _compare(f"{run.name} update {number}", old_answer, new_answer, found)
+        _compare(f"{run.name} step {number}", old_answer, new_answer, found)
         if found:
             return found
     _compare(f"{run.name} calls", seen["legacy"][1], seen["new"][1], found)
@@ -626,6 +682,17 @@ def legacy_test_runs(legacy) -> list[ScriptedRun]:
     dim.append(("dim one frame hidden", hidden, 1.0))
     for name, upright, lines in dim:
         runs.append(ScriptedRun(name, upright, _nothing_tilted, _lines(lines), _times(len(upright))))
+    # reset() with something to forget: an upright streak, a pinned tilt (confirmed or not), a dim track
+    runs += [
+        ScriptedRun("reset with a streak", [(400, 300, legacy.MIN_SCORE)] * 4, lambda _f, _t: None, _every_line,
+                    _times(4), resets=frozenset({1})),
+        ScriptedRun("reset with a pin", [(84, 72, 0.2)] * 6, _tilt_scores({tilts[0]: [0.56, 0.53]}), _every_line,
+                    _times(6), resets=frozenset({1})),
+        ScriptedRun("reset with a confirmed pin", [(84, 72, 0.2)] * 8, _tilt_scores({tilts[0]: [0.56, 0.56, 0.56]}),
+                    _every_line, _times(8), resets=frozenset({4})),
+        ScriptedRun("reset mid-dim", _wandering(330, 330, 0.52, frames=40), _nothing_tilted, _every_line,
+                    _times(40), resets=frozenset({10, 25})),
+    ]
     return runs
 
 
@@ -690,8 +757,11 @@ def _lost_round() -> ScriptedRun:
         upright.append((x + w // 2, y + h // 2, row["score"]))
         if row["state"] == "click":
             clicks[number] = (row["box"][0] + 84, row["box"][1] + 72)
+    # The clicker counted that click (and told the tracker the notice had jumped) once nothing near the
+    # clicked spot had been seen for LEFT_SPOT_S (0.4 s): the last match there is row 23 (5.264 s), row 29
+    # (5.713 s) is the first 0.4 s after it, so the jump is known from row 30 on.
     return ScriptedRun("lost round 2026-12-13", upright, _nothing_tilted, _lines(0.4), [row["t"] for row in rows],
-                       seen=(322, 334, 0.585), clicks=clicks)
+                       seen=(322, 334, 0.585), clicks=clicks, jumps=frozenset({30}))
 
 
 def random_runs(legacy, count: int, seed: int, frames: int = 60) -> list[ScriptedRun]:
@@ -705,22 +775,47 @@ def random_runs(legacy, count: int, seed: int, frames: int = 60) -> list[Scripte
         upright, times = _random_path(rng, frames, bars), _random_times(rng, frames)
         line_of = [rng.choice(shares) for _ in range(frames)]
         salt = rng.randrange(1 << 30)
+        quiet = [False] * frames  # frames on which no tilt scores much (a low drift after a jump)
 
-        def tilted(frame: int, tilt: float, salt=salt, upright=upright, bars=bars):
+        def tilted(frame: int, tilt: float, salt=salt, upright=upright, bars=bars, quiet=quiet):
             pick = random.Random(f"{salt}/{frame}/{tilt!r}")  # noqa: S311 (the same answer for the same question)
             place = upright[frame] or (683, 384, 0.0)
             if pick.random() < 0.05:  # noqa: PLR2004 (now and then: nothing at this tilt)
                 return None
+            if quiet[frame]:
+                return (place[0] + pick.randint(-40, 40), place[1] + pick.randint(-40, 40), pick.random() * 0.3)
             score = pick.choice(bars) + pick.choice((-0.01, 0.0, 0.01)) if pick.random() < 0.4 else pick.random() * 0.5  # noqa: PLR2004
             return (place[0] + pick.randint(-40, 40), place[1] + pick.randint(-40, 40), score)
 
         clicks = {k: (upright[k] or (683, 384, 0))[:2] for k in range(frames) if rng.random() < 0.06}  # noqa: PLR2004
         jumps = frozenset(k for k in range(frames) if rng.random() < 0.05)  # noqa: PLR2004
+        if rng.random() < 0.3:  # noqa: PLR2004 (a click, the jump, and a low match drifting where it went)
+            at = rng.randrange(frames // 2)
+            _low_drift(rng, upright, times, at, legacy)
+            for k in range(at + 1, frames):
+                quiet[k], line_of[k] = True, rng.choice((legacy.LINE_MIN, 0.4, 1.0, 1.0, 0.1))
+            clicks[at] = (upright[at] or (683, 384, 0))[:2]
+            jumps = jumps | {at + 1 + rng.randrange(3)}
+        resets = frozenset(k for k in range(frames) if rng.random() < 0.03)  # noqa: PLR2004
         start = upright[0] if rng.random() < 0.7 else None  # noqa: PLR2004
         tilt = rng.choice((0.0, 0.0, *legacy.TILTS))
+        if any(quiet):
+            tilt = 0.0
         runs.append(ScriptedRun(f"random {seed}/{number}", upright, tilted, lambda f, line_of=line_of: line_of[f],
-                                times, tilt=tilt, seen=start, clicks=clicks, jumps=jumps))
+                                times, tilt=tilt, seen=start, clicks=clicks, jumps=jumps, resets=resets))
     return runs
+
+
+def _low_drift(rng: random.Random, upright: list, times: list, at: int, legacy) -> None:
+    """From frame AT + 1: a match under the hold's bar that wanders as the notice does, far from AT's place."""
+    x, y = rng.randint(100, 1200), rng.randint(80, 680)
+    if upright[at] is not None and abs(x - upright[at][0]) + abs(y - upright[at][1]) < 2 * legacy.TRACK_AVOID_PX:
+        x = (x + 600) % 1300
+    start = times[at] if times[at] is not None else 0.0
+    for k in range(at + 1, len(upright)):
+        x, y = x + rng.randint(-1, 4), y + rng.choice((-3, -2, 2, 3))
+        upright[k] = (x, y, rng.uniform(legacy.TRACK_MIN - 0.01, legacy.HOLD_MIN))
+        times[k] = round(start + (k - at) * rng.choice((0.05, 0.06, 0.07)), 3)
 
 
 def _random_path(rng: random.Random, frames: int, bars: tuple[float, ...]) -> list[tuple[int, int, float] | None]:
@@ -756,7 +851,7 @@ def detector_times(run: ScriptedRun) -> ScriptedRun:
     for at in run.times:
         last = last if at is None else at
         times.append(last)
-    return ScriptedRun(run.name, run.upright, run.tilted, run.lines, times)
+    return ScriptedRun(run.name, run.upright, run.tilted, run.lines, times, resets=run.resets)
 
 
 # --- the text check's weights --------------------------------------------------------------------
@@ -781,3 +876,72 @@ def weights_outcomes(text, path: Path) -> tuple[object, str]:
 def is_nan(value: float) -> bool:
     """True for a float that is not a number."""
     return isinstance(value, float) and math.isnan(value)
+
+
+def decision_counts(detection, runs: list[ScriptedRun]) -> dict[str, int]:
+    """How often RUNS take each of the detector's and the tracker's decisions, on DETECTION's side.
+
+    Counted by watching the decisions themselves (the tracker's hold, track and jump; the detector's
+    door and its state), so a run that never reaches one shows up as a zero.
+    """
+    counts = dict.fromkeys(("upright", "dim", "turned", "followed_turned", "hold_at_hold_min", "track_at_track_min",
+                            "jumped_with_a_notice", "reset_streak", "reset_pin", "reset_dim"), 0)
+    for run in runs:
+        _count_detector(detection, detector_times(run), counts)
+        _count_tracker(detection, run, counts)
+    return counts
+
+
+def _count_detector(detection, run: ScriptedRun, counts: dict[str, int]) -> None:
+    script, clock = _script(run), Clock()
+    detector = detection.StarburstDetector(clock=clock)
+    with scripted(detection, script):
+        for number, at in enumerate(run.times):
+            script.frame, clock.t = number, at
+            if number in run.resets:
+                counts["reset_streak"] += int(detector._streak > 0)
+                counts["reset_pin"] += int(detector._pin is not None)
+                counts["reset_dim"] += int(bool(detector._dim))
+                detector.reset()
+            followed = detector._pin is not None and detector._pin.confirmed
+            if not detector.update(None):
+                continue
+            last = detector.last
+            if last.angle:
+                counts["followed_turned" if followed else "turned"] += 1
+            elif detector._dim and detector._dim[-1][1] is last:
+                counts["dim"] += 1
+            else:
+                counts["upright"] += 1
+
+
+def _count_tracker(detection, run: ScriptedRun, counts: dict[str, int]) -> None:
+    script, (width, height) = _script(run), BLOCK
+    start = None
+    if run.seen is not None:
+        x, y, score = run.seen
+        start = detection.Starburst(score=score, box=(x - width // 2, y - height // 2, width, height),
+                                    centre=(x, y), angle=float(run.tilt))
+    tracker = detection.NoticeTracker(tilt=run.tilt, seen=start)
+    held, follow = tracker._held, tracker._follow
+
+    def watched_held(found):
+        answer = held(found)
+        counts["hold_at_hold_min"] += int(answer and tracker._hold_min == detection.HOLD_MIN)
+        return answer
+
+    def watched_follow(found, now, frame):
+        answer = follow(found, now, frame)
+        counts["track_at_track_min"] += int(answer is not None and answer.score < detection.HOLD_MIN)
+        return answer
+
+    tracker._held, tracker._follow = watched_held, watched_follow
+    with scripted(detection, script):
+        for number, now in enumerate(run.times):
+            script.frame = number
+            if number in run.clicks:
+                tracker.clicked(run.clicks[number])
+            if number in run.jumps:
+                counts["jumped_with_a_notice"] += int(tracker._last is not None)
+                tracker.jumped()
+            tracker.find(None, now)
