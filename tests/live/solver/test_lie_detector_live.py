@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from .lie_detector_check import MIN_FRAMES, run_check
+from .lie_detector_check import MIN_FRAMES, run_check, scenarios_as_written
 
 pytestmark = [
     pytest.mark.live,
@@ -21,7 +21,7 @@ pytestmark = [
 def test_the_lie_detector_agrees_on_recorded_pictures_and_on_the_running_game():
     summary = run_check()
     print(json.dumps(summary, indent=2))  # noqa: T201 (the numbers for the pull request)
-    assert summary["recorded"]["scenario_misses"] == []
+    assert scenarios_as_written(summary), summary["recorded"]["scenario_misses"]
     assert "error" not in summary["live"], summary["live"]
     assert summary["live"]["frames"] >= MIN_FRAMES
     assert summary["differences"] == []
