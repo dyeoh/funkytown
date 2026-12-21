@@ -32,6 +32,10 @@ BOSS_BANNER = ['starburst_neg_boss_banner_1.png', 'starburst_neg_boss_banner_2.p
 # A third bot, 2026-12-19: the faintest notice recorded that was found (turned 16 degrees, dim text):
 # of all confirming sightings on record these show the least of some text line
 TURNED_FAINT = ['starburst_turned_faint_1.png', 'starburst_turned_faint_2.png']
+# Another machine, 2026-12-21 (jailed, never detected): a zigzag of rainbow stripes, the text turned 7 degrees,
+# at one place for the whole minute (lossless crops of three of its frames, 5 to 55 s into the countdown)
+RAINBOW = ['starburst_rainbow_1.png', 'starburst_rainbow_2.png', 'starburst_rainbow_3.png']
+RAINBOW_TILT = 7
 ROUND = len(sb.TILTS) + sb.PIN_CHECKS + 1     # updates that show a still frame at every tilt and confirm it
 
 
@@ -85,6 +89,39 @@ def test_the_faintest_notice_on_record_still_has_every_line_and_is_confirmed(nam
     n, found = _confirmed_after(frame)
     assert n is not None and n <= ROUND
     assert found.angle and sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', RAINBOW)
+def test_a_notice_on_rainbow_stripes_is_confirmed_at_its_tilt(name):
+    frame = cv2.imread(str(FIX / name))
+    n, found = _confirmed_after(frame)
+    assert n is not None and n <= ROUND
+    assert abs(found.angle - RAINBOW_TILT) <= sb.TILT_STEP
+    assert abs(found.centre[0] - 200) <= 25 and abs(found.centre[1] - 195) <= 25     # the text, mid-crop
+    assert sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', RAINBOW)
+def test_the_stripes_drown_the_edge_picture_and_the_gradient_still_finds_the_text(name):
+    """Why it was missed: the stripes are edges too, but the letters are about twice as strong."""
+    turned, _back = sb._turned_back(cv2.imread(str(FIX / name)), RAINBOW_TILT)
+    small = cv2.resize(turned, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
+    template, _full = sb._template()
+    on_edges, on_gradient = sb.text_scores(sb.edge_map(small), template)
+    assert float(on_edges.max()) < sb.DIM_MIN                 # under every bar the detector has
+    assert float(on_gradient.max()) >= sb.TILTED_SURE
+    assert sb.score_frame(turned)[0] == pytest.approx(float(on_gradient.max()))   # the better of the two counts
+
+
+@pytest.mark.parametrize('name', TILTED)
+def test_dim_text_on_wavy_stripes_still_needs_the_edge_picture(name):
+    """Maple2 2026-12-09: there the gradient is the weaker one, so both are kept."""
+    turned, _back = sb._turned_back(cv2.imread(str(FIX / name)), TILT_SEEN)
+    small = cv2.resize(turned, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
+    template, _full = sb._template()
+    on_edges, on_gradient = sb.text_scores(sb.edge_map(small), template)
+    assert float(on_edges.max()) > float(on_gradient.max())
+    assert sb.score_frame(turned)[0] == pytest.approx(float(on_edges.max()))
 
 
 @pytest.mark.parametrize('name', POSITIVES)
@@ -1365,6 +1402,13 @@ def test_reset_forgets_a_dim_track(monkeypatch):
     assert not any(results)
 
 
+def _edge_picture_score(screen):
+    """The best score on the thresholded edge picture alone: what the detector matched on until 2026-12-21."""
+    small = cv2.resize(screen, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
+    template, _full = sb._template()
+    return float(sb.text_scores(sb.edge_map(small), template)[0].max())
+
+
 @pytest.mark.parametrize('behind', [None, 'starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg'])
 def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
     # the bot's lossless crops of that notice's first second, each put back where it was on the
@@ -1383,6 +1427,9 @@ def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
         screen[y:y + piece.shape[0], x:x + piece.shape[1]] = piece
         now.t = row['t']
         results.append(detector.update(screen))
-        assert sb.DIM_MIN <= detector.best.score < sb.MIN_SCORE      # under the bar on every frame, as live
-    assert results[-1] is True and not any(results[:-1])            # confirmed once it has been there for 1 s
+        # live it was under the bar on every frame (the edge picture alone), and only the dim rule's
+        # second of drifting could confirm it; with the gradient matched too it is over the bar
+        assert sb.DIM_MIN <= _edge_picture_score(screen) < sb.MIN_SCORE
+        assert detector.best.score >= sb.MIN_SCORE
+    assert results[0] is False and all(results[1:])                 # the plain rule: its second frame
     assert index[-1]['t'] - index[0]['t'] < 1.2

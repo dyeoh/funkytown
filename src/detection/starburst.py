@@ -59,6 +59,24 @@ score enough to confirm (lossless crops, upright and turned) have 0.37 and
 more; the 124 near misses kept of that banner and of the buff bar's row
 0.11 at most. The game menu has all four lines (0.64-0.77) and still needs
 its own check (the notifier's).
+
+Another machine, 2026-12-21 (jailed; the notice was never detected): the
+blob was a zigzag of rainbow stripes, the text turned 7 degrees, and it
+stayed at one place for the whole minute (19 px across in 13 frames, so the
+dim sighting's drift rule could not have seen it either). Every letter was
+there (96% of the template's edge pixels were edges), but so were the
+stripes: 44% of the rest of the box counted as edges (3-7% on the notices
+that are found), and it scored 0.36-0.43 at its tilt. The letters were
+still about twice as strong as the stripes (gradient 117-131 against 57-74),
+which a yes-or-no edge picture throws away. So the text is matched on the
+gradient itself as well, and the better of the two scores counts at each
+place (score_frame). On that notice: 0.54-0.67, confirmed on 12 of its 13
+frames. On the eleven recorded notices nothing is lost and none is
+confirmed later; dim text on wavy stripes (Maple2 2026-12-09) needs the
+edge picture, which is why both are kept. What it costs: the game menu is
+confirmed more often (the notifier's menu check takes it), and of 456 near
+misses kept on the VMs one more banner is confirmed (five others that are
+are real notices: the one lost on Maple2 on 2026-12-13, seen earlier).
 """
 
 import os
@@ -160,11 +178,23 @@ def score_frame(frame):
     small = cv2.resize(frame, None, fx=WORK_SCALE, fy=WORK_SCALE, interpolation=cv2.INTER_AREA)
     if small.shape[0] < small_tpl.shape[0] or small.shape[1] < small_tpl.shape[1]:
         return 0.0, None
-    edges = (edge_map(small) > EDGE_MIN).astype(np.uint8) * 255
-    result = cv2.matchTemplate(edges, small_tpl, cv2.TM_CCOEFF_NORMED)
-    result[~np.isfinite(result)] = 0
+    result = np.maximum(*text_scores(edge_map(small), small_tpl))
     _, best, _, loc = cv2.minMaxLoc(result)
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
+
+
+def text_scores(gradient, template):
+    """(score map on the edge picture, score map on the gradient itself) of the text TEMPLATE over GRADIENT.
+
+    The edge picture (gradient over EDGE_MIN) finds dim text on a quiet blob;
+    the gradient finds text on a blob that is full of weaker edges of its own.
+    """
+    maps = []
+    for picture in ((gradient > EDGE_MIN).astype(np.uint8) * 255, gradient):
+        scores = cv2.matchTemplate(picture, template, cv2.TM_CCOEFF_NORMED)
+        scores[~np.isfinite(scores)] = 0
+        maps.append(scores)
+    return maps[0], maps[1]
 
 
 def _line_bands():
