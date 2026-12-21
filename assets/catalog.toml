@@ -29,6 +29,12 @@ legacy = "assets/detection/buffs/rune_buff.jpg"
 note = "best WZ candidate too weak (UI/UIWindow.img/PartySearch/icon0/1 0.694)"
 
 [[asset]]
+id = "detection.lie_detector.starburst_text_edges"
+status = "legacy_screenshot"
+legacy = "assets/detection/lie_detector/starburst_text_edges.png"
+note = "the entry notice's four text lines as edges, cut from a recorded frame by tools/make_starburst_template.py; the game draws the text, the client data has neither it nor a sprite for it (pinned 2026-12-22, R4)"
+
+[[asset]]
 id = "detection.minimap.br_corner_a"
 status = "wz"
 legacy = "assets/detection/minimap/br_corner_a.png"

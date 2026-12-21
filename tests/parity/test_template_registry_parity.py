@@ -403,7 +403,7 @@ def test_no_two_entries_name_one_file_in_any_case():
     manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
     files = [entry["file"] for entry in manifest["entries"]]
     ids = [entry["id"] for entry in manifest["entries"]]
-    assert len({name.casefold() for name in files}) == len(files) == 168  # noqa: PLR2004 (110 + 58, 2026-12-20)
+    assert len({name.casefold() for name in files}) == len(files) == 169  # noqa: PLR2004 (110 + 58, 2026-12-20; + 1, R4)
     assert len({name.casefold() for name in ids}) == len(ids)
     for name in files:
         assert spelled_on_disk(name) == name  # so a case-sensitive file system (CI) finds it too
