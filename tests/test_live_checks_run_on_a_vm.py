@@ -39,3 +39,23 @@ def test_the_bundle_takes_the_bots_packages_and_no_offline_tool():
     line = next(line for line in builder.splitlines() if line.strip().startswith('[string[]]$Package'))
     assert "'solver'" in line and "'vision'" in line
     assert 'assettools' not in line and 'devtools' not in line
+
+
+def test_the_lie_detector_checks_summary_takes_numpy_numbers():
+    # Maple2, 2026-12-21: the check compared for five minutes, then one numpy count (panels seen on
+    # live frames: 0) stopped json.dumps, and no summary reached the status page. On the host the
+    # live half does not run, so nothing showed.
+    code = ('import json, numpy as np\n'
+            'from tests.live.solver import lie_detector_check as check\n'
+            'numbers = {"panels": np.int64(0), "seen": np.bool_(True), "ms": np.float32(1.5)}\n'
+            'text = check.summary_text({"live": numbers})\n'
+            'assert json.loads(text) == {"live": {"panels": 0, "seen": True, "ms": 1.5}}, text\n'
+            'try:\n'
+            '    check.summary_text({"what": object()})\n'
+            'except TypeError:\n'
+            '    pass\n'
+            'else:\n'
+            '    raise AssertionError("anything else must still be refused")\n')
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
+                            timeout=180)
+    assert result.returncode == 0, result.stderr[-1500:]
