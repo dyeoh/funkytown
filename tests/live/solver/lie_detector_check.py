@@ -260,6 +260,7 @@ def run_check(duration_s: float = DURATION_S) -> dict:
         "opencv": cv2.__version__,
         "numpy": np.__version__,
     }
+    summary["timing_multiplier"] = timing_multiplier()
     summary["recorded"] = recorded(folder / "flows")
     summary["live"] = live(folder, duration_s)
     summary["differences"] = summary["recorded"]["differences"] + summary["live"].get("differences", [])
@@ -282,12 +283,31 @@ def _plain_number(value: object) -> object:
     raise TypeError(f"{type(value).__name__} cannot be written to the summary")
 
 
+def timing_multiplier() -> float:
+    """The multiplier legacy's waits run at on this machine (1.0 on a development PC, 3.5 on a game VM)."""
+    from src.common.timing import timing
+
+    return float(timing.multiplier)
+
+
+def scenarios_as_written(summary: dict) -> bool:
+    """True when the scenarios' own expectations hold here: they are written for waits at 1.0.
+
+    A scenario names what it tests (``four_wrong``: four wrong answers fill the minute). With a
+    game VM's longer waits the simulated minute runs out sooner (Maple2, 2026-12-21: the fourth
+    reading got 9 frames and the solver gave up, on both sides alike), so there a scenario that
+    ends otherwise is recorded in the summary and does not fail the check. Both sides still have
+    to do the same: that is ``differences``.
+    """
+    return summary["timing_multiplier"] != 1.0 or not summary["recorded"]["scenario_misses"]
+
+
 def passed(summary: dict) -> bool:
-    """True when nothing differs, every scenario ended as meant and enough live frames were compared."""
+    """True when nothing differs, the scenarios ended as meant (above) and enough live frames were compared."""
     live_part = summary["live"]
     return (
         not summary["differences"]
-        and not summary["recorded"]["scenario_misses"]
+        and scenarios_as_written(summary)
         and "error" not in live_part
         and live_part["frames"] >= MIN_FRAMES
     )

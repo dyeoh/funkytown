@@ -59,3 +59,21 @@ def test_the_lie_detector_checks_summary_takes_numpy_numbers():
     result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
                             timeout=180)
     assert result.returncode == 0, result.stderr[-1500:]
+
+
+def test_a_scenario_that_ends_otherwise_fails_the_lie_detector_check_only_at_the_waits_it_was_written_for():
+    # Maple2, 2026-12-21: the check failed with no difference between the two sides. Its scenario of four
+    # wrong answers fills the simulated minute at waits of 1.0; at a VM's 3.5 the fourth reading gets 9
+    # frames and the solver gives up, legacy and new alike.
+    code = ('from tests.live.solver import lie_detector_check as check\n'
+            'live = {"frames": check.MIN_FRAMES}\n'
+            'missed = {"scenario_misses": ["four_wrong: no gone_no_notice"]}\n'
+            'base = {"differences": [], "live": live, "recorded": missed}\n'
+            'assert not check.passed({**base, "timing_multiplier": 1.0})\n'
+            'assert check.passed({**base, "timing_multiplier": 3.5})\n'
+            'assert not check.passed({**base, "timing_multiplier": 3.5, "differences": ["a frame"]})\n'
+            'assert check.passed({**base, "timing_multiplier": 1.0, "recorded": {"scenario_misses": []}})\n'
+            'assert check.timing_multiplier() > 0\n')
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
+                            timeout=180)
+    assert result.returncode == 0, result.stderr[-1500:]
