@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OFFLINE_TOOLS = ('maple_assettools', 'maple_devtools')     # in the workspace, never on a VM
 LIVE_CHECKS = ['tests.live.assets.test_assets_live', 'tests.live.solver.test_rune_live',
                'tests.live.solver.test_captcha_live', 'tests.live.solver.test_lie_detector_live',
-               'tests.live.matching.test_matching_live']
+               'tests.live.solver.test_entry_notice_live', 'tests.live.matching.test_matching_live']
 RUNNER = ROOT / 'scripts' / 'vm' / 'live-check' / 'live_run.py'
 
 
@@ -73,6 +73,24 @@ def test_a_scenario_that_ends_otherwise_fails_the_lie_detector_check_only_at_the
             'assert check.passed({**base, "timing_multiplier": 3.5})\n'
             'assert not check.passed({**base, "timing_multiplier": 3.5, "differences": ["a frame"]})\n'
             'assert check.passed({**base, "timing_multiplier": 1.0, "recorded": {"scenario_misses": []}})\n'
+            'assert check.timing_multiplier() > 0\n')
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
+                            timeout=180)
+    assert result.returncode == 0, result.stderr[-1500:]
+
+
+def test_the_entry_notice_checks_summary_takes_numpy_numbers_and_its_verdict_ignores_the_waits():
+    # PR #83 and #84: a numpy count must not stop the summary, and a verdict must hold at a VM's 3.5 too
+    code = ('import json, numpy as np\n'
+            'from tests.live.solver import entry_notice_check as check\n'
+            'numbers = {"confirmed": np.int64(0), "seen": np.bool_(True), "ms": np.float32(1.5)}\n'
+            'assert json.loads(check.summary_text({"live": numbers})) == {"live": {"confirmed": 0, "seen": True, "ms": 1.5}}\n'
+            'live = {"frames": check.MIN_FRAMES, "differences": []}\n'
+            'for multiplier in (1.0, 3.5):\n'
+            '    assert check.passed({"differences": [], "live": live, "timing_multiplier": multiplier})\n'
+            '    assert not check.passed({"differences": ["a frame"], "live": live, "timing_multiplier": multiplier})\n'
+            'assert not check.passed({"differences": [], "live": {"frames": check.MIN_FRAMES - 1}})\n'
+            'assert not check.passed({"differences": [], "live": {"error": "no frame"}})\n'
             'assert check.timing_multiplier() > 0\n')
     result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
                             timeout=180)
