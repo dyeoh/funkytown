@@ -465,7 +465,7 @@ def confirmed_after(
         ("starburst_green.jpg", 0.0),
         ("starburst_tilted_1.png", 12),
         ("starburst_rainbow_1.png", 7),
-        ("starburst_turned_faint_1.png", 16),
+        ("starburst_turned_faint_1.png", -16),
     ],
 )
 def test_recorded_notices_are_confirmed_within_one_round(matcher, name, tilt):
