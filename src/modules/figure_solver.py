@@ -235,6 +235,7 @@ class FigureSolver:
             'detect_to_lock_s': (None if self._detected_at is None
                                  else round(time.perf_counter() - self._detected_at, 3)),
             'lock_area': int(lock_finder.mask.sum()),
+            'lock_bridged': lock_finder.bridged,   # the second way: the target was under the countdown
             'tracker': tracker.kind,
             'shape': tracker.describe(),
         })

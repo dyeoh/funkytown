@@ -1,0 +1,113 @@
+{
+ "note": "Another machine, 2026-12-21 10:50, figure round that was never locked on (the character was jailed). Countdown 2/1/START, then the round. Each picture is the play area from (230, 40) to (540, 260); the rest of the play area held no white blob of a target's size. Target: a thin white X of about 935 px at play-area (334, 177), its centre 3 px inside the countdown band, partly under the digits' glow.",
+ "at": [
+  230,
+  40
+ ],
+ "frames": [
+  {
+   "file": "00001.png",
+   "t": 0.0
+  },
+  {
+   "file": "00002.png",
+   "t": 0.15
+  },
+  {
+   "file": "00006.png",
+   "t": 0.25
+  },
+  {
+   "file": "00010.png",
+   "t": 0.35
+  },
+  {
+   "file": "00015.png",
+   "t": 0.45
+  },
+  {
+   "file": "00020.png",
+   "t": 0.55
+  },
+  {
+   "file": "00025.png",
+   "t": 0.65
+  },
+  {
+   "file": "00030.png",
+   "t": 0.75
+  },
+  {
+   "file": "00035.png",
+   "t": 0.85
+  },
+  {
+   "file": "00040.png",
+   "t": 0.95
+  },
+  {
+   "file": "00045.png",
+   "t": 1.067
+  },
+  {
+   "file": "00051.png",
+   "t": 1.183
+  },
+  {
+   "file": "00055.png",
+   "t": 1.283
+  },
+  {
+   "file": "00059.png",
+   "t": 1.383
+  },
+  {
+   "file": "00064.png",
+   "t": 1.483
+  },
+  {
+   "file": "00069.png",
+   "t": 1.6
+  },
+  {
+   "file": "00074.png",
+   "t": 1.717
+  },
+  {
+   "file": "00077.png",
+   "t": 1.867
+  },
+  {
+   "file": "00083.png",
+   "t": 1.967
+  },
+  {
+   "file": "00088.png",
+   "t": 2.067
+  },
+  {
+   "file": "00094.png",
+   "t": 2.167
+  },
+  {
+   "file": "00098.png",
+   "t": 2.267
+  },
+  {
+   "file": "00103.png",
+   "t": 2.367
+  },
+  {
+   "file": "00109.png",
+   "t": 2.467
+  },
+  {
+   "file": "00113.png",
+   "t": 2.567
+  },
+  {
+   "file": "00116.png",
+   "t": 2.683
+  }
+ ]
+}
