@@ -89,7 +89,11 @@ def run(name, target, summary_prefix, how_long, below_normal):
 
 
 def main():
-    only = [name for name in os.environ.get("LIVE_ONLY", "").split(",") if name]
+    only = [name.strip() for name in os.environ.get("LIVE_ONLY", "").split(",") if name.strip()]
+    unknown = [name for name in only if name not in [check[0] for check in CHECKS]]
+    if unknown:
+        say(f"no such check: {', '.join(unknown)} (there are: {', '.join(check[0] for check in CHECKS)}): nothing was run")
+        return 1
     if os.environ.get("LIVE_SKIP_WAIT") != "1" and not wait_for_the_game():
         return 1
     codes = {}

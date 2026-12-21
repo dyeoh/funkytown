@@ -36,6 +36,8 @@ git lfs pull                               # the rune model, if the checkout has
 - Run `C:\funkytown\live-check\run-live-checks.cmd`. It can be started right after logon: it
   waits until the bot is in the game world.
 - Leave its window open until it says `Done`. Closing the window stops the checks.
+- One check alone, for example after a fix to it: `run-one-live-check.cmd` asks which (it sets the runner's
+  `LIVE_ONLY`). `all_done.json` then lists only the checks that ran.
 - It sends no input to the game. The rune, captcha and Lie Detector checks run below normal priority, because
   at normal priority they cut a farming bot's capture from 30 to between 4 and 16 pictures a
   second (Maple2, 2026-12-20).
