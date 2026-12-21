@@ -166,3 +166,38 @@ Captcha reader network c, part head: scores every letter per column from the fra
 (three networks a, b and c, each a frames and a head part), trained in the research \
 repository (lie_detector/ocr) and fine-tuned on 37 real strips; read by maple_solver.captcha.reader. \
 The reader's evaluations are of the three networks together and are listed under captcha_a_frames."""
+
+# The entry notice's text check: a weight vector, not a network. It is a model all the same
+# (fitted in the research repository, with evaluation numbers), so the manifest checks it.
+[[model]]
+id = "entry_notice_text"
+file = "detection/lie_detector/starburst_text_weights.npy"
+size_bytes = 29568
+sha256 = "cb5457f0cdda15d6666b98b1aa9a5ae2b5d6abf0f1e8695474a076964dfac6be"
+# Fitted by datasets/starburst_text/train.py in the research repository; its commit is not recorded here.
+research_commit = "unknown"
+added_in = "f21718aa"
+notes = """\
+The weights of the entry notice's text check: one float per pixel of a sighting's cut-out \
+(its stroke picture, halved: 7360 values), a ridge regression on 465 cut-outs of the eleven \
+recorded notices (+1) and 446 of other text the detector scored 0.45 or more (-1); read by \
+maple_solver.entry_notice.text. No settings file: the cut-out's sizes are the code's."""
+
+[[model.evaluation]]
+metric = "lowest score of a notice left out of the fit (one notice at a time)"
+value = 0.12
+dataset = "the eleven recorded notices, each scored by weights fitted without it"
+source = "commit f21718aa (message); src/detection/starburst_text.py docstring"
+
+[[model.evaluation]]
+metric = "cut-outs of other text over the bar of -0.3"
+value = 1
+out_of = 80
+dataset = "other text that reaches the detector's bars, held out with a fifth of the days"
+source = "commit f21718aa (message)"
+
+[[model.evaluation]]
+metric = "lowest score of a notice in no set at all"
+value = 0.86
+dataset = "Maple2 2026-12-09, thirteen kept frames"
+source = "commit f21718aa (message)"
