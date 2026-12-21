@@ -32,6 +32,10 @@ BOSS_BANNER = ['starburst_neg_boss_banner_1.png', 'starburst_neg_boss_banner_2.p
 # A third bot, 2026-12-19: the faintest notice recorded that was found (turned 16 degrees, dim text):
 # of all confirming sightings on record these show the least of some text line
 TURNED_FAINT = ['starburst_turned_faint_1.png', 'starburst_turned_faint_2.png']
+# Another machine, 2026-12-21 (jailed, never detected): a zigzag of rainbow stripes, the text turned 7 degrees,
+# at one place for the whole minute (lossless crops of three of its frames, 5 to 55 s into the countdown)
+RAINBOW = ['starburst_rainbow_1.png', 'starburst_rainbow_2.png', 'starburst_rainbow_3.png']
+RAINBOW_TILT = 7
 ROUND = len(sb.TILTS) + sb.PIN_CHECKS + 1     # updates that show a still frame at every tilt and confirm it
 
 
@@ -63,11 +67,22 @@ def test_detector_confirms_a_confident_sighting_at_once():
 
 # --- text that scores like the notice ---------------------------------------------
 
+def _edge_picture_score(frame):
+    """The best upright score on the yes-or-no edge picture: what the text was matched on until 2026-12-21."""
+    small = cv2.resize(frame, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
+    template, _full = sb._template()
+    edges = (sb.edge_map(small) > sb.EDGE_MIN).astype(np.uint8) * 255
+    scores = cv2.matchTemplate(edges, template, cv2.TM_CCOEFF_NORMED)
+    scores[~np.isfinite(scores)] = 0
+    return float(scores.max())
+
+
 @pytest.mark.parametrize('name', BOSS_BANNER)
-def test_a_boss_banner_scores_like_a_notice_and_lacks_its_lines(name):
+def test_a_boss_banner_scored_like_a_notice_on_edges_and_lacks_its_lines(name):
     frame = cv2.imread(str(FIX / name))
+    assert _edge_picture_score(frame) >= sb.MIN_SCORE       # why it was taken for one: two checks of this
     found = sb.best_match(frame)
-    assert found.score >= sb.MIN_SCORE                      # why it was taken for one: two checks of this
+    assert sb.HOLD_MIN <= found.score < sb.MIN_SCORE        # on strokes: under the bar, and still a near miss
     assert sb.lines_present(frame, found) < sb.CONFIRM_LINES
     assert not sb.has_every_line(frame, found)
 
@@ -85,6 +100,49 @@ def test_the_faintest_notice_on_record_still_has_every_line_and_is_confirmed(nam
     n, found = _confirmed_after(frame)
     assert n is not None and n <= ROUND
     assert found.angle and sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', RAINBOW)
+def test_a_notice_on_rainbow_stripes_is_confirmed_at_its_tilt(name):
+    frame = cv2.imread(str(FIX / name))
+    n, found = _confirmed_after(frame)
+    assert n is not None and n <= ROUND
+    assert abs(found.angle - RAINBOW_TILT) <= sb.TILT_STEP
+    assert abs(found.centre[0] - 200) <= 25 and abs(found.centre[1] - 195) <= 25     # the text, mid-crop
+    assert sb.has_every_line(frame, found)
+
+
+@pytest.mark.parametrize('name', RAINBOW)
+def test_the_stripes_drown_the_edge_picture_and_not_the_stroke_picture(name):
+    """Why it was missed: a stripe is an edge too. What it is not is one pixel wide."""
+    turned, _back = sb._turned_back(cv2.imread(str(FIX / name)), RAINBOW_TILT)
+    assert _edge_picture_score(turned) < sb.DIM_MIN           # under every bar the detector has
+    assert sb.score_frame(turned)[0] >= sb.MIN_SCORE
+
+
+def test_a_stroke_shows_and_a_ramp_does_not():
+    ramp = np.tile(np.arange(0, 240, 6, dtype=np.uint8), (40, 1))
+    plain = cv2.merge([ramp, ramp, ramp])
+    inside = (slice(None), slice(1, -1))                        # the picture's own border column is one step of the ramp
+    assert sb.stroke_map(plain)[inside].max() == 0              # a steep ramp (6 a pixel): an edge everywhere, no stroke
+    lighter, darker, wide = plain.copy(), plain.copy(), plain.copy()
+    lighter[:, 20, 1] = 255                                     # one pixel wide, in one colour channel
+    darker[:, 20] = 0
+    wide[:, 17:24] = 255
+    assert sb.stroke_map(lighter)[:, 20].min() == 255 and sb.stroke_map(lighter)[:, 23:-1].max() == 0
+    assert sb.stroke_map(darker)[:, 20].min() == 255
+    assert sb.stroke_map(wide)[:, 19:22].max() == 0             # seven pixels wide: its inside is no stroke
+    assert sb.stroke_map(ramp)[inside].max() == 0               # a grey picture is taken too
+
+
+def test_a_stroke_counts_in_full_from_the_cap_on():
+    flat = np.full((20, 20, 3), 100, np.uint8)
+    faint, strong, glaring = flat.copy(), flat.copy(), flat.copy()
+    faint[:, 10] = 100 + sb.STROKE_CAP // 2
+    strong[:, 10] = 100 + sb.STROKE_CAP
+    glaring[:, 10] = 255
+    assert 120 <= sb.stroke_map(faint)[5, 10] <= 130            # half the cap: half white
+    assert sb.stroke_map(strong)[5, 10] == sb.stroke_map(glaring)[5, 10] == 255
 
 
 @pytest.mark.parametrize('name', POSITIVES)
@@ -767,7 +825,7 @@ def test_the_evidence_of_a_notice_is_written_with_its_times(monkeypatch, tmp_pat
 
 # --- near misses while farming ------------------------------------------------------
 
-def _near_miss(monkeypatch, score):
+def _near_miss(monkeypatch, score, text=-0.78):
     notifier_mod = importlib.import_module('src.modules.notifier')
     fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
     fake._starburst_detector = SimpleNamespace(update=lambda frame: False,
@@ -775,6 +833,7 @@ def _near_miss(monkeypatch, score):
     saved = []
     monkeypatch.setattr(notifier_mod.debug_shots, 'save',
                         lambda category, label, frame, **k: saved.append((category, label, frame.shape[:2])))
+    monkeypatch.setattr(notifier_mod, 'text_score', lambda frame, found: text)
     return fake, saved
 
 
@@ -782,7 +841,81 @@ def test_a_near_miss_keeps_a_crop_of_the_match(monkeypatch):
     fake, saved = _near_miss(monkeypatch, 0.52)
     assert fake._handle_starburst(_FRAME) is False
     left, top, right, bottom = sb.NOTICE_PAD
-    assert saved == [('starburst_near', 'score052_x0400_y0300', (144 + top + bottom, 168 + left + right))]
+    assert saved == [('starburst_near', 'score052_x0400_y0300_text-078', (144 + top + bottom, 168 + left + right))]
+
+
+def test_a_near_miss_that_cannot_be_scored_is_kept_without_a_text_score(monkeypatch):
+    fake, saved = _near_miss(monkeypatch, 0.52, text=None)
+    fake._handle_starburst(_FRAME)
+    assert [label for _category, label, _shape in saved] == ['score052_x0400_y0300']
+
+
+# --- the text check at a confirmed sighting -----------------------------------------
+
+def _text_check(monkeypatch, tmp_path, text, refuses):
+    """A notifier at a confirmed sighting whose text scores TEXT, the setting REFUSES; (notice, crops kept, resets)."""
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch)
+    crops, resets = [], []
+    notice.fake._starburst_detector.reset = lambda: resets.append(True)
+    monkeypatch.setattr(notice.mod, 'text_score', lambda frame, found: text)
+    monkeypatch.setattr(notice.mod, 'check_refuses', lambda: refuses)
+    monkeypatch.setattr(notice.mod.debug_shots, 'save',
+                        lambda category, label, frame, **k: crops.append((category, label)))
+    return notice, crops, resets
+
+
+def test_other_text_is_only_recorded_while_the_setting_is_off(monkeypatch, tmp_path, capsys):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=False)
+
+    assert notice.fake._handle_starburst(_FRAME) is True            # taken for the notice, as before
+
+    assert ('clicking', True) in notice.events and resets == []
+    assert crops == [('starburst_other_text', 'score080_x0648_y0438_text-080')]
+    assert 'the check only records' in capsys.readouterr().out
+
+
+def test_other_text_is_ignored_with_the_setting(monkeypatch, tmp_path, capsys):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=True)
+
+    assert notice.fake._handle_starburst(_FRAME) is False
+
+    assert notice.events == [] and resets == [True]                 # no siren, no stop, no click
+    assert crops == [('starburst_other_text', 'score080_x0648_y0438_text-080')]
+    assert 'ignored' in capsys.readouterr().out
+    assert notice.fake._handle_starburst(_FRAME) is False           # again at once: refused, not logged twice
+    assert len(crops) == 1 and resets == [True, True]
+
+
+@pytest.mark.parametrize('text', [0.9, -0.3, None])
+def test_the_notices_text_is_clicked_whatever_the_setting(monkeypatch, tmp_path, text):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=text, refuses=True)
+
+    assert notice.fake._handle_starburst(_FRAME) is True            # at the bar, over it, or not told: the notice
+
+    assert ('clicking', True) in notice.events and crops == [] and resets == []
+
+
+def test_the_text_score_is_kept_with_the_detection(monkeypatch, tmp_path, capsys):
+    notice, _crops, _resets = _text_check(monkeypatch, tmp_path, text=0.934, refuses=False)
+    kept, written = [], threading.Event()
+    monkeypatch.setattr(notice.mod, '_save_notice_evidence',
+                        lambda session, frame, before, detection: (kept.append(detection), written.set()))
+
+    notice.fake._handle_starburst(_FRAME)
+
+    assert written.wait(2.0) and kept[0]['text'] == 0.934
+    assert 'text=+0.93' in capsys.readouterr().out
+
+
+def test_the_menu_is_closed_before_the_text_is_looked_at(monkeypatch, tmp_path):
+    # the menu's text is other text; were the text check first, the menu would stay open
+    notice, crops, _resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=True)
+    notice.fake._menu_not_notice = lambda frame: True
+
+    assert notice.fake._handle_starburst(_FRAME) is True
+
+    assert crops == [] and notice.events == []
 
 
 def test_near_misses_are_kept_at_most_once_in_a_while(monkeypatch):
@@ -886,7 +1019,7 @@ def test_a_turned_near_miss_is_kept_with_its_tilt(monkeypatch):
     fake._starburst_detector.best_tilted = sb.Starburst(score=0.47, box=(316, 228, 168, 144),
                                                         centre=(400, 300), angle=12.0)
     fake._handle_starburst(_FRAME)
-    assert [label for _category, label, _shape in saved] == ['score047_x0400_y0300_tilt+12']
+    assert [label for _category, label, _shape in saved] == ['score047_x0400_y0300_tilt+12_text-078']
 
 
 def test_an_ordinary_turned_match_is_not_a_near_miss(monkeypatch):
@@ -1032,16 +1165,19 @@ def test_every_text_line_of_a_real_notice_is_there(name):
                                   'starburst_combo_counter.jpg'])
 def test_what_else_scores_like_a_dim_notice_lacks_a_line(name):
     frame = cv2.imread(str(FIX / name))
+    assert _edge_picture_score(frame) >= sb.TRACK_MIN               # on edges: as good as the notice over monsters
     found = sb.best_match(frame)
-    assert found.score >= sb.TRACK_MIN                              # as good as the notice over monsters
-    assert sb.lines_present(frame, found) < sb.LINE_MIN
+    # on strokes one of them (skill effects) falls under the bar; the others still lack a line
+    assert found.score < sb.TRACK_MIN or sb.lines_present(frame, found) < sb.LINE_MIN
 
 
 @pytest.mark.parametrize('name', ['starburst_lost_over_scenery.jpg', 'starburst_lost_over_monsters.jpg'])
-def test_the_lost_notice_has_every_line_at_a_low_score(name):
+def test_the_lost_notice_has_every_line_and_scores_higher_on_strokes(name):
     frame = cv2.imread(str(FIX / name))
+    on_edges = _edge_picture_score(frame)
     found = sb.best_match(frame)
-    assert found.score < sb.MIN_SCORE
+    assert on_edges < sb.TILTED_HOLD                                # live: too low to be held on to
+    assert found.score >= on_edges + 0.05
     assert sb.lines_present(frame, found) >= sb.LINE_MIN + 0.1
 
 
@@ -1381,6 +1517,9 @@ def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
         screen[y:y + piece.shape[0], x:x + piece.shape[1]] = piece
         now.t = row['t']
         results.append(detector.update(screen))
-        assert sb.DIM_MIN <= detector.best.score < sb.MIN_SCORE      # under the bar on every frame, as live
-    assert results[-1] is True and not any(results[:-1])            # confirmed once it has been there for 1 s
+        # live it was under the bar on every frame (the edge picture alone), and only the dim rule's
+        # second of drifting could confirm it; matched on strokes it is over the bar
+        assert sb.DIM_MIN <= _edge_picture_score(screen) < sb.MIN_SCORE
+        assert detector.best.score >= sb.MIN_SCORE
+    assert results[0] is False and all(results[1:])                 # the plain rule: its second frame
     assert index[-1]['t'] - index[0]['t'] < 1.2
