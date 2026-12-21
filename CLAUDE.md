@@ -56,6 +56,8 @@ Settings stored in `.settings/config.json` (auto-migrated from .env on first run
 Optional, under `"lie_detector"`: `"name_list": false` makes the Lie Detector type the networks' own
 reading instead of the one weighed by NPC/monster names; `"paths_tracker": false` plays the figure
 minigame with the older filter tracker instead of the path tracker. Both are on by default.
+`"text_check": true` makes the notifier ignore a confirmed starburst sighting whose text is not the notice's
+(`src/detection/starburst_text.py`); off by default, the text score is then only recorded.
 
 Env var overrides for VM deployment: `FUNKYTOWN_API_HOST`, `FUNKYTOWN_API_PORT`,
 `FUNKYTOWN_UPDATER=1`.
