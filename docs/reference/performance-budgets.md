@@ -24,6 +24,10 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `solver.lie_panel_find` | 400 ms | enforced | R4 | The Lie Detector panel searched for in a whole 1366x768 frame (half-resolution outlines, three spots checked) |
 | `solver.lie_strip_frames` | 33 ms | enforced | R4 | Five frames of a strip reading: five crops and one strip check |
 | `solver.lie_outcome_look` | 1000 ms | enforced | R4 | One frame after an answer with neither outcome on it: the pass notice in the whole frame, then the panel |
+| `solver.notice_score_frame` | 15 ms | enforced | R4 | The entry notice's template matched on the stroke picture of a whole 1366x768 frame (upright) |
+| `solver.notice_update` | 40 ms | enforced | R4 | One entry notice detector update on a frame without the notice: upright score and lines, one tilt of the round |
+| `solver.notice_track_frame` | 75 ms | enforced | R4 | One look of the clicker's tracker with the notice out of sight: its tilt, three swept tilts, the low track |
+| `solver.notice_text_score` | 5 ms | enforced | R4 | The text check of one entry notice sighting: three cut-outs, their stroke pictures, times the weights |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |
