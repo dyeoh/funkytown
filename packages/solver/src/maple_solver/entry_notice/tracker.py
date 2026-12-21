@@ -60,12 +60,13 @@ class NoticeTracker:
         self._last = seen  # the notice as last seen (seen: by the detector): a lower score counts there
         self._anchor: Point | None = None if seen is None else seen.centre  # where it was last seen for sure
         self._hold_min = HOLD_MIN
-        self._avoid: Point | None = None  # the spot of the last click: a low match is followed away from it only
+        # the spot of the last click (as given, a tuple): a low match is followed away from it only
+        self._avoid: tuple[int, ...] | None = None
         self._track: Track = []  # a low match that may be the notice after its jump
 
     def clicked(self, spot: Sequence[int]) -> None:
         """A click was made at ``spot`` (frame px): the notice may jump away from there now."""
-        self._avoid, self._track = (spot[0], spot[1]), []
+        self._avoid, self._track = tuple(spot), []
 
     def jumped(self) -> None:
         """The notice has left the clicked spot: it is not held there any more."""

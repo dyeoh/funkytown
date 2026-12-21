@@ -13,11 +13,12 @@ judges.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from itertools import pairwise
 
 import numpy as np
 
-from .matching import Point, Sighting
+from .matching import Sighting
 
 Track = list[tuple[float, Sighting]]  # (time in s, sighting), oldest first
 
@@ -31,7 +32,7 @@ TRACK_WINDOW = 1.5  # only the last TRACK_WINDOW x the wanted time counts: old j
 TRACK_EXTENT_PX = 80  # all of it within this many px across and down (a panning screen moves text more)
 
 
-def distance(a: Point, b: Point) -> float:
+def distance(a: Sequence[int], b: Sequence[int]) -> float:
     """The distance in px between two points."""
     return float(np.hypot(a[0] - b[0], a[1] - b[1]))
 
