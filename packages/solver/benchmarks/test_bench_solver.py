@@ -64,6 +64,7 @@ LIE_CALLS, LIE_ROUNDS = 3, 5
 NOTICE_TEMPLATE = "detection/lie_detector/starburst_text_edges.png"
 NOTICE_CALLS, NOTICE_ROUNDS = 5, 5
 NOTICE_UPDATES = 12  # one round of tilts: an update checks the upright notice and one tilt
+SWEEP_LOOKS = 4  # the tracker's looks that sweep every other tilt, three a look
 FRAME_S = 0.06
 
 
@@ -216,13 +217,19 @@ def test_one_detector_update_without_the_notice(notice_matcher, notice_frames):
     _notice, busy = notice_frames
     clock = FakeClock()
 
+    detectors: list[NoticeDetector] = []
+
     def round_of_updates() -> None:
         detector = NoticeDetector(notice_matcher, clock)
+        detectors.append(detector)
         for _ in range(NOTICE_UPDATES):
             assert not detector.update(busy)
             clock.advance(FRAME_S)
 
     elapsed = micros_per_call(round_of_updates, calls=1, rounds=NOTICE_ROUNDS) / NOTICE_UPDATES
+    # every round measured the plain update: no tilt was pinned (a pinned one checks three tilts a frame)
+    assert detectors
+    assert all(detector._pin is None for detector in detectors)
     assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_update")
 
 
@@ -230,15 +237,19 @@ def test_one_tracker_look_with_the_notice_out_of_sight(notice_matcher, notice_fr
     notice, busy = notice_frames
     seen = notice_matcher.best_match(notice)
     assert seen is not None
-    tracker = NoticeTracker(notice_matcher, seen=seen)
-    tracker.clicked(seen.centre)
-    tracker.jumped()
-    times = iter(range(1_000_000))
+    found: list[bool] = []
 
-    def look() -> None:
-        tracker.find(busy, next(times) * FRAME_S)
+    def sweep_of_looks() -> None:
+        # a fresh tracker each time: one sweep of every other tilt from its start, nothing carried over
+        # from the warm-up or an earlier round (a track, a sighting waiting for its second look)
+        tracker = NoticeTracker(notice_matcher, seen=seen)
+        tracker.clicked(seen.centre)
+        tracker.jumped()
+        found.extend(tracker.find(busy, k * FRAME_S)[1] for k in range(SWEEP_LOOKS))
 
-    elapsed = micros_per_call(look, calls=NOTICE_CALLS, rounds=NOTICE_ROUNDS)
+    elapsed = micros_per_call(sweep_of_looks, calls=1, rounds=NOTICE_ROUNDS) / SWEEP_LOOKS
+    assert found
+    assert not any(found)  # it never took the busy frame for the notice: the look measured is the long one
     assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_track_frame")
 
 
