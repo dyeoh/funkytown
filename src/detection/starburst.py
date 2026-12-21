@@ -66,17 +66,33 @@ stayed at one place for the whole minute (19 px across in 13 frames, so the
 dim sighting's drift rule could not have seen it either). Every letter was
 there (96% of the template's edge pixels were edges), but so were the
 stripes: 44% of the rest of the box counted as edges (3-7% on the notices
-that are found), and it scored 0.36-0.43 at its tilt. The letters were
-still about twice as strong as the stripes (gradient 117-131 against 57-74),
-which a yes-or-no edge picture throws away. So the text is matched on the
-gradient itself as well, and the better of the two scores counts at each
-place (score_frame). On that notice: 0.54-0.67, confirmed on 12 of its 13
-frames. On the eleven recorded notices nothing is lost and none is
-confirmed later; dim text on wavy stripes (Maple2 2026-12-09) needs the
-edge picture, which is why both are kept. What it costs: the game menu is
-confirmed more often (the notifier's menu check takes it), and of 456 near
-misses kept on the VMs one more banner is confirmed (five others that are
-are real notices: the one lost on Maple2 on 2026-12-13, seen earlier).
+that are found), and it scored 0.36-0.43 at its tilt.
+
+An edge is a change of colour, and a stripe is one too. What a letter has
+and a stripe has not is its width: at WORK_SCALE a letter's stroke is one
+pixel wide. So the text is matched on a stroke picture (stroke_map): per
+pixel, the closing minus the opening of each colour channel, which is zero
+on a ramp of any slope and large where something a pixel or two wide stands
+out, lighter or darker. Capped (STROKE_CAP), so a damage number does not
+outweigh dim letters. The template stays the one cut from edges: its lines
+are where the strokes are.
+
+Measured on everything recorded on 2026-12-21, the doors and bars as they
+were: that notice scores 0.63-0.73 at its tilt and is confirmed on each of
+its 13 frames; the eleven recorded notices are all confirmed, none later;
+both banners are still refused; frames without a notice score lower (99 in
+100 under 0.44, was 0.50). Two notices lost live are found on their kept
+pictures: Maple2 2026-12-09 on a frame that scored 0.50 and now 0.55, and
+Maple2 2026-12-13 on ten near-miss crops, with the nine crops on which the
+clicker lost it. The game menu scores as before and is confirmed on more
+of its kept crops (the notifier's menu check takes it). The picture costs
+less than the edge picture did.
+
+Tried first and dropped (2026-12-21): matching on the gradient itself as
+well as on the edge picture and taking the better score. It found that
+notice on 12 of 13 frames, at twice the cost, and confirmed one more banner.
+A Gaussian high-pass with a floor (a design review's first choice) lost the
+dim notices.
 """
 
 import os
@@ -136,6 +152,8 @@ CONFIRM_LINES = 0.3
 LINE_GAP_ROWS = 2       # template rows without an edge inside one text line
 NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
+STROKE_CAP = 80                 # a stroke this strong or stronger counts in full (letters 60-180, stripes under 40)
+_STROKE_TABLE = np.clip(np.arange(256, dtype=np.float32) * (255.0 / STROKE_CAP), 0, 255).astype(np.uint8)
 
 
 @dataclass
@@ -178,23 +196,24 @@ def score_frame(frame):
     small = cv2.resize(frame, None, fx=WORK_SCALE, fy=WORK_SCALE, interpolation=cv2.INTER_AREA)
     if small.shape[0] < small_tpl.shape[0] or small.shape[1] < small_tpl.shape[1]:
         return 0.0, None
-    result = np.maximum(*text_scores(edge_map(small), small_tpl))
+    result = cv2.matchTemplate(stroke_map(small), small_tpl, cv2.TM_CCOEFF_NORMED)
+    result[~np.isfinite(result)] = 0
     _, best, _, loc = cv2.minMaxLoc(result)
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
 
 
-def text_scores(gradient, template):
-    """(score map on the edge picture, score map on the gradient itself) of the text TEMPLATE over GRADIENT.
+def stroke_map(image):
+    """Per pixel, how far any colour channel stands out at stroke width, lighter or darker (0..255, STROKE_CAP = 255).
 
-    The edge picture (gradient over EDGE_MIN) finds dim text on a quiet blob;
-    the gradient finds text on a blob that is full of weaker edges of its own.
+    Closing minus opening: zero on a colour ramp, whatever its slope, and
+    large on something up to two pixels wide. The text template is matched
+    on this.
     """
-    maps = []
-    for picture in ((gradient > EDGE_MIN).astype(np.uint8) * 255, gradient):
-        scores = cv2.matchTemplate(picture, template, cv2.TM_CCOEFF_NORMED)
-        scores[~np.isfinite(scores)] = 0
-        maps.append(scores)
-    return maps[0], maps[1]
+    span = cv2.subtract(cv2.morphologyEx(image, cv2.MORPH_CLOSE, _KERNEL), cv2.morphologyEx(image, cv2.MORPH_OPEN, _KERNEL))
+    if span.ndim == 3:
+        blue, green, red = cv2.split(span)
+        span = cv2.max(cv2.max(blue, green), red)
+    return cv2.LUT(span, _STROKE_TABLE)
 
 
 def _line_bands():

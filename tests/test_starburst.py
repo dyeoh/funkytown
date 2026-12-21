@@ -67,11 +67,22 @@ def test_detector_confirms_a_confident_sighting_at_once():
 
 # --- text that scores like the notice ---------------------------------------------
 
+def _edge_picture_score(frame):
+    """The best upright score on the yes-or-no edge picture: what the text was matched on until 2026-12-21."""
+    small = cv2.resize(frame, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
+    template, _full = sb._template()
+    edges = (sb.edge_map(small) > sb.EDGE_MIN).astype(np.uint8) * 255
+    scores = cv2.matchTemplate(edges, template, cv2.TM_CCOEFF_NORMED)
+    scores[~np.isfinite(scores)] = 0
+    return float(scores.max())
+
+
 @pytest.mark.parametrize('name', BOSS_BANNER)
-def test_a_boss_banner_scores_like_a_notice_and_lacks_its_lines(name):
+def test_a_boss_banner_scored_like_a_notice_on_edges_and_lacks_its_lines(name):
     frame = cv2.imread(str(FIX / name))
+    assert _edge_picture_score(frame) >= sb.MIN_SCORE       # why it was taken for one: two checks of this
     found = sb.best_match(frame)
-    assert found.score >= sb.MIN_SCORE                      # why it was taken for one: two checks of this
+    assert sb.HOLD_MIN <= found.score < sb.MIN_SCORE        # on strokes: under the bar, and still a near miss
     assert sb.lines_present(frame, found) < sb.CONFIRM_LINES
     assert not sb.has_every_line(frame, found)
 
@@ -102,26 +113,36 @@ def test_a_notice_on_rainbow_stripes_is_confirmed_at_its_tilt(name):
 
 
 @pytest.mark.parametrize('name', RAINBOW)
-def test_the_stripes_drown_the_edge_picture_and_the_gradient_still_finds_the_text(name):
-    """Why it was missed: the stripes are edges too, but the letters are about twice as strong."""
+def test_the_stripes_drown_the_edge_picture_and_not_the_stroke_picture(name):
+    """Why it was missed: a stripe is an edge too. What it is not is one pixel wide."""
     turned, _back = sb._turned_back(cv2.imread(str(FIX / name)), RAINBOW_TILT)
-    small = cv2.resize(turned, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
-    template, _full = sb._template()
-    on_edges, on_gradient = sb.text_scores(sb.edge_map(small), template)
-    assert float(on_edges.max()) < sb.DIM_MIN                 # under every bar the detector has
-    assert float(on_gradient.max()) >= sb.TILTED_SURE
-    assert sb.score_frame(turned)[0] == pytest.approx(float(on_gradient.max()))   # the better of the two counts
+    assert _edge_picture_score(turned) < sb.DIM_MIN           # under every bar the detector has
+    assert sb.score_frame(turned)[0] >= sb.MIN_SCORE
 
 
-@pytest.mark.parametrize('name', TILTED)
-def test_dim_text_on_wavy_stripes_still_needs_the_edge_picture(name):
-    """Maple2 2026-12-09: there the gradient is the weaker one, so both are kept."""
-    turned, _back = sb._turned_back(cv2.imread(str(FIX / name)), TILT_SEEN)
-    small = cv2.resize(turned, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
-    template, _full = sb._template()
-    on_edges, on_gradient = sb.text_scores(sb.edge_map(small), template)
-    assert float(on_edges.max()) > float(on_gradient.max())
-    assert sb.score_frame(turned)[0] == pytest.approx(float(on_edges.max()))
+def test_a_stroke_shows_and_a_ramp_does_not():
+    ramp = np.tile(np.arange(0, 240, 6, dtype=np.uint8), (40, 1))
+    plain = cv2.merge([ramp, ramp, ramp])
+    inside = (slice(None), slice(1, -1))                        # the picture's own border column is one step of the ramp
+    assert sb.stroke_map(plain)[inside].max() == 0              # a steep ramp (6 a pixel): an edge everywhere, no stroke
+    lighter, darker, wide = plain.copy(), plain.copy(), plain.copy()
+    lighter[:, 20, 1] = 255                                     # one pixel wide, in one colour channel
+    darker[:, 20] = 0
+    wide[:, 17:24] = 255
+    assert sb.stroke_map(lighter)[:, 20].min() == 255 and sb.stroke_map(lighter)[:, 23:-1].max() == 0
+    assert sb.stroke_map(darker)[:, 20].min() == 255
+    assert sb.stroke_map(wide)[:, 19:22].max() == 0             # seven pixels wide: its inside is no stroke
+    assert sb.stroke_map(ramp)[inside].max() == 0               # a grey picture is taken too
+
+
+def test_a_stroke_counts_in_full_from_the_cap_on():
+    flat = np.full((20, 20, 3), 100, np.uint8)
+    faint, strong, glaring = flat.copy(), flat.copy(), flat.copy()
+    faint[:, 10] = 100 + sb.STROKE_CAP // 2
+    strong[:, 10] = 100 + sb.STROKE_CAP
+    glaring[:, 10] = 255
+    assert 120 <= sb.stroke_map(faint)[5, 10] <= 130            # half the cap: half white
+    assert sb.stroke_map(strong)[5, 10] == sb.stroke_map(glaring)[5, 10] == 255
 
 
 @pytest.mark.parametrize('name', POSITIVES)
@@ -1071,16 +1092,19 @@ def test_every_text_line_of_a_real_notice_is_there(name):
                                   'starburst_combo_counter.jpg'])
 def test_what_else_scores_like_a_dim_notice_lacks_a_line(name):
     frame = cv2.imread(str(FIX / name))
+    assert _edge_picture_score(frame) >= sb.TRACK_MIN               # on edges: as good as the notice over monsters
     found = sb.best_match(frame)
-    assert found.score >= sb.TRACK_MIN                              # as good as the notice over monsters
-    assert sb.lines_present(frame, found) < sb.LINE_MIN
+    # on strokes one of them (skill effects) falls under the bar; the others still lack a line
+    assert found.score < sb.TRACK_MIN or sb.lines_present(frame, found) < sb.LINE_MIN
 
 
 @pytest.mark.parametrize('name', ['starburst_lost_over_scenery.jpg', 'starburst_lost_over_monsters.jpg'])
-def test_the_lost_notice_has_every_line_at_a_low_score(name):
+def test_the_lost_notice_has_every_line_and_scores_higher_on_strokes(name):
     frame = cv2.imread(str(FIX / name))
+    on_edges = _edge_picture_score(frame)
     found = sb.best_match(frame)
-    assert found.score < sb.MIN_SCORE
+    assert on_edges < sb.TILTED_HOLD                                # live: too low to be held on to
+    assert found.score >= on_edges + 0.05
     assert sb.lines_present(frame, found) >= sb.LINE_MIN + 0.1
 
 
@@ -1402,13 +1426,6 @@ def test_reset_forgets_a_dim_track(monkeypatch):
     assert not any(results)
 
 
-def _edge_picture_score(screen):
-    """The best score on the thresholded edge picture alone: what the detector matched on until 2026-12-21."""
-    small = cv2.resize(screen, None, fx=sb.WORK_SCALE, fy=sb.WORK_SCALE, interpolation=cv2.INTER_AREA)
-    template, _full = sb._template()
-    return float(sb.text_scores(sb.edge_map(small), template)[0].max())
-
-
 @pytest.mark.parametrize('behind', [None, 'starburst_neg_effects1.jpg', 'starburst_neg_effects2.jpg'])
 def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
     # the bot's lossless crops of that notice's first second, each put back where it was on the
@@ -1428,7 +1445,7 @@ def test_the_lost_notice_is_confirmed_on_its_own_frames(behind):
         now.t = row['t']
         results.append(detector.update(screen))
         # live it was under the bar on every frame (the edge picture alone), and only the dim rule's
-        # second of drifting could confirm it; with the gradient matched too it is over the bar
+        # second of drifting could confirm it; matched on strokes it is over the bar
         assert sb.DIM_MIN <= _edge_picture_score(screen) < sb.MIN_SCORE
         assert detector.best.score >= sb.MIN_SCORE
     assert results[0] is False and all(results[1:])                 # the plain rule: its second frame
