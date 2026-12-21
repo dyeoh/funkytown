@@ -71,6 +71,17 @@ and the bot stops at import). They read the notice's pictures as before, through
 sprites and `ui/dialog/lie_detector_passed_text.png`), which the VMs already have. No other
 file changes.
 
+The Lie Detector's entry notice (`maple_solver.entry_notice`) is in the same wheel. Its bot
+code is the new `src/detection/starburst.py` and `src/detection/starburst_text.py`, with
+`src/common/templates.py` (it pins the notice's template) and three asset files:
+`assets/manifest.json` (its entry for `detection/lie_detector/starburst_text_edges.png`),
+`assets/catalog.toml` and `assets/models.toml` (its entry for the text check's weights,
+`starburst_text_weights.npy`). The template and the weights themselves are unchanged and
+already on the VM. The bot code needs the `maple_solver` wheel of the same build (an older
+wheel has no `entry_notice` module and the bot stops at import). A weights file that differs
+from `assets/models.toml` is not used: the notice is still clicked, its text score is not
+recorded. The clicker (`src/modules/starburst_clicker.py`) and the notifier do not change.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.
