@@ -279,6 +279,14 @@ def test_a_boss_banner_lacks_the_notices_lines(matcher, name):
     assert not has_every_line(matcher, frame, found)
 
 
+def test_a_box_far_off_the_left_is_not_measured_where_a_slice_would_wrap_round(matcher):
+    # on a 400 px wide picture a box 200 half-size px left of it slices as [0:-116]: 84 columns, the
+    # template's width, of the picture's own left side. It is off the frame all the same.
+    frame = picture("starburst_rainbow_1.png")
+    assert matcher.lines_present(frame, at(-316, 200)) == 0.0
+    assert matcher.lines_present(frame, at(200, -256)) == 0.0
+
+
 def test_lines_cannot_be_measured_off_the_frame_or_without_a_match(matcher):
     frame = picture(POSITIVES[0])
     assert matcher.lines_present(frame, None) == 0.0

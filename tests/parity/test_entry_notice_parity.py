@@ -213,3 +213,39 @@ def test_the_template_is_the_same_array_through_the_registry():
     old_small, old_full = legacy._template()
     assert cases.plain((small, full)) == cases.plain((old_small, old_full))
     assert legacy._line_bands() == sb.MATCHER.bands
+
+
+def test_a_detectors_clock_can_be_replaced_as_legacys_could(monkeypatch):
+    # the legacy tests set detector._clock on a detector made earlier; the dim rule reads the new one
+    run = cases.legacy_test_runs(legacy)
+    wandering = next(r for r in run if r.name == "dim wandering")
+    answers = {}
+    for side in cases.sides(legacy):
+        script, first, second = cases._script(wandering), cases.Clock(), cases.Clock()
+        detector = side.detection.StarburstDetector(clock=first)
+        detector._clock = second
+        with cases.scripted(side.detection, script):
+            for number, at in enumerate(wandering.times):
+                script.frame, second.t = number, at
+                detector.update(None)
+        answers[side.name] = cases.detector_state(detector)
+    assert answers["legacy"] == answers["new"]
+    assert answers["new"] != cases.plain(None)
+
+
+def test_weights_the_manifest_describes_with_another_count_print_legacys_line(tmp_path, monkeypatch, capsys):
+    from maple_solver.manifest import sha256_of
+
+    wrong = tmp_path / "weights.npy"
+    np.save(wrong, np.zeros(100, np.float32))
+    manifest = tmp_path / "models.toml"
+    manifest.write_text(
+        "schema_version = 1\n[[model]]\n"
+        f'id = "entry_notice_text"\nfile = "weights.npy"\nsize_bytes = {wrong.stat().st_size}\n'
+        f'sha256 = "{sha256_of(wrong)}"\nresearch_commit = "unknown"\nadded_in = "test"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(st, "MODELS_FILE", manifest)
+    (old, old_said), (new, new_said) = cases.weights_outcomes(legacy, wrong), cases.weights_outcomes(st, wrong)
+    assert old == new == ("value", None)
+    assert new_said == old_said == "[Starburst] text weights have 100 values, 7360 wanted: not used\n"

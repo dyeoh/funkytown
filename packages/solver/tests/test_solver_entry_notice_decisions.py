@@ -157,6 +157,8 @@ def test_what_drifts_like_the_notice():
     far = [(100 + 25 * k, 100 + 20 * k) for k in range(6)]
     assert not drifts_like_the_notice(drift(far))  # 100 px down: further than the notice goes
     assert not drifts_like_the_notice(drift([(100 + k % 2, 100 + k % 2) for k in range(8)]))  # 8 px in all
+    wide = [(100 + 20 * k, 100 + 2 * k) for k in range(6)]  # 100 px across in 0.5 s: text on a panning screen
+    assert not drifts_like_the_notice(drift(wide))
     assert drifts_like_the_notice(drift([(100 + 3 * k, 100 + 2 * k) for k in range(6)]), rise_min=10)
     assert not drifts_like_the_notice(drift([(100 + 3 * k, 100 + 2 * k) for k in range(6)]), rise_min=11)
     assert TRACK_EXTENT_PX == 80
