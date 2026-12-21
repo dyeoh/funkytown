@@ -186,20 +186,21 @@ def _compare_live(frame: np.ndarray, detection, controller, totals: _LiveTotals,
             totals.times[f"{side}_notice_middle"].append(middle_s)
     if results["legacy"] != results["new"]:
         totals.differences.append(f"frame {totals.frames}: {results['legacy']} / {results['new']}")
-    totals.panels_seen += results["legacy"][0][0] >= legacy.DETECT_THRESHOLD
-    totals.notices_seen += results["legacy"][1] is not None
+    # the panel score is a numpy number, so the comparison is a numpy bool: counted as a plain int
+    totals.panels_seen += int(results["legacy"][0][0] >= legacy.DETECT_THRESHOLD)
+    totals.notices_seen += int(results["legacy"][1] is not None)
     name = f"live {totals.frames}"
     for crop, at in (PASTED_PANEL, PASTED_TALL):
         dx, dy = cases.PANELS[crop]
         pasted = cases.paste(frame, cases.picture(crop), (at[0] - dx, at[1] - dy))
         totals.differences += cases.panel_differences(f"{name} + {crop}", pasted, legacy, detection)
         totals.pasted_panels += 1
-        totals.pasted_panels_missed += detection.find_panel(pasted)[0] < legacy.DETECT_THRESHOLD
+        totals.pasted_panels_missed += int(detection.find_panel(pasted)[0] < legacy.DETECT_THRESHOLD)
     with_notice = cases.paste(frame, cases.picture("passed_notice_real.png"), cases.NOTICE_AT)
     totals.differences += cases.notice_differences(f"{name} + notice", with_notice, legacy, controller,
                                                    regions=(None, MIDDLE))
     totals.pasted_notices += 1
-    totals.pasted_notices_missed += controller._find_pass_notice(with_notice, None) is None
+    totals.pasted_notices_missed += int(controller._find_pass_notice(with_notice, None) is None)
 
 
 def live(folder: Path, duration_s: float = DURATION_S) -> dict:
@@ -241,9 +242,9 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
         "panels_seen_on_live_frames": totals.panels_seen,
         "notices_seen_on_live_frames": totals.notices_seen,
         "pasted_panels": totals.pasted_panels,
-        "pasted_panels_missed": int(totals.pasted_panels_missed),
+        "pasted_panels_missed": totals.pasted_panels_missed,
         "pasted_notices": totals.pasted_notices,
-        "pasted_notices_missed": int(totals.pasted_notices_missed),
+        "pasted_notices_missed": totals.pasted_notices_missed,
         **{name: _ms(samples) for name, samples in totals.times.items()},
     }
 
@@ -262,8 +263,23 @@ def run_check(duration_s: float = DURATION_S) -> dict:
     summary["recorded"] = recorded(folder / "flows")
     summary["live"] = live(folder, duration_s)
     summary["differences"] = summary["recorded"]["differences"] + summary["live"].get("differences", [])
-    (folder / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (folder / "summary.json").write_text(summary_text(summary), encoding="utf-8")
     return summary
+
+
+def summary_text(summary: dict) -> str:
+    """The summary as JSON; a numpy number that got into it is written as the plain number it is.
+
+    Maple2, 2026-12-21: the check ran for five minutes and then failed here on one numpy count,
+    so nothing of it reached the status page.
+    """
+    return json.dumps(summary, indent=2, default=_plain_number)
+
+
+def _plain_number(value: object) -> object:
+    if isinstance(value, np.generic):
+        return value.item()
+    raise TypeError(f"{type(value).__name__} cannot be written to the summary")
 
 
 def passed(summary: dict) -> bool:
