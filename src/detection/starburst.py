@@ -59,6 +59,40 @@ score enough to confirm (lossless crops, upright and turned) have 0.37 and
 more; the 124 near misses kept of that banner and of the buff bar's row
 0.11 at most. The game menu has all four lines (0.64-0.77) and still needs
 its own check (the notifier's).
+
+Another machine, 2026-12-21 (jailed; the notice was never detected): the
+blob was a zigzag of rainbow stripes, the text turned 7 degrees, and it
+stayed at one place for the whole minute (19 px across in 13 frames, so the
+dim sighting's drift rule could not have seen it either). Every letter was
+there (96% of the template's edge pixels were edges), but so were the
+stripes: 44% of the rest of the box counted as edges (3-7% on the notices
+that are found), and it scored 0.36-0.43 at its tilt.
+
+An edge is a change of colour, and a stripe is one too. What a letter has
+and a stripe has not is its width: at WORK_SCALE a letter's stroke is one
+pixel wide. So the text is matched on a stroke picture (stroke_map): per
+pixel, the closing minus the opening of each colour channel, which is zero
+on a ramp of any slope and large where something a pixel or two wide stands
+out, lighter or darker. Capped (STROKE_CAP), so a damage number does not
+outweigh dim letters. The template stays the one cut from edges: its lines
+are where the strokes are.
+
+Measured on everything recorded on 2026-12-21, the doors and bars as they
+were: that notice scores 0.63-0.73 at its tilt and is confirmed on each of
+its 13 frames; the eleven recorded notices are all confirmed, none later;
+both banners are still refused; frames without a notice score lower (99 in
+100 under 0.44, was 0.50). Two notices lost live are found on their kept
+pictures: Maple2 2026-12-09 on a frame that scored 0.50 and now 0.55, and
+Maple2 2026-12-13 on ten near-miss crops, with the nine crops on which the
+clicker lost it. The game menu scores as before and is confirmed on more
+of its kept crops (the notifier's menu check takes it). The picture costs
+less than the edge picture did.
+
+Tried first and dropped (2026-12-21): matching on the gradient itself as
+well as on the edge picture and taking the better score. It found that
+notice on 12 of 13 frames, at twice the cost, and confirmed one more banner.
+A Gaussian high-pass with a floor (a design review's first choice) lost the
+dim notices.
 """
 
 import os
@@ -118,6 +152,8 @@ CONFIRM_LINES = 0.3
 LINE_GAP_ROWS = 2       # template rows without an edge inside one text line
 NOTICE_PAD = (90, 90, 90, 60)   # px left, top, right, bottom of the text block: the countdown and the blob
 _KERNEL = np.ones((3, 3), np.uint8)
+STROKE_CAP = 80                 # a stroke this strong or stronger counts in full (letters 60-180, stripes under 40)
+_STROKE_TABLE = np.clip(np.arange(256, dtype=np.float32) * (255.0 / STROKE_CAP), 0, 255).astype(np.uint8)
 
 
 @dataclass
@@ -160,11 +196,24 @@ def score_frame(frame):
     small = cv2.resize(frame, None, fx=WORK_SCALE, fy=WORK_SCALE, interpolation=cv2.INTER_AREA)
     if small.shape[0] < small_tpl.shape[0] or small.shape[1] < small_tpl.shape[1]:
         return 0.0, None
-    edges = (edge_map(small) > EDGE_MIN).astype(np.uint8) * 255
-    result = cv2.matchTemplate(edges, small_tpl, cv2.TM_CCOEFF_NORMED)
+    result = cv2.matchTemplate(stroke_map(small), small_tpl, cv2.TM_CCOEFF_NORMED)
     result[~np.isfinite(result)] = 0
     _, best, _, loc = cv2.minMaxLoc(result)
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
+
+
+def stroke_map(image):
+    """Per pixel, how far any colour channel stands out at stroke width, lighter or darker (0..255, STROKE_CAP = 255).
+
+    Closing minus opening: zero on a colour ramp, whatever its slope, and
+    large on something up to two pixels wide. The text template is matched
+    on this.
+    """
+    span = cv2.subtract(cv2.morphologyEx(image, cv2.MORPH_CLOSE, _KERNEL), cv2.morphologyEx(image, cv2.MORPH_OPEN, _KERNEL))
+    if span.ndim == 3:
+        blue, green, red = cv2.split(span)
+        span = cv2.max(cv2.max(blue, green), red)
+    return cv2.LUT(span, _STROKE_TABLE)
 
 
 def _line_bands():
