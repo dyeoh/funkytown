@@ -202,14 +202,14 @@ def score_frame(frame):
     return float(best), (round(loc[0] / WORK_SCALE), round(loc[1] / WORK_SCALE))
 
 
-def stroke_map(image):
+def stroke_map(image, kernel=_KERNEL):
     """Per pixel, how far any colour channel stands out at stroke width, lighter or darker (0..255, STROKE_CAP = 255).
 
     Closing minus opening: zero on a colour ramp, whatever its slope, and
-    large on something up to two pixels wide. The text template is matched
-    on this.
+    large on something up to two pixels wide (with the 3 x 3 KERNEL; a
+    larger one takes wider strokes). The text template is matched on this.
     """
-    span = cv2.subtract(cv2.morphologyEx(image, cv2.MORPH_CLOSE, _KERNEL), cv2.morphologyEx(image, cv2.MORPH_OPEN, _KERNEL))
+    span = cv2.subtract(cv2.morphologyEx(image, cv2.MORPH_CLOSE, kernel), cv2.morphologyEx(image, cv2.MORPH_OPEN, kernel))
     if span.ndim == 3:
         blue, green, red = cv2.split(span)
         span = cv2.max(cv2.max(blue, green), red)

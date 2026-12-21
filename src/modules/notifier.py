@@ -49,6 +49,7 @@ from src.detection.lie_detector import CaptchaDetector
 from src.detection.lie_detector_variants import VariantDetector
 from src.detection.room_of_truth import RoomOfTruthDetector
 from src.detection.starburst import StarburstDetector, find_starburst, notice_crop
+from src.detection.starburst_text import TEXT_MIN, check_refuses, is_other_text, text_score
 from src.detection.meso_cap import MESO_CONFIRM_HITS, MESO_HIT_SCORE, MesoCapDetector, match_banner
 from src.game import ardent as ardent_win
 from src.game import cash_shop as cash_shop_win
@@ -612,6 +613,7 @@ class Notifier(Configurable):
     STARBURST_BEFORE_FRAMES = 10   # frames this loop saw just before the notice (~0.5 s), kept with it
     NOTICE_BACK_FRAMES = 2         # new frames in a row with the notice before it counts as back
     NEAR_MISS_CATEGORY = 'starburst_near'
+    OTHER_TEXT_CATEGORY = 'starburst_other_text'   # confirmed sightings the text check took for other text
     NEAR_MISS_MIN = 0.48           # a match this good that is not a confirmed notice: keep a crop of it
     NEAR_MISS_TILTED_MIN = 0.45    # ...and of a turned match this good (frames without a notice: <= 0.49)
     STARBURST_PARK = 'top_left'    # where the cursor goes once the clicks are done
@@ -619,6 +621,7 @@ class Notifier(Configurable):
     NEAR_MISS_KEEP = 50
     CAPTCHA, VARIANT, JAIL, NOTICE_BACK = 'captcha', 'variant', 'jail', 'notice'   # what followed the clicks
     _near_miss_at = float('-inf')
+    _other_text_at = float('-inf')
 
     def _handle_starburst(self, frame):
         """The moving "Click N times" notice: stop, own the mouse, click it, then hand over.
@@ -633,13 +636,17 @@ class Notifier(Configurable):
         if self._menu_not_notice(frame):
             return True
         found = self._starburst_detector.last
+        text = text_score(frame, found)
+        if self._other_text(frame, found, text):
+            return False
         resume = config.state_manager.state == BotState.ENABLED
-        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}, tilt={found.angle:+.0f}) "
-              f"at {found.centre} — stopping the bot and clicking it")
+        print(f"[Starburst] Lie Detector notice (score={found.score:.2f}, tilt={found.angle:+.0f}, "
+              f"text={_signed(text)}) at {found.centre} — stopping the bot and clicking it")
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         detection = {'detected_at': time.perf_counter(), 'score': round(found.score, 3),
-                     'box': list(found.box), 'angle': found.angle, 'resume': resume}
+                     'box': list(found.box), 'angle': found.angle, 'resume': resume,
+                     'text': None if text is None else round(text, 3)}
         stop_recording = threading.Event()
         config.cursor_owner = threading.get_ident()   # nothing else moves the mouse meanwhile
         try:
@@ -680,6 +687,39 @@ class Notifier(Configurable):
         print("[Starburst] that is the game MENU, not the notice — closed it, farming on")
         self._starburst_detector.reset()
         return True
+
+    def _other_text(self, frame, found, text):
+        """True when the confirmed sighting is to be ignored: its text is not the notice's (starburst_text).
+
+        Only with the setting lie_detector.text_check; without it the score
+        is recorded and the sighting is taken for the notice as before. A
+        crop is kept either way, at most one every NEAR_MISS_EVERY_S.
+        """
+        if not is_other_text(text):
+            return False
+        refuse = check_refuses()
+        now = time.perf_counter()
+        if now - self._other_text_at >= self.NEAR_MISS_EVERY_S:
+            self._other_text_at = now
+            does = 'ignored' if refuse else 'the check only records: taken for the notice'
+            print(f"[Starburst] the text there is not the notice's (text={text:+.2f}, under {TEXT_MIN}; "
+                  f"score={found.score:.2f} at {found.centre}) — {does}")
+            self._keep_crop(self.OTHER_TEXT_CATEGORY, frame, found, text)
+        if refuse:
+            self._starburst_detector.reset()
+        return refuse
+
+    def _keep_crop(self, category, frame, found, text):
+        """A lossless crop of the sighting FOUND in the debug folder CATEGORY; the name carries scores and place."""
+        label = f'score{round(found.score * 100):03d}_x{found.centre[0]:04d}_y{found.centre[1]:04d}'
+        if found.angle:
+            label += f'_tilt{round(found.angle):+03d}'
+        if text is not None:
+            label += f'_text{round(text * 100):+04d}'
+        try:
+            debug_shots.save(category, label, notice_crop(frame, found.box)[0], keep=self.NEAR_MISS_KEEP, quiet=True)
+        except Exception as e:
+            print(f'[Starburst] {category} crop not saved: {e}')
 
     def _starburst_folder(self):
         """This notice's round folder; the shared debug folder if it cannot be made (the clicks go on)."""
@@ -811,7 +851,8 @@ class Notifier(Configurable):
         """A crop of a match close under the threshold: a notice the detector nearly missed, or what fools it.
 
         At most one every NEAR_MISS_EVERY_S, the newest NEAR_MISS_KEEP kept
-        (logs/debug/starburst_near; the name carries score and position).
+        (logs/debug/starburst_near; the name carries score, position and what
+        the text check makes of it).
         """
         best = self._near_miss()
         if best is None:
@@ -820,14 +861,7 @@ class Notifier(Configurable):
         if now - self._near_miss_at < self.NEAR_MISS_EVERY_S:
             return
         self._near_miss_at = now
-        label = f'score{round(best.score * 100):03d}_x{best.centre[0]:04d}_y{best.centre[1]:04d}'
-        if best.angle:
-            label += f'_tilt{round(best.angle):+03d}'
-        try:
-            debug_shots.save(self.NEAR_MISS_CATEGORY, label, notice_crop(frame, best.box)[0],
-                             keep=self.NEAR_MISS_KEEP, quiet=True)
-        except Exception as e:
-            print(f'[Starburst] near miss not saved: {e}')
+        self._keep_crop(self.NEAR_MISS_CATEGORY, frame, best, text_score(frame, best))
 
     def _near_miss(self):
         """The latest check's upright match if it is a near miss, else its turned match if that is one."""
@@ -1615,6 +1649,11 @@ def is_black_screen(frame=None, threshold=0.9, require_flat=False):
 
 FIGURE_FAMILY = 'figure'
 VIOLETTA_FAMILY = 'violetta'
+
+
+def _signed(score):
+    """A score for the log: signed, two places; 'not told' for None."""
+    return 'not told' if score is None else f'{score:+.2f}'
 
 
 def _save_notice_evidence(session, frame, before, detection):

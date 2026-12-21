@@ -827,7 +827,7 @@ def test_the_evidence_of_a_notice_is_written_with_its_times(monkeypatch, tmp_pat
 
 # --- near misses while farming ------------------------------------------------------
 
-def _near_miss(monkeypatch, score):
+def _near_miss(monkeypatch, score, text=-0.78):
     notifier_mod = importlib.import_module('src.modules.notifier')
     fake = notifier_mod.Notifier.__new__(notifier_mod.Notifier)
     fake._starburst_detector = SimpleNamespace(update=lambda frame: False,
@@ -835,6 +835,7 @@ def _near_miss(monkeypatch, score):
     saved = []
     monkeypatch.setattr(notifier_mod.debug_shots, 'save',
                         lambda category, label, frame, **k: saved.append((category, label, frame.shape[:2])))
+    monkeypatch.setattr(notifier_mod, 'text_score', lambda frame, found: text)
     return fake, saved
 
 
@@ -842,7 +843,81 @@ def test_a_near_miss_keeps_a_crop_of_the_match(monkeypatch):
     fake, saved = _near_miss(monkeypatch, 0.52)
     assert fake._handle_starburst(_FRAME) is False
     left, top, right, bottom = sb.NOTICE_PAD
-    assert saved == [('starburst_near', 'score052_x0400_y0300', (144 + top + bottom, 168 + left + right))]
+    assert saved == [('starburst_near', 'score052_x0400_y0300_text-078', (144 + top + bottom, 168 + left + right))]
+
+
+def test_a_near_miss_that_cannot_be_scored_is_kept_without_a_text_score(monkeypatch):
+    fake, saved = _near_miss(monkeypatch, 0.52, text=None)
+    fake._handle_starburst(_FRAME)
+    assert [label for _category, label, _shape in saved] == ['score052_x0400_y0300']
+
+
+# --- the text check at a confirmed sighting -----------------------------------------
+
+def _text_check(monkeypatch, tmp_path, text, refuses):
+    """A notifier at a confirmed sighting whose text scores TEXT, the setting REFUSES; (notice, crops kept, resets)."""
+    notice = _Notice(monkeypatch, tmp_path)
+    notice.clicker(monkeypatch)
+    crops, resets = [], []
+    notice.fake._starburst_detector.reset = lambda: resets.append(True)
+    monkeypatch.setattr(notice.mod, 'text_score', lambda frame, found: text)
+    monkeypatch.setattr(notice.mod, 'check_refuses', lambda: refuses)
+    monkeypatch.setattr(notice.mod.debug_shots, 'save',
+                        lambda category, label, frame, **k: crops.append((category, label)))
+    return notice, crops, resets
+
+
+def test_other_text_is_only_recorded_while_the_setting_is_off(monkeypatch, tmp_path, capsys):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=False)
+
+    assert notice.fake._handle_starburst(_FRAME) is True            # taken for the notice, as before
+
+    assert ('clicking', True) in notice.events and resets == []
+    assert crops == [('starburst_other_text', 'score080_x0648_y0438_text-080')]
+    assert 'the check only records' in capsys.readouterr().out
+
+
+def test_other_text_is_ignored_with_the_setting(monkeypatch, tmp_path, capsys):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=True)
+
+    assert notice.fake._handle_starburst(_FRAME) is False
+
+    assert notice.events == [] and resets == [True]                 # no siren, no stop, no click
+    assert crops == [('starburst_other_text', 'score080_x0648_y0438_text-080')]
+    assert 'ignored' in capsys.readouterr().out
+    assert notice.fake._handle_starburst(_FRAME) is False           # again at once: refused, not logged twice
+    assert len(crops) == 1 and resets == [True, True]
+
+
+@pytest.mark.parametrize('text', [0.9, -0.3, None])
+def test_the_notices_text_is_clicked_whatever_the_setting(monkeypatch, tmp_path, text):
+    notice, crops, resets = _text_check(monkeypatch, tmp_path, text=text, refuses=True)
+
+    assert notice.fake._handle_starburst(_FRAME) is True            # at the bar, over it, or not told: the notice
+
+    assert ('clicking', True) in notice.events and crops == [] and resets == []
+
+
+def test_the_text_score_is_kept_with_the_detection(monkeypatch, tmp_path, capsys):
+    notice, _crops, _resets = _text_check(monkeypatch, tmp_path, text=0.934, refuses=False)
+    kept, written = [], threading.Event()
+    monkeypatch.setattr(notice.mod, '_save_notice_evidence',
+                        lambda session, frame, before, detection: (kept.append(detection), written.set()))
+
+    notice.fake._handle_starburst(_FRAME)
+
+    assert written.wait(2.0) and kept[0]['text'] == 0.934
+    assert 'text=+0.93' in capsys.readouterr().out
+
+
+def test_the_menu_is_closed_before_the_text_is_looked_at(monkeypatch, tmp_path):
+    # the menu's text is other text; were the text check first, the menu would stay open
+    notice, crops, _resets = _text_check(monkeypatch, tmp_path, text=-0.8, refuses=True)
+    notice.fake._menu_not_notice = lambda frame: True
+
+    assert notice.fake._handle_starburst(_FRAME) is True
+
+    assert crops == [] and notice.events == []
 
 
 def test_near_misses_are_kept_at_most_once_in_a_while(monkeypatch):
@@ -946,7 +1021,7 @@ def test_a_turned_near_miss_is_kept_with_its_tilt(monkeypatch):
     fake._starburst_detector.best_tilted = sb.Starburst(score=0.47, box=(316, 228, 168, 144),
                                                         centre=(400, 300), angle=12.0)
     fake._handle_starburst(_FRAME)
-    assert [label for _category, label, _shape in saved] == ['score047_x0400_y0300_tilt+12']
+    assert [label for _category, label, _shape in saved] == ['score047_x0400_y0300_tilt+12_text-078']
 
 
 def test_an_ordinary_turned_match_is_not_a_near_miss(monkeypatch):
