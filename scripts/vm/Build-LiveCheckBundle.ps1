@@ -8,7 +8,7 @@
       1. the tracked files the checks read: main.py, pyproject.toml, src, tests, assets,
          resources and the source of the packages the bot uses (-Package);
       2. pytest, unpacked into live-deps (for the VM's Python version and 64-bit Windows);
-      3. live_run.py and run-live-checks.cmd from scripts\vm\live-check.
+      3. live_run.py, run-live-checks.cmd and run-one-live-check.cmd from scripts\vm\live-check.
 
     The rune model is a Git LFS file: fetch it first (git lfs pull), or the rune check
     has no model to load. Copy the folder into a VM that is off, as C:\funkytown\live-check:
