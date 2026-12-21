@@ -51,6 +51,70 @@ def test_lock_waits_for_the_still_shape_not_the_countdown_digit():
     assert finder.mask[int(round(lock[1])), int(round(lock[0]))]
 
 
+def _under_the_digits():
+    """(play-area frame, t) of the round whose target sat under the countdown (another machine, 2026-12-21)."""
+    folder = FIX / 'figure_countdown_under_digits_2112'
+    meta = json.loads((folder / 'frames.json').read_text())
+    x, y = meta['at']
+    for item in meta['frames']:
+        crop = cv2.imread(str(folder / item['file']))
+        play = np.full((PLAY_H, PLAY_W, 3), 120, np.uint8)
+        play[y:y + crop.shape[0], x:x + crop.shape[1]] = crop
+        yield play, item['t']
+
+
+def test_lock_finds_a_target_under_the_countdown_by_the_second_way():
+    """A thin X whose centre is 3 px inside the countdown band, hidden in part by the digits' glow in turn:
+    never one still candidate for the first way, so the round had no lock and was lost."""
+    finder, lock, locked_at = fl.LockFinder(), None, None
+    for play, t in _under_the_digits():
+        if lock is None:
+            lock = finder.update(play, t)
+            locked_at = t if lock is not None else None
+    assert lock is not None and finder.bridged
+    assert abs(lock[0] - 334) <= 4 and abs(lock[1] - 177) <= 4
+    assert 880 <= int(finder.mask.sum()) <= 1000                   # the whole X, not the part a digit left of it
+    assert fl.LOCK_STILL_S + fl.BRIDGE_WAIT_S <= locked_at < 1.9   # the first way had its turn; START shows at 1.9 s
+
+
+def test_the_first_way_alone_never_locks_on_that_target():
+    tracks = fl.LockFinder()
+    locks = [tracks._still_lock(found, {blob[3]: np.flatnonzero(labels == blob[3]) for blob in found}, white.shape, t)
+             for play, t in _under_the_digits()
+             for found, labels, white in [fl.white_blobs(play)]]
+    assert locks and all(lock is None for lock in locks)
+
+
+def test_the_second_way_does_not_take_a_lock_from_the_first():
+    """Maple 2026-12-01: the first way locks this round; the second must leave time, place and mask as they are."""
+    folder = FIX / 'figure_countdown_maple_2012'
+    meta = json.loads((folder / 'frames.json').read_text())
+    x0, y0, x1, y1 = fl.PLAY_RECT
+    finder, lock = fl.LockFinder(), None
+    for item in meta['frames']:
+        lock = lock or finder.update(cv2.imread(str(folder / item['file']))[y0:y1, x0:x1], item['t'])
+    assert lock is not None and not finder.bridged
+
+
+def test_countdown_text_is_never_the_second_ways_lock():
+    """A digit's white core and START's letters sit in the band in their glow, still for a second each."""
+    def draw(frame):
+        cv2.rectangle(frame, (350, 90), (410, 160), (255, 200, 120), -1)     # the glow
+        cv2.rectangle(frame, (368, 100), (392, 150), (255, 255, 255), -1)    # the digit's white core, 1.3k px
+    finder = fl.LockFinder()
+    assert all(finder.update(frame, t) is None for frame, t in _still_frames(draw, seconds=3.0))
+
+
+def test_a_white_blob_that_moves_is_not_one_blob_for_the_second_way():
+    """After START the target moves: its pixels leave the shape it had, so it does not count as staying."""
+    finder = fl.LockFinder()
+    for i in range(3 * FPS):
+        frame = np.full((PLAY_H, PLAY_W, 3), 120, np.uint8)
+        x = 300 + 4 * i                                             # 4 px a frame, across the band
+        cv2.rectangle(frame, (x, 120), (x + 10, 170), (255, 255, 255), -1)
+        assert finder.update(frame, i / FPS) is None
+
+
 def _still_frames(draw, seconds=1.0):
     """(play-area frame, t) of a still scene drawn by ``draw(frame)`` on a grey field."""
     for i in range(int(seconds * FPS) + 1):
