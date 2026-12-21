@@ -47,6 +47,16 @@ THIN_DEPTH = 8.0                     # a shape no deeper than this is strokes: n
 WHOLE_CONTAINS = 0.97                # share of the current mask an earlier one must cover
 WHOLE_GAIN = (1.03, 1.25)            # ... and it must be this much larger, but not more (a letter joined on)
 WHOLE_WINDOW_S = 1.5                 # how far back the masks are kept
+# A target can sit right under the countdown (another machine, 2026-12-21: a thin 'X' of 935 px at
+# play-area (334, 177), its centre 3 px inside COUNTDOWN_BAND). The digits' glow hid part of it in
+# turn: it was a blob of 550-675 px just outside the band, then whole and inside it, then in pieces,
+# and never one still candidate for LOCK_STILL_S. No lock, so no tracking, and the round was lost.
+# So there is a second, slower way to a lock (LockFinder): a blob inside the band counts when it has
+# next to none of the countdown's glow around it (that target 0.00-0.03, digits and START 0.41-0.98),
+# and a blob that is part of the one a track holds, or holds it, is the same blob.
+BAND_GLOW_MAX = 0.10                 # inside the band: more glow than this around a blob is countdown text
+SAME_BLOB_SHARE = 0.90               # of the smaller blob's pixels that lie in the larger one
+BRIDGE_WAIT_S = 0.5                  # the first way gets this long to lock once the second could
 # Its sprite scores 1.0 on the standby window and <= 0.81 on the game window.
 STANDBY_SPRITE = 'assets/game/ui.figure.standby.png'
 STANDBY_MIN = 0.95
@@ -60,6 +70,16 @@ def white_blobs(play_bgr):
     A candidate is a solid-white blob that could be the target: not a glowing
     countdown digit / START (blue ring), not inside COUNTDOWN_BAND.
     """
+    blobs, labels, white = sized_blobs(play_bgr)
+    return [blob[:4] for blob in blobs if _candidate(blob)], labels, white
+
+
+def sized_blobs(play_bgr):
+    """(white blobs of a target's size [(x, y, area, label, glow, in_band)] largest first, label image, white mask).
+
+    glow: the share of the ring around the blob that is the countdown text's
+    glow; in_band: its centre lies in COUNTDOWN_BAND.
+    """
     hsv = cv2.cvtColor(play_bgr, cv2.COLOR_BGR2HSV)
     white = ((hsv[..., 2] >= LOCK_V_MIN) & (hsv[..., 1] <= LOCK_S_MAX)).astype(np.uint8)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(white, connectivity=8)
@@ -71,13 +91,20 @@ def white_blobs(play_bgr):
         if not LOCK_AREA[0] <= area <= LOCK_AREA[1]:
             continue
         x, y = float(centroids[label][0]), float(centroids[label][1])
-        if _in_countdown_band(x, y):
-            continue
         ring = (cv2.dilate((labels == label).astype(np.uint8), ring_kernel) & (white == 0)).astype(bool)
-        if ring.any() and float(glow[ring].mean()) > GLOW_SHARE_MAX:
-            continue  # a countdown digit / START in its glow
-        found.append((x, y, area, label))
+        share = float(glow[ring].mean()) if ring.any() else 0.0
+        found.append((x, y, area, label, share, _in_countdown_band(x, y)))
     return sorted(found, key=lambda c: -c[2]), labels, white
+
+
+def _candidate(blob):
+    """The first way's rule: outside the countdown band, and not a digit / START in its glow."""
+    return not blob[5] and blob[4] <= GLOW_SHARE_MAX
+
+
+def _bridged_candidate(blob):
+    """The second way's rule: inside the band too, if next to none of the countdown's glow is around it."""
+    return blob[4] <= (BAND_GLOW_MAX if blob[5] else GLOW_SHARE_MAX)
 
 
 def _blue_glow(play_bgr):
@@ -151,20 +178,40 @@ class LockFinder:
     over LOCK_STILL_FRAMES frames (the largest such), else None. ``mask`` then
     holds its shape (bool, play px; the most complete one seen lately that
     contains it), and the lock is that mask's centre.
+
+    The second way (``bridged`` is then True): a blob the countdown's glow hides
+    in part, or one inside the countdown band, is followed as one blob by its
+    pixels (the part lies in the whole). Once it has stayed for LOCK_STILL_S and
+    the first way has not locked BRIDGE_WAIT_S later, it is the lock, with the
+    largest shape it showed. Every round the first way locks is locked by it,
+    exactly as before.
     """
 
     def __init__(self):
         self._tracks = []   # dicts: x, y, area, first, last, frames, pixels (this frame's mask)
         self._seen = []     # (t, mask as flat pixel indices) of every candidate, last WHOLE_WINDOW_S
+        self._bridges = []  # the second way's tracks: first, last, frames, whole (largest mask), ready
         self.mask = None
+        self.bridged = False
 
     def update(self, play_bgr, t):
         """The lock once a candidate has stayed still long enough, else None."""
-        found, labels, white = white_blobs(play_bgr)
+        blobs, labels, white = sized_blobs(play_bgr)
         disc = cursor_disc(play_bgr)
+        shapes = {blob[3]: np.flatnonzero(repair_lock(labels == blob[3], white, disc))
+                  for blob in blobs if _candidate(blob) or _bridged_candidate(blob)}
+        lock = self._still_lock([blob[:4] for blob in blobs if _candidate(blob)], shapes, white.shape, t)
+        late = self._bridged_shape([blob[3] for blob in blobs if _bridged_candidate(blob)], shapes, t)
+        if lock is not None or late is None:
+            return lock
+        self.bridged = True
+        return self._locked(late, white.shape)
+
+    def _still_lock(self, found, shapes, shape, t):
+        """The first way: a candidate that stayed within LOCK_STILL_PX for LOCK_STILL_S."""
         self._seen = [entry for entry in self._seen if t - entry[0] <= WHOLE_WINDOW_S]
         for x, y, area, label in found:
-            pixels = np.flatnonzero(repair_lock(labels == label, white, disc))
+            pixels = shapes[label]
             track = self._match(x, y, area)
             if track is None:
                 track = {'x': x, 'y': y, 'area': area, 'first': t, 'frames': 0}
@@ -176,8 +223,42 @@ class LockFinder:
         if best is None:
             return None
         whole = most_complete(best['pixels'], [pixels for _, pixels in self._seen])
-        self.mask = np.zeros(white.shape, bool)
-        self.mask.flat[whole] = True
+        return self._locked(whole, shape)
+
+    def _bridged_shape(self, labels, shapes, t):
+        """The second way: the shape (flat pixel indices) of a blob followed by its pixels, once the
+        first way has had BRIDGE_WAIT_S; None until then."""
+        for label in labels:
+            pixels = shapes[label]
+            track = self._same_blob(pixels)
+            if track is None:
+                track = {'first': t, 'frames': 0, 'whole': pixels, 'ready': None}
+                self._bridges.append(track)
+            whole = pixels if len(pixels) > len(track['whole']) else track['whole']
+            track.update(last=t, frames=track['frames'] + 1, whole=whole)
+        self._bridges = [tr for tr in self._bridges if t - tr['last'] <= LOCK_FORGET_S]
+        for track in self._bridges:
+            stayed = track['frames'] >= LOCK_STILL_FRAMES and track['last'] - track['first'] >= LOCK_STILL_S
+            if stayed and track['ready'] is None:
+                track['ready'] = t
+        due = [tr for tr in self._bridges
+               if tr['ready'] is not None and t - tr['ready'] >= BRIDGE_WAIT_S and tr['last'] == t]
+        if not due:
+            return None
+        return max(due, key=lambda tr: len(tr['whole']))['whole']
+
+    def _same_blob(self, pixels):
+        """The second way's track whose largest shape holds PIXELS, or is held by it, else None."""
+        for track in self._bridges:
+            small, large = sorted((pixels, track['whole']), key=len)
+            if len(np.intersect1d(small, large, assume_unique=True)) >= SAME_BLOB_SHARE * len(small):
+                return track
+        return None
+
+    def _locked(self, pixels, shape):
+        """Keep PIXELS (flat indices) as the lock's mask; its centre."""
+        self.mask = np.zeros(shape, bool)
+        self.mask.flat[pixels] = True
         ys, xs = np.nonzero(self.mask)
         return float(xs.mean()), float(ys.mean())
 
