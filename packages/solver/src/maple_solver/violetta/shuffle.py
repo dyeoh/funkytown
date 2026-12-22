@@ -32,12 +32,23 @@ class Pinned:
     moves: Moves | None = None  # the global fit's whole answer; None when the two passes answered
 
 
-def pin_shuffle(frames: Sequence[Frame], *, fit: FitShuffle = fit_moves) -> Pinned:
-    """Decide one shuffle's ``frames``; ``fit`` is the global fit (the legacy adapter gives its own name for it)."""
+def pin_shuffle(
+    frames: Sequence[Frame],
+    *,
+    fit: FitShuffle = fit_moves,
+    on_failure: Callable[[Exception], None] | None = None,
+) -> Pinned:
+    """Decide one shuffle's ``frames``.
+
+    ``fit`` is the global fit (the legacy adapter gives its own name for it). ``on_failure`` hears
+    what stopped it, before the two passes answer.
+    """
     try:
         moves = fit(motion_only(frames), SLOT_CENTRES, REST_Y)
-    except Exception:  # the answer window is open: any answer beats none
+    except Exception as error:  # the answer window is open: any answer beats none
         log.exception("solver.violetta_fit_failed", frame_count=len(frames))
+        if on_failure is not None:
+            on_failure(error)
         moves = None
     if moves is None:
         mapping, margin = pin_two_pass(frames)

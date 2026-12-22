@@ -99,7 +99,7 @@ __all__ = ['ARROW_DOMINANCE', 'ARROW_HALF', 'ARROW_ROWS', 'ASSETS', 'BUTTON_ACTI
            'PEAK_NMS', 'PLAIN_PATH', 'POS_SIGMA_PX', 'REST_Y', 'REVEAL_HALF', 'REVEAL_STRIP', 'SETTLE_S', 'SLOTS',
            'SLOT_CENTRES', 'SPECIAL_PATH', 'SPEED_PX_S', 'STACK_GAP_S', 'STAGE_X', 'STAGE_Y', 'STILL_PX',
            'STILL_Y_PX', 'UNMATCHED_COST', 'VEL_SMOOTH', 'WINDOW_H', 'WINDOW_W', 'MseaFinder', 'RevealReader',
-           'TurnResult', 'ViolettaTracker', '_motion_only', 'buttons_active', 'decode', 'load_sprite', 'pin_shuffle', 'pin_two_pass',
+           'TurnResult', 'VIOLETTA_MODEL_ID', 'ViolettaTracker', '_motion_only', 'buttons_active', 'decode', 'load_sprite', 'pin_shuffle', 'pin_two_pass',
            'track_from_rest', 'violetta_fit', 'window_present']
 
 ASSETS = os.path.join(os.path.dirname(__file__), '..', '..', 'assets')
@@ -144,7 +144,7 @@ def pin_shuffle(frames):
 
 def _pinned(frames):
     """The package's answer for one shuffle; prints the fit's line."""
-    pinned = _pin_shuffle(frames, fit=_fit)
+    pinned = _pin_shuffle(frames, fit=_fit, on_failure=_say_fit_failed)
     fit = pinned.moves
     if fit is not None:
         print(f'[Violetta] fit: {fit.mapping} (cost {fit.cost:.0f}, margin {pinned.margin:.0f}, '
@@ -155,12 +155,13 @@ def _pinned(frames):
 
 
 def _fit(frames, slots, rest_y):
-    """This side's global fit, looked up at every call; says so when it fails, before the two passes answer."""
-    try:
-        return violetta_fit.fit_moves(frames, slots, rest_y)
-    except Exception as e:
-        print(f'[Violetta] global fit failed ({e}): two-pass pinning instead')
-        raise
+    """The fit adapter's fit_moves, looked up at every call."""
+    return violetta_fit.fit_moves(frames, slots, rest_y)
+
+
+def _say_fit_failed(error):
+    """Legacy's line, printed before the two passes answer."""
+    print(f'[Violetta] global fit failed ({error}): two-pass pinning instead')
 
 
 def load_sprite(path):

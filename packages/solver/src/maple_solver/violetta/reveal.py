@@ -56,9 +56,9 @@ class RevealReader:
 
     def update(self, window: Picture, slot_xs: Sequence[float]) -> None:
         """Add one window crop, the slots' centres at ``slot_xs``."""
+        y0, y1 = self.strip
         if len(slot_xs) != SLOTS:
             return
-        y0, y1 = self.strip
         a0, a1 = ARROW_ROWS
         hsv = cv2.cvtColor(window[a0:a1], cv2.COLOR_BGR2HSV)
         hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]

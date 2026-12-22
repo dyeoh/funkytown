@@ -37,12 +37,11 @@ def buttons_active(window: Picture, row: tuple[int, int] = BUTTON_ROW) -> bool:
 
 def window_present(window: Picture, frame_sprite: Picture) -> bool:
     """True if the crop still shows the Violetta window: its frame sprite (BGRA) matched in place."""
-    height, width = frame_sprite.shape[:2]
-    if window.shape[0] < height or window.shape[1] < width:
+    if window.shape[0] < frame_sprite.shape[0] or window.shape[1] < frame_sprite.shape[1]:
         return False
+    region = window[: frame_sprite.shape[0], : frame_sprite.shape[1]]
     opaque = frame_sprite[..., 3] > OPAQUE
     if not opaque.any():
         return True
-    region = window[:height, :width].astype(np.int16)
-    diff = np.abs(region - frame_sprite[..., :3].astype(np.int16)).mean(axis=2)
+    diff = np.abs(region.astype(np.int16) - frame_sprite[..., :3].astype(np.int16)).mean(axis=2)
     return float((diff[opaque] < FRAME_DIFF).mean()) >= FRAME_MATCH

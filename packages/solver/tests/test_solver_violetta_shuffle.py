@@ -257,6 +257,14 @@ def test_the_two_passes_answer_when_the_fit_does_not(fit):
     assert pinned.mapping == [1, 2, 3, 0]
 
 
+def test_a_failure_before_the_fit_is_told_as_well():
+    heard = []
+    broken = [(t, [figure[:3] for figure in figures]) for t, figures in _walk((1, 2, 3, 0))]  # figures without a score
+    with pytest.raises(ValueError, match="unpack"):  # and the two passes cannot read them either
+        pin_shuffle(broken, on_failure=heard.append)
+    assert len(heard) == 1
+
+
 def test_the_two_passes_bridge_missed_figures():
     frames = _walk((2, 0, 3, 1))
     for k in range(10, len(frames), 4):
