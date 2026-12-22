@@ -201,3 +201,41 @@ metric = "lowest score of a notice in no set at all"
 value = 0.86
 dataset = "Maple2 2026-12-09, thirteen kept frames"
 source = "commit f21718aa (message)"
+
+# The Violetta minigame's figure network.
+[[model]]
+id = "violetta_figures"
+file = "detection/lie_detector/violetta_msea_net3.onnx"
+size_bytes = 584708
+sha256 = "854ccc085da0bc6c601a52680e8c930a89c6e2ad14a543bb4b8a546f1db64d82"
+# Trained by lie_detector/violetta_msea_net3.py in the research repository; its commit is not recorded here.
+research_commit = "unknown"
+added_in = "a6640182"
+notes = """\
+The figures of the Violetta minigame: three window crops in a row in (t-2, t-1, t; BGR, rows \
+62 to 262, halved), a heatmap of figure centres with offset and log size out, a cell per 4 \
+window px; read by maple_solver.violetta.figures. net3 is net2 retrained on labelled real \
+shuffle frames and on a simulator that follows the real choreography. No settings file: the \
+input's sizes are the code's. The last evaluations are of the network and the shuffle's \
+global fit together."""
+
+[[model.evaluation]]
+metric = "shuffle frames with fewer than four figures found, held out by round (net2: 52%)"
+value = 7
+unit = "%"
+dataset = "the shuffle frames of the recorded real rounds, as of 2026-12-10"
+source = "commit a6640182 (message)"
+
+[[model.evaluation]]
+metric = "turns answered as the game had them, by the network and the fit"
+value = 12
+out_of = 12
+dataset = "three recorded real rounds (2026-12-02 to 2026-12-09), one of whose turns the network never saw in training"
+source = "commit a6640182 (message); tests/test_violetta_fit.py"
+
+[[model.evaluation]]
+metric = "known shuffles answered right, by the network and the fit with two moves"
+value = 56
+out_of = 56
+dataset = "every shuffle with a known answer on 2026-12-16 (which of them were in the training set is not recorded here)"
+source = "commit fd935dca (message)"
