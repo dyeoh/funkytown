@@ -82,6 +82,17 @@ wheel has no `entry_notice` module and the bot stops at import). A weights file 
 from `assets/models.toml` is not used: the notice is still clicked, its text score is not
 recorded. The clicker (`src/modules/starburst_clicker.py`) and the notifier do not change.
 
+The Violetta minigame (`maple_solver.violetta`) is in the same wheel. Its bot code is the new
+`src/detection/violetta_fit.py` and `src/detection/violetta_tracker.py`, with one asset file:
+`assets/models.toml` (its entry `violetta_figures`). The network
+(`assets/detection/lie_detector/violetta_msea_net3.onnx`) and the sprites are unchanged and
+already on the VM; the solver (`src/modules/violetta_solver.py`) and the notifier do not change.
+The bot code needs the `maple_solver` wheel of the same build (an older wheel has no `violetta`
+module and the bot stops at import). Do not leave `assets/models.toml` out: without the entry, or
+with a network file that differs from it, the solver cannot start, and the round is then neither
+answered nor announced by the siren (`docs/port-backlog.md`). Check the network's sha256 on the VM
+before the deploy.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.
