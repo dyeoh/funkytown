@@ -91,6 +91,38 @@ def test_minigame_stops_the_bot_starts_the_solver_first_then_records_and_alerts(
     assert calls[7][0] == 'wait' and len(calls) == 8
 
 
+def test_a_solver_that_cannot_start_still_leaves_the_round_recorded_and_announced(monkeypatch, tmp_path, capsys):
+    # a network that is missing or not the manifest's raised here, before the siren: nobody was called
+    nm, fake, calls = _variant_notifier(monkeypatch, tmp_path)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('the network is not the file the manifest describes')
+    for family, name in (('violetta', 'ViolettaSolver'), ('figure', 'FigureSolver')):
+        calls.clear()
+        monkeypatch.setattr(nm, name, broken)
+        fake._on_variant(family, _with_title(family))
+        assert calls[:6] == ['Idle', 'release', ('folder', False), 'record', 'evidence', 'siren'], family
+        assert calls[6][0] == 'wait' and len(calls) == 7
+        assert f'{family}: its solver could not start (the network is not the file' in capsys.readouterr().out
+
+
+def test_the_round_is_waited_out_without_a_solver_when_it_could_not_start(monkeypatch, tmp_path):
+    nm, fake, _calls = _variant_notifier(monkeypatch, tmp_path)
+    handed = []
+
+    def thread(target, args=(), daemon=False):
+        return type('T', (), {'start': lambda self: handed.append((target.__name__, args[-1]))})()
+    monkeypatch.setattr(nm.threading, 'Thread', thread)
+    monkeypatch.setattr(fake, '_after_variant',
+                        lambda family, session, solver, resume, detected_at: handed.append(('wait', solver)))
+
+    def broken(log_dir):
+        raise OSError('no such file')
+    monkeypatch.setattr(nm, 'ViolettaSolver', broken)
+    fake._on_variant('violetta', _with_title('violetta'))
+    assert handed[0] == ('_record_variant', None) and handed[-1] == ('wait', None)
+
+
 def test_farming_resumes_after_a_round_only_if_the_bot_was_farming_before(monkeypatch, tmp_path):
     nm, fake, calls = _variant_notifier(monkeypatch, tmp_path)
     states = iter([nm.BotState.ENABLED, nm.BotState.IDLE])
