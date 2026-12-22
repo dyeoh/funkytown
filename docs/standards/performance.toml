@@ -268,6 +268,11 @@ what = "The text check of one entry notice sighting: three cut-outs, their strok
 # - The answer window is open for about 4 s and the click comes after the shuffle is decided: 2 s
 #   leaves time for the click and its retry. The slowest of the 18 recorded shuffles takes 0.49 to
 #   0.50 s (legacy 0.47 to 0.50).
+#   Those have 12 to 47 tracklets; the fit takes 90 at most (MAX_TRACKLETS) and runs once for the
+#   whole shuffle and once per part when it is cut. Made shuffles with one or more false detections
+#   a frame, one thread, 2026-12-23: one move at 90 tracklets 0.43 to 0.53 s; two moves with 90 in
+#   the whole and in both parts 1.25 to 1.5 s; cut into three parts 1.9 s (legacy the same within
+#   0.1 s). Not under a budget: docs/port-backlog.md.
 [[budget]]
 name = "solver.violetta_frame"
 limit = 100

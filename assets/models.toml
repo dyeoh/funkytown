@@ -213,7 +213,8 @@ research_commit = "unknown"
 added_in = "a6640182"
 notes = """\
 The figures of the Violetta minigame: three window crops in a row in (t-2, t-1, t; BGR, rows \
-62 to 262, halved), a heatmap of figure centres with offset and log size out, a cell per 4 \
+62 to 262 of the left 440 columns, halved, divided by 255 as float32, stacked channel-first: \
+1x9x100x220), a heatmap of figure centres with offset and log size out, a cell per 4 \
 window px; read by maple_solver.violetta.figures. net3 is net2 retrained on labelled real \
 shuffle frames and on a simulator that follows the real choreography. No settings file: the \
 input's sizes are the code's. The last evaluations are of the network and the shuffle's \

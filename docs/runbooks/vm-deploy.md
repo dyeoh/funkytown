@@ -91,7 +91,7 @@ The bot code needs the `maple_solver` wheel of the same build (an older wheel ha
 module and the bot stops at import). Do not leave `assets/models.toml` out: without the entry, or
 with a network file that differs from it, the solver cannot start, and the round is then neither
 answered nor announced by the siren (`docs/port-backlog.md`). Check the network's sha256 on the VM
-before the deploy.
+before the deploy: it must be the `sha256` of the `violetta_figures` entry in `assets/models.toml`.
 
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
