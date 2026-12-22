@@ -39,6 +39,8 @@ Files it needs besides the bot's own: ``tests/__init__.py``, ``tests/live/__init
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import platform
 import statistics
@@ -97,10 +99,10 @@ def _recorded_times(shuffles) -> dict[str, dict | None]:
         finder = side.tracker.MseaFinder()
         finder.figures(window)  # the first forward sets the network up
         times[f"{side.name}_network_frame"] = [_timed(finder.figures, window)[1] for _ in range(TIMED_ROUNDS)]
-        times[f"{side.name}_shuffle"] = [
-            _timed(cases.outcome, lambda side=side, frames=frames: side.tracker.pin_shuffle(frames))[1]
-            for frames, _before, _after in shuffles.values()
-        ]
+        with contextlib.redirect_stdout(io.StringIO()):  # the [Violetta] lines
+            times[f"{side.name}_shuffle"] = [
+                _timed(side.tracker.pin_shuffle, frames)[1] for frames, _before, _after in shuffles.values()
+            ]
     return {name: _ms(samples) for name, samples in times.items()}
 
 
@@ -136,6 +138,20 @@ def recorded() -> dict:
         "differences": found,
         **_recorded_times(shuffles),
     }
+
+
+def shown_start_slot() -> int:
+    """The slot the made-up Violetta stands in on the reveal that is put on (the simulator's own record)."""
+    return int(json.loads((cases.FIXTURES / "violetta_meta.json").read_text(encoding="utf-8"))["target"])
+
+
+def too_small(image: np.ndarray) -> str | None:
+    """Why the recorded window cannot be put on a client of this size, None when it fits."""
+    window = cases.picture(SHOWN[0][0])
+    wide, high = WINDOW_AT[0] + window.shape[1], WINDOW_AT[1] + window.shape[0]
+    if image.shape[1] >= wide and image.shape[0] >= high:
+        return None
+    return f"the game's client is {image.shape[1]}x{image.shape[0]}: this check needs at least {wide}x{high}"
 
 
 class LiveTrackers:
@@ -207,7 +223,8 @@ class LiveTrackers:
             "window_did_not_fit": int(self.did_not_fit),
             "figures_with_a_window_put_on": int(self.pasted_report.figures),
             "turns_with_a_window_put_on": len(self.pasted_report.answers),
-            "start_slot_read": self.pasted[0].reveal.slot(),
+            "start_slot_read": self.pasted[1].reveal.slot(),
+            "start_slot_shown": shown_start_slot(),
             "one_frame_of_every_comparison": _ms(self.compare_s[1:]),
         }
 
@@ -229,6 +246,9 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
         first = buffer.wait_newer(0, Deadline.after(FIRST_FRAME_S))
         if first is None:
             return {"error": "no frame from the game window: is the game open and not minimised?"}
+        small = too_small(first.image)
+        if small is not None:
+            return {"error": small}
         began_s = float(first.captured_at)
         seq, next_at, ends_at = 0, 0.0, time.perf_counter() + duration_s
         with FrameFolderWriter(folder / "frames") as writer:
@@ -291,13 +311,16 @@ def timing_multiplier() -> float:
 def passed(summary: dict) -> bool:
     """True when both sides never differed, the recorded shuffles came out right and the live part saw enough.
 
-    Enough: ``MIN_FRAMES`` live frames, and at least one turn answered on a window put on them. Nothing
-    in it depends on the machine's timing multiplier: the same verdict at 1.0 and at 3.5.
+    Enough: ``MIN_FRAMES`` live frames, and on the window put on them figures found, the start slot
+    read as the picture shows it and at least one turn answered. Windows seen on the live frames alone
+    are only reported: a real round may be on screen. Nothing in it depends on the machine's timing multiplier: the same verdict at 1.0 and at 3.5.
     """
     live_part = summary["live"]
     if "error" in live_part or summary["differences"] or summary["recorded"]["recorded_shuffles_answered_wrong"]:
         return False
-    return live_part["frames"] >= MIN_FRAMES and live_part["turns_with_a_window_put_on"] > 0
+    if live_part["figures_with_a_window_put_on"] == 0 or live_part["turns_with_a_window_put_on"] == 0:
+        return False
+    return live_part["frames"] >= MIN_FRAMES and live_part["start_slot_read"] == live_part["start_slot_shown"]
 
 
 def main() -> int:

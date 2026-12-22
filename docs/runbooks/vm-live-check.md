@@ -13,7 +13,7 @@ bot's status page.
 | `captcha` | both captcha readers on the recorded strips | no | about four minutes |
 | `lie_detector` | the text Lie Detector both ways: the panel, the pass notice and 18 simulated solves on recorded pictures, then the panel and notice searches on frames of the running game (alone and with a recorded panel and notice put on them) | yes | about six minutes |
 | `entry_notice` | the entry notice both ways: every recorded notice picture and look-alike, the detector and the tracker over real-frame sequences and scripted runs, then every result on frames of the running game (alone and with a recorded notice put on them), with a detector of each side on them | yes | about six minutes |
-| `violetta` | the Violetta minigame both ways: every recorded window through the buttons, the reveal and the figure network, the 18 recorded shuffles and made ones through the fit, recorded and made rounds through the tracker, then two trackers of each side on frames of the running game (alone and with a recorded Violetta window put on them) | yes | about eight minutes |
+| `violetta` | the Violetta minigame both ways: every recorded window through the buttons, the reveal and the figure network, the 18 recorded shuffles and made ones through the fit, one recorded round's figures and made rounds through the tracker, then two trackers of each side on frames of the running game (alone and with a recorded Violetta window put on them) | yes | about eight minutes |
 | `matching` | the legacy matcher and `maple_vision.matching` on frames of the running game | yes | five minutes |
 
 ## 1. Build the bundle (host)
