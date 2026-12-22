@@ -28,6 +28,8 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `solver.notice_update` | 40 ms | enforced | R4 | One entry notice detector update on a frame without the notice: upright score and lines, one tilt of the round |
 | `solver.notice_track_frame` | 75 ms | enforced | R4 | One look of the clicker's tracker with the notice out of sight: its tilt, three swept tilts, the low track |
 | `solver.notice_text_score` | 5 ms | enforced | R4 | The text check of one entry notice sighting: three cut-outs, their stroke pictures, times the weights |
+| `solver.violetta_frame` | 100 ms | enforced | R4 | One Violetta window crop during the reveal: the frame sprite, the figure network, the buttons, both faces at four slots |
+| `solver.violetta_shuffle` | 2000 ms | enforced | R4 | One Violetta shuffle decided by the global fit, the slowest of the recorded ones |
 | `solver.figure_frame` | 8 ms | planned | R4 | One figure-tracker step on one frame |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |

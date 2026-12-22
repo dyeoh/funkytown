@@ -259,6 +259,31 @@ status = "enforced"
 phase = "R4"
 what = "The text check of one entry notice sighting: three cut-outs, their stroke pictures, times the weights"
 
+# The Violetta minigame (maple_solver.violetta), set from what the game needs; measured on the
+# development PC (2026-12-22, legacy the same within noise), CI runners are 2 to 3 times slower:
+# - The solver's thread takes every new image it can. Frames more than 0.15 s apart no longer share
+#   the network's three-frame input (STACK_GAP_S), so a frame must be done well before that: 100 ms.
+#   The longest frame is one of the reveal: the frame sprite, the network, the buttons and both faces
+#   at four slots, 18 to 20 ms (legacy 18 to 20); without the faces 9 to 10 (legacy 9 to 10).
+# - The answer window is open for about 4 s and the click comes after the shuffle is decided: 2 s
+#   leaves time for the click and its retry. The slowest of the 18 recorded shuffles takes 0.49 to
+#   0.50 s (legacy 0.47 to 0.50).
+[[budget]]
+name = "solver.violetta_frame"
+limit = 100
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One Violetta window crop during the reveal: the frame sprite, the figure network, the buttons, both faces at four slots"
+
+[[budget]]
+name = "solver.violetta_shuffle"
+limit = 2000
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One Violetta shuffle decided by the global fit, the slowest of the recorded ones"
+
 [[budget]]
 name = "solver.figure_frame"
 limit = 8
