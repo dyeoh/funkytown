@@ -6,6 +6,7 @@ where the tool is installed, nothing showed.
 """
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OFFLINE_TOOLS = ('maple_assettools', 'maple_devtools')     # in the workspace, never on a VM
 LIVE_CHECKS = ['tests.live.assets.test_assets_live', 'tests.live.solver.test_rune_live',
                'tests.live.solver.test_captcha_live', 'tests.live.solver.test_lie_detector_live',
-               'tests.live.matching.test_matching_live']
+               'tests.live.solver.test_entry_notice_live', 'tests.live.matching.test_matching_live']
 RUNNER = ROOT / 'scripts' / 'vm' / 'live-check' / 'live_run.py'
 
 
@@ -80,6 +81,31 @@ def test_a_scenario_that_ends_otherwise_fails_the_lie_detector_check_only_at_the
     assert result.returncode == 0, result.stderr[-1500:]
 
 
+def test_the_entry_notice_checks_summary_takes_numpy_numbers_and_its_verdict_ignores_the_waits():
+    # PR #83 and #84: a numpy count must not stop the summary, and a verdict must hold at a VM's 3.5 too
+    code = ('import json, numpy as np\n'
+            'from tests.live.solver import entry_notice_check as check\n'
+            'numbers = {"confirmed": np.int64(0), "seen": np.bool_(True), "ms": np.float32(1.5)}\n'
+            'assert json.loads(check.summary_text({"live": numbers})) == {"live": {"confirmed": 0, "seen": True, "ms": 1.5}}\n'
+            'live = {"frames": check.MIN_FRAMES, "differences": [], "confirmed_with_the_notice_put_on": 1}\n'
+            'for multiplier in (1.0, 3.5):\n'
+            '    assert check.passed({"differences": [], "live": live, "timing_multiplier": multiplier})\n'
+            '    assert not check.passed({"differences": ["a frame"], "live": live, "timing_multiplier": multiplier})\n'
+            'assert not check.passed({"differences": [], "live": {**live, "frames": check.MIN_FRAMES - 1}})\n'
+            'assert not check.passed({"differences": [], "live": {**live, "confirmed_with_the_notice_put_on": 0}})\n'
+            'try:\n'
+            '    check.summary_text({"ms": float("nan")})\n'
+            'except ValueError:\n'
+            '    pass\n'
+            'else:\n'
+            '    raise AssertionError("not a number must be refused")\n'
+            'assert not check.passed({"differences": [], "live": {"error": "no frame"}})\n'
+            'assert check.timing_multiplier() > 0\n')
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
+                            timeout=180)
+    assert result.returncode == 0, result.stderr[-1500:]
+
+
 def test_the_runner_refuses_a_check_it_does_not_have(tmp_path):
     env = {**os.environ, 'LIVE_ONLY': 'lie_detector, captha', 'LIVE_SKIP_WAIT': '1', 'LIVE_OUT': str(tmp_path)}
     result = subprocess.run([sys.executable, str(RUNNER)], capture_output=True, text=True, timeout=60, env=env)
@@ -95,5 +121,7 @@ def test_the_starter_for_one_check_runs_the_same_runner_as_the_one_for_all():
     for start in ('set PYTHONPATH=', '"C:\\funkytown\\.venv', 'set MAPLE_LIVE=1'):
         assert [line for line in whole if line.startswith(start)] == [line for line in one if line.startswith(start)]
     assert any(line.startswith('set /p LIVE_ONLY=') for line in one)
-    for name in ('assets', 'rune', 'captcha', 'lie_detector', 'matching'):       # the names it offers are the runner's
-        assert name in ' '.join(one) and f'("{name}",' in RUNNER.read_text(encoding='utf-8')
+    names = re.findall(r'^    \("(\w+)", "tests/live', RUNNER.read_text(encoding='utf-8'), flags=re.MULTILINE)
+    assert len(names) >= 6 and 'entry_notice' in names
+    offered = next(line for line in one if line.startswith('echo Checks:'))
+    assert [name.strip() for name in offered.split(':', 1)[1].split(',')] == names   # it offers the runner's, all of them

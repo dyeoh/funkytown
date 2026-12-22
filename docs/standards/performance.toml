@@ -215,6 +215,50 @@ status = "enforced"
 phase = "R4"
 what = "One frame after an answer with neither outcome on it: the pass notice in the whole frame, then the panel"
 
+# The Lie Detector's entry notice (maple_solver.entry_notice), set from what the game needs; measured
+# on the development PC (2026-12-22, legacy the same within noise), CI runners are 2 to 3 times slower:
+# - The notifier checks for the notice every third frame (about 150 ms), together with the panel
+#   search (24 to 30 ms). One whole-frame score: 4.3 to 4.6 ms (legacy 4.4 to 4.6).
+# - A detector update scores the upright notice, measures its text lines when it scores, and turns
+#   the frame for one tilt of the round: 11 ms on a busy farming frame (legacy 11). At 40 ms the
+#   update and the panel search still take well under half of the 150 ms between checks.
+# - While clicking, the tracker looks at every new frame: its own tilt, three more tilts of the
+#   sweep and the low track. Looking at every tilt on every frame took 0.1 s and more and was too
+#   slow to follow the notice; 24 ms here (legacy 22). 75 ms keeps it clear of that.
+# - The text check runs on a confirmed sighting and on a near miss kept (at most one every 2 s):
+#   three cut-outs, 0.8 to 1.1 ms (legacy 0.8).
+[[budget]]
+name = "solver.notice_score_frame"
+limit = 15
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "The entry notice's template matched on the stroke picture of a whole 1366x768 frame (upright)"
+
+[[budget]]
+name = "solver.notice_update"
+limit = 40
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One entry notice detector update on a frame without the notice: upright score and lines, one tilt of the round"
+
+[[budget]]
+name = "solver.notice_track_frame"
+limit = 75
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One look of the clicker's tracker with the notice out of sight: its tilt, three swept tilts, the low track"
+
+[[budget]]
+name = "solver.notice_text_score"
+limit = 5
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "The text check of one entry notice sighting: three cut-outs, their stroke pictures, times the weights"
+
 [[budget]]
 name = "solver.figure_frame"
 limit = 8

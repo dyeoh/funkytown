@@ -1,6 +1,6 @@
 # maple-solver
 
-What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out) and the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next). The other Lie Detector solvers follow (`docs/roadmap.md`, R4).
+What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out), the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next) and the Lie Detector's entry notice (frames in: where the moving notice is, whether it is confirmed, whether a sighting is still the notice, and whether its text is the notice's own). The other Lie Detector solvers follow (`docs/roadmap.md`, R4).
 
 | Module | Use it for |
 |---|---|
@@ -18,6 +18,12 @@ What the bot works out from pictures, as a library (ADR-0008): a picture in, an 
 | `lie_detector.strips` | `StripReading`: the frames of one reading, fed one at a time; which go in, the dips, when the panel counts as gone, and whether there are enough |
 | `lie_detector.attempts` | `run_attempts(at, steps, clock=...)`: the attempts at one Lie Detector, handing each step (read, find the panel, type, park the cursor, wait for the outcome, note) to the caller's `AttemptSteps`; `OutcomeWatch` and `HumanWatch`: the frames after an answer and while a person answers; `farthest_corner`, `slice_deadline` |
 | `lie_detector.keys` | `answer_to_type(reading, use_names=...)`: the names' answer or the vote; `key_of(ch)`: the key and Shift for a character |
+| `entry_notice.strokes` | `stroke_map` (what the notice is matched on: strokes one or two pixels wide in any colour channel, capped) and `edge_map` (what its text lines are measured on) |
+| `entry_notice.matching` | `NoticeMatcher(template)`: the text template matched on a frame's stroke picture (`score_frame`), a frame turned back for a tilted notice (`best_match`, `turned_back`), the share of every text line at a sighting (`lines_present`); `Sighting`; the bars (`is_notice`, `still_notice`, `has_every_line`), `best_of` over tilts, `tilts_near`, `find_notice`, `notice_crop`. `NoticeLook` is what the detector and the tracker need of a matcher. The template is the caller's, from the asset registry |
+| `entry_notice.track` | a run of sightings over time (`extended`) and whether it wanders as the notice does (`drifts_like_the_notice`) |
+| `entry_notice.detector` | `NoticeDetector(look, clock)`: says when the notice is on screen, upright, dim (a match under the bar that behaves like the notice for a second) or turned (a round of tilts, a pinned tilt, then followed) |
+| `entry_notice.tracker` | `NoticeTracker(look, tilt, seen)`: one notice followed for the clicker, at its tilt and any other, held under the bar near its place, and tracked after a click |
+| `entry_notice.text` | `text_score(weights, frame, sighting)`: the learned second look at a sighting's text (`cutout`, `features`), `is_other_text`; `load_text_weights(entry)` reads the weight vector (`entry_notice_text` in the manifest), checked |
 
 ## Rules
 - **Solvers never send input** and never capture the screen. The caller passes the pictures (for the rune, a function that gives the current crop) and acts on the answer itself. Where a solve is a sequence of steps (the text Lie Detector), the solver decides each step and hands it to the caller, which reads, types, clicks, waits and records.
@@ -25,8 +31,9 @@ What the bot works out from pictures, as a library (ADR-0008): a picture in, an 
 - **A model is a file listed in the manifest.** It is used only when its size and sha256 match. A missing file, a Git LFS pointer, another file in its place, a wrong settings file or a runtime that cannot read it is "no model" with a reason (`NoModel`), never a crash.
 - **Heavy models load in the background** (`ModelSlot.preload`), never on the bot thread. A caller that needs the model sooner waits for it, up to a deadline.
 - **A model's own settings stay beside it** (the rune's `rune.json`, the captcha reader's `reader.json`): their shape is the solver's own. The manifest says which settings file goes with which model. A model made of several files (the captcha reader: three networks of two files each) has one entry per file, all naming the one settings file.
-- **Data that is not a model** (the captcha's name list) is read from a path the caller passes, and is not in the manifest.
-- **Ported code keeps legacy's behaviour**, checked by the parity tests (`tests/parity/test_rune_parity.py`, `tests/parity/test_captcha_parity.py`, `tests/parity/test_lie_detector_parity.py`). What looked wrong on the way is listed in `docs/port-backlog.md`, not fixed in the port.
+- **Data that is not a model** (the captcha's name list) is read from a path the caller passes, and is not in the manifest. A learned weight vector is a model (the entry notice's text check, `entry_notice_text`): it has a research commit and evaluation numbers, and the manifest checks it like a network file.
+- **Pictures a solver matches against** (the pass notice's text line and OK sprites, the entry notice's text template) are the caller's, loaded through the asset registry (`assets/manifest.json`, ADR-0005); the solver never reads a picture file.
+- **Ported code keeps legacy's behaviour**, checked by the parity tests (`tests/parity/test_rune_parity.py`, `tests/parity/test_captcha_parity.py`, `tests/parity/test_lie_detector_parity.py`, `tests/parity/test_entry_notice_parity.py`). What looked wrong on the way is listed in `docs/port-backlog.md`, not fixed in the port.
 
 ## Public API
 <!-- public-api:start -->
@@ -38,6 +45,12 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_solver.captcha.ctc` | `best_path`, `ctc_log_likelihood`, `fuse`, `log_softmax`, `prefix_beam` |
 | `maple_solver.captcha.names` | `NameKind`, `NameList`, `letters_of`, `read_name_list` |
 | `maple_solver.captcha.reader` | `CaptchaNetwork`, `CaptchaReader`, `Net`, `NetworkClassesError`, `ReaderSettings`, `check_classes`, `crop_strip`, `load_captcha_reader`, `network_entry_id`, `read_reader_settings`, `reader_settings_path`, `strip_blob` |
+| `maple_solver.entry_notice.detector` | `NoticeDetector` |
+| `maple_solver.entry_notice.matching` | `NoticeLook`, `NoticeMatcher`, `Sighting`, `TemplateMissingError`, `best_of`, `find_notice`, `has_every_line`, `is_notice`, `line_bands`, `match_at_tilt`, `min_score`, `notice_crop`, `same_place`, `still_notice`, `tilts_near`, `turned_back` |
+| `maple_solver.entry_notice.strokes` | `edge_map`, `square_kernel`, `stroke_map`, `stroke_table` |
+| `maple_solver.entry_notice.text` | `TextWeightsError`, `cutout`, `features`, `is_other_text`, `load_text_weights`, `text_score`, `weights_size` |
+| `maple_solver.entry_notice.track` | `better`, `distance`, `drifts_like_the_notice`, `extended` |
+| `maple_solver.entry_notice.tracker` | `NoticeTracker` |
 | `maple_solver.lie_detector.attempts` | `AttemptReading`, `AttemptSteps`, `HumanLook`, `HumanWatch`, `Note`, `Outcome`, `OutcomeSeen`, `OutcomeWatch`, `Verdict`, `farthest_corner`, `run_attempts`, `shown_panel`, `slice_deadline`, `strip_shows` |
 | `maple_solver.lie_detector.keys` | `Answers`, `KeyStroke`, `answer_to_type`, `key_of` |
 | `maple_solver.lie_detector.panel` | `PanelDetector`, `PanelFinder`, `PanelMatch`, `best_near`, `input_point`, `layout_score`, `outline_template`, `strip_box`, `strip_score` |
@@ -55,4 +68,4 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 - **Imports from maple:** `maple_core` (enforced by import-linter: never `maple_input`, the agent or a capture, UI or web-framework library).
 
 ## Tests
-`uv run pytest packages/solver` runs on any platform with stand-in networks and a fake rune service on 127.0.0.1; nothing leaves the machine. The tests that need the real rune model (Git LFS) are marked `model` and skip without it; leave them out with `-m "not live and not slow and not bench and not model"`. The captcha networks (15 MB) are in git, not Git LFS, so their tests on the recorded strips always run. The Lie Detector's tests run on the recorded panels and notices in `tests/fixtures/lie_detector`, with the notice's pictures loaded through `maple_vision.assets` (a test-only import: the package itself takes them from its caller). Benchmarks: `uv run pytest packages/solver -m bench` (the full rune read needs its model). Parity with the legacy code: `uv run pytest tests/parity/test_rune_parity.py tests/parity/test_captcha_parity.py tests/parity/test_lie_detector_parity.py`.
+`uv run pytest packages/solver` runs on any platform with stand-in networks and a fake rune service on 127.0.0.1; nothing leaves the machine. The tests that need the real rune model (Git LFS) are marked `model` and skip without it; leave them out with `-m "not live and not slow and not bench and not model"`. The captcha networks (15 MB) are in git, not Git LFS, so their tests on the recorded strips always run. The Lie Detector's and the entry notice's tests run on the recorded panels, notices and entry notices in `tests/fixtures/lie_detector`, with their pictures loaded through `maple_vision.assets` (a test-only import: the package itself takes them from its caller). Benchmarks: `uv run pytest packages/solver -m bench` (the full rune read needs its model). Parity with the legacy code: `uv run pytest tests/parity/test_rune_parity.py tests/parity/test_captcha_parity.py tests/parity/test_lie_detector_parity.py tests/parity/test_entry_notice_parity.py`.

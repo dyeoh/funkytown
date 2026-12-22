@@ -28,6 +28,7 @@ UNPINNED_GAME_ASSETS = ()
 # and give None (docs/port-backlog.md).
 PINNED_TEMPLATES = (
     'detection/buffs/dark_sight.png',
+    'detection/lie_detector/starburst_text_edges.png',
     'detection/status/exposed.png',
     'pin/game/key_0.png', 'pin/game/key_1.png', 'pin/game/key_2.png', 'pin/game/key_3.png', 'pin/game/key_4.png',
     'pin/game/key_5.png', 'pin/game/key_6.png', 'pin/game/key_7.png', 'pin/game/key_8.png', 'pin/game/key_9.png',

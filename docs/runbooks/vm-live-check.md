@@ -12,6 +12,7 @@ bot's status page.
 | `rune` | the rune model loaded both ways, on the saved rune pictures and through `solve_rune()` | no | one to two minutes |
 | `captcha` | both captcha readers on the recorded strips | no | about four minutes |
 | `lie_detector` | the text Lie Detector both ways: the panel, the pass notice and 18 simulated solves on recorded pictures, then the panel and notice searches on frames of the running game (alone and with a recorded panel and notice put on them) | yes | about six minutes |
+| `entry_notice` | the entry notice both ways: every recorded notice picture and look-alike, the detector and the tracker over real-frame sequences and scripted runs, then every result on frames of the running game (alone and with a recorded notice put on them), with a detector of each side on them | yes | about six minutes |
 | `matching` | the legacy matcher and `maple_vision.matching` on frames of the running game | yes | five minutes |
 
 ## 1. Build the bundle (host)
@@ -47,7 +48,7 @@ Each check's summary and output are served by the bot's status page as soon as t
 ```powershell
 $vm = 'http://10.0.100.11:8377'
 Invoke-RestMethod "$vm/debug/file?path=debug/live/all_done.json"          # exit codes; there when all have run
-Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, lie_detector, matching
+Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, lie_detector, entry_notice, matching
 Invoke-WebRequest -UseBasicParsing "$vm/debug/file?path=debug/live/captcha_run.log" | Select-Object -Expand Content
 ```
 - Use a timeout of 40 s or more while a check runs: the status page answers slowly then.

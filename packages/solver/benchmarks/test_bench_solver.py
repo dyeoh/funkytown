@@ -1,10 +1,13 @@
-"""Budgets of the rune and captcha solvers and the Lie Detector around the reader (docs/standards/performance.md).
+"""Budgets of the rune and captcha solvers, the Lie Detector around the reader and its entry notice.
+
+See docs/standards/performance.md.
 
 The rune decoding is measured on stand-in outputs of the real shapes and runs everywhere. The
 full rune read needs the real model (Git LFS): without it that benchmark skips, as on CI. The
 captcha networks are in git, so their benchmarks always run, on a recorded strip. The Lie
 Detector's are measured on a recorded panel put on a recorded game frame, with the notice's
-pictures from the asset registry.
+pictures from the asset registry. The entry notice's are measured on recorded 1366x768 game frames,
+with its template from the asset registry and the text weights from the model manifest.
 """
 
 from __future__ import annotations
@@ -19,12 +22,16 @@ from maple_devtools.bench import budget_limit, micros_per_call
 from maple_solver.captcha.answer import name_answer
 from maple_solver.captcha.names import read_name_list
 from maple_solver.captcha.reader import CAPTCHA_MODEL_ID, READ_FRAMES, CaptchaReader, load_captcha_reader
+from maple_solver.entry_notice.detector import NoticeDetector
+from maple_solver.entry_notice.matching import NoticeMatcher, Sighting
+from maple_solver.entry_notice.text import TEXT_MODEL_ID, load_text_weights, text_score
+from maple_solver.entry_notice.tracker import NoticeTracker
 from maple_solver.lie_detector.attempts import OutcomeWatch
 from maple_solver.lie_detector.panel import PanelFinder
 from maple_solver.lie_detector.pass_notice import PassNotice
 from maple_solver.lie_detector.strips import PANEL_CHECK_EVERY, StripReading
 from maple_solver.loading import ModelSlot
-from maple_solver.manifest import ModelFault, NoModel
+from maple_solver.manifest import ModelFault, NoModel, read_manifest
 from maple_solver.rune.network import (
     RUNE_MODEL_ID,
     RuneNetwork,
@@ -54,6 +61,11 @@ CAPTCHA_CALLS, CAPTCHA_ROUNDS = 1, 3
 LIE_DETECTOR = ROOT / "tests" / "fixtures" / "lie_detector"
 PANEL_AT = (380, 290)  # where the recorded panel is put on the game frame
 LIE_CALLS, LIE_ROUNDS = 3, 5
+NOTICE_TEMPLATE = "detection/lie_detector/starburst_text_edges.png"
+NOTICE_CALLS, NOTICE_ROUNDS = 5, 5
+NOTICE_UPDATES = 12  # one round of tilts: an update checks the upright notice and one tilt
+SWEEP_LOOKS = 4  # the tracker's looks that sweep every other tilt, three a look
+FRAME_S = 0.06
 
 
 @pytest.fixture(scope="module")
@@ -167,3 +179,87 @@ def test_one_look_after_an_answer_with_nothing_to_see(game_frames):
 
     elapsed_ms = micros_per_call(lambda: watch.look(game), calls=LIE_CALLS, rounds=LIE_ROUNDS) / MICROS_PER_MS
     assert elapsed_ms <= budget_limit("solver.lie_outcome_look")
+
+
+# --- the entry notice ------------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def notice_matcher() -> NoticeMatcher:
+    registry = AssetRegistry.from_dir(ROOT / "assets")
+    entry = registry.entry_for_file(NOTICE_TEMPLATE)
+    assert entry is not None
+    return NoticeMatcher(registry.load(entry.id, decode=Decode.GRAY))
+
+
+@pytest.fixture(scope="module")
+def notice_frames() -> tuple[np.ndarray, np.ndarray]:
+    """A recorded 1366x768 frame with the notice, and a busy farming frame without it."""
+    notice = cv2.imread(str(LIE_DETECTOR / "starburst_green.jpg"))
+    busy = cv2.imread(str(LIE_DETECTOR / "starburst_neg_effects1.jpg"))
+    assert notice is not None
+    assert busy is not None
+    return notice, busy
+
+
+def test_the_entry_notice_scored_in_a_whole_frame(notice_matcher, notice_frames):
+    notice, busy = notice_frames
+    assert notice_matcher.score_frame(notice)[0] > notice_matcher.score_frame(busy)[0]
+
+    elapsed = max(
+        micros_per_call(lambda frame=frame: notice_matcher.score_frame(frame), calls=NOTICE_CALLS, rounds=NOTICE_ROUNDS)
+        for frame in (notice, busy)
+    )
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_score_frame")
+
+
+def test_one_detector_update_without_the_notice(notice_matcher, notice_frames):
+    _notice, busy = notice_frames
+    clock = FakeClock()
+
+    detectors: list[NoticeDetector] = []
+
+    def round_of_updates() -> None:
+        detector = NoticeDetector(notice_matcher, clock)
+        detectors.append(detector)
+        for _ in range(NOTICE_UPDATES):
+            assert not detector.update(busy)
+            clock.advance(FRAME_S)
+
+    elapsed = micros_per_call(round_of_updates, calls=1, rounds=NOTICE_ROUNDS) / NOTICE_UPDATES
+    # every round measured the plain update: no tilt was pinned (a pinned one checks three tilts a frame)
+    assert detectors
+    assert all(detector._pin is None for detector in detectors)
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_update")
+
+
+def test_one_tracker_look_with_the_notice_out_of_sight(notice_matcher, notice_frames):
+    notice, busy = notice_frames
+    seen = notice_matcher.best_match(notice)
+    assert seen is not None
+    found: list[bool] = []
+
+    def sweep_of_looks() -> None:
+        # a fresh tracker each time: one sweep of every other tilt from its start, nothing carried over
+        # from the warm-up or an earlier round (a track, a sighting waiting for its second look)
+        tracker = NoticeTracker(notice_matcher, seen=seen)
+        tracker.clicked(seen.centre)
+        tracker.jumped()
+        found.extend(tracker.find(busy, k * FRAME_S)[1] for k in range(SWEEP_LOOKS))
+
+    elapsed = micros_per_call(sweep_of_looks, calls=1, rounds=NOTICE_ROUNDS) / SWEEP_LOOKS
+    assert found
+    assert not any(found)  # it never took the busy frame for the notice: the look measured is the long one
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_track_frame")
+
+
+def test_the_text_check_of_one_sighting(notice_frames):
+    notice, _busy = notice_frames
+    weights = load_text_weights(read_manifest(MANIFEST).entry(TEXT_MODEL_ID))
+    found = Sighting(score=0.77, box=(648, 196, 168, 144), centre=(732, 268))
+    score = text_score(weights, notice, found)
+    assert score is not None
+    assert score > 0
+
+    elapsed = micros_per_call(lambda: text_score(weights, notice, found), calls=NOTICE_CALLS * 4, rounds=NOTICE_ROUNDS)
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_text_score")

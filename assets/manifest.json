@@ -48,6 +48,20 @@
       "source": "legacy_screenshot"
     },
     {
+      "id": "detection.lie_detector.starburst_text_edges",
+      "wz_path": "",
+      "file": "detection/lie_detector/starburst_text_edges.png",
+      "sha256": "d5226a0f1fadba46b27acc5f389106fd4226778b6b9a0df22727320b662cab5e",
+      "width": 168,
+      "height": 144,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "detection.minimap.br_corner_a",
       "wz_path": "UI/UIWindow2.img/MiniMap/MaxMap/se",
       "file": "game/detection.minimap.br_corner_a.png",

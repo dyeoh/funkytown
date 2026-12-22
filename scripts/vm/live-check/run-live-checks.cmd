@@ -1,6 +1,6 @@
 @echo off
-rem Live checks of this build on a game VM (assets, rune, captcha, lie_detector, matching). Sends no input to the game.
-rem Leave this window open until it says Done: closing it stops the checks. About seventeen minutes in all.
+rem Live checks of this build on a game VM (assets, rune, captcha, lie_detector, entry_notice, matching). Sends no input to the game.
+rem Leave this window open until it says Done: closing it stops the checks. About twenty-three minutes in all.
 rem One check alone: run-one-live-check.cmd
 cd /d "%~dp0"
 set MAPLE_LIVE=1

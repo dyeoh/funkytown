@@ -58,7 +58,6 @@ LOADERS_CALLED_BY = {"reload_template", "_load_pin_template", "_load_login_templ
 # cv2.imread calls that run after import, so the recording does not see them. None reads a
 # file the manifest pins; each belongs to a later port.
 LATER_READS = {
-    "src/detection/starburst.py:_template": "assets/detection/lie_detector/starburst_text_edges.png, gray (R4)",
     "src/detection/violetta_tracker.py:load_sprite": "assets/game/ui.violetta.*.png, as stored (R4)",
     "src/modules/figure_solver.py:_result_sprite": "assets/game/ui.figure.success|fail.png, as stored (R4)",
     "src/modules/capture.py:__init__": "assets/game/map.minimap.user.png, as stored (R6)",
@@ -370,7 +369,7 @@ def test_the_start_up_check_passes_on_the_repository(repo_assets: Path):
 def test_every_template_legacy_loads_from_the_repository_is_pinned(recorded: dict):
     on_disk = {name for name in shared_tree_files(recorded) if isinstance(name, str) and (ASSETS / name).is_file()}
     assert on_disk == set(templates.PINNED_TEMPLATES)
-    assert len(templates.PINNED_TEMPLATES) == 89  # noqa: PLR2004 (31 before 2026-12-20, then the other 58)
+    assert len(templates.PINNED_TEMPLATES) == 90  # noqa: PLR2004 (31 before 2026-12-20, then the other 58; the entry notice's, R4)
 
 
 def test_each_pinned_template_is_pinned_as_a_screenshot_crop_under_the_id_the_rule_gives():
@@ -403,7 +402,7 @@ def test_no_two_entries_name_one_file_in_any_case():
     manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
     files = [entry["file"] for entry in manifest["entries"]]
     ids = [entry["id"] for entry in manifest["entries"]]
-    assert len({name.casefold() for name in files}) == len(files) == 168  # noqa: PLR2004 (110 + 58, 2026-12-20)
+    assert len({name.casefold() for name in files}) == len(files) == 169  # noqa: PLR2004 (110 + 58, 2026-12-20; + 1, R4)
     assert len({name.casefold() for name in ids}) == len(ids)
     for name in files:
         assert spelled_on_disk(name) == name  # so a case-sensitive file system (CI) finds it too
