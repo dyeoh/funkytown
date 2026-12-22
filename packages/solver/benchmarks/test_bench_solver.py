@@ -1,4 +1,4 @@
-"""Budgets of the rune and captcha solvers, the Lie Detector around the reader and its entry notice.
+"""Budgets of the rune and captcha solvers, the Lie Detector around the reader, its entry notice and Violetta.
 
 See docs/standards/performance.md.
 
@@ -8,10 +8,12 @@ captcha networks are in git, so their benchmarks always run, on a recorded strip
 Detector's are measured on a recorded panel put on a recorded game frame, with the notice's
 pictures from the asset registry. The entry notice's are measured on recorded 1366x768 game frames,
 with its template from the asset registry and the text weights from the model manifest.
+Violetta's are measured on recorded window crops and on the slowest recorded shuffle.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import cv2
@@ -41,6 +43,11 @@ from maple_solver.rune.network import (
     load_rune_network,
     read_settings,
 )
+from maple_solver.violetta.figures import VIOLETTA_MODEL_ID, FigureFinder, load_figure_net
+from maple_solver.violetta.reveal import RevealReader
+from maple_solver.violetta.shuffle import pin_shuffle
+from maple_solver.violetta.tracker import ViolettaTracker
+from maple_solver.violetta.window import BUTTON_ROW
 from maple_vision.assets.registry import AssetRegistry, Decode
 
 pytestmark = pytest.mark.bench
@@ -66,6 +73,10 @@ NOTICE_CALLS, NOTICE_ROUNDS = 5, 5
 NOTICE_UPDATES = 12  # one round of tilts: an update checks the upright notice and one tilt
 SWEEP_LOOKS = 4  # the tracker's looks that sweep every other tilt, three a look
 FRAME_S = 0.06
+VIOLETTA_SPRITES = ROOT / "assets" / "game"
+BUTTONS_GREY = 128
+VIOLETTA_CALLS, VIOLETTA_ROUNDS = 5, 5
+SHUFFLE_CALLS, SHUFFLE_ROUNDS = 1, 3
 
 
 @pytest.fixture(scope="module")
@@ -263,3 +274,45 @@ def test_the_text_check_of_one_sighting(notice_frames):
 
     elapsed = micros_per_call(lambda: text_score(weights, notice, found), calls=NOTICE_CALLS * 4, rounds=NOTICE_ROUNDS)
     assert elapsed / MICROS_PER_MS <= budget_limit("solver.notice_text_score")
+
+
+# --- Violetta --------------------------------------------------------------------------------------
+
+
+def _violetta_sprite(name: str) -> np.ndarray:
+    sprite = cv2.imread(str(VIOLETTA_SPRITES / f"ui.violetta.{name}.png"), cv2.IMREAD_UNCHANGED)
+    assert sprite is not None
+    return sprite
+
+
+def test_one_violetta_frame_while_the_reveal_is_read():
+    window = cv2.imread(str(LIE_DETECTOR / "violetta_msea_answer_0.png"))  # a real window, the figures at rest
+    assert window is not None
+    window[slice(*BUTTON_ROW)] = BUTTONS_GREY  # not the answer window: the reveal
+    finder = FigureFinder(load_figure_net(read_manifest(MANIFEST).entry(VIOLETTA_MODEL_ID)))
+    reveal = RevealReader(_violetta_sprite("special"), _violetta_sprite("plain"))
+    tracker = ViolettaTracker(finder, reveal=reveal, frame_sprite=_violetta_sprite("frame"))
+    clock = FakeClock()
+
+    def one_frame() -> None:
+        assert tracker.update(window, clock.now()) is None
+        clock.advance(FRAME_S)
+
+    one_frame()
+    read = reveal.frames
+    elapsed = micros_per_call(one_frame, calls=VIOLETTA_CALLS, rounds=VIOLETTA_ROUNDS)
+    assert reveal.frames >= read + VIOLETTA_CALLS * VIOLETTA_ROUNDS  # the long path: the faces were matched every time
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.violetta_frame")
+
+
+def test_the_slowest_recorded_violetta_shuffle_decided():
+    shuffles = []
+    for file in ("violetta_msea_shuffles.json", "violetta_two_moves.json"):
+        shuffles += json.loads((LIE_DETECTOR / file).read_text(encoding="utf-8"))["shuffles"]
+    frames = [[(t, [tuple(figure) for figure in figures]) for t, figures in shuffle["frames"]] for shuffle in shuffles]
+
+    elapsed = max(
+        micros_per_call(lambda each=each: pin_shuffle(each), calls=SHUFFLE_CALLS, rounds=SHUFFLE_ROUNDS)
+        for each in frames
+    )
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.violetta_shuffle")

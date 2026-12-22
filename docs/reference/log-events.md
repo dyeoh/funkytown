@@ -49,3 +49,5 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `solver.rune_api_request_failed` | exception | `packages/solver/src/maple_solver/rune/api.py` |  |
 | `solver.rune_read_failed` | warning | `packages/solver/src/maple_solver/rune/solver.py` | `error` |
 | `solver.rune_solved` | info | `packages/solver/src/maple_solver/rune/solver.py` | `arrow_count`, `mode`, `steps` |
+| `solver.violetta_fit_failed` | exception | `packages/solver/src/maple_solver/violetta/shuffle.py` | `frame_count` |
+| `solver.violetta_turn` | info | `packages/solver/src/maple_solver/violetta/tracker.py` | `mapping`, `margin`, `missed_gap_s`, `slot`, `turn` |
