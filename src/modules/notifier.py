@@ -340,7 +340,7 @@ class Notifier(Configurable):
         config.state_manager.set_state(BotState.IDLE)
         release_all_keys()
         session = self._variant_folder(family)                  # this round's frames and solver logs
-        solver = self._start_solver(family, session, detected_at)
+        solver = self._solver_or_none(family, session, detected_at)
         threading.Thread(target=self._record_variant, args=(family, session, solver), daemon=True).start()
         threading.Thread(target=self._keep_variant_evidence, args=(family, session, frame),
                          daemon=True).start()
@@ -473,6 +473,19 @@ class Notifier(Configurable):
         except OSError as e:
             print(f'[LieDetector] no round folder ({e}): logging to the debug folder')
             return os.path.join(debug_shots.DEBUG_ROOT, self.VARIANT_CATEGORY)
+
+    def _solver_or_none(self, family, session, detected_at):
+        """FAMILY's solver thread; None when it cannot start, so the round is still recorded and announced.
+
+        A solver that cannot be made (its network is missing, or is not the file
+        assets/models.toml describes) raised out of _on_variant before the siren:
+        the round went unanswered, unrecorded and unannounced.
+        """
+        try:
+            return self._start_solver(family, session, detected_at)
+        except Exception as e:      # the siren must sound whatever the solver did
+            print(f'[LieDetector] {family}: its solver could not start ({e}) — a human must answer this round')
+            return None
 
     @staticmethod
     def _start_solver(family, session, detected_at):

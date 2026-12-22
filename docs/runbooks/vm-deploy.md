@@ -86,11 +86,12 @@ The Violetta minigame (`maple_solver.violetta`) is in the same wheel. Its bot co
 `src/detection/violetta_fit.py` and `src/detection/violetta_tracker.py`, with one asset file:
 `assets/models.toml` (its entry `violetta_figures`). The network
 (`assets/detection/lie_detector/violetta_msea_net3.onnx`) and the sprites are unchanged and
-already on the VM; the solver (`src/modules/violetta_solver.py`) and the notifier do not change.
+already on the VM; the solver (`src/modules/violetta_solver.py`) does not change.
 The bot code needs the `maple_solver` wheel of the same build (an older wheel has no `violetta`
 module and the bot stops at import). Do not leave `assets/models.toml` out: without the entry, or
-with a network file that differs from it, the solver cannot start, and the round is then neither
-answered nor announced by the siren (`docs/port-backlog.md`). Check the network's sha256 on the VM
+with a network file that differs from it, the solver cannot start and the bot does not answer the
+round. Deploy `src/modules/notifier.py` with it: from 2026-12-23 it still records such a round and
+sounds the siren; the older one did neither (`docs/port-backlog.md`). Check the network's sha256 on the VM
 before the deploy: it must be the `sha256` of the `violetta_figures` entry in `assets/models.toml`.
 
 This replaces the package folders in the VM's environment directly. It takes our own
