@@ -29,6 +29,7 @@ the adapters over ``maple_solver.violetta``.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import hashlib
@@ -111,6 +112,27 @@ def _compare(label: str, old: object, new: object, found: list[str]) -> None:
         found.append(f"{label}: legacy {_short(old)} / new {_short(new)}")
 
 
+# --- the modules ---------------------------------------------------------------------------------
+
+
+def legacy_names(legacy) -> dict[str, list[str]]:
+    """The names each of legacy's two modules defined at its top level: {"fit": [...], "tracker": [...]}.
+
+    The frozen copy holds both in one file: a line names the start of each part. Imports are not counted.
+    """
+    source = Path(legacy.__file__).read_text(encoding="utf-8")
+    second = source[: source.index("# --- src/detection/violetta_tracker.py")].count("\n") + 1
+    names: dict[str, list[str]] = {"fit": [], "tracker": []}
+    for node in ast.parse(source).body:
+        part = names["fit" if node.lineno < second else "tracker"]
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            part.append(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            part += [target.id for target in targets if isinstance(target, ast.Name)]
+    return names
+
+
 # --- pictures ------------------------------------------------------------------------------------
 
 
@@ -173,13 +195,16 @@ def picture_results(side: Side, window: np.ndarray) -> dict[str, object]:
         "buttons": outcome(lambda: tracker.buttons_active(window)),
         "buttons elsewhere": outcome(lambda: tracker.buttons_active(window, (100, 140))),
         "window": outcome(lambda: tracker.window_present(window, frame)),
+        "nothing opaque": outcome(lambda: tracker.window_present(window, np.zeros_like(frame))),
         "no slots": outcome(lambda: reader.update(window, ())),
+        "no slots, a bad strip": outcome(lambda: tracker.RevealReader(special, plain_face, (1, 2, 3)).update(window, ())),
         "nothing read": reveal_state(reader),
     }
     for turn in range(2):
         results[f"reveal {turn}"] = (outcome(lambda: reader.update(window, tracker.SLOT_CENTRES)), reveal_state(reader))
     results["reveal at the edge"] = (outcome(lambda: reader.update(window, (0, 164, 268, 440))), reveal_state(reader))
-    for number, t in enumerate((None, 1.0, 1.05, 1.10, 2.0, 2.15, 2.151)):  # a stall between 1.10 and 2.0
+    # a stall between 1.10 and 2.0, no time after a time, times that go back a little and a lot
+    for number, t in enumerate((None, 1.0, 1.05, 1.10, 2.0, 2.15, 2.151, None, 2.2, 2.1, 1.0)):
         results[f"figures {number}"] = (outcome(lambda t=t: finder.figures(window, t)), finder_state(finder))
     return results
 
@@ -213,6 +238,9 @@ def decode_differences(legacy, runs: int, seed: int) -> list[str]:
         if run % 3 == 0:
             maps[0] = np.round(maps[0])  # equal peaks next to each other
         maps[3] *= 0.1
+        if run % 5 == 0:
+            maps[:, 10:12, 20:23] = (np.nan, np.inf, -np.inf)
+            maps[1:, 30, :] = np.nan
         for min_p in (0.2, 0.6):
             results = [outcome(lambda side=side: side.tracker.decode(maps, min_p)) for side in (old, new)]
             _compare(f"decode {run} {min_p}", *results, found)
@@ -325,10 +353,9 @@ def shuffle_results(side: Side, frames: Frames) -> dict[str, object]:
         "two passes": outcome(lambda: tracker.pin_two_pass(frames)),
         "answer": outcome(lambda: tracker.pin_shuffle(frames)),
     }
-    whole = None
-    with contextlib.suppress(Exception):  # what it raises is compared above
-        whole = fit.fit_shuffle(frames, slots, rest_y)
-    results["one move"] = plain(whole)
+    fits = []
+    results["one move"] = outcome(lambda: fits.append(fit.fit_shuffle(frames, slots, rest_y)) or fits[0])
+    whole = fits[0] if fits else None
     if whole is not None:
         results["observed"] = outcome(lambda: fit.observed(whole, frames))
         results["tracks"] = outcome(lambda: fit.tracks(whole, frames, slots, rest_y))
@@ -412,7 +439,8 @@ def random_script(seed: int) -> Script:
     for number in range(int(rng.integers(1, 4))):
         length = 1.0 if rng.random() < 0.15 else 10.0  # a shuffle cut short: under MIN_SHUFFLE_S
         base = t + (float(rng.uniform(4.0, 7.0)) if rng.random() < 0.2 else 0.04)  # a stall: maybe a missed turn
-        for at, figures in made_shuffle(int(rng.integers(0, 10_000)) * 3 + 1):
+        two_moves = rng.random() < 0.4
+        for at, figures in made_shuffle(int(rng.integers(0, 10_000)) * 3 + (0 if two_moves else 1)):
             if at > length:
                 break
             t = base + at
@@ -429,11 +457,19 @@ def random_script(seed: int) -> Script:
     return Script(f"random {seed}", steps, start, reveal=bool(rng.random() < 0.7), frame_sprite=bool(rng.random() < 0.8))
 
 
-def tracker_state(tracker, *, whole: bool = True) -> object:
-    """Everything a tracker keeps between frames; without WHOLE only the newest of the buffered frames."""
-    frames = tracker._frames if whole else (len(tracker._frames), tracker._frames[-1:])
-    return plain((tracker.slot, tracker.turn, tracker.results, frames, tracker._active, tracker._closed_t,
+def tracker_state(tracker) -> object:
+    """Everything a tracker keeps between frames; the buffered frames as a digest.
+
+    The digest is of their ``repr``: it tells floats to the bit and, with numpy 2, a numpy number from a plain one.
+    """
+    frames = hashlib.sha256(repr(tracker._frames).encode()).hexdigest()
+    return plain((tracker.slot, tracker.turn, tracker.results, len(tracker._frames), frames, tracker._active, tracker._closed_t,
                   tracker._cyan_streak, tracker._moving_streak, tracker._reveal_open)), reveal_state(tracker.reveal)
+
+
+def gave_a_turn(answer) -> bool:
+    """True when an update's ANSWER (``outcome``) is a TurnResult: neither None nor something raised."""
+    return answer[0] == "value" and answer[1] is not None
 
 
 def _scripted_tracker(side: Side, script: Script):
@@ -457,6 +493,7 @@ class Reached:
         self.counts["turns"] += 1
         self.counts["turns with a slot" if result.slot is not None else "turns without a slot"] += 1
         lines = answer[2]
+        self.counts["turns by the two passes"] += not any(" fit: " in line for line in lines)
         self.counts["turns after a missed one"] += any("a turn was missed" in line for line in lines)
         self.counts["turns of two moves"] += any("2 move(s)" in line for line in lines)
 
@@ -471,10 +508,10 @@ def script_differences(script: Script, legacy, reached: Reached | None = None) -
         for tracker in trackers:
             tracker.finder.figures_now = step.figures
             answer = outcome(lambda tracker=tracker: tracker.update(windows[step.window], step.t))
-            answers.append((answer, tracker_state(tracker, whole=answer[1] is not None), len(tracker.finder.asked)))
+            answers.append((answer, tracker_state(tracker), len(tracker.finder.asked)))
         _compare(f"{script.name} frame {number}", *answers, found)
         if reached is not None:
-            reached.update(answers[0][0], trackers[0].results[-1] if answers[0][0][1] is not None else None)
+            reached.update(answers[0][0], trackers[0].results[-1] if gave_a_turn(answers[0][0]) else None)
     return found
 
 
@@ -540,14 +577,14 @@ def compare_window(trackers, window: np.ndarray, t: float, label: str, report: R
     for tracker in trackers:
         tracker.finder.last = None
         answer = outcome(lambda tracker=tracker: tracker.update(window, t))
-        answers.append((answer, plain(tracker.finder.last), tracker_state(tracker, whole=answer[1] is not None)))
+        answers.append((answer, plain(tracker.finder.last), tracker_state(tracker)))
     _compare(label, *answers, report.differences)
     report.frames += 1
     seen = trackers[0].finder.last
     if seen is not None:
         report.whole_windows += 1
         report.figures += len(seen)
-    if answers[0][0][1] is not None:
+    if gave_a_turn(answers[0][0]):
         result = trackers[0].results[-1]
         report.answers.append((result.slot, round(result.margin, 3)))
 
