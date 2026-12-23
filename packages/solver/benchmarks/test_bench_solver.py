@@ -83,6 +83,7 @@ VIOLETTA_CALLS, VIOLETTA_ROUNDS = 5, 5
 SHUFFLE_CALLS, SHUFFLE_ROUNDS = 1, 3
 FIGURE_CLIP = ROOT / "assets" / "detection" / "figure" / "bench_clip.npz"
 FIGURE_ROUNDS = 3
+FIGURE_EARLIER = 8  # frames the solver keeps (RECENT_FRAMES)
 
 
 @pytest.fixture(scope="module")
@@ -337,33 +338,37 @@ def one_opencv_thread():
 
 
 def _figure_update_ms(make: type[PathTracker] | type[FigureTracker]) -> float:
-    """One update of a new field once the target has left its place, over the recorded round's frames."""
+    """One update of a new field once the target has left its place, over the recorded round's frames.
+
+    Every second frame is solved and the ones before it are handed over, as the solver does when an
+    update takes longer than a frame: so motion is measured against a frame that was skipped, whose
+    grey is made for it.
+    """
     clip = np.load(FIGURE_CLIP)
-    rows = [(play, float(t)) for play, t in zip(clip["frames"], clip["times"], strict=True)]
+    frames = [(play, float(t)) for play, t in zip(clip["frames"], clip["times"], strict=True)]
+    rows = [(*frames[k], frames[max(0, k - FIGURE_EARLIER) : k]) for k in range(0, len(frames), 2)]
     lock = (float(clip["lock"][0]), float(clip["lock"][1])), clip["mask"].astype(bool), float(clip["t0"])
 
-    def launched() -> tuple[PathTracker | FigureTracker, int]:
+    def one_round() -> float:
         tracker = make(*lock)
-        for number, (play, t) in enumerate(rows):
-            tracker.update(play, t)
-            if tracker.launched:
-                return tracker, number + 1
-        raise AssertionError("the recorded target never left its place")
-
-    ready = [launched() for _ in range(FIGURE_ROUNDS * 2 + 1)]  # made outside the time measured
-    fields: list[int] = []
-
-    def the_rest_of_the_round() -> None:
-        tracker, start = ready.pop()
+        start = 0
+        while not tracker.launched:  # not timed; the recorded target leaves its place, or rows ends with an error
+            tracker.update(*rows[start])
+            start += 1
         before = tracker.fields
-        for play, t in rows[start:]:
-            tracker.update(play, t)
-        fields.append(tracker.fields - before)
 
-    elapsed = micros_per_call(the_rest_of_the_round, calls=1, rounds=FIGURE_ROUNDS)
-    assert len(set(fields)) == 1  # every round measured the same work
-    assert fields[0] > 0
-    return elapsed / fields[0] / MICROS_PER_MS
+        def the_rest() -> None:
+            for row in rows[start:]:
+                tracker.update(*row)
+
+        elapsed = micros_per_call(the_rest, calls=1, rounds=1)
+        assert tracker.fields > before
+        pair_dt = tracker.pair_dt if isinstance(tracker, PathTracker) else tracker.pf.pair_dt
+        assert pair_dt is not None
+        assert pair_dt < rows[-1][1] - rows[-2][1]  # a skipped frame, not the last one solved
+        return elapsed / (tracker.fields - before) / MICROS_PER_MS
+
+    return min(one_round() for _ in range(FIGURE_ROUNDS))
 
 
 @pytest.mark.usefixtures("one_opencv_thread")
