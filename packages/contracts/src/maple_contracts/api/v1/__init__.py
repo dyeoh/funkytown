@@ -40,9 +40,13 @@ from .events import (
     StateChanged,
     UnknownEvent,
 )
+from .queries import LogsQuery, MemoryQuery, ScreenshotQuery
 from .routes import (
     AGENT_API_V1,
+    EVENT_STREAM,
     PATH_PARAMETERS,
+    PROBLEMS,
+    Problem,
     Route,
 )
 from .status import (
@@ -64,8 +68,10 @@ from .status import (
 
 __all__ = [
     "AGENT_API_V1",
+    "EVENT_STREAM",
     "EVENT_TYPES",
     "PATH_PARAMETERS",
+    "PROBLEMS",
     "ActionRequest",
     "AgentStatus",
     "Alert",
@@ -98,10 +104,13 @@ __all__ = [
     "LieDetectorDetected",
     "LogLevel",
     "LogLine",
+    "LogsQuery",
     "LogsResponse",
     "MachineMemory",
+    "MemoryQuery",
     "MemoryResponse",
     "PlayerMoved",
+    "Problem",
     "ProcessMemory",
     "RecordRequest",
     "RecordResult",
@@ -109,6 +118,7 @@ __all__ = [
     "RejectReason",
     "Route",
     "RuneDetected",
+    "ScreenshotQuery",
     "SettingPath",
     "SettingValue",
     "SnapshotChanged",

@@ -6,9 +6,18 @@ agent serves v1, only additive changes are allowed (ADR-0011).
 """
 
 import json
+from typing import Any
 
-from maple_contracts.api.v1 import AGENT_API_V1
+import pytest
+from maple_contracts.api.v1 import AGENT_API_V1, PROBLEMS, ScreenshotQuery
+from maple_contracts.common import ClientBox, Contract
 from maple_contracts.openapi import SNAPSHOT, build_openapi, render
+from pydantic import ValidationError
+
+
+def operation(path: str, method: str = "get") -> Any:
+    paths: Any = build_openapi()["paths"]
+    return paths[path][method]
 
 
 def test_snapshot_matches_route_table():
@@ -29,3 +38,59 @@ def test_every_route_is_documented_with_resolvable_refs():
 def test_only_health_is_unauthenticated():
     open_routes = [r.path for r in AGENT_API_V1 if r.auth == "none"]
     assert open_routes == ["/v1/health"]
+
+
+def test_the_event_stream_is_a_get_of_server_sent_events_and_says_how_an_event_is_framed():
+    events = operation("/v1/events")
+    assert "x-websocket" not in events
+    ok = events["responses"]["200"]
+    assert ok["content"]["text/event-stream"]["x-event-data"] == {"$ref": "#/components/schemas/EventEnvelope"}
+    for word in ("`id`", "`event`", "`data`", "no replay", "Last-Event-ID", "stream_id"):
+        assert word in ok["description"]
+
+
+def test_query_parameters_are_documented_with_their_bounds():
+    def documented(path: str) -> dict[str, Any]:
+        return {p["name"]: p["schema"] for p in operation(path)["parameters"] if p["in"] == "query"}
+
+    lines, top = documented("/v1/logs")["lines"], documented("/v1/memory")["top"]
+    assert (lines["minimum"], lines["maximum"], lines["default"]) == (1, 2000, 100)
+    assert (top["minimum"], top["maximum"], top["default"]) == (1, 50, 15)
+    screenshot = documented("/v1/screenshot")
+    assert (screenshot["quality"]["minimum"], screenshot["quality"]["maximum"]) == (1, 100)
+    assert screenshot["region"]["type"] == "string"
+    assert "default" not in screenshot["region"]  # left out, not null
+
+
+def test_every_answer_of_a_route_is_documented():
+    for route in AGENT_API_V1:
+        responses = operation(route.path, route.method.lower())["responses"]
+        assert set(responses) == {"200", "default", *(str(status) for status in route.errors)}
+        assert set(route.errors) <= set(PROBLEMS)
+        assert ("401" in responses) == (route.auth == "token")
+        assert ("413" in responses) == (route.method == "POST")
+
+
+def test_the_codes_of_the_problems_differ():
+    assert len({problem.code for problem in PROBLEMS.values()}) == len(PROBLEMS)
+
+
+def test_queries_are_strict():
+    for route in AGENT_API_V1:
+        if route.query is not None:
+            assert issubclass(route.query, Contract)
+            with pytest.raises(ValidationError):
+                route.query.model_validate_strings({"no_such": "1"})
+
+
+def test_a_region_is_a_box_in_the_client_area():
+    assert ScreenshotQuery().box is None
+    assert ScreenshotQuery(region="10,20,30,40").box == ClientBox(x1=10, y1=20, x2=40, y2=60)
+
+
+@pytest.mark.parametrize(
+    "region", ["", "1,2,3", "1,2,3,4,5", "-1,0,5,5", "0,0,0,5", "0,0,5,0", "a,b,c,d", "1,2,3,999999"]
+)
+def test_a_region_that_is_no_box_is_refused(region: str):
+    with pytest.raises(ValidationError):
+        ScreenshotQuery(region=region)
