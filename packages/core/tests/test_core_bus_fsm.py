@@ -1,5 +1,6 @@
 """Event bus delivery/isolation and FSM transition enforcement."""
 
+import threading
 from dataclasses import dataclass
 from enum import Enum
 
@@ -60,6 +61,22 @@ def test_queue_subscription_drops_oldest_when_full():
     assert [e.n for e in sub.drain()] == [2, 3, 4]
     assert sub.dropped == 2
     assert sub.get(timeout=0.01) is None
+
+
+def test_a_closed_queue_wakes_its_reader_and_keeps_what_it_had():
+    sub = EventBus().subscribe_queue(Ping)
+    answers: list[object] = ["nothing yet"]
+    reader = threading.Thread(target=lambda: answers.append(sub.get(timeout=20)), daemon=True)
+    reader.start()
+    sub.close()
+    reader.join(10)  # far less than the reader's own timeout
+    assert answers == ["nothing yet", None]
+
+    late = EventBus().subscribe_queue(Ping)
+    late.offer(Ping(1))
+    late.close()
+    late.offer(Ping(2))
+    assert (late.get(timeout=0), late.get(timeout=20)) == (Ping(1), None)
 
 
 class S(Enum):
