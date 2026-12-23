@@ -65,7 +65,11 @@ jobs:
       - name: Sync new packages only
         run: |
           uv sync --package maple-core --package maple-contracts --package maple-assettools --package maple-agent --package maple-devtools --package maple-vision --package maple-input --package maple-solver
-          uv pip install "pytest>=8.3" "pytest-cov>=6.0" "ruff>=0.15.21" "pyright>=1.1.411" "import-linter>=2.1"
+          # The tools (ruff, pyright, import-linter, pytest, pytest-cov) at the versions uv.lock holds: the
+          # ones `uv sync` gives a developer. Installed by a floor (ruff>=...), CI once ran a newer ruff
+          # whose new rule the local gate did not have (#89).
+          uv export --only-group dev --no-emit-workspace --no-hashes -o "$RUNNER_TEMP/dev-tools.txt"
+          uv pip install -r "$RUNNER_TEMP/dev-tools.txt"
 
       - name: Lint (ruff)
         run: |
