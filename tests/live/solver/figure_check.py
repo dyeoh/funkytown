@@ -57,6 +57,7 @@ SCRIPTS = ("across a decoy", "chevron under START", "very long steps", "leaps aw
 WINDOW_AT = (299, 85)  # where the game opened its window in the recorded rounds, client px
 PLAY_IN_WINDOW = (5, 25)
 STANDBY_FRAMES = 3
+PACES = {1: "every_frame", 2: "every_second_frame"}
 ALONE_FRAMES = 60  # the trackers on the live frame alone start over after this many
 KEEP_FIRST_S = 2.0
 KEEP_EVERY = 20
@@ -88,19 +89,24 @@ def clip_lock(clip) -> tuple[tuple[float, float], np.ndarray, float]:
 
 
 def update_times(rounds: int = 1) -> dict[str, dict | None]:
-    """How long each side takes for one new field of the bundled round and one countdown frame, in turn."""
+    """How long each side takes for one new field of the bundled round and one countdown frame, in turn.
+
+    A tracker gets the frames before its own as the solver hands them over (``RecentFrames``). Once every
+    frame is solved, and once every second one: only then is there a frame it skipped to measure motion against.
+    """
     clip, countdown = np.load(cases.BENCH_CLIP), cases.countdowns()["maple_2012"]
-    frames, times = clip["frames"], [float(t) for t in clip["times"]]
+    frames = [(play, float(t)) for play, t in zip(clip["frames"], clip["times"], strict=True)]
     taken: dict[str, list[float]] = {}
     for _ in range(rounds):
-        for kind in cases.KINDS:
+        for kind, every in ((kind, every) for kind in cases.KINDS for every in PACES):
             trackers = {side.name: side.choice.make_tracker(*clip_lock(clip), kind) for side in cases.sides()}
-            for play, t in zip(frames, times, strict=True):
+            for number in range(0, len(frames), every):
+                earlier = frames[max(0, number - cases.RECENT) : number]
                 for name, tracker in trackers.items():
                     fields, was_launched = tracker.fields, tracker.launched
-                    took = _timed(tracker.update, play, t)[1]
+                    took = _timed(tracker.update, *frames[number], earlier)[1]
                     if was_launched and tracker.fields != fields:
-                        taken.setdefault(f"{name}_{kind}_update", []).append(took)
+                        taken.setdefault(f"{name}_{kind}_update_{PACES[every]}", []).append(took)
         finders = {side.name: side.lock.LockFinder() for side in cases.sides()}
         for play, t in countdown:
             for name, finder in finders.items():
@@ -130,6 +136,10 @@ def recorded() -> dict:
         matches += [cases.script_differences(name, cases.SCRIPTS[name], kind, reached) for kind in kinds]
     for match in matches:
         found += match.differences
+    old, new = cases.take_over_lines(5)
+    if old != new or [line for lines in new for line in lines] != [cases.TAKE_OVER_LINE]:
+        found.append(f"the take-over line: {old} / {new}"[:600])
+    found += [f"unreadable frame, {name}: {old} / {new}"[:600] for name, old, new in cases.unreadable_answers() if old != new]
     return {
         "pictures": len(pictures),
         "countdowns": len(countdowns),
@@ -181,11 +191,14 @@ class PutOnRound:
             self._round(frame.copy(), number - STANDBY_FRAMES - len(self.countdown))
 
     def _put_on(self, image: np.ndarray, play: np.ndarray) -> np.ndarray:
-        """``play`` where the window's play area is on ``image``; the play area cut out again, as the solver does."""
+        """``play`` where the window's play area is on ``image``; the play area cut out again, as the solver does.
+
+        A copy: a view would keep the whole frame in memory for as long as it is an earlier frame.
+        """
         x, y = WINDOW_AT[0] + PLAY_IN_WINDOW[0], WINDOW_AT[1] + PLAY_IN_WINDOW[1]
         place = np.s_[y : y + cases.H, x : x + cases.W]
         image[place] = play
-        return image[place]
+        return image[place].copy()
 
     def _standby(self, image: np.ndarray) -> None:
         x, y = WINDOW_AT
@@ -200,13 +213,13 @@ class PutOnRound:
         crop = self._put_on(image, play)
         answers = [(cases.outcome(lambda f=finder: f.update(crop, t)), cases.lock_state(finder)) for finder in self.finders]
         self._same(f"countdown {t}", answers)
-        self.counts["countdown_frames_with_a_lock"] += answers[1][0][1] is not None
+        self.counts["countdown_frames_with_a_lock"] += cases.gave_something(answers[1][0])
 
     def _round(self, image: np.ndarray, index: int) -> None:
         crop, t = self._put_on(image, self.clip_frames[index]), self.clip_times[index]
         for match in self.matches:
             match.update(crop, t, self.earlier)
-        got = self.matches[0].trackers[1].out  # the filter's: the clip holds the points it must give
+        got = next(match for match in self.matches if match.kind == "filter").trackers[1].out  # the clip holds its points
         self.farthest_px = max(self.farthest_px, float(np.abs(np.array(got) - self.clip["expected"][index]).max()))
         self.earlier = [*self.earlier, (crop, t)][-cases.RECENT :]
         if index + 1 == len(self.clip_times):
@@ -247,7 +260,7 @@ class LiveFigure:
 
     def _alone(self, frame: np.ndarray, captured_s: float) -> None:
         x, y = WINDOW_AT[0] + PLAY_IN_WINDOW[0], WINDOW_AT[1] + PLAY_IN_WINDOW[1]
-        crop = frame[y : y + cases.H, x : x + cases.W]
+        crop = frame[y : y + cases.H, x : x + cases.W].copy()
         rect = (*WINDOW_AT, *cases.WINDOW)
         answers = []
         for side, finder in zip(self.sides, self.finders, strict=True):
@@ -255,7 +268,7 @@ class LiveFigure:
                             cases.outcome(lambda s=side: s.lock.is_standby(frame, rect))))
         if answers[0] != answers[1]:
             self.differences.append(f"live {self.frames}: {answers[0]} / {answers[1]}"[:600])
-        self.locks += answers[1][0][1] is not None
+        self.locks += cases.gave_something(answers[1][0])
         if self.frames % ALONE_FRAMES == 0:
             self._start_over(captured_s)
         for match in self.matches:
@@ -311,6 +324,7 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
         small = too_small(first.image)
         if small is not None:
             return {"error": small}
+        ended_early = None
         began_s = float(first.captured_at)
         seq, next_at, ends_at = 0, 0.0, time.perf_counter() + duration_s
         with FrameFolderWriter(folder / "frames") as writer:
@@ -319,6 +333,9 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
                 if frame is None or time.perf_counter() < next_at:
                     seq = frame.seq if frame is not None else seq
                     continue
+                ended_early = too_small(frame.image)
+                if ended_early is not None:  # somebody made the window smaller: what was seen until now counts
+                    break
                 seq, next_at = frame.seq, time.perf_counter() + SAMPLE_EVERY_S
                 captured_s = float(frame.captured_at)
                 if captured_s - began_s < KEEP_FIRST_S or figure.frames % KEEP_EVERY == 0:
@@ -327,7 +344,7 @@ def live(folder: Path, duration_s: float = DURATION_S) -> dict:
                 client_sizes.add(frame.client_size)
     finally:
         service.stop()
-    return {**figure.summary(), "client_sizes": sorted([int(v) for v in size] for size in client_sizes)}
+    return {**figure.summary(), "ended_early": ended_early, "client_sizes": sorted([int(v) for v in size] for size in client_sizes)}
 
 
 def run_check(duration_s: float = DURATION_S) -> dict:
@@ -335,7 +352,6 @@ def run_check(duration_s: float = DURATION_S) -> dict:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     folder = ROOT / "logs" / f"live-solver-figure-{stamp}"
     folder.mkdir(parents=True, exist_ok=True)
-    cv2.setNumThreads(1)
     summary: dict = {
         "machine": platform.node(),
         "python": platform.python_version(),
@@ -343,8 +359,13 @@ def run_check(duration_s: float = DURATION_S) -> dict:
         "numpy": np.__version__,
         "timing_multiplier": timing_multiplier(),
     }
-    summary["recorded"] = recorded()
-    summary["live"] = live(folder, duration_s)
+    threads = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    try:
+        summary["recorded"] = recorded()
+        summary["live"] = live(folder, duration_s)
+    finally:
+        cv2.setNumThreads(threads)
     summary["differences"] = summary["recorded"]["differences"] + summary["live"].get("differences", [])
     (folder / "summary.json").write_text(summary_text(summary), encoding="utf-8")
     return summary
@@ -376,7 +397,8 @@ def passed(summary: dict) -> bool:
 
     Enough: ``MIN_FRAMES`` live frames, and with the window put on them the standby window told, the
     countdown locked and one whole recorded round played with the points the clip holds. Locks on the
-    live frames alone are only reported: anything white and still may be there. Nothing in it depends on
+    live frames alone are only reported: anything white and still may be there. So is a run that ended early
+    because the window was made smaller: it passes when it had seen enough by then. Nothing in it depends on
     the machine's timing multiplier or speed.
     """
     live_part = summary["live"]
