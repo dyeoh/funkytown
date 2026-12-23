@@ -1917,7 +1917,7 @@
     }
   },
   "info": {
-    "description": "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on. A query parameter that is not declared is a 422. Nothing in a path is percent-decoded.",
+    "description": "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on, or a name its settings allow. A query parameter that is not declared is a 422. Nothing in a path is percent-decoded.",
     "title": "maple agent",
     "version": "v1 (maple-contracts 0.1.0)"
   },
@@ -2014,7 +2014,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2159,7 +2159,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2281,7 +2281,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2449,7 +2449,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2574,7 +2574,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2679,7 +2679,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2811,7 +2811,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -2948,7 +2948,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -3070,7 +3070,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -3193,7 +3193,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -3342,7 +3342,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -3464,7 +3464,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {
@@ -3586,7 +3586,7 @@
                 }
               }
             },
-            "description": "`Host` is not the address and port the agent listens on"
+            "description": "`Host` is no address or name this agent answers to"
           },
           "422": {
             "content": {

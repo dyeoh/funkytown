@@ -1,5 +1,6 @@
 """The local API over real HTTP: every route, every answer, the token and the limits of a request."""
 
+import http.client
 import json
 import logging
 import socket
@@ -13,7 +14,8 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
-from maple_agent.api import ApiLimits, OpenFile
+from conftest import Store, any_free_port
+from maple_agent.api import ApiLimits, ApiSettings, LocalApi, OpenFile
 from maple_agent.api.errors import ApiError
 from maple_agent.api.head import MAX_HEADERS
 from maple_contracts.api.v1 import (
@@ -33,6 +35,7 @@ from maple_contracts.api.v1 import (
 )
 from maple_contracts.common import ErrorResponse, VersionInfo
 from maple_core.logging import RingBufferHandler
+from maple_core.secrets import SecretResolver
 from maple_core.timing import NEVER
 
 TOKEN = "test-token-0123456789-0123456789-abcdef"
@@ -512,6 +515,44 @@ def test_only_the_address_it_listens_on_is_answered(rig: Any):
         assert rig.ask("/v1/health", headers={"Host": host}).status == 200
     for host in ("127.0.0.1", f"127.0.0.1:{port + 1}", f"evil.example:{port}", f"localhost.evil.example:{port}", ""):
         problem(rig.ask("/v1/health", headers={"Host": host}), 421)
+
+
+def test_a_name_from_the_settings_is_answered_with_or_without_the_port():
+    names = ApiSettings.model_validate({"allowed_hosts": ["My-PC.nord"]}).allowed_hosts
+    api = LocalApi(any_free_port(names), SecretResolver([Store(TOKEN)]), None)  # type: ignore[arg-type]
+    api.start()
+    try:
+        assert api.wait_listening(WAIT_S)
+        assert api.address is not None
+        port = api.address[1]
+        assert [asked(api.address, host) for host in ("my-pc.nord", f"my-pc.nord:{port}", f"MY-PC.Nord:{port}")] == [
+            (200, b"")
+        ] * 3
+        for host in (
+            f"my-pc.nord:{port + 1}",
+            "my-pc.nord:",
+            "other.nord",
+            f"other.nord:{port}",
+            "x.my-pc.nord",
+            "nord",
+        ):
+            status, body = asked(api.address, host)
+            assert status == 421
+            assert b"my-pc" not in body
+        assert asked(api.address, f"127.0.0.1:{port}")[0] == 200
+    finally:
+        assert api.close()
+
+
+def asked(address: tuple[str, int], host: str) -> tuple[int, bytes]:
+    """The answer to a probe that calls the server ``host``."""
+    connection = http.client.HTTPConnection(*address, timeout=WAIT_S)
+    try:
+        connection.request("GET", "/v1/health", headers={"Host": host})
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
 
 
 def test_http_1_0_needs_no_host(rig: Any):

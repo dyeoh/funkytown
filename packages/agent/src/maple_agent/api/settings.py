@@ -8,11 +8,16 @@ from ipaddress import IPv4Address
 from typing import Annotated
 
 from maple_core.secrets import is_secret_ref
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 DEFAULT_PORT = 8379  # 8377 is the legacy status server and 8378 the VM tool's page: all may run on one machine
 LOOPBACK = "127.0.0.1"
 TOKEN_REF = "dpapi:agent_api_token"  # noqa: S105 (where the token is kept, not the token)
+
+
+LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HostName = Annotated[str, StringConstraints(pattern=rf"^{LABEL}(?:\.{LABEL})*$", max_length=253, to_lower=True)]
+"""A host name as DNS has it: no port, no wildcard. Kept in lower case, because names are compared so."""
 
 
 class ApiSettings(BaseModel):
@@ -23,6 +28,8 @@ class ApiSettings(BaseModel):
     bind_host: IPv4Address = IPv4Address(LOOPBACK)
     """This machine only, unless it is set to the address of a network interface."""
     port: Annotated[int, Field(ge=1, le=65535)] = DEFAULT_PORT
+    allowed_hosts: Annotated[tuple[HostName, ...], Field(max_length=16)] = ()
+    """Names for this machine that a client may use in place of the address, such as ``<name>.nord``. No port."""
     token: str = TOKEN_REF
     """The reference to the token (ADR-0006), never the token itself."""
 

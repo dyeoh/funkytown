@@ -7,6 +7,7 @@ headers that say who the request is for and how long it is.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from email.message import Message
 from ipaddress import ip_address
 from typing import BinaryIO
@@ -49,8 +50,10 @@ class HeadLines:
         return line
 
 
-def check_address(headers: Message, version: str, address: tuple[str, int]) -> None:
-    """Refuse a request that a web page sent, or that was meant for another name than ``address``.
+def check_address(headers: Message, version: str, address: tuple[str, int], allowed: Collection[str] = ()) -> None:
+    """Refuse a request that a web page sent, or that was meant for another machine than this one.
+
+    ``Host`` is ``address``, or one of the ``allowed`` names (in lower case) with or without the port.
 
     A page can make its reader's browser send requests to this machine, also under a name of
     its own that points here. The token stops both; this stops them before the token is looked at.
@@ -62,7 +65,8 @@ def check_address(headers: Message, version: str, address: tuple[str, int]) -> N
         raise ApiError(403)
     host, port = address
     names = {host, LOOPBACK, "localhost"} if ip_address(host).is_loopback else {host}
-    if hosts and str(hosts[0]).strip(" \t").lower() not in {f"{name}:{port}" for name in names}:
+    accepted = {f"{name}:{port}" for name in (*names, *allowed)}.union(allowed)
+    if hosts and str(hosts[0]).strip(" \t").lower() not in accepted:
         raise ApiError(421)
 
 

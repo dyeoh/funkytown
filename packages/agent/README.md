@@ -71,6 +71,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 |---|---|---|
 | `api.bind_host` | `127.0.0.1` | The IPv4 address to listen on. Another machine can connect only when this is the address of a network interface. Then the token and everything served travel unencrypted, and the agent logs `api.unencrypted` |
 | `api.port` | 8379 | 8377 is the legacy status server's and 8378 the VM tool's page |
+| `api.allowed_hosts` | none | Names a client may use for this machine besides its address, such as `["my-pc.nord"]`: at most 16 host names, without a port or a wildcard, in any case |
 | `api.token` | `dpapi:agent_api_token` | The reference to the token (ADR-0006): at least 32 characters, each a letter, a digit or one of `-._~+/`, and no `=` |
 
 **Limits** (`ApiLimits`, constants)
@@ -91,7 +92,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 
 **What a client must do**
 - Send `Authorization: Bearer <token>` with everything but `/v1/health`: that word as it is written here, a space, the token. A wrong token and none get the same 401.
-- Use the address the agent listens on, not a machine's name: another `Host` is a 421. Send no `Origin` (a 403), and `Content-Type: application/json` with a command (else a 415).
+- Use the address the agent listens on with its port, or a name from `api.allowed_hosts` with that port or none in `Host`. Any other `Host` is a 421, which does not say what is accepted. HTTP libraries take `Host` from the URL, so this is about the URL. Send no `Origin` (a 403), and `Content-Type: application/json` with a command (else a 415).
 - Open a connection for each request: the agent closes it after its answer.
 - Send only what the contract declares: an unknown query parameter or field is a 422.
 - For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Keep the sending side of the connection open while reading: the agent takes a half-closed one for a client that has left. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).

@@ -39,6 +39,7 @@ class Service:
     clock: Clock
     stopping: Event
     throttle: Throttle
+    allowed_hosts: tuple[str, ...] = ()
 
 
 class Connection(BaseHTTPRequestHandler):
@@ -105,7 +106,7 @@ class Connection(BaseHTTPRequestHandler):
         self.raw_requestline = self.rfile.readline()
         self.parse_request()
         host, port = self.request.getsockname()
-        check_address(self.headers, self.request_version, (host, port))
+        check_address(self.headers, self.request_version, (host, port), self._service.allowed_hosts)
         return body_length(self.headers)
 
     def _read_body(self, length: int, *, asks: bool) -> bytes:

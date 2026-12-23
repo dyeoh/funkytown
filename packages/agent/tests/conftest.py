@@ -112,9 +112,11 @@ class Store:
         raise AssertionError("the API stores nothing")
 
 
-def any_free_port() -> ApiSettings:
+def any_free_port(allowed_hosts: tuple[str, ...] = ()) -> ApiSettings:
     """Port 0, which the settings themselves refuse."""
-    return ApiSettings.model_construct(bind_host=IPv4Address("127.0.0.1"), port=0, token="env:API")
+    return ApiSettings.model_construct(
+        bind_host=IPv4Address("127.0.0.1"), port=0, token="env:API", allowed_hosts=allowed_hosts
+    )
 
 
 class Rig:

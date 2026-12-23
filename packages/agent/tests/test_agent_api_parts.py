@@ -59,6 +59,27 @@ def test_settings_that_make_no_sense_are_refused(name: str, value: object):
         load_settings(Agent, None, environ={}, cli={f"api.{name}": value})
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("", "*", "*.nord", "a.nord:8379", "http://a.nord", "a b", "a..nord", ".nord", "a.", "-a", "a-", "a_b"),
+        *("é.nord", "a\n", "a" * 64, ".".join(["a" * 60] * 5)),
+    ],
+)
+def test_an_allowed_host_is_a_plain_host_name(name: str):
+    with pytest.raises(SettingsError, match=r"api\.allowed_hosts"):
+        load_settings(Agent, None, environ={}, cli={"api.allowed_hosts": ["fine.nord", name]})
+
+
+def test_allowed_hosts_come_from_the_file_in_lower_case(tmp_path: Path):
+    assert ApiSettings().allowed_hosts == ()
+    (tmp_path / "agent.toml").write_text('[api]\nallowed_hosts = ["My-PC.nord", "vm1"]\n', encoding="utf-8")
+    settings = load_settings(Agent, tmp_path / "agent.toml", environ={})
+    assert settings.api.allowed_hosts == ("my-pc.nord", "vm1")
+    write_toml(settings, tmp_path / "again.toml")
+    assert load_settings(Agent, tmp_path / "again.toml", environ={}) == settings
+
+
 def test_a_token_in_place_of_its_reference_is_refused_and_not_repeated():
     with pytest.raises(SettingsError) as raised:
         load_settings(Agent, None, environ={}, cli={"api.token": "0123456789abcdef"})

@@ -148,7 +148,8 @@ class LocalApi:
 
     def _bind(self, gate: TokenGate) -> Listening | None:
         address = (str(self._settings.bind_host), self._settings.port)
-        service = Service(self._router, gate, self._limits, self._clock, self._stopping, self._throttle)
+        hosts = self._settings.allowed_hosts
+        service = Service(self._router, gate, self._limits, self._clock, self._stopping, self._throttle, hosts)
         try:
             return Listening(address, service, self._connections)
         except OSError as exc:

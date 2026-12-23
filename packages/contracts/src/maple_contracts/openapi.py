@@ -25,7 +25,8 @@ REF_PREFIX = "#/components/schemas/"
 Refs = Mapping[type[BaseModel], dict[str, Any]]
 API_DESCRIPTION = (
     "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an"
-    " ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on."
+    " ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on,"
+    " or a name its settings allow."
     " A query parameter that is not declared is a 422. Nothing in a path is percent-decoded."
 )
 STREAM_DESCRIPTION = (

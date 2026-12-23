@@ -50,7 +50,7 @@ PROBLEMS: Mapping[int, Problem] = MappingProxyType(
         413: Problem("body_too_large", "The body is larger than any valid envelope"),
         415: Problem("unsupported_media_type", "The body needs `Content-Type: application/json`"),
         417: Problem("expectation_failed", "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"),
-        421: Problem("misdirected_request", "`Host` is not the address and port the agent listens on"),
+        421: Problem("misdirected_request", "`Host` is no address or name this agent answers to"),
         422: Problem("invalid_request", "A query parameter or the body is not valid; `detail.problems` says why"),
         431: Problem("head_too_large", "The request line and the headers together are too large"),
         500: Problem("internal_error", "The agent failed to answer; its log says why"),
