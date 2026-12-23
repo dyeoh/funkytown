@@ -136,27 +136,28 @@ class MotionTracker:
         self.clock, self.released = StepClock(), False
         self.pair_dt: float | None = None  # s from the field motion is measured against, if not the last one solved
         self.dt_used, self.n_new = 0.05, 0  # for the tracker judging this one's speed
-        self.prev: Picture | None = None  # last different field ...
-        self.prev_mask: Mask | None = None  # ... and its crosshair mask
+        self.prev: Any = None  # last different field ...
+        self.prev_mask: Any = None  # ... and its crosshair mask
         self.dis = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
         self.moved_at: float | None = None
         self.mode, self.evidence = "init", 0.0
-        self.neutral: Mask = np.zeros((0, 0), bool)  # colourless pixels of the current field
+        self.neutral: Any = None  # colourless pixels of the current field
         self.lock_white0: int | None = None  # white pixels on the lock footprint at first
         self.white0: float | None = None  # whiteness around the target at the lock
         self.white_n0: int | None = None  # white pixel count of the target at the lock
-        self.white_from = 0.0  # this round's 'white' grey level, read from the first field
+        self.white_from: Any = None  # this round's 'white' grey level, read from the first field
         self.white_last: float | None = None  # last time the white blob was measured
         self.appearance = Appearance(self.size)
         self.lost_since: float | None = None
         self.reacq: tuple[Any, Any, int] | None = None  # (x, y, count): a far peak being confirmed
-        self.shared: SharedField | None = None  # this field, prepared, for the pose filter
+        self.shared: Any = None  # this field, prepared, for the pose filter (a SharedField)
         self._background = QuadraticBackground(self.size)
 
     def update(self, play_bgr: Picture, t: float, prepared: tuple[Picture, Mask, Mask] | None = None) -> None:
         """Process one frame. ``prepared``: ``prepare(play_bgr)``, if the caller has it already."""
         gray, cross, self.neutral = prepared or prepare(play_bgr)
-        self.shared = {"gray": gray, "cross": cross, "flow": None, "prev": None}
+        shared: SharedField = {"gray": gray, "cross": cross, "flow": None, "prev": None}
+        self.shared = shared
         dt = max(1e-3, t - self.t)
         if self.prev is not None and is_repeat(gray, self.prev):
             return  # nothing new
@@ -166,25 +167,19 @@ class MotionTracker:
             flow = flow_between(self.dis, gray, self.prev)
             if self.pair_dt is None:
                 dt = self.clock.dt(dt, field_shift(flow))
-        self.dt_used = dt
+        self.dt_used, self.n_new = dt, self.n_new + 1
         self.x, self.covariance = _predicted(self.x, self.covariance, dt)
         _keep_inside(self.x, gray.shape, self.radius)
-        if self.n_new == 0:
+        if self.white_from is None:
             self.white_from = _white_level(gray, self.lock_mask, self.lock_xy, self.size)
-        self.n_new += 1
         if self._holding(gray, t):
             self.prev, self.prev_mask = gray, cross  # flow starts from the last held field
             return
         self.released = True
-        prev, prev_mask = self.prev, self.prev_mask
-        self.prev, self.prev_mask = gray, cross
-        if prev is None or prev_mask is None:
+        if self.prev is None:
+            self.prev, self.prev_mask = gray, cross
             return
-        if flow is None:
-            flow = flow_between(self.dis, gray, prev)
-        # current -> previous: the flow (and its leftover) sits at the CURRENT field's pixels
-        self.shared["flow"], self.shared["prev"] = flow, prev
-        self._track(gray, cross | prev_mask, flow, t, dt)
+        self._track(gray, cross, flow, t, dt)
 
     def restart(self, xy: Picture | Point, velocity: Point, t: float) -> None:
         """Start again from another tracker's state."""
@@ -196,21 +191,27 @@ class MotionTracker:
 
     # --- steps ------------------------------------------------------------------
 
-    def _track(self, gray: Picture, crosses: Mask, flow: Picture, t: float, dt: float) -> None:
-        """One field: ``crosses`` is where our crosshair is or was in the field before."""
+    def _track(self, gray: Picture, cross: Mask, flow: Picture | None, t: float, dt: float) -> None:
+        """One field. ``prev`` moves on only once its motion is known: a failure leaves the last field in place."""
         shape = (gray.shape[0], gray.shape[1])
         base = inner_mask(shape)
         if self.moved_at is None or t - self.moved_at < COUNTDOWN_AFTER_S:
             x0, y0, x1, y1 = (int(v * SCALE) for v in COUNTDOWN_BAND)
             base[y0:y1, x0:x1] = False
         hidden = np.zeros(shape, bool)
+        crosses = cross | self.prev_mask  # where our crosshair is or was in the field before
         if crosses.any():
             hidden = grown(crosses.astype(np.uint8), CROSSHAIR_GROW) > 0
         valid = base & ~hidden
+        if flow is None:
+            flow = flow_between(self.dis, gray, self.prev)
+        # current -> previous: the flow (and its leftover) sits at the CURRENT field's pixels
+        self.shared["flow"], self.shared["prev"] = flow, self.prev
         background = self._background.fit(flow, valid, self.x)
         from_inside = sourced(background)
         exclude = LAYER2_EXCLUDE * self.size
         res = remove_layer2(flow - background, valid & from_inside, (self.x[0], self.x[1]), exclude)
+        self.prev, self.prev_mask = gray, cross
         near = _within(shape, self.x[0], self.x[1], CROSS_KEEP_R * self.radius)
         self._measure(gray, res, base & from_inside & (~hidden | near), t, self.pair_dt or dt, from_inside)
 

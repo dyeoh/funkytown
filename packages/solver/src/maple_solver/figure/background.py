@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any
 
 import cv2
 import numpy as np
@@ -87,7 +88,7 @@ def _grid_smoothness() -> Picture:
 
 @dataclass(frozen=True)
 class NodeGrid:
-    """What the fit of the node grid needs, the same for every field: never write to the arrays."""
+    """What the fit of the node grid needs, the same for every field (read-only arrays)."""
 
     basis: Picture  # (H, W, nodes)
     inside: Mask  # every FIT_STEP-th pixel from here on: away from the edge
@@ -108,7 +109,10 @@ def node_grid() -> NodeGrid:
     inside[FIT_BORDER_PX:-FIT_BORDER_PX, FIT_BORDER_PX:-FIT_BORDER_PX] = True
     fit_inside, fit_basis, fit_x, fit_y = (a[::FIT_STEP, ::FIT_STEP].copy() for a in (inside, basis, xx, yy))
     smooth = differences.T @ differences
-    return NodeGrid(basis, fit_inside, fit_basis, fit_x, fit_y, differences, smooth, 1e-6 * np.eye(GRID_NODES))
+    arrays = (basis, fit_inside, fit_basis, fit_x, fit_y, differences, smooth, 1e-6 * np.eye(GRID_NODES))
+    for array in arrays:
+        array.setflags(write=False)  # shared by every tracker
+    return NodeGrid(*arrays)
 
 
 def bg_field(coef: Picture) -> Picture:
@@ -239,7 +243,8 @@ class FieldMotion:
         self.dis = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
         self.prev: Picture | None = None
         self.prev_cross: Mask | None = None
-        self.white: tuple[float, float] | None = None  # the grey level where white starts, and its span
+        self.white_lo: Any = None  # the grey level where white starts ...
+        self.white_span: Any = None  # ... and its span
         self.prev_text: Mask | None = None  # last field's countdown-text mask
         self.band: Mask | None = None  # this and the last field's, or None
         node_grid()  # made here, at the lock-on, and not in the round's first update
@@ -259,8 +264,8 @@ class FieldMotion:
             gray, cross, _ = prepare(play_bgr)
         if self.prev is not None and is_repeat(gray, self.prev):
             return None
-        if self.white is None:
-            self.white = self._white_ref(gray)
+        if self.white_lo is None:
+            self.white_lo, self.white_span = self._white_ref(gray)
         valid = inner_mask((gray.shape[0], gray.shape[1]))
         self.band = self._text(play_bgr)
         if self.band is not None:

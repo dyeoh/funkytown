@@ -77,10 +77,13 @@ class FigureTracker:
         lock_mask: Mask,
         t0: float,
         *,
-        make_filter: MakeFilter = PoseFilter,
+        make_filter: MakeFilter | None = None,
         stopwatch: Stopwatch = no_stopwatch,
     ) -> None:
-        self.pf = make_filter(lock_xy, lock_mask, t0)
+        if make_filter is None:
+            self.pf = PoseFilter(lock_xy, lock_mask, t0, stopwatch=stopwatch)
+        else:  # the caller's own, which it times itself
+            self.pf = make_filter(lock_xy, lock_mask, t0)
         self.round = self.pf.period <= ROUND_PERIOD
         self.motion = None if self.round else MotionTracker(lock_xy, lock_mask, t0)
         self.size = self.pf.size  # half px

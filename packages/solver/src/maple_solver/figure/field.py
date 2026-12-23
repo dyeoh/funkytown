@@ -71,8 +71,10 @@ def grown(mask: Picture, times: int) -> Picture:
 
 @lru_cache(maxsize=4)
 def pixel_grid(shape: tuple[int, int] = (HALF_H, HALF_W)) -> tuple[Picture, Picture]:
-    """(y, x) of every pixel of a field of ``shape`` (float32), made once per shape; never write to them."""
+    """(y, x) of every pixel of a field of ``shape`` (float32), made once per shape (read-only)."""
     yy, xx = np.mgrid[0 : shape[0], 0 : shape[1]].astype(np.float32)
+    yy.setflags(write=False)
+    xx.setflags(write=False)
     return yy, xx
 
 

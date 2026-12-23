@@ -65,8 +65,9 @@ def _even(points: Picture, n: int) -> Picture:
 class Sampler:
     """Sparse sample points of a ``Template``, relative to its centre."""
 
+    turns: bool = True
+
     def __init__(self, template: Template) -> None:
-        self.turns = True
         base, reach = template.base.astype(np.uint8), template.R
         contours, _ = cv2.findContours(base, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         total = sum(len(c) for c in contours)
@@ -101,8 +102,9 @@ class DiscSampler:
     whatever its angle).
     """
 
+    turns: bool = False
+
     def __init__(self, template: Template, thin: bool = False) -> None:  # noqa: FBT001, FBT002 (legacy's signature)
-        self.turns = False
         radius = float(np.sqrt(template.base.sum() / np.pi))
         if thin:  # strokes: a ring half-way out
             ys, xs = np.nonzero(template.base)

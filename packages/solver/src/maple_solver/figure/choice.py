@@ -45,7 +45,7 @@ class SafeTracker:
         lock_mask: Mask,
         t0: float,
         *,
-        first: type[PathTracker] = PathTracker,
+        first: Callable[[Point, Mask, float], Any] = PathTracker,
         fallback: type[FigureTracker] = FigureTracker,
         on_failure: Callable[[str], None] | None = None,
     ) -> None:
@@ -53,7 +53,7 @@ class SafeTracker:
         self._state: AimState | None = None  # the path tracker's last, once it had launched ...
         self._state_at, self._fields = t0, 0  # ... when, and the fields it used
         self.error: str | None = None
-        self.active: PathTracker | FigureTracker
+        self.active: Any  # a PathTracker (or what the caller gave as one), then a FigureTracker
         try:
             self.active = first(lock_xy, lock_mask, t0)
         except Exception as error:  # noqa: BLE001 (any failure: the round goes on; _note says or logs it)
@@ -74,7 +74,7 @@ class SafeTracker:
             return self.active.update(play_bgr, t, earlier)
         try:
             point = self.active.update(play_bgr, t, earlier)
-            if isinstance(self.active, PathTracker) and self.active.launched:
+            if self.active.launched:
                 self._state, self._state_at = self.active.aim_state(), self.active.t
         except Exception as error:  # noqa: BLE001 (any failure: the round goes on; _note says or logs it)
             self._note(error)
@@ -91,7 +91,7 @@ class SafeTracker:
         if self._state is not None:
             tracker = self._fallback.taking_over(self._mask, self._state, t, t - self._state_at)
         else:  # the target has not moved yet: the filter's own start
-            lock = failed.start.lock_xy if isinstance(failed, PathTracker) else failed.pf.lock_xy
+            lock = failed.start.lock_xy
             tracker = self._fallback((lock[0] / SCALE, lock[1] / SCALE), self._mask, t)
         self.active = tracker
         return tracker
@@ -100,7 +100,7 @@ class SafeTracker:
         """Called while ``error`` is handled: keeps the reason and tells the caller, or the log without one."""
         self.error = f"{type(error).__name__}: {error}"
         if self._on_failure is None:
-            log.exception("solver.figure_paths_failed", launched=self._state is not None)
+            log.error("solver.figure_paths_failed", launched=self._state is not None, exc_info=error)
         else:
             self._on_failure(self.error)
 

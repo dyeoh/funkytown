@@ -139,10 +139,13 @@ class PathTracker:
         t0: float,
         *,
         min_update_s: float = MIN_UPDATE_S,
-        make_filter: MakeFilter = PoseFilter,
+        make_filter: MakeFilter | None = None,
         stopwatch: Stopwatch = no_stopwatch,
     ) -> None:
-        self.start = make_filter(lock_xy, lock_mask, t0)
+        if make_filter is None:
+            self.start = PoseFilter(lock_xy, lock_mask, t0, stopwatch=stopwatch)
+        else:  # the caller's own, which it times itself
+            self.start = make_filter(lock_xy, lock_mask, t0)
         self.tpl, self.size = self.start.tpl, self.start.size
         self.period = symmetry_period(self.tpl, SYMMETRY_IOU)
         self.round = self.period <= ROUND_PERIOD

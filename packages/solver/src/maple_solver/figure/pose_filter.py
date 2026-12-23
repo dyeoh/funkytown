@@ -157,12 +157,12 @@ class PoseFilter:
         started = self.stopwatch()
         field = self.fields.step(play_bgr, self.pose[:2], shared)
         self.background_took = since(self.stopwatch, started)
-        if field is None or self.fields.white is None:
+        if field is None:
             return self.est
         self.n_fields += 1
         gray, res, background = field
         gray = gray.astype(np.float32)
-        white = np.clip((gray - self.fields.white[0]) / self.fields.white[1], 0, 1)
+        white = np.clip((gray - self.fields.white_lo) / self.fields.white_span, 0, 1)
         if not self.launched and self._holding(gray, white, t):
             self.prev_gray, self.t_prev = gray, t
             self.cursor.hold(self.lock_xy, t)
