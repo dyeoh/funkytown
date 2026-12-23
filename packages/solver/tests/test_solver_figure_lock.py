@@ -73,6 +73,8 @@ def test_a_shape_under_the_countdown_is_locked_by_the_second_way():
     finder, lock, at = _run(frames())
     assert lock == pytest.approx((334, 177), abs=4)
     assert finder.bridged
+    assert finder.mask is not None
+    assert 880 <= int(finder.mask.sum()) <= 1000  # the whole X, not the part a digit left of it
     assert at >= fl.LOCK_STILL_S + fl.BRIDGE_WAIT_S  # the first way had its turn
 
 

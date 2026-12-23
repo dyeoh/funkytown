@@ -235,6 +235,21 @@ def test_the_true_pose_of_a_white_shape_scores_best(mask):
     assert int(np.argmax(score)) == 0
 
 
+def test_samples_that_are_hidden_or_outside_do_not_count_and_too_few_make_a_cue_unknown():
+    template = Template(SQUARE)
+    gray = np.full((H, W), 100, np.uint8)
+    nothing, hidden = np.zeros((H, W), np.float32), np.zeros((H, W), bool)
+    hidden[60:160, 60:160] = True
+    maps = cues.Maps(gray, nothing, hidden, nothing)
+    values, ok = maps.take(maps.lite, np.array([[(10.4, 20.0), (100.0, 100.0), (-3.0, 5.0), (W + 2.0, 5.0)]]))
+    assert ok.tolist() == [[True, False, False, False]]
+    assert values[0, 0] == pytest.approx(100 / 255)
+    poses = np.array([(250.0, 120.0, 0.0), (110.0, 110.0, 0.0), (160.0, 110.0, 0.0)])  # clear, hidden, half hidden
+    out = cues.cues(maps, cues.Sampler(template), poses)
+    assert out["ok_rim"].tolist() == [True, False, True]
+    assert out["ok_fill"].tolist() == [True, False, True]
+
+
 def test_the_ring_of_strokes_lies_half_way_out():
     template = Template(TEE)
     assert np.hypot(*cues.DiscSampler(template, thin=True).rim[0]) < template.R / 2

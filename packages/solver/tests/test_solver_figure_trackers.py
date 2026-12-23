@@ -13,6 +13,7 @@ from maple_solver.figure.paths import GRAYS_KEPT, GreyFields, PathTracker
 from maple_solver.figure.pose_filter import PoseFilter
 from maple_solver.figure.template import aim_point
 from maple_solver.figure.tracker import PROPOSE_SETTLE, FigureTracker
+from structlog.testing import capture_logs
 
 ROOT = Path(__file__).resolve().parents[3]
 BENCH_CLIP = ROOT / "assets" / "detection" / "figure" / "bench_clip.npz"
@@ -137,7 +138,7 @@ def test_a_round_shape_has_no_angle_and_no_second_opinion():
     assert np.percentile(drawn.play(tracker, 2.2)[-20:], 80) < 25
     assert "motion" not in tracker.snapshot()
     path_tracker = PathTracker(*drawn.lock())
-    drawn.play(path_tracker, 2.0)
+    assert np.percentile(drawn.play(path_tracker, 2.0)[-20:], 80) < 25
     assert path_tracker.round
     assert not path_tracker.poses[:, 2].any()
 
@@ -145,9 +146,10 @@ def test_a_round_shape_has_no_angle_and_no_second_opinion():
 def test_a_shape_of_strokes_that_starts_under_the_text_is_followed():
     drawn = Drawn(path=lambda t: (300 + 70 * t, 150 + 12 * t, 20 * t), shape=TEE, start=(0.0, 1.3))
     tracker = FigureTracker(*drawn.lock())
-    drawn.play(tracker, 2.2)
+    far = drawn.play(tracker, 2.2)
     assert tracker.describe()["thin"]
     assert tracker.launched
+    assert np.percentile(far[-15:], 80) < 25
 
 
 def test_a_shape_that_was_hidden_is_searched_for_in_the_whole_field_and_found():
@@ -157,8 +159,9 @@ def test_a_shape_that_was_hidden_is_searched_for_in_the_whole_field_and_found():
     assert tracker.counters()["scans"] > 0
     assert np.percentile(far[-15:], 80) < 25
     older = FigureTracker(*drawn.lock())
-    drawn.play(older, 3.0)
+    far = drawn.play(older, 3.0)
     assert older.counters()["restarts"] > 0  # the motion tracker lost it and was brought back
+    assert np.percentile(far[-10:], 80) < 60
 
 
 @pytest.mark.parametrize("make", [PathTracker, FigureTracker])
@@ -171,6 +174,18 @@ def test_a_target_that_never_moves_counts_as_launched_after_a_while(make):
         frame[drawn.lock()[1]] = 255
         tracker.update(frame, number * 0.5)
     assert tracker.launched
+
+
+def test_a_repeat_changes_nothing_in_the_filter_either():
+    drawn = Drawn()
+    tracker = FigureTracker(*drawn.lock())
+    drawn.play(tracker, 1.2)
+    last = drawn.frame(35 / FPS)
+    before = tracker.fields, tracker.aim_state(), tracker.pf.pose
+    tracker.update(last, 1.3, [(last, 1.25)])
+    assert (tracker.fields, tracker.aim_state(), tracker.pf.pose) == before
+    tracker.update(drawn.frame(1.35), 1.35)
+    assert tracker.fields == before[0] + 1
 
 
 def test_a_repeat_and_a_field_that_comes_too_soon_change_nothing():
@@ -201,7 +216,24 @@ def test_the_updates_are_timed_with_the_stopwatch_that_was_given():
         tracker.update(drawn.frame(0.0), 0.0)
     assert set(timed[0].timings) == {"paths"}
     assert set(timed[1].timings) == {"motion", "background", "filter"}
-    assert timed[0].timings["paths"] == pytest.approx((1.0, 0.5))
+    # one tick is 1 ms (0.5 ms of CPU). The path tracker reads it before and after, and its filter twice
+    # between, round its background; the filter tracker's own filter has its background timed apart
+    assert timed[0].timings["paths"] == pytest.approx((3.0, 1.5))
+    assert timed[1].timings["motion"] == pytest.approx((1.0, 0.5))
+    assert timed[1].timings["background"] == pytest.approx((1.0, 0.5))
+    assert timed[1].timings["filter"] == pytest.approx((2.0, 1.0))
+
+
+def test_a_filter_the_caller_makes_is_used_as_it_is():
+    made = []
+
+    def make_filter(*lock):
+        made.append(PoseFilter(*lock, seed=8))
+        return made[-1]
+
+    lock = Drawn().lock()
+    assert FigureTracker(*lock, make_filter=make_filter).pf is made[0]
+    assert PathTracker(*lock, make_filter=make_filter).start is made[1]
 
 
 def test_the_filter_gives_the_points_recorded_for_the_bundled_frames():
@@ -297,9 +329,23 @@ def test_a_motion_tracker_that_jumped_restarts_once_and_proposes_again_only_afte
     step(20.0)  # still fast: not restarted again
     assert tracker.quiet == PROPOSE_SETTLE
     assert len(restarts) == 1
+    assert tracker.counters()["jumps"] == 2
     for _ in range(PROPOSE_SETTLE):
         step(2.0)
     assert tracker.quiet == 0
+
+
+def test_a_motion_tracker_that_is_elsewhere_proposes_only_when_it_has_settled():
+    drawn = Drawn()
+    tracker = FigureTracker(*drawn.lock())
+    drawn.play(tracker, 1.0)
+    assert tracker.motion is not None
+    for quiet in (3, 0):
+        tracker.motion.x[:2] = (300.0, 200.0)  # far from the figure, and slow
+        tracker.motion_prev, tracker.quiet = None, quiet
+        before, t = tracker.proposals, 1.1 - quiet / 100
+        tracker.update(drawn.frame(t), t)
+        assert tracker.proposals - before == (0 if quiet else 1)
 
 
 def test_a_long_step_is_predicted_as_several_ordinary_ones():
@@ -381,10 +427,45 @@ def test_a_path_tracker_that_cannot_be_made_or_fails_while_the_target_waits_star
             raise ZeroDivisionError("nothing")
 
     for first in (_broken_from(0), NeverWaits):
-        tracker = choice.SafeTracker(*drawn.lock(), first=first)  # nobody to tell: it is logged
+        tracker = choice.SafeTracker(*drawn.lock(), first=first, on_failure=lambda _reason: None)
         assert drawn.play(tracker, WAIT_S).max() < 12
         assert tracker.kind == "filter"
         assert tracker.error is not None
+
+
+def test_a_failure_nobody_is_told_of_is_logged_with_its_traceback():
+    with capture_logs() as records:
+        choice.SafeTracker(*Drawn().lock(), first=_broken_from(0))
+    assert [(row["event"], row["log_level"], row["launched"]) for row in records] == [
+        ("solver.figure_paths_failed", "error", False)
+    ]
+    assert isinstance(records[0]["exc_info"], ValueError)
+    with capture_logs() as records:
+        choice.SafeTracker(*Drawn().lock(), first=_broken_from(0), on_failure=lambda _reason: None)
+    assert records == []
+
+
+@pytest.mark.parametrize("breaks_at", [5, 33])
+def test_something_that_only_acts_like_a_path_tracker_is_followed_up_as_one(breaks_at):
+    class StandIn:
+        def __init__(self, *lock):
+            self.inner, self.updates = PathTracker(*lock), 0
+
+        def __getattr__(self, name):
+            return getattr(self.__dict__["inner"], name)
+
+        def update(self, *frame):
+            self.updates += 1
+            if self.updates == breaks_at:
+                raise ValueError("broken")
+            return self.inner.update(*frame)
+
+    drawn = Drawn()
+    tracker = choice.SafeTracker(*drawn.lock(), first=StandIn, on_failure=lambda _reason: None)
+    far = drawn.play(tracker, breaks_at / FPS + 0.5)
+    assert tracker.kind == "filter"
+    assert tracker.error == "ValueError: broken"
+    assert far[-10:].max() < 40  # from where it was, before the launch and after it
 
 
 @pytest.mark.parametrize("angle", [0.0, 37.0, 270.0])
