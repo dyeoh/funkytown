@@ -469,10 +469,15 @@ def test_a_recording_played_through_the_service_gives_the_same_frames(tmp_path: 
         for seq in (1, 2, 3):
             writer.add(_frame(seq, 5.0 + seq / 30))
 
+    class Opened(ReplayBackend):
+        """The backend the service opens: it delivers nothing by itself, this test plays by hand."""
+
+        def start(self, sink: object) -> None:  # a thread of its own could hand a frame over before it is stopped
+            return
+
     clock = FakeClock()
     buffer = FrameBuffer()
-    backend = ReplayBackend(folder, clock)
-    service = CaptureService(lambda: backend, buffer, clock=clock)
+    service = CaptureService(lambda: Opened(folder, clock), buffer, clock=clock)
     published: list[Frame] = []
 
     def sink(raw: RawImage) -> None:
@@ -481,7 +486,6 @@ def test_a_recording_played_through_the_service_gives_the_same_frames(tmp_path: 
         published.append(buffer.latest())  # type: ignore[arg-type]
 
     service.step()
-    backend.stop()  # the service started it on a thread; this test plays it by hand
     ReplayBackend(folder, clock).play(sink)
 
     assert [frame.seq for frame in published] == [1, 2, 3]
