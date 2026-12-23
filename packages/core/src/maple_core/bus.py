@@ -43,6 +43,7 @@ class Subscription:
     types: tuple[type, ...]
     maxsize: int = DEFAULT_QUEUE_SIZE
     dropped: int = 0
+    closed: bool = field(default=False, init=False)
     _items: deque[Any] = field(init=False)
     _cond: threading.Condition = field(init=False)
 
@@ -51,26 +52,33 @@ class Subscription:
         self._cond = threading.Condition()
 
     def offer(self, event: object) -> None:
-        """Enqueue, dropping the oldest event when full (never blocks)."""
+        """Enqueue, dropping the oldest event when full (never blocks). A closed queue takes nothing."""
         with self._cond:
+            if self.closed:
+                return
             if len(self._items) == self.maxsize:
                 self.dropped += 1
             self._items.append(event)
             self._cond.notify()
 
     def get(self, timeout: float) -> Any | None:
-        """Next event, or None after ``timeout`` seconds."""
+        """Next event, or None after ``timeout`` seconds, or at once when the queue is closed and empty."""
         with self._cond:
-            if not self._cond.wait_for(lambda: bool(self._items), timeout):
-                return None
-            return self._items.popleft()
+            self._cond.wait_for(lambda: bool(self._items) or self.closed, timeout)
+            return self._items.popleft() if self._items else None
 
     def drain(self) -> list[Any]:
         """All currently queued events (non-blocking)."""
+        empty: deque[Any] = deque(maxlen=self.maxsize)
+        with self._cond:  # only a swap: a publisher may be waiting for this lock
+            items, self._items = self._items, empty
+        return list(items)
+
+    def close(self) -> None:
+        """Take no more events, and wake whoever waits in ``get``. Queued events can still be read."""
         with self._cond:
-            items = list(self._items)
-            self._items.clear()
-            return items
+            self.closed = True
+            self._cond.notify_all()
 
 
 class EventBus:

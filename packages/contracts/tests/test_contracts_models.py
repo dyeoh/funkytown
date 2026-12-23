@@ -42,7 +42,7 @@ def test_events_discriminate_on_type_and_round_trip():
     alert = Alert(ts=NOW, severity=AlertSeverity.CRITICAL, code="ld_failed", message="siren")
     for event in (changed, alert):
         assert adapter.validate_json(adapter.dump_json(event)) == event
-    envelope = EventEnvelope(seq=7, event=alert)
+    envelope = EventEnvelope(stream_id="s", seq=7, event=alert)
     assert EventEnvelope.model_validate_json(envelope.model_dump_json()) == envelope
 
 
@@ -50,13 +50,13 @@ def test_bot_state_wire_names_are_stable():
     # wire names are part of the v1 contract; renaming one is a breaking change
     assert BotState.LIE_DETECTOR.value == "lie_detector"
     assert BotState("enabled") is BotState.ENABLED
-    assert len(BotState) == 16
+    assert len(BotState) == 17  # with UNKNOWN, what an older reader makes of a newer state
 
 
 def test_action_timeout_bounds():
-    assert ActionRequest().timeout_s == 120.0
+    assert ActionRequest(name="x").timeout_s == 120.0
     with pytest.raises(ValidationError):
-        ActionRequest(timeout_s=0)
+        ActionRequest(name="x", timeout_s=0)
 
 
 def test_violetta_slots_bounded():

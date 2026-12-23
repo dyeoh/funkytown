@@ -995,12 +995,14 @@ source = { editable = "packages/agent" }
 dependencies = [
     { name = "maple-contracts" },
     { name = "maple-core" },
+    { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "maple-contracts", editable = "packages/contracts" },
     { name = "maple-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
 ]
 
 [[package]]

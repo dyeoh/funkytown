@@ -8,25 +8,19 @@ snapshot that CI diffs. Changing a route here is an API change (ADR-0011).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from types import MappingProxyType
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from ...common import ErrorResponse, VersionInfo
-from .control import (
-    ActionRequest,
-    ActionResult,
-    CommandAccepted,
-    ConfigPatch,
-    InputSelfTestResult,
-    RecordRequest,
-    RecordResult,
-)
+from ...common import ErrorResponse, FileName, Identifier, VersionInfo
+from .control import CommandAck, CommandEnvelope, CommandStatus
 from .events import EventEnvelope
-from .status import LogsResponse, StatusResponse
+from .status import DebugFilesResponse, LogsResponse, MemoryResponse, StatusResponse
 
-Method = Literal["GET", "POST", "PATCH", "WS"]
+Method = Literal["GET", "POST", "WS"]
 Auth = Literal["token", "none"]
 
 
@@ -54,17 +48,24 @@ AGENT_API_V1: tuple[Route, ...] = (
     ),
     Route("GET", "/v1/minimap", "Current minimap crop", None, media_type="image/png"),
     Route("GET", "/v1/metrics", "Prometheus text metrics (loop/capture timings)", None, media_type="text/plain"),
-    # --- control -------------------------------------------------------------
-    Route("POST", "/v1/bot/{command}", "Start/stop/pause/resume/reload/restart", CommandAccepted),
-    Route("POST", "/v1/actions/{name}", "Run a registered action", CommandAccepted, ActionRequest),
-    Route("GET", "/v1/actions/{command_id}", "Result of a queued action", ActionResult),
-    Route("PATCH", "/v1/config", "Validated runtime settings change", CommandAccepted, ConfigPatch),
-    Route("POST", "/v1/input/selftest", "Re-run input device auto-detection", InputSelfTestResult),
+    Route("GET", "/v1/memory", "Machine memory and the programs using most of it (?top=N)", MemoryResponse),
+    Route("GET", "/v1/debug/files", "Saved screenshots, recordings and earlier logs", DebugFilesResponse),
     Route(
-        "POST", "/v1/debug/record", "Dump the frame/input/event recorder to a frame folder", RecordResult, RecordRequest
+        "GET",
+        "/v1/debug/files/{root}/{folder}/{name}",
+        "One file of that listing",
+        None,
+        media_type="application/octet-stream",
     ),
+    # --- control -------------------------------------------------------------
+    Route("POST", "/v1/commands", "Queue a command; a refusal is a 200 with its reason", CommandAck, CommandEnvelope),
+    Route("GET", "/v1/commands/{command_id}", "State and outcome of a command", CommandStatus),
     # --- stream --------------------------------------------------------------
     Route("WS", "/v1/events", "Event stream (EventEnvelope JSON messages)", EventEnvelope),
 )
 
 ERROR_MODEL = ErrorResponse
+PATH_PARAMETERS: Mapping[str, Any] = MappingProxyType(
+    {"command_id": Identifier, "root": Identifier, "folder": FileName, "name": FileName}
+)
+"""What each ``{parameter}`` of a path may be. A file's route has exactly three, never a free path."""

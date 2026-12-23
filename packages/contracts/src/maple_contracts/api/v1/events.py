@@ -7,20 +7,19 @@ never drift apart.
 
 from __future__ import annotations
 
-from datetime import datetime
-from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field, field_validator, model_validator
 
-from ...common import ClientBox, ClientPoint, Contract
+from ...common import ClientBox, ClientPoint, Identifier, NonNegFloat, NonNegInt, OpenEnum, Report
+from .control import CommandStatus
 from .status import BotState
 
 
-class EventBase(Contract):
+class EventBase(Report):
     """Fields every event carries."""
 
-    ts: datetime
+    ts: AwareDatetime
 
 
 class StateChanged(EventBase):
@@ -55,12 +54,13 @@ class LieDetectorDetected(EventBase):
     window: ClientBox | None = None
 
 
-class AlertSeverity(StrEnum):
-    """How loudly to escalate an alert."""
+class AlertSeverity(OpenEnum):
+    """How loudly to escalate an alert. A reader treats ``UNKNOWN`` as a warning at least."""
 
     INFO = "info"
     WARNING = "warning"
     CRITICAL = "critical"  # siren + SMS
+    UNKNOWN = "unknown"
 
 
 class Alert(EventBase):
@@ -77,19 +77,105 @@ class FrameStats(EventBase):
 
     type: Literal["frame_stats"] = "frame_stats"
     backend: str
-    fps: float
-    p95_latency_ms: float
-    dropped: int = 0
+    fps: NonNegFloat
+    p95_latency_ms: NonNegFloat
+    dropped: NonNegInt = 0
 
 
-Event = Annotated[
-    StateChanged | PlayerMoved | RuneDetected | LieDetectorDetected | Alert | FrameStats,
+class CommandEnded(EventBase):
+    """A command reached its end: finished, failed or expired. Published once per accepted command."""
+
+    type: Literal["command_ended"] = "command_ended"
+    command: CommandStatus
+
+
+class RecordingEnded(EventBase):
+    """The recording a ``record`` command started is complete, or could not be made.
+
+    The command itself ends when the recorder has taken it over. The recorder publishes this.
+    """
+
+    type: Literal["recording_ended"] = "recording_ended"
+    command_id: Identifier
+    ok: bool
+    path: str | None = None  # ``<root>/<folder>``, as ``/v1/debug/files`` names it
+    frames: NonNegInt = 0
+    seconds: NonNegFloat = 0.0
+    detail: str | None = None  # why it failed
+
+    @model_validator(mode="after")
+    def _path_when_ok(self) -> RecordingEnded:
+        if self.ok and self.path is None:
+            raise ValueError("a finished recording has a path")
+        return self
+
+
+class SnapshotChanged(EventBase):
+    """Fields of ``StatusResponse`` changed that no other event reports; read ``/v1/status`` for the values.
+
+    It is published after the snapshot it speaks of. The agent's first snapshot names them all.
+
+    Not named here: the state (``StateChanged``), the player (``PlayerMoved``), the capture
+    numbers (``FrameStats``), and ``routine_step`` and ``watchers_idle_s``, which never rest.
+    """
+
+    type: Literal["snapshot_changed"] = "snapshot_changed"
+    changed: Annotated[tuple[str, ...], Field(min_length=1)]
+
+
+KnownEvent = Annotated[
+    StateChanged
+    | PlayerMoved
+    | RuneDetected
+    | LieDetectorDetected
+    | Alert
+    | FrameStats
+    | CommandEnded
+    | RecordingEnded
+    | SnapshotChanged,
     Field(discriminator="type"),
 ]
+EVENT_TYPES: tuple[type[EventBase], ...] = (
+    StateChanged,
+    PlayerMoved,
+    RuneDetected,
+    LieDetectorDetected,
+    Alert,
+    FrameStats,
+    CommandEnded,
+    RecordingEnded,
+    SnapshotChanged,
+)
+"""The members of ``KnownEvent``: what an agent streams."""
 
 
-class EventEnvelope(Contract):
-    """Wire wrapper used on ``/v1/events`` (sequence numbers detect gaps)."""
+class UnknownEvent(Report):
+    """An event of a newer agent, as an older reader sees it. An agent never sends one."""
 
-    seq: int
+    type: str
+    ts: AwareDatetime | None = None
+
+    @field_validator("type")
+    @classmethod
+    def _not_a_known_type(cls, value: str) -> str:
+        if value in {event.model_fields["type"].default for event in EVENT_TYPES}:
+            raise ValueError(f"{value!r} is a known event with wrong fields")
+        return value
+
+
+Event = Annotated[KnownEvent | UnknownEvent, Field(union_mode="left_to_right")]
+
+
+class EventEnvelope(Report):
+    """Wire wrapper used on ``/v1/events``.
+
+    ``seq`` grows by one with every event of the agent, whoever listens, and numbers are
+    comparable only within one ``stream_id``, which is new each time the agent starts. A
+    listener that sees ``seq`` jump has lost the events between. What they told about the
+    state is in ``/v1/status``. For the rest it asks: ``/v1/commands/{command_id}`` for each
+    command it still waits for, and ``/v1/logs`` for alerts, lie detectors and recordings.
+    """
+
+    stream_id: Identifier
+    seq: Annotated[int, Field(ge=1)]
     event: Event

@@ -1,6 +1,6 @@
 # ADR-0011: One version, and deploys as bundles
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-23 (see the end)
 - **Date:** 2026-12-14
 
 ## Context
@@ -28,3 +28,16 @@
 - **Per-package versions:** bookkeeping with no consumer.
 - **Installing dependencies on the VM from the internet:** the VMs must work offline, and an install can fail half way.
 - **Keeping git checkouts on the VMs:** was abandoned in practice; it also needs credentials on every VM.
+
+## Amendment, 2026-12-23: what makes an addition harmless
+**Context.** v1 is frozen to additive changes, but every model refused unknown fields and every enum was closed. A field, a state or an event added by a newer agent would have been an error in an older UI or orchestrator, so no change was really additive.
+
+**Decision.**
+- **Requests are strict:** an agent refuses a field, a kind or a value it does not know, because it must not half-understand an order.
+- **Responses and events are open** (`Report`): a reader ignores fields it does not know.
+- **An enum in a response or an event is open** (`OpenEnum`): a value a reader does not know reads as `UNKNOWN`. An event or a command result of an unknown type reads as `UnknownEvent` (its envelope keeps its `seq`) or `UnknownResult`. A known type with wrong fields is still an error.
+- **`ClientPoint` and `ClientBox` are closed,** because requests use them too. They will not grow.
+- **After the freeze these are additive:** a new optional request field, a new field in a response or an event, a new value of an open enum, a new event, result, command kind or route. Not additive: removing or renaming anything, a new meaning or a narrower range for a field, and changing which fields go with a command state that already exists.
+
+**Alternatives considered.**
+- **A documented rule that clients parse loosely, with strict models:** each client would have to write its own tolerant copy of the models.

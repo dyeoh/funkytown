@@ -1,6 +1,6 @@
 # ADR-0007: Ways of running, and one control surface
 
-- **Status:** accepted
+- **Status:** accepted, amended 2026-12-23 (see the end)
 - **Date:** 2026-12-14
 
 ## Context
@@ -33,3 +33,31 @@ Not built. When a machine outside the orchestrator's network must be managed, th
 - **Orchestrator on the critical path** (November's plan): one more thing that must be up for the fleet to farm, for two VMs.
 - **Agents dialling out to the orchestrator now:** needed only for remote agents; on a local network a direct call is simpler and is what the status server tooling already does.
 - **No orchestrator at all:** loses one-place rollout and collection once there are more instances.
+
+## Amendment, 2026-12-23: the shape of a command and its life
+**Context.** The decision names a `CommandEnvelope` (an id, an idempotency key, a typed action), but `maple_contracts.api.v1` had five unrelated write routes, no idempotency key, a result lookup for actions only and no event for an outcome. The input self-test and the recorder answered inside the request, although the self-test sends input, which only the bot thread may do (ADR-0003).
+
+**Decision.**
+- **One way in:** `POST /v1/commands` takes a `CommandEnvelope`: `command_id`, `idempotency_key`, `command` and `expires_in_s`. It replaces the five write routes, and `GET /v1/commands/{command_id}` replaces the lookup. `command` is one of five typed kinds: `bot`, `action`, `config`, `input_selftest`, `record`. A new kind is a decision about what a machine may be told to do.
+- **The sender makes both names.** The id names this command, so its events and its lookup work even when the acknowledgement was lost. The key names what is wanted: a retry repeats it, and nothing is queued twice. The answer to a retry is an acknowledgement with `duplicate` set and the first command's id, its state now and its expiry. Two commands are the same when they are equal after validation, with types and defaults: `true` is not `1`, and a default spelled out is no difference. A known key with a different command, and a known id with a different key, are refused.
+- **Acknowledged at once:** accepted and queued, or rejected with a reason: `queue_full`, `unsupported_kind`, `unknown_action`, `invalid_arguments`, `setting_not_changeable`, `refused` (by the handler's own check), `id_in_use`, `key_reused`, `agent_stopping`. A rejection is forgotten, so the same envelope may be sent again. Over HTTP both are a 200 with a `CommandAck`; an `ErrorResponse` means there was no valid envelope to acknowledge.
+- **Life:** `queued`, then `running`, then `finished` or `failed`. A command not started within `expires_in_s` becomes `expired` and never runs, so a stuck bot does not act on old orders when it comes back; it ended when it was due, whenever that is noticed. Failures: `failed` (the handler gave up), `timed_out`, `preempted`, `agent_stopping` (the process ended while it ran, as a `restart` does), `error` (unexpected: the caller sees the error's type, the log has its message and traceback).
+- **Outcome:** the lookup, and one `command_ended` event for each accepted command. Outcomes and their keys are kept for 10 minutes, in memory: an agent that restarts has forgotten them, which a client sees by the new `stream_id`. At most 289 commands are kept: 32 waiting, one running and 256 ended. If more than 256 ends wait for a stuck bot thread to announce them, the oldest are dropped and counted in the log.
+- **Only the bot thread publishes** what the surface has to say. A lookup shows an overdue command as expired and changes nothing. A submit may clear overdue commands to make room; their events wait for the bot thread's next turn.
+- **Commands never preempt.** The bot thread takes them at its loop boundary, one a turn, oldest first. Dropping the overdue ones, looking at the thread's `AbortToken` and taking the next command are one step, so nothing starts late or after the token has fired. A CRITICAL intent ends a running command as `preempted` (ADR-0003). It is not started again by itself.
+- **"Never accepted" is structural.** An action's arguments and a changeable setting may only be booleans, numbers with both bounds, fixed choices and `Identifier` names, which hold no dot, slash or space. The agent refuses to register anything else, and reads the values strictly: `"false"` is not a boolean and `"7"` is not a number. Settings can be changed only if the agent lists them, each with its type. A setting that names a file, a program or an address does not belong on that list.
+- **A recording outlives its command.** The recorder takes it over, the command finishes with the folder it will have, and the recorder publishes `recording_ended` with the command's id when the folder is complete or could not be written.
+- **Events are numbered per agent run:** `seq` grows by one with every event, whoever listens, and `stream_id` is new at each start. A snapshot carries both, with `published_at`: everything up to its `event_seq` is in it. `snapshot_changed` names the changed status fields that no other event reports; the first snapshot names them all. After a gap a client reads `/v1/status`, looks up the commands it waits for, and reads `/v1/logs` for alerts, lie detectors and recordings.
+- **Requests are strict, answers are open.** See the amendment of the same date in ADR-0011.
+
+**Consequences.**
+- A UI or an orchestrator needs one request, one lookup and one event for everything it can ask.
+- A handler must return quickly or honour its deadline and abort token: it holds the bot thread.
+- Whoever publishes an `Alert`, a `LieDetectorDetected` or a `RecordingEnded` logs it too, because the log is where a client finds it after a gap.
+- An action that needs free text or a list cannot be registered until this decision is amended.
+
+**Alternatives considered.**
+- **Keeping the write routes and sending the key in an `Idempotency-Key` header:** a smaller change to the table, but the websocket of a later remote orchestration has no headers, and the unrelated shapes would stay.
+- **An id made by the agent:** the sender could not match events to a command whose acknowledgement it never got.
+- **Letting `stop` and `pause` preempt a gameplay step:** ADR-0003 gives that to the CRITICAL lane only. To be decided with the lanes in R6.
+- **Leaving a recording's end to the file listing:** the listing shows a finished folder, but a recording that failed would look like one that is still being written.
