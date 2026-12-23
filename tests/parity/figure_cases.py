@@ -40,6 +40,8 @@ import hashlib
 import importlib
 import io
 import json
+import sys
+import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -83,15 +85,46 @@ def plain(value) -> object:
     raise TypeError(f"no plain form for {type(value).__name__}")
 
 
+class OwnLines(io.TextIOBase):
+    """A stream that keeps what the thread that made it writes; what another thread writes goes on to ``through``.
+
+    On a game VM the capture service logs a line a minute from its own thread. Taken for a call's own, such
+    a line made two calls with equal results look different (the live check on Maple2, 2026-12-23).
+    """
+
+    def __init__(self, through: object) -> None:
+        super().__init__()
+        self._owner, self._through, self._kept = threading.get_ident(), through, io.StringIO()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        if threading.get_ident() == self._owner:
+            return self._kept.write(text)
+        if self._through is not None:  # None: a program without a console
+            self._through.write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        if self._through is not None:
+            self._through.flush()
+
+    def lines(self) -> tuple[str, ...]:
+        """The lines the owning thread wrote."""
+        return tuple(self._kept.getvalue().splitlines())
+
+
 def outcome(call: Callable[[], object]) -> object:
-    """What a call gave, made plain: ("value", it) or ("raised", (type, message)), then the lines on stdout and stderr."""
-    said, complained = io.StringIO(), io.StringIO()
+    """What a call gave, made plain: ("value", it) or ("raised", (type, message)), then the lines the call
+    itself put on stdout and stderr (another thread's lines are not the call's)."""
+    said, complained = OwnLines(sys.stdout), OwnLines(sys.stderr)
     with contextlib.redirect_stdout(said), contextlib.redirect_stderr(complained):
         try:
             answer = ("value", plain(call()))
         except Exception as error:  # noqa: BLE001 (raising is part of what legacy does)
             answer = ("raised", (type(error).__name__, str(error)))
-    return (*answer, tuple(said.getvalue().splitlines()), tuple(complained.getvalue().splitlines()))
+    return (*answer, said.lines(), complained.lines())
 
 
 def gave_something(answer) -> bool:

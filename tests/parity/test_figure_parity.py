@@ -146,6 +146,24 @@ def test_the_line_of_the_take_over_is_legacys(breaks_at):
     assert [line for lines in new for line in lines] == [cases.TAKE_OVER_LINE]
 
 
+def test_a_line_another_thread_prints_during_a_call_is_not_taken_for_the_calls(capsys):
+    # the capture service of a game VM logs from its own thread while the live check compares calls
+    import sys
+    import threading
+
+    def call():
+        other = threading.Thread(target=lambda: (print("from another thread"), print("its error", file=sys.stderr)))
+        other.start()
+        other.join()
+        print("the call's own line")
+        print("the call's own error", file=sys.stderr)
+        return 7
+
+    assert cases.outcome(call) == ("value", ("int", 7), ("the call's own line",), ("the call's own error",))
+    passed_on = capsys.readouterr()
+    assert passed_on.out == "from another thread\n" and passed_on.err == "its error\n"
+
+
 def test_a_frame_that_cannot_be_read_raises_the_same_on_both_sides():
     answers = cases.unreadable_answers()
     assert [name for name, old, new in answers if old != new] == []
