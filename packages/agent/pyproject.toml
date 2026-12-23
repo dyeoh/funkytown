@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "maple-contracts",
     "maple-core",
+    "maple-vision",
     "pydantic>=2.7,<3",
 ]
 
@@ -20,3 +21,4 @@ packages = ["src/maple_agent"]
 [tool.uv.sources]
 maple-contracts = { workspace = true }
 maple-core = { workspace = true }
+maple-vision = { workspace = true }

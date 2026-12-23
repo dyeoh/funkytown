@@ -8,6 +8,13 @@ The bot runtime, ported from legacy funkytown one subsystem at a time (ADR-0009)
 | `movement.types` | The ports: `PositionSample(x, y, seq, captured_at)`, `PositionSource.latest()`, `KeyActuator.press/release` |
 | `movement.sim` | `SimPlayer`: 1-D physics fake (latency, accel/coast, frame rate, drops, whole-pixel minimap, edges, walls) on a `FakeClock` |
 | `movement.calibrate` | `measure_walk()`: a class's walking speed and `stop_s` (latency + coast), for `WalkTuning` |
+| `api.server` | `LocalApi`: the control surface over HTTP, with the standard library only (ADR-0007) |
+| `api.settings` | `ApiSettings` (`bind_host`, `port`, `token`) and `ApiLimits` |
+| `api.sources` | `ApiSources`: everything the API can reach, as small read-only interfaces |
+| `api.handlers`, `api.router` | One handler for each route of the contract's table, and the way from a request line to it |
+| `api.connection`, `api.client`, `api.stream` | One connection: its request, its answer or its event stream, and the bounds on each |
+| `api.auth` | `TokenGate`: the bearer token |
+| `api.files`, `api.machine`, `api.version`, `api.metrics` | The debug files, the machine's memory, the build stamp, Prometheus text |
 | `control.surface` | `ControlSurface`: commands in, snapshots and events out (ADR-0007). `ControlClient` is the side for everybody outside the bot thread |
 | `control.registry` | `CommandRegistry`: the typed handlers, named `Action`s and changeable settings an agent takes, fixed when it is built |
 | `control.plain` | Which types a value sent with a command may have |
@@ -47,6 +54,53 @@ Nothing in `control` opens a socket or starts a thread.
 - **To try an expired command again,** send a new key: the old one still gives the expired command back.
 - **Log what you publish** when it is an `Alert`, a `LieDetectorDetected` or a `RecordingEnded`: after a gap a client finds it only in `/v1/logs`.
 
+## Local API
+```python
+api = LocalApi(settings.api, default_resolver(data_dir), ApiSources(control=surface, ...))
+api.start()      # returns at once; a thread of its own reads the token and listens
+...
+surface.close()  # first: the streams still carry its last events
+api.close()      # stops listening, ends the streams, waits up to 5 s; True when nothing is left
+```
+`start` never fails because of the network or the token. Without a usable token, or while the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s. The token is read when the API begins to listen, so a new one needs a restart of the agent.
+
+**Settings**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `api.bind_host` | `127.0.0.1` | The IPv4 address to listen on. Another machine can connect only when this is the address of a network interface |
+| `api.port` | 8379 | 8377 is the legacy status server's and 8378 the VM tool's page |
+| `api.token` | `dpapi:agent_api_token` | The reference to the token (ADR-0006): at least 32 letters, digits and `-._~+/` |
+
+**Limits** (`ApiLimits`, constants)
+
+| What | Limit | Past it |
+|---|---|---|
+| Open connections, a thread each | 32 | 503; past 4 more, closed without an answer |
+| Event streams | 16 (`MAX_LISTENERS`) | 503 |
+| Request line and headers | 16 KB, 100 headers | 431 |
+| Body | 128 KB | 413 |
+| The whole request to arrive | 5 s | closed |
+| A client to take one block of an answer | 10 s | closed |
+| Events waiting for a slow client | 1024 | the oldest are dropped, and the numbers jump |
+
+**What a client must do**
+- Send `Authorization: Bearer <token>` with everything but `/v1/health`. A wrong token and none get the same 401.
+- Open a connection for each request: the agent closes it after its answer.
+- Send only what the contract declares: an unknown query parameter or field is a 422.
+- For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8379/v1/events
+```
+
+**Rules**
+- **It cannot hold up the bot thread:** it reaches the agent only through `ControlClient` and the sources, on its own threads. A source is called on several threads at once, takes nothing the bot thread waits for, and hands out what no longer changes.
+- **Whatever keeps the interpreter busy for milliseconds** is done in blocks with a pause between them, as `/v1/logs` does: the bot thread shares the interpreter.
+- **Nothing a client sends is a path.** The three segments of a debug file are compared with the names the folders hold.
+- **A client cannot fill the log:** refusals and failures are logged once a minute of each kind, with their number.
+- **The token is in no log and no answer.** The API keeps a digest of it.
+
 ## Tuning
 `WalkTuning.stop_s` is the only class-specific number. It is the distance the
 player keeps going after the release decision, as seconds of walking, so it
@@ -59,6 +113,22 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 
 | Module | Public names |
 |---|---|
+| `maple_agent.api.auth` | `TokenGate`, `UnusableTokenError` |
+| `maple_agent.api.client` | `Client`, `HeadLines`, `Incoming` |
+| `maple_agent.api.connection` | `Connection`, `Service` |
+| `maple_agent.api.errors` | `ApiError`, `invalid` |
+| `maple_agent.api.files` | `DebugFiles`, `OpenFile` |
+| `maple_agent.api.handlers` | `Call`, `Handlers`, `log_line`, `logs_page`, `part_of` |
+| `maple_agent.api.machine` | `MemoryCounters`, `MemoryStatus`, `Usage`, `by_program`, `read_memory` |
+| `maple_agent.api.metrics` | `Metric`, `render` |
+| `maple_agent.api.router` | `Match`, `NoQuery`, `Pattern`, `Router`, `read_body`, `read_query` |
+| `maple_agent.api.server` | `ConnectionThreads`, `Listening`, `LocalApi` |
+| `maple_agent.api.settings` | `ApiLimits`, `ApiSettings` |
+| `maple_agent.api.sources` | `ApiSources`, `FileSource`, `FrameSource`, `LogSource` |
+| `maple_agent.api.stream` | `EventStream`, `framed` |
+| `maple_agent.api.throttle` | `Throttle` |
+| `maple_agent.api.version` | `git_revision`, `read_build_stamp`, `read_version` |
+| `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `Metric`, `OpenFile`, `read_memory`, `read_version` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |
@@ -74,12 +144,13 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 <!-- public-api:end -->
 
 ## Dependencies
-- **Depends on:** `maple-contracts`, `maple-core`, `pydantic`.
-- **Imports from maple:** `maple_contracts`, `maple_core` (import-linter).
+- **Depends on:** `maple-contracts`, `maple-core`, `maple-vision` (frames and their encoding, for the API), `pydantic`.
+- **Imports from maple:** `maple_contracts`, `maple_core`, `maple_vision` (import-linter). No web framework.
 
 ## Tests
 `uv run pytest packages/agent`: walker convergence against the sim on fast,
 slow and laggy-VM profiles, plus edges, walls, stale feeds, aborts and deadlines.
 The control surface has unit tests on a fake clock and tests with real threads against a fake bot loop.
+The local API is tested over real connections on a free port of the loopback address.
 
 Budgets: `uv run pytest packages/agent -m bench`.

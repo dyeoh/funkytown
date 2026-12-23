@@ -159,3 +159,33 @@ source_modules =
 forbidden_modules =
     PySide6
     tkinter
+
+# The local API is the standard library's http.server (ADR-0007, amended 2026-12-24).
+[importlinter:contract:agent-no-web-framework]
+name = The agent serves its API with the standard library: no web framework, not even through another package
+type = forbidden
+source_modules =
+    maple_agent
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    aiohttp
+    websockets
+    flask
+    tornado
+
+[importlinter:contract:api-third-party]
+name = The local API itself imports nothing from outside the standard library but pydantic
+type = forbidden
+source_modules =
+    maple_agent.api
+forbidden_modules =
+    numpy
+    cv2
+    PIL
+    structlog
+    keyring
+    requests
+    httpx
+allow_indirect_imports = True
