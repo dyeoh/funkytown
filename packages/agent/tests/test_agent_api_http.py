@@ -130,7 +130,7 @@ def test_a_file_of_the_listing_is_sent_whole(rig: Any):
     folder.mkdir(parents=True)
     content = bytes(range(256)) * 1000  # more than one block
     (folder / "shot-1.png").write_bytes(content)
-    assert rig.ask("/v1/debug/files").json == {"folders": {"debug/rolling": ["shot-1.png"]}}
+    assert rig.ask("/v1/debug/files").json["folders"] == {"debug/rolling": ["shot-1.png"]}
     answer = rig.ask("/v1/debug/files/debug/rolling/shot-1.png")
     assert (answer.status, answer.headers["Content-Type"]) == (200, "application/octet-stream")
     assert answer.body == content

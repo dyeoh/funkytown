@@ -173,9 +173,14 @@ class EventEnvelope(Report):
     (this envelope as JSON on one line). Lines that start with a colon are comments: the agent
     sends one when nothing has happened for a while, so that both sides notice a dead connection.
 
-    There is no replay. The stream starts with the next event after the 200, and a
-    ``Last-Event-ID`` is ignored. So a client opens the stream first and reads ``/v1/status``
-    second: events up to its ``event_seq`` are in it already.
+    There is no replay, and a ``Last-Event-ID`` is ignored. The agent begins to listen just before
+    it sends the 200, so every event after the 200 is in the stream, and one from just before it
+    may be. So a client opens the stream first and reads ``/v1/status`` second: events up to its
+    ``event_seq`` are in it already.
+
+    A client keeps its sending side open while it reads: the agent takes a half-closed connection
+    for a client that has left, and ends the stream. A browser's ``EventSource`` cannot read this
+    stream: it cannot send the token, and the agent refuses requests with an ``Origin``.
 
     ``seq`` grows by one with every event of the agent, whoever listens, and numbers are
     comparable only within one ``stream_id``, which is new each time the agent starts. A

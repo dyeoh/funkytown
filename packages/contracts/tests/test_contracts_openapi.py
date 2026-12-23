@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from maple_contracts.api.v1 import AGENT_API_V1, PROBLEMS, ScreenshotQuery
 from maple_contracts.common import ClientBox, Contract
-from maple_contracts.openapi import SNAPSHOT, build_openapi, render
+from maple_contracts.openapi import SNAPSHOT, build_openapi, query_parameters, render
 from pydantic import ValidationError
 
 
@@ -94,3 +94,35 @@ def test_a_region_is_a_box_in_the_client_area():
 def test_a_region_that_is_no_box_is_refused(region: str):
     with pytest.raises(ValidationError):
         ScreenshotQuery(region=region)
+
+
+def test_the_largest_region_is_a_box_and_a_larger_one_is_refused():
+    assert ScreenshotQuery(region="99999,99999,99999,99999").box == ClientBox(x1=99999, y1=99999, x2=199998, y2=199998)
+    with pytest.raises(ValidationError):
+        ScreenshotQuery(region="0,0,100000,1")
+
+
+def test_an_optional_parameter_keeps_a_default_that_is_not_null():
+    class Query(Contract):
+        kept: int | None = 5
+        left_out: int | None = None
+
+    parameters: Any = {parameter["name"]: parameter["schema"] for parameter in query_parameters(Query)}
+    assert parameters["kept"]["default"] == 5
+    assert parameters["kept"]["type"] == "integer"
+    assert "default" not in parameters["left_out"]
+
+
+def test_every_200_with_a_body_has_a_schema():
+    for route in AGENT_API_V1:
+        ok = operation(route.path, route.method.lower())["responses"]["200"]
+        assert all(content["schema"] for content in ok.get("content", {}).values())
+    metrics = operation("/v1/metrics")["responses"]["200"]["content"]
+    assert list(metrics) == ["text/plain; version=0.0.4; charset=utf-8"]
+
+
+def test_the_503_says_what_is_missing_and_not_only_that_too_many_ask():
+    described = operation("/v1/screenshot")["responses"]["503"]["description"]
+    assert described.startswith("There is no frame, or")
+    assert "connections" not in PROBLEMS[503].meaning
+    assert "route" in PROBLEMS[404].meaning

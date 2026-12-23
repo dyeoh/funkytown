@@ -25,14 +25,16 @@ REF_PREFIX = "#/components/schemas/"
 Refs = Mapping[type[BaseModel], dict[str, Any]]
 API_DESCRIPTION = (
     "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an"
-    " ErrorResponse; without a valid token either is a 401. A query parameter that is not declared is a 422."
-    " Nothing in a path is percent-decoded."
+    " ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on."
+    " A query parameter that is not declared is a 422. Nothing in a path is percent-decoded."
 )
 STREAM_DESCRIPTION = (
     "Server-sent events until either side closes: `id` is the event's `seq`, `event` its `type`, `data` the"
     " EventEnvelope (`x-event-data`) as JSON on one line. A line that starts with a colon is a comment, sent when"
-    " nothing has happened for a while. There is no replay and `Last-Event-ID` is ignored: when `id` jumps, or"
-    " `stream_id` changes, read `/v1/status`, look up the commands still waited for, and read `/v1/logs`."
+    " nothing has happened for a while. A client keeps its sending side open: a half-closed connection ends the"
+    " stream. `EventSource` cannot send the token. There is no replay and `Last-Event-ID` is ignored:"
+    " when `id` jumps, or `stream_id` changes, read `/v1/status`, look up the commands still waited for,"
+    " and read `/v1/logs`."
 )
 SNAPSHOT = Path(__file__).resolve().parents[2] / "openapi" / "agent-v1.json"
 
@@ -62,7 +64,7 @@ def _error(description: str, refs: Refs) -> dict[str, object]:
 def _described(status: int, route: Route) -> str:
     meaning = PROBLEMS[status].meaning
     if status == HTTPStatus.SERVICE_UNAVAILABLE and route.unavailable:
-        return f"{route.unavailable}, or: {meaning}"
+        return f"{route.unavailable}, or the agent is too busy. {meaning}"
     return meaning
 
 
@@ -74,11 +76,13 @@ def _success(route: Route, refs: Refs) -> dict[str, object]:
     if route.response is not None:
         return {"description": "OK", "content": {route.media_type: {"schema": refs[route.response]}}}
     if route.media_type != JSON:
-        return {"description": "OK", "content": {route.media_type: {}}}
+        binary = {} if route.media_type.startswith("text/") else {"format": "binary"}
+        return {"description": "OK", "content": {route.media_type: {"schema": {"type": "string", **binary}}}}
     return {"description": "OK, without a body"}
 
 
-def _query_parameters(query: type[BaseModel]) -> list[dict[str, object]]:
+def query_parameters(query: type[BaseModel]) -> list[dict[str, object]]:
+    """A query model as the document's parameters."""
     schema = query.model_json_schema()
     required = schema.get("required", [])
     return [
@@ -92,7 +96,9 @@ def _without_null(schema: dict[str, Any]) -> dict[str, Any]:
     options = [option for option in schema.get("anyOf", []) if option != {"type": "null"}]
     if len(options) != 1:
         return schema
-    kept = {key: value for key, value in schema.items() if key not in ("anyOf", "default")}
+    kept = {key: value for key, value in schema.items() if key != "anyOf"}
+    if kept.get("default", ...) is None:
+        del kept["default"]
     return {**kept, **options[0]}
 
 
@@ -107,7 +113,7 @@ def _operation(route: Route, refs: Refs) -> dict[str, object]:
     op: dict[str, object] = {"summary": route.summary, "responses": responses}
     params = [_path_parameter(name) for name in route.parameters]
     if route.query is not None:
-        params += _query_parameters(route.query)
+        params += query_parameters(route.query)
     if params:
         op["parameters"] = params
     if route.request is not None:

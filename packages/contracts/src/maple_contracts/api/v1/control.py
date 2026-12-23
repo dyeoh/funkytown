@@ -87,7 +87,7 @@ class RecordRequest(Contract):
     @classmethod
     def _not_a_device(cls, value: str | None) -> str | None:
         if value is not None and value.lower() in DEVICE_NAMES:
-            raise ValueError(f"{value!r} is a Windows device name")
+            raise ValueError("a Windows device name")  # not which: an error may be sent or logged
         return value
 
 

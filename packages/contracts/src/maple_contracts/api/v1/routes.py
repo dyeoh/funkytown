@@ -28,6 +28,7 @@ from .status import DebugFilesResponse, LogsResponse, MemoryResponse, StatusResp
 Method = Literal["GET", "POST"]
 Auth = Literal["token", "none"]
 JSON = "application/json"
+METRICS = "text/plain; version=0.0.4; charset=utf-8"  # the type Prometheus asks for
 EVENT_STREAM = "text/event-stream"
 
 
@@ -41,18 +42,22 @@ class Problem:
 
 PROBLEMS: Mapping[int, Problem] = MappingProxyType(
     {
-        400: Problem("bad_request", "Not an HTTP/1.1 request the agent can read"),
+        400: Problem("bad_request", "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"),
         401: Problem("unauthorized", "No valid token. Nothing more is said, whatever was asked for"),
-        404: Problem("not_found", "No such command or file"),
+        403: Problem("forbidden", "The request has an `Origin`: it comes from a web page, and none may use this API"),
+        404: Problem("not_found", "No such route, command or file"),
         405: Problem("method_not_allowed", "The path takes another method, which `Allow` names"),
         413: Problem("body_too_large", "The body is larger than any valid envelope"),
+        415: Problem("unsupported_media_type", "The body needs `Content-Type: application/json`"),
+        417: Problem("expectation_failed", "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"),
+        421: Problem("misdirected_request", "`Host` is not the address and port the agent listens on"),
         422: Problem("invalid_request", "A query parameter or the body is not valid; `detail.problems` says why"),
         431: Problem("head_too_large", "The request line and the headers together are too large"),
         500: Problem("internal_error", "The agent failed to answer; its log says why"),
-        503: Problem("unavailable", "Too many connections are open. Try again later"),
+        503: Problem("unavailable", "Not available now; `detail.problems` says why. Try again later"),
     }
 )
-ALWAYS_POSSIBLE = (400, 422, 431, 500, 503)
+ALWAYS_POSSIBLE = (400, 403, 417, 421, 422, 431, 500, 503)
 
 
 @dataclass(frozen=True)
@@ -67,7 +72,7 @@ class Route:
     query: type[BaseModel] | None = None
     auth: Auth = "token"
     media_type: str = JSON
-    unavailable: str | None = None  # when it answers 503, besides too many connections
+    unavailable: str | None = None  # when it answers 503, besides an agent that is too busy
 
     @property
     def parameters(self) -> tuple[str, ...]:
@@ -77,7 +82,8 @@ class Route:
     @property
     def errors(self) -> tuple[int, ...]:
         """The statuses other than 200 it can answer with."""
-        own = {401: self.auth == "token", 404: bool(self.parameters), 413: self.request is not None}
+        posts = self.request is not None
+        own = {401: self.auth == "token", 404: bool(self.parameters), 413: posts, 415: posts}
         return tuple(sorted((*ALWAYS_POSSIBLE, *(status for status, possible in own.items() if possible))))
 
 
@@ -101,13 +107,13 @@ AGENT_API_V1: tuple[Route, ...] = (
     Route(
         "GET", "/v1/minimap", "Current minimap crop", None, media_type="image/png", unavailable="There is no minimap"
     ),
-    Route("GET", "/v1/metrics", "Prometheus text metrics (loop/capture timings)", None, media_type="text/plain"),
+    Route("GET", "/v1/metrics", "Prometheus text metrics (loop/capture timings)", None, media_type=METRICS),
     Route("GET", "/v1/memory", "Machine memory and the programs using most of it", MemoryResponse, query=MemoryQuery),
     Route("GET", "/v1/debug/files", "Saved screenshots, recordings and earlier logs", DebugFilesResponse),
     Route(
         "GET",
         "/v1/debug/files/{root}/{folder}/{name}",
-        "One file of that listing",
+        "One file of that listing, cut off when it takes over ten minutes to send",
         None,
         media_type="application/octet-stream",
     ),

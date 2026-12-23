@@ -42,19 +42,19 @@ class ScreenshotQuery(Contract):
 
     @field_validator("region")
     @classmethod
-    def _not_empty(cls, value: str | None) -> str | None:
-        if value is not None and 0 in _numbers(value)[2:]:
-            raise ValueError("a region has a width and a height above 0")
+    def _is_a_box(cls, value: str | None) -> str | None:
+        if value is not None:
+            _box(value)  # whatever a ``ClientBox`` refuses is refused here, not when it is used
         return value
 
     @property
     def box(self) -> ClientBox | None:
         """``region`` as a box; None for the whole frame."""
-        if self.region is None:
-            return None
-        x, y, width, height = _numbers(self.region)
-        return ClientBox(x1=x, y1=y, x2=x + width, y2=y + height)
+        return None if self.region is None else _box(self.region)
 
 
-def _numbers(region: str) -> list[int]:
-    return [int(number) for number in region.split(",")]
+def _box(region: str) -> ClientBox:
+    x, y, width, height = (int(number) for number in region.split(","))
+    if not (width and height):
+        raise ValueError("a region has a width and a height above 0")
+    return ClientBox(x1=x, y1=y, x2=x + width, y2=y + height)

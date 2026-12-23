@@ -814,7 +814,7 @@
         "type": "object"
       },
       "DebugFilesResponse": {
-        "description": "``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route.",
+        "description": "``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route.\n\nAt most 5000 folders and files together. A file that is left out is still served by its name.",
         "properties": {
           "folders": {
             "additionalProperties": {
@@ -825,6 +825,11 @@
             },
             "title": "Folders",
             "type": "object"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -866,7 +871,7 @@
         "type": "object"
       },
       "EventEnvelope": {
-        "description": "Wire wrapper used on ``/v1/events``, a stream of server-sent events (``text/event-stream``).\n\nEach one is sent as ``id`` (its ``seq``), ``event`` (the event's ``type``) and ``data``\n(this envelope as JSON on one line). Lines that start with a colon are comments: the agent\nsends one when nothing has happened for a while, so that both sides notice a dead connection.\n\nThere is no replay. The stream starts with the next event after the 200, and a\n``Last-Event-ID`` is ignored. So a client opens the stream first and reads ``/v1/status``\nsecond: events up to its ``event_seq`` are in it already.\n\n``seq`` grows by one with every event of the agent, whoever listens, and numbers are\ncomparable only within one ``stream_id``, which is new each time the agent starts. A\nlistener that sees ``seq`` jump has lost the events between. What they told about the\nstate is in ``/v1/status``. For the rest it asks: ``/v1/commands/{command_id}`` for each\ncommand it still waits for, and ``/v1/logs`` for alerts, lie detectors and recordings.",
+        "description": "Wire wrapper used on ``/v1/events``, a stream of server-sent events (``text/event-stream``).\n\nEach one is sent as ``id`` (its ``seq``), ``event`` (the event's ``type``) and ``data``\n(this envelope as JSON on one line). Lines that start with a colon are comments: the agent\nsends one when nothing has happened for a while, so that both sides notice a dead connection.\n\nThere is no replay, and a ``Last-Event-ID`` is ignored. The agent begins to listen just before\nit sends the 200, so every event after the 200 is in the stream, and one from just before it\nmay be. So a client opens the stream first and reads ``/v1/status`` second: events up to its\n``event_seq`` are in it already.\n\nA client keeps its sending side open while it reads: the agent takes a half-closed connection\nfor a client that has left, and ends the stream. A browser's ``EventSource`` cannot read this\nstream: it cannot send the token, and the agent refuses requests with an ``Origin``.\n\n``seq`` grows by one with every event of the agent, whoever listens, and numbers are\ncomparable only within one ``stream_id``, which is new each time the agent starts. A\nlistener that sees ``seq`` jump has lost the events between. What they told about the\nstate is in ``/v1/status``. For the rest it asks: ``/v1/commands/{command_id}`` for each\ncommand it still waits for, and ``/v1/logs`` for alerts, lie detectors and recordings.",
         "properties": {
           "event": {
             "anyOf": [
@@ -1912,7 +1917,7 @@
     }
   },
   "info": {
-    "description": "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an ErrorResponse; without a valid token either is a 401. A query parameter that is not declared is a 422. Nothing in a path is percent-decoded.",
+    "description": "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on. A query parameter that is not declared is a 422. Nothing in a path is percent-decoded.",
     "title": "maple agent",
     "version": "v1 (maple-contracts 0.1.0)"
   },
@@ -1949,7 +1954,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -1961,6 +1966,16 @@
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -1970,6 +1985,36 @@
               }
             },
             "description": "The body is larger than any valid envelope"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body needs `Content-Type: application/json`"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2009,7 +2054,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2064,7 +2109,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2076,6 +2121,16 @@
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2084,7 +2139,27 @@
                 }
               }
             },
-            "description": "No such command or file"
+            "description": "No such route, command or file"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2124,7 +2199,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2166,7 +2241,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2177,6 +2252,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2216,7 +2321,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2277,7 +2382,12 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
             "description": "OK"
           },
@@ -2289,7 +2399,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2301,6 +2411,16 @@
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2309,7 +2429,27 @@
                 }
               }
             },
-            "description": "No such command or file"
+            "description": "No such route, command or file"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2349,7 +2489,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2367,7 +2507,7 @@
             "bearer": []
           }
         ],
-        "summary": "One file of that listing"
+        "summary": "One file of that listing, cut off when it takes over ten minutes to send"
       }
     },
     "/v1/events": {
@@ -2384,7 +2524,7 @@
                 }
               }
             },
-            "description": "Server-sent events until either side closes: `id` is the event's `seq`, `event` its `type`, `data` the EventEnvelope (`x-event-data`) as JSON on one line. A line that starts with a colon is a comment, sent when nothing has happened for a while. There is no replay and `Last-Event-ID` is ignored: when `id` jumps, or `stream_id` changes, read `/v1/status`, look up the commands still waited for, and read `/v1/logs`."
+            "description": "Server-sent events until either side closes: `id` is the event's `seq`, `event` its `type`, `data` the EventEnvelope (`x-event-data`) as JSON on one line. A line that starts with a colon is a comment, sent when nothing has happened for a while. A client keeps its sending side open: a half-closed connection ends the stream. `EventSource` cannot send the token. There is no replay and `Last-Event-ID` is ignored: when `id` jumps, or `stream_id` changes, read `/v1/status`, look up the commands still waited for, and read `/v1/logs`."
           },
           "400": {
             "content": {
@@ -2394,7 +2534,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2405,6 +2545,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2444,7 +2614,7 @@
                 }
               }
             },
-            "description": "Too many listeners, or: Too many connections are open. Try again later"
+            "description": "Too many listeners, or the agent is too busy. Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2479,7 +2649,37 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2519,7 +2719,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2571,7 +2771,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2582,6 +2782,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2621,7 +2851,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2678,7 +2908,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2689,6 +2919,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2728,7 +2988,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2754,7 +3014,11 @@
         "responses": {
           "200": {
             "content": {
-              "text/plain": {}
+              "text/plain; version=0.0.4; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             },
             "description": "OK"
           },
@@ -2766,7 +3030,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2777,6 +3041,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2816,7 +3110,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2842,7 +3136,12 @@
         "responses": {
           "200": {
             "content": {
-              "image/png": {}
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
             "description": "OK"
           },
@@ -2854,7 +3153,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2865,6 +3164,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -2904,7 +3233,7 @@
                 }
               }
             },
-            "description": "There is no minimap, or: Too many connections are open. Try again later"
+            "description": "There is no minimap, or the agent is too busy. Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -2956,7 +3285,12 @@
         "responses": {
           "200": {
             "content": {
-              "image/jpeg": {}
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
             "description": "OK"
           },
@@ -2968,7 +3302,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -2979,6 +3313,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -3018,7 +3382,7 @@
                 }
               }
             },
-            "description": "There is no frame, or: Too many connections are open. Try again later"
+            "description": "There is no frame, or the agent is too busy. Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -3060,7 +3424,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -3071,6 +3435,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -3110,7 +3504,7 @@
                 }
               }
             },
-            "description": "The bot has not published one yet, or: Too many connections are open. Try again later"
+            "description": "The bot has not published one yet, or the agent is too busy. Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
@@ -3152,7 +3546,7 @@
                 }
               }
             },
-            "description": "Not an HTTP/1.1 request the agent can read"
+            "description": "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"
           },
           "401": {
             "content": {
@@ -3163,6 +3557,36 @@
               }
             },
             "description": "No valid token. Nothing more is said, whatever was asked for"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+          },
+          "417": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Expect` can only be `100-continue`, with a body, on HTTP/1.1"
+          },
+          "421": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`Host` is not the address and port the agent listens on"
           },
           "422": {
             "content": {
@@ -3202,7 +3626,7 @@
                 }
               }
             },
-            "description": "Too many connections are open. Try again later"
+            "description": "Not available now; `detail.problems` says why. Try again later"
           },
           "default": {
             "content": {
