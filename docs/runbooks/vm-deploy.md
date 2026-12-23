@@ -94,6 +94,14 @@ round. Deploy `src/modules/notifier.py` with it: from 2026-12-23 it still record
 sounds the siren; the older one did neither (`docs/port-backlog.md`). Check the network's sha256 on the VM
 before the deploy: it must be the `sha256` of the `violetta_figures` entry in `assets/models.toml`.
 
+The figure minigame (`maple_solver.figure`) is in the same wheel. Its bot code is all twelve files of
+`src/detection/figure/`; deploy them together, they import each other. It has no model and no new
+asset: the sprites (`assets/game/ui.figure.*.png`) and the benchmark clip are unchanged and already
+on the VM, and the solver (`src/modules/figure_solver.py`) and the notifier do not change. The bot
+code needs the `maple_solver` wheel of the same build (an older wheel has no `figure` module and the
+bot stops at import). After the start, compare the two `[FigureSolver] benchmark:` lines of the
+session log with the ones from before the deploy: the update times must not have grown.
+
 This replaces the package folders in the VM's environment directly. It takes our own
 pure-Python wheels only; a new or changed third-party dependency still needs step 1, with
 the bot code that imports it deployed afterwards.

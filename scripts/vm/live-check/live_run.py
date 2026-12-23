@@ -14,7 +14,8 @@ two run below normal priority: the game and the bot go first, the check takes wh
 Lie Detector check runs no network, but it keeps a core busy for minutes with whole-frame
 searches and loads the bot's captcha reader at import: it runs below normal priority too, and so
 does the entry notice check, which turns and matches whole frames at every tilt for minutes,
-and the Violetta check, which fits some forty shuffles and then runs its small network on live frames.
+the Violetta check, which fits some forty shuffles and then runs its small network on live frames,
+and the figure check, which runs both figure trackers of both sides for minutes on one core.
 Their timings are then of a machine that is busy with the game, the same for the legacy side
 and the new one.
 """
@@ -42,6 +43,7 @@ CHECKS = (
     ("lie_detector", "tests/live/solver/test_lie_detector_live.py", "live-solver-lie-detector-", "about six minutes", True),
     ("entry_notice", "tests/live/solver/test_entry_notice_live.py", "live-solver-entry-notice-", "about six minutes", True),
     ("violetta", "tests/live/solver/test_violetta_live.py", "live-solver-violetta-", "about eight minutes", True),
+    ("figure", "tests/live/solver/test_figure_live.py", "live-solver-figure-", "about ten minutes", True),
     ("matching", "tests/live/matching", "live-matching-", "five minutes", False),
 )
 

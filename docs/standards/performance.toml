@@ -289,13 +289,40 @@ status = "enforced"
 phase = "R4"
 what = "One Violetta shuffle decided by the global fit, the slowest of the recorded ones"
 
+# The figure minigame (maple_solver.figure), set from what the game needs; measured on the development
+# PC with one OpenCV thread (2026-12-23), legacy and port in turn on the same frames; CI runners are 2
+# to 3 times slower:
+# - The figure moves on every 50 ms. The trackers measure motion against a frame captured shortly
+#   before and carry on over the time an update takes; on 16 recorded rounds the path tracker kept the
+#   cursor on the figure 86% of the time at 30 ms an update and 82% at 100 ms, the filter 79% and 70%.
+#   100 ms is therefore the longest an update may take. Path tracker 18 ms (legacy 18 to 19), filter
+#   23 to 25 (legacy 23 to 24); live 24 to 33 ms on the game VMs, 45 to 71 on the slowest machine.
+#   8 ms was planned for "one tracker step" before either was measured; neither tracker was ever near it.
+# - A candidate for the lock unseen for 0.4 s is dropped (LOCK_FORGET_S) and three frames of it are
+#   needed within the countdown: 100 ms a frame keeps well inside both. 13 to 14 ms (legacy the same).
 [[budget]]
-name = "solver.figure_frame"
-limit = 8
+name = "solver.figure_paths_update"
+limit = 100
 unit = "ms"
-status = "planned"
+status = "enforced"
 phase = "R4"
-what = "One figure-tracker step on one frame"
+what = "One update of the figure path tracker on a new field of a recorded round, after the launch"
+
+[[budget]]
+name = "solver.figure_filter_update"
+limit = 100
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One update of the figure filter tracker on a new field of a recorded round, after the launch"
+
+[[budget]]
+name = "solver.figure_lock_frame"
+limit = 100
+unit = "ms"
+status = "enforced"
+phase = "R4"
+what = "One countdown frame of the figure lock-on: the white blobs, their repaired masks, both ways to a lock"
 
 [[budget]]
 name = "agent.preemption"

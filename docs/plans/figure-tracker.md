@@ -68,7 +68,7 @@ Steps 1 to 3 touch no bot code (they live in the research repository, `bubut`). 
 ## Where things are
 | What | Where |
 |---|---|
-| Live tracker | `src/detection/figure/`, `src/modules/figure_solver.py` (legacy; R4 ports it) |
+| Live tracker | `maple_solver.figure` (ported in R4, as it was), through `src/detection/figure/` and `src/modules/figure_solver.py` |
 | Research code, labeller, scoring | `bubut`: `lie_detector/figure_seg/` (`autolabel.py`, `evaluate.py`, `review.py`) |
 | Recorded rounds | `bubut`: `datasets/raw_recordings/<vm>/<round>_figure/` (pulled with `tools/pull_minigames.py`; the VMs keep only the newest 30 rounds) |
 | Auto-labels and their videos | `bubut`: `datasets/figure_labels/` |
