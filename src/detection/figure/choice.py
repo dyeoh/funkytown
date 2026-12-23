@@ -17,7 +17,8 @@ from src.common.local_settings import local_settings
 from src.detection.figure.paths import PathTracker
 from src.detection.figure.tracker import FigureTracker
 
-__all__ = ['FILTER', 'KINDS', 'PATHS', 'PATHS_DEFAULT', 'SETTING', 'SafeTracker', 'chosen_kind', 'make_tracker']
+__all__ = ['FILTER', 'KINDS', 'PATHS', 'PATHS_DEFAULT', 'SETTING', 'FigureTracker', 'PathTracker', 'SafeTracker',
+           'chosen_kind', 'make_tracker']
 
 SETTING = 'lie_detector.paths_tracker'
 
