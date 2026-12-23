@@ -18,7 +18,7 @@ from .registry import (
     RegistrationError,
 )
 from .snapshots import SnapshotSlot
-from .surface import ControlClient, ControlSurface
+from .surface import ControlClient, ControlOptions, ControlSurface, WrongThreadError
 
 __all__ = [
     "Action",
@@ -29,6 +29,7 @@ __all__ = [
     "CommandRefusedError",
     "CommandRegistry",
     "ControlClient",
+    "ControlOptions",
     "ControlSurface",
     "Done",
     "EventHub",
@@ -37,4 +38,5 @@ __all__ = [
     "RegistrationError",
     "SnapshotSlot",
     "TooManyListenersError",
+    "WrongThreadError",
 ]

@@ -1,37 +1,58 @@
 """The newest status snapshot: written by the bot thread, read by any other.
 
 Publishing replaces one reference, which is atomic, and a snapshot is never changed after
-it is built. So there is no lock, and a reader cannot make the bot thread wait.
+it is built. So there is no lock, and a reader cannot make the bot thread wait. This holds
+for one writer only: ``ControlSurface`` refuses a second one.
 """
 
 from __future__ import annotations
 
-from maple_contracts.api.v1 import CaptureInfo, StatusResponse
+from dataclasses import dataclass
+from datetime import datetime
 
-# Fields another event reports (StateChanged, PlayerMoved, FrameStats) or that change all the time.
-UNREPORTED = frozenset({"state", "state_since", "player", "capture", "routine_step", "watchers_idle_s"})
-COMPARED = tuple(name for name in StatusResponse.model_fields if name not in UNREPORTED)
+from maple_contracts.api.v1 import AgentStatus, CaptureInfo, StatusResponse
+
+# Fields that other events report (StateChanged, PlayerMoved, FrameStats), that never rest
+# (routine_step, watchers_idle_s), or that cannot change while the agent runs (version).
+# routine_length is compared: it changes only when another routine is loaded.
+UNREPORTED = frozenset({"state", "state_since", "player", "capture", "routine_step", "watchers_idle_s", "version"})
+COMPARED = tuple(name for name in AgentStatus.model_fields if name not in UNREPORTED)
+
+
+@dataclass(frozen=True, slots=True)
+class Published:
+    """One published status, with its place in the event stream."""
+
+    status: AgentStatus
+    event_seq: int
+    published_at: datetime
+
+    def response(self, stream_id: str) -> StatusResponse:
+        """The snapshot as the contract shows it. Built by the reader, so the bot thread does not pay for it."""
+        return StatusResponse(
+            **dict(self.status), stream_id=stream_id, event_seq=self.event_seq, published_at=self.published_at
+        )
 
 
 class SnapshotSlot:
-    """Holds the newest snapshot."""
+    """Holds the newest snapshot. One writer, any number of readers."""
 
     def __init__(self) -> None:
-        self._latest: StatusResponse | None = None
+        self._latest: Published | None = None
 
-    def latest(self) -> StatusResponse | None:
+    def latest(self) -> Published | None:
         """The newest snapshot, or None before the first."""
         return self._latest
 
-    def replace(self, snapshot: StatusResponse) -> tuple[str, ...]:
-        """Publish ``snapshot``; returns the changed fields that no other event reports."""
-        previous, self._latest = self._latest, snapshot
-        if previous is None:
-            return ()
-        return changed_fields(previous, snapshot)
+    def replace(self, new: Published) -> tuple[str, ...]:
+        """Publish ``new``; returns the changed fields that no other event reports (all of them the first time)."""
+        old, self._latest = self._latest, new
+        if old is None:
+            return (*COMPARED, "capture")
+        return changed_fields(old.status, new.status)
 
 
-def changed_fields(old: StatusResponse, new: StatusResponse) -> tuple[str, ...]:
+def changed_fields(old: AgentStatus, new: AgentStatus) -> tuple[str, ...]:
     """Names of the fields that differ, leaving out those in ``UNREPORTED``."""
     changed = [name for name in COMPARED if _differs(getattr(old, name), getattr(new, name))]
     if _capture_source(old.capture) != _capture_source(new.capture):
