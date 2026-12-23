@@ -1,6 +1,6 @@
 # ADR-0003: Thread model, preemption and timing
 
-- **Status:** accepted, amended 2026-12-14 (see the end)
+- **Status:** accepted, amended 2026-12-14 and 2026-12-24 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -40,3 +40,6 @@
 - **Solvers run in the agent** (ADR-0008) and **never send input.** A solver or watchdog returns an intent; the BotThread acts on it. Legacy clicks from its notifier thread; that ends with each solver's port.
 - **Heavy models load on a background thread** at start, never on the BotThread.
 - **The UI has no thread in the agent**: it is its own process (ADR-0002).
+
+## Amendment, 2026-12-24
+- **There is no asyncio loop.** The local API runs on threads of its own: one that listens and one for each open connection, at most 32 (ADR-0007). They reach the agent through the `ControlClient` and read-only sources only. Where the watchdogs run is decided with them in R6.
