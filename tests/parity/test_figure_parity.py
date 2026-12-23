@@ -9,7 +9,7 @@ bundled clip, both trackers, and the filter taking over): identical, to the bit 
 with the same printed lines,
 
 * on every figure picture of the repository and made ones (``picture_differences``);
-* on six kinds of shape at every angle (``shape_differences``) and in the small parts on made numbers
+* on seven kinds of shape at every angle (``shape_differences``) and in the small parts on made numbers
   (``part_differences``);
 * over the two recorded countdowns and made ones (``lock_differences``);
 * over the bundled recorded frames and drawn rounds, both trackers, with their whole state at every
@@ -18,8 +18,12 @@ with the same printed lines,
 * over every recorded round on the development PC (``round_differences``); skipped where the
   recordings are not (they are outside the repository).
 
+* when the motion tracker raises in the middle of an update, and in the updates after it
+  (``interrupted_differences``), and when what fails is only something like a path tracker.
+
 There is no difference on purpose. ``cv2.magnitude`` is held to one memory alignment for both sides
-(``figure_cases.steady_magnitude``): its last digit depends on it, in legacy as well.
+(``figure_cases.steady_magnitude``): its last digit depends on it, in legacy as well,
+and could send two runs of the same code down different paths.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ PICTURES = cases.play_pictures()
 COUNTDOWNS = cases.countdowns() | cases.made_countdowns()
 ROUNDS = cases.recorded_rounds()
 SEEDS = range(12)
+UNSTEADY_PX = 1.0  # measured: 0; another CPU may round otherwise
 REACHED: Counter = Counter()  # by the drawn rounds and countdowns of this run
 RAN: set[tuple[str, str]] = set()
 SCRIPTED = [(name, kind) for name, script in cases.SCRIPTS.items() for kind in cases.KINDS
@@ -128,7 +133,7 @@ def test_the_same_tracking_of_a_drawn_round(name, kind):
 
 def test_the_drawn_rounds_and_countdowns_reach_every_rare_case():
     if len(RAN) < len(SCRIPTED) + len(COUNTDOWNS):
-        pytest.skip("counts the cases of the tests above: run the whole file")
+        pytest.skip("counts the cases of the tests above: run the whole file, in one process (-p no:xdist)")
     print("\n".join(f"{REACHED[name]:6d} {name}" for name in RARE))  # noqa: T201 (the counts, with -s)
     assert [name for name in RARE if REACHED[name] == 0] == []
 
@@ -136,33 +141,61 @@ def test_the_drawn_rounds_and_countdowns_reach_every_rare_case():
 @pytest.mark.parametrize("breaks_at", [-1, 0, 5])
 def test_the_line_of_the_take_over_is_legacys(breaks_at):
     # printed once, where legacy printed it: when the tracker is made, or in the update that failed
-    script = cases.Script(breaks_at=breaks_at, seconds=1.2)
-    drawn = cases.DrawnRound(script)
-    said = []
-    with cases._Breaks(breaks_at, (LEGACY, NEW)):
-        for side in (LEGACY, NEW):
-            made: list = []
-            lines = [cases.outcome(lambda s=side, m=made: m.append(s.choice.make_tracker(*drawn.lock(), "paths")))[2]]
-            for number in range(36):
-                t = number / 30
-                lines.append(cases.outcome(lambda m=made, t=t: m[0].update(drawn.frame(t), t))[2])
-            said.append(lines)
-    assert said[0] == said[1]
-    assert [line for lines in said[1] for line in lines] == [
-        "[FigureSolver] path tracker failed (ValueError: broken): the filter goes on"]
+    old, new = cases.take_over_lines(breaks_at)
+    assert old == new
+    assert [line for lines in new for line in lines] == [cases.TAKE_OVER_LINE]
 
 
 def test_a_frame_that_cannot_be_read_raises_the_same_on_both_sides():
-    lock = cases.DrawnRound(cases.Script()).lock()
-    grey, small = np.zeros((cases.H, cases.W), np.uint8), np.zeros((40, 60, 3), np.uint8)
-    for kind in cases.KINDS:
-        for play in (grey, small, None):
-            answers = []
-            for side in (LEGACY, NEW):
-                tracker = side.choice.make_tracker(*lock, kind)
-                answers.append(cases.outcome(lambda k=tracker, p=play: k.update(p, 0.1)))
-            assert answers[0] == answers[1]
-            assert answers[0][0] == "raised"
+    answers = cases.unreadable_answers()
+    assert [name for name, old, new in answers if old != new] == []
+    assert all(old[0] == "raised" for _name, old, _new in answers)
+
+
+@pytest.mark.parametrize("call", [1, 10])
+@pytest.mark.parametrize("stage", cases.INTERRUPTED)
+def test_the_same_state_after_an_update_that_raised_in_the_middle(stage, call):
+    differences, raised = cases.interrupted_differences(stage, call)
+    assert differences == []
+    assert raised == 1
+
+
+def test_earlier_frames_older_than_every_grey_kept_end_the_path_tracker_on_both_sides():
+    # docs/port-backlog.md: the grey just made is the oldest and is removed before it is read (KeyError)
+    drawn = cases.DrawnRound(cases.Script())
+    match = cases.Match("stale", "paths", drawn.lock())
+    stale = drawn.frame(0.0)
+    with cases.steady_magnitude():
+        for number in range(45):
+            t = number / 20
+            match.update(drawn.frame(t), t, [(stale, -1.0)])
+    assert match.differences == []
+    assert [tracker.error for tracker in match.trackers] == ["KeyError: -1.0"] * 2
+
+
+def test_the_adapters_time_the_background_apart():
+    clip = np.load(cases.BENCH_CLIP)
+    lock = tuple(map(float, clip["lock"])), clip["mask"].astype(bool), float(clip["t0"])
+    tracker = NEW.tracker.FigureTracker(*lock)
+    for play, t in zip(clip["frames"][:10], clip["times"][:10], strict=True):
+        tracker.update(play, float(t))
+        assert tracker.pf.background_took[0] > 0
+        assert tracker.timings["background"] == tracker.pf.background_took
+
+
+def test_the_points_stay_together_when_the_magnitudes_arrays_lie_elsewhere():
+    # legacy with its arrays held in place against the new side with them moved at every call, on the
+    # bundled recorded frames. Measured 2026-12-23, here and on the 24 recorded rounds: the paths' costs
+    # differ in the last digits now and then, the paths and the points never did
+    clip = np.load(cases.BENCH_CLIP)
+    lock = tuple(map(float, clip["lock"])), clip["mask"].astype(bool), float(clip["t0"])
+    frames = [(play, float(t)) for play, t in zip(clip["frames"], clip["times"], strict=True)]
+    for seed in range(4):
+        apart = cases.unsteady_distances(frames, lock, LEGACY.paths.PathTracker, NEW.paths.PathTracker, seed)
+        print(f"UNSTEADY {apart.updates} updates: costs differ in {apart.costs_differ}, paths in {apart.paths_differ}, "  # noqa: T201
+              f"points at most {max(apart.distances_px):.3g} px apart")
+        assert apart.updates > 10  # noqa: PLR2004 (the target had left its place)
+        assert max(apart.distances_px) <= UNSTEADY_PX
 
 
 # --- the names -----------------------------------------------------------------------------------
@@ -179,10 +212,16 @@ def _own_names(module) -> list[str]:
     return [name for name in names if not name.startswith("_")]
 
 
+def _imported_names(module) -> list[str]:
+    """The names a legacy module had by import from its neighbours."""
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    return [alias.name for node in tree.body if isinstance(node, ast.ImportFrom) and node.level for alias in node.names]
+
+
 @pytest.mark.parametrize("module", cases.MODULES)
 def test_every_public_legacy_name_is_still_in_its_own_module(module):
     old, new = getattr(LEGACY, module), getattr(NEW, module)
-    names = _own_names(old)
+    names = _own_names(old) + _imported_names(old)
     assert names
     assert [name for name in names if not hasattr(new, name)] == []
     assert [name for name in names if name not in new.__all__] == []
@@ -191,7 +230,7 @@ def test_every_public_legacy_name_is_still_in_its_own_module(module):
 @pytest.mark.parametrize("module", cases.MODULES)
 def test_the_constants_are_the_same(module):
     old, new = getattr(LEGACY, module), getattr(NEW, module)
-    constants = [name for name in _own_names(old) if name.isupper()]
+    constants = [name for name in _own_names(old) + _imported_names(old) if name.isupper()]
     for name in constants:
         assert cases.plain(getattr(old, name)) == cases.plain(getattr(new, name)), name
 
@@ -210,9 +249,24 @@ def _callables(module) -> dict[str, object]:
     return found
 
 
-def _parameters(function) -> list[tuple[str, str]]:
-    """The parameters legacy's callers can use: keyword-only ones are the package's additions."""
-    return [(parameter.name, repr(parameter.default)) for parameter in inspect.signature(function).parameters.values()
+def _properties(module) -> set[str]:
+    """The public properties of a module's own classes, qualified."""
+    classes = [getattr(module, name) for name in _own_names(module) if inspect.isclass(getattr(module, name))]
+    return {f"{each.__name__}.{name}" for each in classes for name, value in inspect.getmembers(each)
+            if isinstance(value, property) and not name.startswith("_")}
+
+
+@pytest.mark.parametrize("module", cases.MODULES)
+def test_every_public_property_is_still_one(module):
+    new = getattr(NEW, module)
+    for name in _properties(getattr(LEGACY, module)):
+        owner, _, attribute = name.partition(".")
+        assert isinstance(inspect.getattr_static(getattr(new, owner), attribute), property), name
+
+
+def _parameters(function) -> list[tuple[str, str, str]]:
+    """The parameters legacy's callers can use: keyword-only ones are the package's additions (legacy has none)."""
+    return [(parameter.name, parameter.kind.name, repr(parameter.default)) for parameter in inspect.signature(function).parameters.values()
             if parameter.kind is not inspect.Parameter.KEYWORD_ONLY]
 
 

@@ -24,8 +24,9 @@ Each comparison returns a list of differences, empty when legacy and new agree i
 
 One OpenCV function does not repeat itself: the last digit of ``cv2.magnitude`` depends on where its
 arrays sit in memory (IPP), so the path tracker's evidence differs in the last digit between two runs
-of the *same* code (measured 2026-12-23: of 21 operations the trackers use, only this one). Both sides
-are therefore compared with their arrays put at the same alignment (``steady_magnitude``).
+of the *same* code (measured 2026-12-23: of 21 operations the trackers use, only this one). That digit
+could decide a comparison and send two runs apart (it was never seen to). Both sides are therefore compared with their arrays put
+at the same alignment (``steady_magnitude``); ``unsteady_distances`` measures what happens without it.
 
 A side is the folder of the figure modules: legacy is the frozen copy, the new side is
 ``src.detection.figure``, the adapters over ``maple_solver.figure``.
@@ -83,14 +84,19 @@ def plain(value) -> object:
 
 
 def outcome(call: Callable[[], object]) -> object:
-    """What a call gave, made plain: its value, or the type of what it raised; and every printed line."""
-    said = io.StringIO()
-    with contextlib.redirect_stdout(said):
+    """What a call gave, made plain: ("value", it) or ("raised", (type, message)), then the lines on stdout and stderr."""
+    said, complained = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(complained):
         try:
             answer = ("value", plain(call()))
         except Exception as error:  # noqa: BLE001 (raising is part of what legacy does)
-            answer = ("raised", type(error).__name__)
-    return (*answer, tuple(said.getvalue().splitlines()))
+            answer = ("raised", (type(error).__name__, str(error)))
+    return (*answer, tuple(said.getvalue().splitlines()), tuple(complained.getvalue().splitlines()))
+
+
+def gave_something(answer) -> bool:
+    """True for an ``outcome`` that is a value and not None: a finder's lock, for one."""
+    return answer[0] == "value" and answer[1] is not None
 
 
 @dataclass
@@ -235,10 +241,14 @@ def picture_results(side: Side, play: np.ndarray) -> dict[str, object]:
         "blue_glow": outcome(lambda: lock._blue_glow(play)),
         "edge_map": outcome(lambda: side.template.edge_map(side.motion.prepare(play)[0])),
     }
-    disc = side.cursor.cursor_disc(play)
-    blobs, labels, white = lock.sized_blobs(play)
-    for blob in blobs:
-        results[f"repair {blob[3]}"] = outcome(lambda b=blob: lock.repair_lock(labels == b[3], white, disc))
+
+
+    def repaired():
+        disc = side.cursor.cursor_disc(play)
+        blobs, labels, white = lock.sized_blobs(play)
+        return [(blob[3], lock.repair_lock(labels == blob[3], white, disc)) for blob in blobs]
+
+    results["repaired"] = outcome(repaired)
     for rect in STANDBY_RECTS:
         results[f"standby {rect}"] = outcome(lambda r=rect: lock.is_standby(play, r))
     return results
@@ -334,10 +344,10 @@ def shape_results(side: Side, mask: np.ndarray, play_now: np.ndarray, play_befor
     maps = side.cues.Maps(gray, np.hypot(flow[..., 0], flow[..., 1]), hidden, dif)
     results["difference"] = plain([field, dif])
     results["cues"] = plain([side.cues.cues(maps, each, poses) for each in (sampler, *discs)])
-    evidence = side.own_motion.OwnMotion(template)
     for around in (None, (40.0, 30.0, 200.0, 170.0), (-20.0, -5.0, 30.0, 400.0)):
+        evidence = side.own_motion.OwnMotion(template)  # a new one: its maps hold nothing of another look
         evidence.look(play_now, gray, before, np.array([x, y]), 40.0, around)
-        results[f"evidence {around}"] = plain(evidence(poses))
+        results[f"evidence {around}"] = plain([evidence(poses), evidence._maps])
     return results
 
 
@@ -490,7 +500,7 @@ def lock_differences(name: str, frames: Sequence[tuple[np.ndarray, float]], reac
     for number, (play, t) in enumerate(frames):
         answers = [(outcome(lambda f=finder: f.update(play, t)), lock_state(finder)) for finder in finders]
         _compare(f"{name} frame {number}", *answers, found)
-        if reached is not None and answers[0][0][1] is not None and not locked:
+        if reached is not None and gave_something(answers[0][0]) and not locked:
             locked = True
             reached.counts["locked by the second way" if finders[0].bridged else "locked by the first way"] += 1
     return found
@@ -511,8 +521,7 @@ def _cursor_state(cursor) -> object:
 
 def _fields_state(fields) -> dict[str, object]:
     state = _attributes(fields, "lock_xy lock_mask size prev prev_cross prev_text band")
-    white = fields.white if hasattr(fields, "white") else (fields.white_lo, fields.white_span)
-    state["white"] = plain(None if white in (None, (None, None)) else white)
+    state["white"] = plain([fields.white_lo, fields.white_span])
     return state
 
 
@@ -533,20 +542,18 @@ def motion_state(motion) -> dict[str, object]:
     """A motion tracker's whole state."""
     state = _attributes(motion, "size lock_mask radius kernel lock_zone lock_xy x t t_lock released pair_dt dt_used n_new "
                                 "prev prev_mask moved_at mode evidence lock_white0 white0 white_n0 white_last lost_since "
-                                "reacq shared")
+                                "reacq shared neutral white_from")
     state["covariance"] = plain(motion.P if hasattr(motion, "P") else motion.covariance)
     state["look"] = plain(motion.tmpl if hasattr(motion, "tmpl") else motion.appearance.look)
-    if motion.n_new:
-        state |= _attributes(motion, "neutral white_from")
     state["clock"] = plain([motion.clock.gaps, motion.clock.disps])
     return state
 
 
-def tracker_state(tracker, *, maps: bool = False) -> dict[str, object]:
-    """The whole state of a figure tracker of either kind, a ``SafeTracker`` included; ``maps``: the evidence maps too."""
+def tracker_state(tracker) -> dict[str, object]:
+    """The state of a figure tracker of either kind, a ``SafeTracker`` included; all but the evidence maps (``same_maps``)."""
     if hasattr(tracker, "active"):
         return {"error": tracker.error, "carried": plain(tracker._fields), "state": plain(tracker._state),
-                "state_at": plain(tracker._state_at), **tracker_state(tracker.active, maps=maps)}
+                "state_at": plain(tracker._state_at), **tracker_state(tracker.active)}
     if tracker.kind == "filter":
         state = _attributes(tracker, "round size proposals restarts jumps base far motion_prev n_seen quiet out")
         state |= {f"pf.{name}": value for name, value in filter_state(tracker.pf).items()}
@@ -558,9 +565,16 @@ def tracker_state(tracker, *, maps: bool = False) -> dict[str, object]:
     state["greys"] = plain(tracker._grays if hasattr(tracker, "_grays") else tracker._greys.by_time)
     if not tracker.launched:
         state |= {f"start.{name}": value for name, value in filter_state(tracker.start).items()}
-    if maps:
-        state["maps"] = plain(tracker.evidence._maps)
     return state
+
+
+def same_maps(trackers) -> bool:
+    """True unless two path trackers' evidence maps (18 MB each) differ in any bit."""
+    active = [getattr(tracker, "active", tracker) for tracker in trackers]
+    if any(tracker.kind != "paths" for tracker in active):
+        return True
+    old, new = (tracker.evidence._maps.view(np.int32) for tracker in active)
+    return bool(np.array_equal(old, new))
 
 
 def solver_view(tracker) -> list:
@@ -578,7 +592,7 @@ class Match:
     def __init__(self, name: str, kind: str, lock: tuple[tuple[float, float], np.ndarray, float], sides_=None):
         self.name, self.kind = name, kind
         self.differences: list[str] = []
-        self.updates = self.fields = 0
+        self.updates = self.fields = self.raised = 0
         self.trackers: list = []
         said = []
         for side in sides_ or sides():
@@ -589,14 +603,16 @@ class Match:
     def update(self, play: np.ndarray, t: float, earlier: Sequence[tuple[np.ndarray, float]] = ()) -> tuple[float, float]:
         """One frame through both; legacy's point."""
         before = self.trackers[0].fields
-        with_maps = self.updates % 10 == 0
         answers = [outcome(lambda k=tracker: k.update(play, t, earlier)) for tracker in self.trackers]
         label = f"{self.name} {self.kind} update {self.updates}"
         _compare(label, *answers, self.differences)
         _compare(f"{label} view", *(outcome(lambda k=tracker: solver_view(k)) for tracker in self.trackers),
                  self.differences)
-        _compare_named(f"{label} state", *(tracker_state(k, maps=with_maps) for k in self.trackers), self.differences)
+        _compare_named(f"{label} state", *(tracker_state(k) for k in self.trackers), self.differences)
+        if not same_maps(self.trackers):
+            self.differences.append(f"{label} evidence maps")
         self.updates += 1
+        self.raised += answers[0][0] == "raised"
         self.fields += self.trackers[0].fields != before
         return self.trackers[0].out
 
@@ -662,6 +678,7 @@ class Script:
     repeat: int = 1  # the capture delivers each drawn field this often
     earlier: bool = True
     breaks_at: int | None = None  # the path tracker raises from this field on (0: while the target waits, -1: when made)
+    stand_in: bool = False  # what raises is no PathTracker but something that acts like one, in its ``breaks_at``-th update
 
 
 SCRIPTS = {
@@ -691,6 +708,8 @@ SCRIPTS = {
     "breaks when it is made": Script(breaks_at=-1, seconds=1.6),
     "breaks after the launch": Script(breaks_at=12, seconds=3.0),
     "breaks at once after the launch": Script(breaks_at=1, seconds=2.0, every=3),
+    "a stand-in breaks while it waits": Script(breaks_at=5, stand_in=True, seconds=1.8),
+    "a stand-in breaks after the launch": Script(breaks_at=33, stand_in=True, seconds=2.4),
     "breaks, round shape": Script(breaks_at=9, seconds=2.4, shape="disc"),
 }
 DECOYS = ((130, 120, 10), (300, 400, 70), (560, 110, 40), (640, 380, 100), (420, 250, 25))
@@ -761,14 +780,38 @@ class DrawnRound:
         return centre_of(mask), mask, 0.0
 
 
+def _stand_in(real, breaks_at: int):
+    """Something that acts like the path tracker ``real`` and is none: its ``breaks_at``-th update raises."""
+
+    class StandIn:
+        def __init__(self, *lock):
+            self.inner, self.updates = real(*lock), 0
+
+        def __getattr__(self, name):
+            return getattr(self.__dict__["inner"], name)
+
+        def update(self, *frame):
+            self.updates += 1
+            if self.updates == breaks_at:
+                raise ValueError("broken")
+            return self.inner.update(*frame)
+
+    return StandIn
+
+
 class _Breaks:
     """Makes the path tracker of both sides raise, as a script asks."""
 
-    def __init__(self, breaks_at: int | None, both: tuple[Side, Side]):
-        self.breaks_at, self.both, self._saved = breaks_at, both, []
+    def __init__(self, breaks_at: int | None, both: tuple[Side, Side], *, stand_in: bool = False):
+        self.breaks_at, self.both, self.stand_in, self._saved = breaks_at, both, stand_in, []
 
     def __enter__(self):
         if self.breaks_at is None:
+            return self
+        if self.stand_in:
+            for side in self.both:
+                self._saved.append((side.choice, "PathTracker", side.choice.PathTracker, True))
+                side.choice.PathTracker = _stand_in(side.paths.PathTracker, self.breaks_at)
             return self
         name = {0: "_wait", -1: "__init__"}.get(self.breaks_at, "_follow")
         for side in self.both:
@@ -800,7 +843,7 @@ class _Breaks:
 def script_differences(name: str, script: Script, kind: str, reached: Reached | None = None) -> Match:
     """Both sides over one drawn round."""
     drawn, both = DrawnRound(script), sides()
-    with steady_magnitude(), _Breaks(script.breaks_at, both), (reached or Reached()).watching(both[0]):
+    with steady_magnitude(), _Breaks(script.breaks_at, both, stand_in=script.stand_in), (reached or Reached()).watching(both[0]):
         match = Match(name, kind, drawn.lock(), both)
         recent: collections.deque = collections.deque(maxlen=RECENT + 1)
         point, last = None, None
@@ -816,6 +859,137 @@ def script_differences(name: str, script: Script, kind: str, reached: Reached | 
             if number % script.every == 0:
                 point = match.update(last, t, list(recent)[:-1] if script.earlier else ())
     return match
+
+
+INTERRUPTED = ("flow", "fit", "layer")
+
+
+def _interrupt(side: Side, tracker, stage: str, call: int) -> Callable[[], None]:
+    """Make the ``call``-th flow, background fit or layer removal of a filter tracker's motion tracker raise; gives the undo."""
+    motion, calls = tracker.motion, Counter()
+
+    def once(real):
+        def raising(*args):
+            calls["all"] += 1
+            if calls["all"] == call:
+                raise RuntimeError("interrupted")
+            return real(*args)
+        return raising
+
+    if stage == "flow":
+        real = motion.dis
+        motion.dis = type("Flow", (), {"calc": staticmethod(once(real.calc))})()
+        return lambda: None
+    if stage == "fit":
+        if side.name == "legacy":
+            motion._background = once(motion._background)
+        else:
+            motion._background.fit = once(motion._background.fit)
+        return lambda: None
+    home = side.motion if side.name == "legacy" else importlib.import_module("maple_solver.figure.motion")
+    kept = home.remove_layer2
+    home.remove_layer2 = once(kept)
+    return lambda: setattr(home, "remove_layer2", kept)
+
+
+def interrupted_differences(stage: str, call: int) -> tuple[list[str], int]:
+    """The filter tracker when its motion tracker raises in the middle of an update, and in the updates after it.
+
+    (what differs, how many updates raised).
+    """
+    drawn, both = DrawnRound(Script()), sides()
+    match = Match(f"{stage} {call}", "filter", drawn.lock(), both)
+    undo = [_interrupt(side, tracker, stage, call) for side, tracker in zip(both, match.trackers, strict=True)]
+    try:
+        for number in range(42):
+            match.update(drawn.frame(number / 30), number / 30)
+    finally:
+        for each in undo:
+            each()
+    return match.differences, match.raised
+
+
+def take_over_lines(breaks_at: int) -> list[list[tuple[str, ...]]]:
+    """Per side, what is printed when the tracker is made and in each update, for a path tracker that breaks."""
+    drawn, both, said = DrawnRound(Script()), sides(), []
+    with _Breaks(breaks_at, both):
+        for side in both:
+            made: list = []
+            lines = [outcome(lambda s=side, m=made: m.append(s.choice.make_tracker(*drawn.lock(), "paths")))[2]]
+            for number in range(30):
+                t = number / 30
+                lines.append(outcome(lambda m=made, t=t: m[0].update(drawn.frame(t), t))[2])
+            said.append(lines)
+    return said
+
+
+TAKE_OVER_LINE = "[FigureSolver] path tracker failed (ValueError: broken): the filter goes on"
+
+
+def unreadable_answers() -> list[tuple[str, object, object]]:
+    """(what, legacy's answer, the new side's) of a first update with a grey, a tiny and a missing picture."""
+    lock, answers = DrawnRound(Script()).lock(), []
+    pictures = {"grey": np.zeros((H, W), np.uint8), "tiny": np.zeros((40, 60, 3), np.uint8), "none": None}
+    for kind in KINDS:
+        for name, play in pictures.items():
+            trackers = [side.choice.make_tracker(*lock, kind) for side in sides()]
+            old, new = (outcome(lambda k=tracker, p=play: k.update(p, 0.1)) for tracker in trackers)
+            answers.append((f"{kind}, {name}", old, new))
+    return answers
+
+
+@contextlib.contextmanager
+def shifted_magnitude(rng: np.random.Generator) -> Iterator[None]:
+    """Inside the block ``cv2.magnitude`` gets its arrays at another random place in memory at every call.
+
+    The worst an allocator can do: within one process it mostly puts the same arrays at the same alignment.
+    """
+    real = cv2.magnitude
+
+    def shifted(x, y):
+        arrays = []
+        for values in (x, y, x):
+            room = _aligned((values.size + ALIGNMENT,))
+            start = int(rng.integers(0, ALIGNMENT // 4))
+            arrays.append(room[start : start + values.size].reshape(values.shape))
+            arrays[-1][...] = values
+        return real(*arrays)
+
+    cv2.magnitude = shifted
+    try:
+        yield
+    finally:
+        cv2.magnitude = real
+
+
+@dataclass
+class Apart:
+    """How far a path tracker with shifted arrays was from one with steady arrays, on the same frames."""
+
+    updates: int = 0
+    costs_differ: int = 0  # updates after which the paths' costs were not the same to the bit
+    paths_differ: int = 0  # ... after which the paths' poses were not the same
+    distances_px: list[float] = field(default_factory=list)  # between the cursor points
+
+
+def unsteady_distances(frames, lock, make_steady, make_shifted, seed: int = 0) -> Apart:
+    """Two path trackers over the same frames, one with ``cv2.magnitude`` held steady and one with it shifted."""
+    steady, shifted, apart, rng = make_steady(*lock), make_shifted(*lock), Apart(), np.random.default_rng(seed)
+    recent: collections.deque = collections.deque(maxlen=RECENT + 1)
+    for play, t in frames:
+        recent.append((play, t))
+        earlier = list(recent)[:-1]
+        with steady_magnitude():
+            here = steady.update(play, t, earlier)
+        with shifted_magnitude(rng):
+            there = shifted.update(play, t, earlier)
+        if not steady.launched or not shifted.launched:
+            continue
+        apart.updates += 1
+        apart.costs_differ += not np.array_equal(steady.costs, shifted.costs)
+        apart.paths_differ += not np.array_equal(steady.poses, shifted.poses)
+        apart.distances_px.append(float(np.hypot(here[0] - there[0], here[1] - there[1])))
+    return apart
 
 
 def bench_clip_match(kind: str, every: int = 1) -> Match:
@@ -847,7 +1021,8 @@ class Reached:
         for owner, name, note in self._hooks(legacy):
             real = vars(owner)[name]
             saved.append((owner, name, real))
-            setattr(owner, name, self._noting(real, note))
+            noting = self._noting(getattr(owner, name), note)
+            setattr(owner, name, staticmethod(noting) if isinstance(real, staticmethod) else noting)
         try:
             yield self
         finally:
@@ -871,11 +1046,25 @@ class Reached:
                 count[name] += bool(happened(*result_and_args))
             return noted
 
-        def paths_followed(_result, tracker, *_args):
-            count["paths: a jump kept"] += bool((tracker.velocities[:, :2] == 0).all(1).any())
-            count["paths: motion against an earlier frame"] += tracker.pair_dt != 0 and tracker.pair_dt < 0.07
+        joined: dict[str, np.ndarray] = {}
+
+        def joined_paths(result, *_args):
+            joined["came"], joined["went"] = result
+
+        def extended(_result, _tracker, _expected, poses, _gains, steps, _behind):
+            """A path that was kept although its step is too long for a move."""
+            step = poses[joined["went"], :2] - joined["from"][joined["came"], :2]
+            limit = legacy.paths.MAX_SPEED + legacy.paths.SNAP / steps
+            count["paths: a jump kept"] += bool((np.hypot(*step.T) / steps > limit).any())
+
+        def paired_paths(result, tracker, _gray, t, earlier):
+            """Measured against a frame that was handed over and that the tracker had not solved."""
+            if result is not tracker.gray:
+                count["paths: motion against an earlier frame"] += any(abs((t - at) - tracker.pair_dt) < 1e-12
+                                                                      for _play, at in earlier)
 
         def walls(result, tracker, steps):
+            joined["from"] = tracker.poses.copy()
             count["paths: turned back at a wall"] += bool(
                 (np.abs(result[:, :2] - (tracker.poses + tracker.velocities * steps)[:, :2]) > 1e-6).any())
 
@@ -930,7 +1119,8 @@ class Reached:
         paths, pose, motion, choice = (legacy.paths.PathTracker, legacy.pose_filter.PoseFilter,
                                        legacy.motion.MotionTracker, legacy.choice.SafeTracker)
         hooks = [
-            (paths, "_expected", walls), (paths, "_extend", paths_followed), (paths, "_candidates", scanned),
+            (paths, "_expected", walls), (paths, "_extend", extended), (paths, "_spread", joined_paths),
+            (paths, "_pair", paired_paths), (paths, "_candidates", scanned),
             (paths, "_check_angle", angles), (pose, "_estimate", filtered), (pose, "_holding", held),
             (pose, "_predict", predicted), (pose, "_propose", note("filter: a second opinion taken")),
             (pose, "_without_glow", lit), (motion, "_measure", measured),
@@ -1039,7 +1229,7 @@ def _tracked(place: Path, update_s: Sequence[float], reached: Reached | None, gi
             elif not matches:
                 locks = [(outcome(lambda f=finder: f.update(play, t)), lock_state(finder)) for finder in finders]
                 _compare(f"{place} lock frame {report.frames}", *locks, report.differences)
-                if locks[0][0][1] is not None and locks[0][0][0] == "value":
+                if gave_something(locks[0][0]):
                     report.lock = centre_of(finders[0].mask)
                     matches = _matches(place, (report.lock, finders[0].mask, t), both, update_s)
                 continue
@@ -1066,7 +1256,10 @@ def lock_given_live(place: Path) -> tuple[tuple[float, float], np.ndarray] | Non
     path = (place.parent if place.name == "burst" else place) / "lock_mask.png"
     if not path.is_file():
         return None
-    mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE) > 0
+    picture_of_it = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if picture_of_it is None:
+        raise FileNotFoundError(f"{path} does not open")
+    mask = picture_of_it > 0
     return centre_of(mask), mask
 
 
