@@ -1,6 +1,6 @@
 # maple-solver
 
-What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out), the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next), the Lie Detector's entry notice (frames in: where the moving notice is, whether it is confirmed, whether a sighting is still the notice, and whether its text is the notice's own) and the Violetta minigame (window crops in, the slot she ends in out, turn by turn) and the figure-tracking minigame (play-area frames in, the point the cursor belongs on out).
+What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out), the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next), the Lie Detector's entry notice (frames in: where the moving notice is, whether it is confirmed, whether a sighting is still the notice, and whether its text is the notice's own), the Violetta minigame (window crops in, the slot she ends in out, turn by turn) and the figure-tracking minigame (play-area frames in, the point the cursor belongs on out).
 
 | Module | Use it for |
 |---|---|
