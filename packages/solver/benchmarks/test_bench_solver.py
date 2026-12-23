@@ -1,4 +1,4 @@
-"""Budgets of the rune and captcha solvers, the Lie Detector around the reader, its entry notice and Violetta.
+"""Budgets of the rune and captcha solvers and of the Lie Detector: around the reader, its entry notice and minigames.
 
 See docs/standards/performance.md.
 
@@ -9,6 +9,7 @@ Detector's are measured on a recorded panel put on a recorded game frame, with t
 pictures from the asset registry. The entry notice's are measured on recorded 1366x768 game frames,
 with its template from the asset registry and the text weights from the model manifest.
 Violetta's are measured on recorded window crops and on the slowest recorded shuffle.
+The figure trackers' are measured on the bundled frames of a recorded round, the lock on a recorded countdown.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ from maple_solver.entry_notice.detector import NoticeDetector
 from maple_solver.entry_notice.matching import NoticeMatcher, Sighting
 from maple_solver.entry_notice.text import TEXT_MODEL_ID, load_text_weights, text_score
 from maple_solver.entry_notice.tracker import NoticeTracker
+from maple_solver.figure.lock import PLAY_RECT, LockFinder
+from maple_solver.figure.paths import PathTracker
+from maple_solver.figure.tracker import FigureTracker
 from maple_solver.lie_detector.attempts import OutcomeWatch
 from maple_solver.lie_detector.panel import PanelFinder
 from maple_solver.lie_detector.pass_notice import PassNotice
@@ -77,6 +81,8 @@ VIOLETTA_SPRITES = ROOT / "assets" / "game"
 BUTTONS_GREY = 128
 VIOLETTA_CALLS, VIOLETTA_ROUNDS = 5, 5
 SHUFFLE_CALLS, SHUFFLE_ROUNDS = 1, 3
+FIGURE_CLIP = ROOT / "assets" / "detection" / "figure" / "bench_clip.npz"
+FIGURE_ROUNDS = 3
 
 
 @pytest.fixture(scope="module")
@@ -316,3 +322,75 @@ def test_the_slowest_recorded_violetta_shuffle_decided():
         for each in frames
     )
     assert elapsed / MICROS_PER_MS <= budget_limit("solver.violetta_shuffle")
+
+
+# --- the figure minigame ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def one_opencv_thread():
+    """As the solver runs the trackers."""
+    threads = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    yield
+    cv2.setNumThreads(threads)
+
+
+def _figure_update_ms(make: type[PathTracker] | type[FigureTracker]) -> float:
+    """One update of a new field once the target has left its place, over the recorded round's frames."""
+    clip = np.load(FIGURE_CLIP)
+    rows = [(play, float(t)) for play, t in zip(clip["frames"], clip["times"], strict=True)]
+    lock = (float(clip["lock"][0]), float(clip["lock"][1])), clip["mask"].astype(bool), float(clip["t0"])
+
+    def launched() -> tuple[PathTracker | FigureTracker, int]:
+        tracker = make(*lock)
+        for number, (play, t) in enumerate(rows):
+            tracker.update(play, t)
+            if tracker.launched:
+                return tracker, number + 1
+        raise AssertionError("the recorded target never left its place")
+
+    ready = [launched() for _ in range(FIGURE_ROUNDS * 2 + 1)]  # made outside the time measured
+    fields: list[int] = []
+
+    def the_rest_of_the_round() -> None:
+        tracker, start = ready.pop()
+        before = tracker.fields
+        for play, t in rows[start:]:
+            tracker.update(play, t)
+        fields.append(tracker.fields - before)
+
+    elapsed = micros_per_call(the_rest_of_the_round, calls=1, rounds=FIGURE_ROUNDS)
+    assert len(set(fields)) == 1  # every round measured the same work
+    assert fields[0] > 0
+    return elapsed / fields[0] / MICROS_PER_MS
+
+
+@pytest.mark.usefixtures("one_opencv_thread")
+def test_one_update_of_the_figure_path_tracker():
+    assert _figure_update_ms(PathTracker) <= budget_limit("solver.figure_paths_update")
+
+
+@pytest.mark.usefixtures("one_opencv_thread")
+def test_one_update_of_the_figure_filter_tracker():
+    assert _figure_update_ms(FigureTracker) <= budget_limit("solver.figure_filter_update")
+
+
+@pytest.mark.usefixtures("one_opencv_thread")
+def test_one_countdown_frame_of_the_figure_lock():
+    folder = LIE_DETECTOR / "figure_countdown_maple_2012"
+    x0, y0, x1, y1 = PLAY_RECT
+    plays = []
+    for row in json.loads((folder / "frames.json").read_text(encoding="utf-8"))["frames"]:
+        window = cv2.imread(str(folder / row["file"]))
+        assert window is not None
+        plays.append((window[y0:y1, x0:x1], row["t"]))
+    locks = []
+
+    def countdown() -> None:
+        finder = LockFinder()
+        locks.append([lock for play, t in plays if (lock := finder.update(play, t)) is not None])
+
+    elapsed = micros_per_call(countdown, calls=1, rounds=FIGURE_ROUNDS) / len(plays)
+    assert all(locks)  # the shape was locked in every round measured
+    assert elapsed / MICROS_PER_MS <= budget_limit("solver.figure_lock_frame")
