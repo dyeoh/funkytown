@@ -50,7 +50,7 @@ def test_bot_state_wire_names_are_stable():
     # wire names are part of the v1 contract; renaming one is a breaking change
     assert BotState.LIE_DETECTOR.value == "lie_detector"
     assert BotState("enabled") is BotState.ENABLED
-    assert len(BotState) == 16
+    assert len(BotState) == 17  # with UNKNOWN, what an older reader makes of a newer state
 
 
 def test_action_timeout_bounds():

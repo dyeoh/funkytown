@@ -8,18 +8,20 @@ carries a shell command, a file path, code or a secret.
 
 from __future__ import annotations
 
-from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
 
-from ...common import Contract, Identifier
+from ...common import Contract, Identifier, NonNegFloat, NonNegInt, OpenEnum, Report
 
-SettingPath = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$", max_length=128)]
+SettingPath = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9][a-z0-9_]*)*$", max_length=128)]
 SettingValue = (
     bool | int | Annotated[float, Field(allow_inf_nan=False)] | Annotated[str, StringConstraints(max_length=256)] | None
 )
+
+DEVICE_NAMES = frozenset({"con", "prn", "aux", "nul", *(f"{port}{n}" for port in ("com", "lpt") for n in range(10))})
+"""Names Windows keeps for devices: no file or folder can have one."""
 
 
 # --- the commands ---------------------------------------------------------------------
@@ -52,8 +54,8 @@ class ActionRequest(Contract):
 
     kind: Literal["action"] = "action"
     name: Identifier
-    args: Annotated[dict[str, object], Field(max_length=32)] = {}
-    timeout_s: Annotated[float, Field(gt=0, le=600)] = 120.0
+    args: Annotated[dict[Identifier, object], Field(max_length=32)] = {}
+    timeout_s: Annotated[float, Field(gt=0, le=600, allow_inf_nan=False)] = 120.0
 
 
 class ConfigPatch(Contract):
@@ -77,16 +79,33 @@ class RecordRequest(Contract):
     """Dump the recorder's ring buffer to a frame folder, and optionally keep recording."""
 
     kind: Literal["record"] = "record"
-    seconds_before: Annotated[float, Field(ge=0, le=60)] = 20.0
-    seconds_after: Annotated[float, Field(ge=0, le=300)] = 0.0
-    label: Identifier | None = None
+    seconds_before: Annotated[float, Field(ge=0, le=60, allow_inf_nan=False)] = 20.0
+    seconds_after: Annotated[float, Field(ge=0, le=300, allow_inf_nan=False)] = 0.0
+    label: Identifier | None = None  # becomes part of the folder's name
+
+    @field_validator("label")
+    @classmethod
+    def _not_a_device(cls, value: str | None) -> str | None:
+        if value is not None and value.lower() in DEVICE_NAMES:
+            raise ValueError(f"{value!r} is a Windows device name")
+        return value
 
 
 Command = Annotated[
     BotRequest | ActionRequest | ConfigPatch | InputSelfTestRequest | RecordRequest,
     Field(discriminator="kind"),
 ]
-CommandKind = Literal["bot", "action", "config", "input_selftest", "record"]
+
+
+class CommandKind(OpenEnum):
+    """The kinds of ``Command``, as a ``CommandStatus`` names them."""
+
+    BOT = "bot"
+    ACTION = "action"
+    CONFIG = "config"
+    INPUT_SELFTEST = "input_selftest"
+    RECORD = "record"
+    UNKNOWN = "unknown"
 
 
 class CommandEnvelope(Contract):
@@ -101,13 +120,15 @@ class CommandEnvelope(Contract):
     command_id: Identifier
     idempotency_key: Identifier
     command: Command
-    expires_in_s: Annotated[float, Field(gt=0, le=600)] = 60.0  # not started by then: it never runs
+    expires_in_s: Annotated[float, Field(gt=0, le=600, allow_inf_nan=False)] = (
+        60.0  # not started by then: it never runs
+    )
 
 
 # --- the acknowledgement ----------------------------------------------------------------
 
 
-class CommandState(StrEnum):
+class CommandState(OpenEnum):
     """Life of an accepted command: queued, then running, then one of the three ends.
 
     A queued command that waits too long goes straight to ``EXPIRED``.
@@ -118,87 +139,137 @@ class CommandState(StrEnum):
     FINISHED = "finished"
     FAILED = "failed"
     EXPIRED = "expired"
+    UNKNOWN = "unknown"
 
 
-class RejectReason(StrEnum):
+class RejectReason(OpenEnum):
     """Why a command was not accepted."""
 
     QUEUE_FULL = "queue_full"
-    UNKNOWN_COMMAND = "unknown_command"  # this agent has no such action, or does not take this kind
-    INVALID_ARGUMENTS = "invalid_arguments"
+    UNSUPPORTED_KIND = "unsupported_kind"  # this agent does not take this kind of command
+    UNKNOWN_ACTION = "unknown_action"
+    INVALID_ARGUMENTS = "invalid_arguments"  # an action's argument or a setting's value
+    SETTING_NOT_CHANGEABLE = "setting_not_changeable"
+    REFUSED = "refused"  # valid, but its handler will not take it now; ``detail`` says why
     ID_IN_USE = "id_in_use"  # the id belongs to a command with another idempotency key
     KEY_REUSED = "key_reused"  # the idempotency key belongs to a different command
+    AGENT_STOPPING = "agent_stopping"
+    UNKNOWN = "unknown"
 
 
-class CommandAck(Contract):
-    """The answer to an envelope: accepted and queued, or rejected with a reason and forgotten."""
+class CommandAck(Report):
+    """The answer to an envelope: accepted and queued, or rejected with a reason and forgotten.
 
-    command_id: Identifier  # for a repeated idempotency key: the first command's id
+    For a repeated idempotency key it is the first command's: its id, its state now and its
+    expiry, with ``duplicate`` set.
+    """
+
+    command_id: Identifier
     accepted: bool
     duplicate: bool = False  # the key was known: nothing new was queued
     state: CommandState | None = None  # None when rejected
+    expires_at: AwareDatetime | None = None  # None when rejected
     reason: RejectReason | None = None  # None when accepted
     detail: str | None = None
 
     @model_validator(mode="after")
-    def _state_or_reason(self) -> CommandAck:
-        if self.accepted != (self.state is not None) or self.accepted != (self.reason is None):
-            raise ValueError("an accepted command has a state, a rejected one a reason")
+    def _accepted_or_rejected(self) -> CommandAck:
+        filled = (self.state is not None, self.expires_at is not None, self.reason is None)
+        if filled != (self.accepted,) * len(filled):
+            raise ValueError("an accepted command has a state and an expiry, a rejected one only a reason")
+        if self.duplicate and not self.accepted:
+            raise ValueError("a rejected command is no duplicate")
         return self
 
 
 # --- the outcome --------------------------------------------------------------------------
 
 
-class FailureReason(StrEnum):
+class FailureReason(OpenEnum):
     """Why a command that was started did not finish."""
 
     FAILED = "failed"  # its handler gave up; ``detail`` says why
     TIMED_OUT = "timed_out"
     PREEMPTED = "preempted"  # something critical, such as a lie detector, took the bot thread
+    AGENT_STOPPING = "agent_stopping"  # the process ended while it ran, as a restart does
     ERROR = "error"  # an unexpected error; the log has it
+    UNKNOWN = "unknown"
 
 
-class InputSelfTestResult(Contract):
+class InputSelfTestResult(Report):
     """Outcome of ``InputSelfTestRequest``."""
 
     kind: Literal["input_selftest"] = "input_selftest"
     backend: str
-    keyboard_id: int | None = None
+    keyboard_id: NonNegInt | None = None
     keyboard_hwid: str | None = None
-    mouse_id: int | None = None
+    mouse_id: NonNegInt | None = None
     mouse_hwid: str | None = None
     ok: bool
     detail: str | None = None
 
 
-class RecordResult(Contract):
+class RecordResult(Report):
     """Outcome of ``RecordRequest``: the recorder has taken it over.
 
-    The bot thread does not wait for the recording. Its folder is listed by
-    ``/v1/debug/files`` once it is complete.
+    The bot thread does not wait for the recording. Its end is a ``recording_ended`` event
+    with this command's id, and its folder is listed by ``/v1/debug/files`` once complete.
     """
 
     kind: Literal["record"] = "record"
-    path: str  # ``<root>/<folder>``, as ``/v1/debug/files`` names it
-    frames: int | None = None  # None while it is still being written
-    seconds: float | None = None
+    path: str  # ``<root>/<folder>``, as ``/v1/debug/files`` will name it
 
 
-CommandResult = Annotated[InputSelfTestResult | RecordResult, Field(discriminator="kind")]
+class UnknownResult(Report):
+    """A result of a newer agent, as an older reader sees it. An agent never sends one."""
+
+    kind: str
+
+    @field_validator("kind")
+    @classmethod
+    def _not_a_known_kind(cls, value: str) -> str:
+        if value in {result.model_fields["kind"].default for result in (InputSelfTestResult, RecordResult)}:
+            raise ValueError(f"{value!r} is a known result with wrong fields")
+        return value
 
 
-class CommandStatus(Contract):
+KnownResult = Annotated[InputSelfTestResult | RecordResult, Field(discriminator="kind")]
+CommandResult = Annotated[KnownResult | UnknownResult, Field(union_mode="left_to_right")]
+
+
+class CommandStatus(Report):
     """``GET /v1/commands/{command_id}``: where a command is in its life, kept for a while after its end."""
 
+    stream_id: Identifier  # the agent run it belongs to: a new run knows no earlier command
     command_id: Identifier
+    idempotency_key: Identifier
     kind: CommandKind
     name: str | None = None  # the action's name or the bot command
     state: CommandState
-    reason: FailureReason | None = None  # set when ``FAILED``
+    reason: FailureReason | None = None  # why it ``FAILED``
     detail: str | None = None
-    result: CommandResult | None = None
-    submitted_at: datetime
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    duration_s: float | None = None  # from start to end
+    result: CommandResult | None = None  # only when ``FINISHED``
+    submitted_at: AwareDatetime
+    expires_at: AwareDatetime  # not started by then: it never runs
+    started_at: AwareDatetime | None = None
+    ended_at: AwareDatetime | None = None  # of an expired command: when it was due
+    duration_s: NonNegFloat | None = None  # from start to end
+
+    @model_validator(mode="after")
+    def _fields_fit_the_state(self) -> CommandStatus:
+        if self.state is CommandState.UNKNOWN:
+            return self  # a newer agent's state: nothing is known about its fields
+        started = self.state in {CommandState.RUNNING, CommandState.FINISHED, CommandState.FAILED}
+        ran = self.state in {CommandState.FINISHED, CommandState.FAILED}
+        expected = {
+            "started_at": started,
+            "ended_at": ran or self.state is CommandState.EXPIRED,
+            "duration_s": ran,
+            "reason": self.state is CommandState.FAILED,
+        }
+        wrong = [name for name, filled in expected.items() if (getattr(self, name) is not None) != filled]
+        if self.result is not None and self.state is not CommandState.FINISHED:
+            wrong.append("result")
+        if wrong:
+            raise ValueError(f"{', '.join(wrong)}: not as a {self.state.value} command has them")
+        return self

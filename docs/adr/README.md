@@ -14,4 +14,4 @@ One file per decision. Copy `0000-template.md` for a new one. A decision that ch
 | [ADR-0008](0008-solver-as-a-library.md) | Solvers are a library; local and central mode | accepted |
 | [ADR-0009](0009-legacy-adoption-and-freeze.md) | Legacy adopts leaf packages; the rest is frozen | accepted |
 | [ADR-0010](0010-standards-and-their-enforcement.md) | Standards are enforced by tools; README.md is the one rule file | accepted, amended 2026-12-18 |
-| [ADR-0011](0011-versions-and-bundles.md) | One version, and deploys as bundles | accepted |
+| [ADR-0011](0011-versions-and-bundles.md) | One version, and deploys as bundles | accepted, amended 2026-12-23 |

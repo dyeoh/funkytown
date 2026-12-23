@@ -14,11 +14,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
 
 from . import __version__
-from .api.v1.routes import AGENT_API_V1, ERROR_MODEL, Route
+from .api.v1.routes import AGENT_API_V1, ERROR_MODEL, PATH_PARAMETERS, Route
 
 REF_PREFIX = "#/components/schemas/"
 Refs = Mapping[type[BaseModel], dict[str, Any]]
@@ -43,22 +43,30 @@ def _models(routes: tuple[Route, ...]) -> list[tuple[type[BaseModel], Literal["v
     ]
 
 
+def _error(description: str, refs: Refs) -> dict[str, object]:
+    return {"description": description, "content": {"application/json": {"schema": refs[ERROR_MODEL]}}}
+
+
+def _path_parameter(name: str) -> dict[str, object]:
+    schema = TypeAdapter[str](PATH_PARAMETERS[name]).json_schema()
+    return {"name": name, "in": "path", "required": True, "schema": schema}
+
+
 def _operation(route: Route, refs: Refs) -> dict[str, object]:
     ok: dict[str, object] = {"description": "OK"}
     if route.response is not None:
         ok["content"] = {route.media_type: {"schema": refs[route.response]}}
     elif route.media_type != "application/json":
         ok["content"] = {route.media_type: {}}
-    op: dict[str, object] = {
-        "summary": route.summary,
-        "responses": {
-            "200": ok,
-            "default": {"description": "Error", "content": {"application/json": {"schema": refs[ERROR_MODEL]}}},
-        },
-    }
     params = [p.strip("{}") for p in route.path.split("/") if p.startswith("{")]
+    responses: dict[str, object] = {"200": ok, "default": _error("Error", refs)}
+    if route.auth == "token":
+        responses["401"] = _error("No valid token", refs)
     if params:
-        op["parameters"] = [{"name": p, "in": "path", "required": True, "schema": {"type": "string"}} for p in params]
+        responses["404"] = _error("No such command or file", refs)
+    op: dict[str, object] = {"summary": route.summary, "responses": responses}
+    if params:
+        op["parameters"] = [_path_parameter(name) for name in params]
     if route.request is not None:
         op["requestBody"] = {"required": True, "content": {"application/json": {"schema": refs[route.request]}}}
     if route.auth == "token":

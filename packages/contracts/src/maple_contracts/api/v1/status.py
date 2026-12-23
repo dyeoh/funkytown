@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from enum import StrEnum
-from typing import Literal
+from pydantic import AwareDatetime
 
-from ...common import ClientBox, ClientPoint, Contract, NonNegInt, VersionInfo
+from ...common import (
+    ClientBox,
+    ClientPoint,
+    Identifier,
+    NonNegFloat,
+    NonNegInt,
+    OpenEnum,
+    Percent,
+    PositiveInt,
+    Report,
+    VersionInfo,
+)
 
 
-class BotState(StrEnum):
+class BotState(OpenEnum):
     """Agent lifecycle states.
 
     Ported 1:1 from legacy ``src/common/bot_state.py`` (values are the wire
@@ -34,37 +43,69 @@ class BotState(StrEnum):
     LIE_DETECTOR = "lie_detector"
     PAUSED = "paused"
     ERROR = "error"
+    UNKNOWN = "unknown"
 
 
-class CaptureInfo(Contract):
+class CaptureBackendName(OpenEnum):
+    """Where frames come from."""
+
+    WGC = "wgc"
+    REPLAY = "replay"
+    FAKE = "fake"
+    NONE = "none"
+    UNKNOWN = "unknown"
+
+
+class InputBackendName(OpenEnum):
+    """What sends keys and the mouse."""
+
+    INTERCEPTION = "interception"
+    SENDINPUT = "sendinput"
+    RECORDING = "recording"
+    NONE = "none"
+    UNKNOWN = "unknown"
+
+
+class LogLevel(OpenEnum):
+    """Level of a log record. Open, because a library may log at a level of its own."""
+
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+    UNKNOWN = "unknown"
+
+
+class CaptureInfo(Report):
     """Which capture backend is running and how it is performing (ADR-0004)."""
 
-    backend: Literal["wgc", "replay", "fake", "none"]
-    client_size: tuple[int, int] | None = None
+    backend: CaptureBackendName
+    client_size: tuple[PositiveInt, PositiveInt] | None = None
     ready: bool = False  # frames are arriving and the minimap is calibrated
-    fps: float = 0.0
-    p50_latency_ms: float = 0.0  # age of a frame when it is published
-    p95_latency_ms: float = 0.0
-    window_s: float = 0.0  # length of the finished window the numbers are from; 0 before the first
-    positions_per_s: float = 0.0  # player positions found on the minimap
-    unwritten: int = 0  # torn: images dropped because the game had not finished writing them
-    overrun: int = 0  # images replaced before the worker took them
+    fps: NonNegFloat = 0.0
+    p50_latency_ms: NonNegFloat = 0.0  # age of a frame when it is published
+    p95_latency_ms: NonNegFloat = 0.0
+    window_s: NonNegFloat = 0.0  # length of the finished window the numbers are from; 0 before the first
+    positions_per_s: NonNegFloat = 0.0  # player positions found on the minimap
+    unwritten: NonNegInt = 0  # torn: images dropped because the game had not finished writing them
+    overrun: NonNegInt = 0  # images replaced before the worker took them
 
 
-class InputInfo(Contract):
+class InputInfo(Report):
     """Which input backend is active and which devices were detected."""
 
-    backend: Literal["interception", "sendinput", "recording", "none"]
-    keyboard_id: int | None = None
-    mouse_id: int | None = None
+    backend: InputBackendName
+    keyboard_id: NonNegInt | None = None
+    mouse_id: NonNegInt | None = None
     self_test_ok: bool | None = None
 
 
-class StatusResponse(Contract):
-    """``GET /v1/status``: one snapshot of the agent."""
+class AgentStatus(Report):
+    """What the bot thread says about itself: ``StatusResponse`` without what the control surface adds."""
 
     state: BotState
-    state_since: datetime
+    state_since: AwareDatetime
     preset: str | None = None
     routine: str | None = None
     routine_step: NonNegInt | None = None  # index of the step being run
@@ -76,37 +117,50 @@ class StatusResponse(Contract):
     input: InputInfo
     daily_limit_reached: bool = False
     server_online: bool | None = None
-    watchers_idle_s: float | None = None  # since the watchdogs last looked; None before the first look
+    watchers_idle_s: NonNegFloat | None = None  # since the watchdogs last looked; None before the first look
     version: VersionInfo
 
 
-class LogLine(Contract):
+class StatusResponse(AgentStatus):
+    """``GET /v1/status``: one snapshot of the agent, and where it stands in the event stream.
+
+    Everything the event ``event_seq`` and those before it reported is already in the
+    snapshot; later events may be. A ``published_at`` that stays the same means the bot loop
+    has stopped publishing, and another ``stream_id`` means the agent has started again.
+    """
+
+    stream_id: Identifier
+    event_seq: NonNegInt  # 0 before the first event
+    published_at: AwareDatetime
+
+
+class LogLine(Report):
     """One structured log record from the agent's ring buffer."""
 
-    ts: datetime
-    level: Literal["debug", "info", "warning", "error", "critical"]
+    ts: AwareDatetime
+    level: LogLevel
     event: str
     logger: str
     fields: dict[str, object] = {}
 
 
-class LogsResponse(Contract):
+class LogsResponse(Report):
     """``GET /v1/logs``: newest-last log records."""
 
     lines: list[LogLine]
 
 
-class MachineMemory(Contract):
+class MachineMemory(Report):
     """Memory of the machine the agent runs on."""
 
     total_mb: NonNegInt
     free_mb: NonNegInt
-    used_percent: NonNegInt
+    used_percent: Percent
     commit_mb: NonNegInt  # promised to programs; above ``total_mb`` the page file is in use
     commit_limit_mb: NonNegInt
 
 
-class ProcessMemory(Contract):
+class ProcessMemory(Report):
     """All processes of one program name together."""
 
     name: str
@@ -115,14 +169,14 @@ class ProcessMemory(Contract):
     private_mb: NonNegInt
 
 
-class MemoryResponse(Contract):
+class MemoryResponse(Report):
     """``GET /v1/memory``: the machine's memory and the programs holding most of it, biggest first."""
 
     memory: MachineMemory | None  # None where it cannot be read
     processes: list[ProcessMemory]
 
 
-class DebugFilesResponse(Contract):
+class DebugFilesResponse(Report):
     """``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route."""
 
     folders: dict[str, list[str]]

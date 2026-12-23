@@ -6,9 +6,15 @@
         "description": "Run a named action the agent has registered.\n\nExamples: ``swap_character``, ``change_channel``, ``go_to_town``,\n``open_cash_shop``. Arguments are validated by the action itself.",
         "properties": {
           "args": {
-            "additionalProperties": true,
             "default": {},
             "maxProperties": 32,
+            "patternProperties": {
+              "^[A-Za-z0-9_][A-Za-z0-9_-]*$": {}
+            },
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
             "title": "Args",
             "type": "object"
           },
@@ -40,7 +46,6 @@
         "type": "object"
       },
       "Alert": {
-        "additionalProperties": false,
         "description": "Something a human should know about (CRITICAL = siren + SMS).",
         "properties": {
           "code": {
@@ -76,14 +81,14 @@
         "type": "object"
       },
       "AlertSeverity": {
-        "description": "How loudly to escalate an alert.",
-        "enum": [
+        "description": "How loudly to escalate an alert. A reader treats ``UNKNOWN`` as a warning at least.",
+        "title": "AlertSeverity",
+        "type": "string",
+        "x-extensible-enum": [
           "info",
           "warning",
           "critical"
-        ],
-        "title": "AlertSeverity",
-        "type": "string"
+        ]
       },
       "BotCommand": {
         "description": "What ``BotRequest`` asks of the bot as a whole.",
@@ -120,7 +125,9 @@
       },
       "BotState": {
         "description": "Agent lifecycle states.\n\nPorted 1:1 from legacy ``src/common/bot_state.py`` (values are the wire\nnames, stable across versions) plus ``LIE_DETECTOR``, ``PAUSED`` and\n``ERROR`` for the new runtime. Transitions are defined by the agent's FSM\ntable, not here.",
-        "enum": [
+        "title": "BotState",
+        "type": "string",
+        "x-extensible-enum": [
           "client_closed",
           "client_patching",
           "launching",
@@ -137,12 +144,9 @@
           "lie_detector",
           "paused",
           "error"
-        ],
-        "title": "BotState",
-        "type": "string"
+        ]
       },
       "BuildStamp": {
-        "additionalProperties": false,
         "description": "What the deploy tool wrote about this installation (``build_stamp.json``, ADR-0011).",
         "properties": {
           "branch": {
@@ -264,19 +268,22 @@
         "title": "BuildStamp",
         "type": "object"
       },
+      "CaptureBackendName": {
+        "description": "Where frames come from.",
+        "title": "CaptureBackendName",
+        "type": "string",
+        "x-extensible-enum": [
+          "wgc",
+          "replay",
+          "fake",
+          "none"
+        ]
+      },
       "CaptureInfo": {
-        "additionalProperties": false,
         "description": "Which capture backend is running and how it is performing (ADR-0004).",
         "properties": {
           "backend": {
-            "enum": [
-              "wgc",
-              "replay",
-              "fake",
-              "none"
-            ],
-            "title": "Backend",
-            "type": "string"
+            "$ref": "#/components/schemas/CaptureBackendName"
           },
           "client_size": {
             "anyOf": [
@@ -285,9 +292,11 @@
                 "minItems": 2,
                 "prefixItems": [
                   {
+                    "exclusiveMinimum": 0,
                     "type": "integer"
                   },
                   {
+                    "exclusiveMinimum": 0,
                     "type": "integer"
                   }
                 ],
@@ -302,26 +311,31 @@
           },
           "fps": {
             "default": 0.0,
+            "minimum": 0,
             "title": "Fps",
             "type": "number"
           },
           "overrun": {
             "default": 0,
+            "minimum": 0,
             "title": "Overrun",
             "type": "integer"
           },
           "p50_latency_ms": {
             "default": 0.0,
+            "minimum": 0,
             "title": "P50 Latency Ms",
             "type": "number"
           },
           "p95_latency_ms": {
             "default": 0.0,
+            "minimum": 0,
             "title": "P95 Latency Ms",
             "type": "number"
           },
           "positions_per_s": {
             "default": 0.0,
+            "minimum": 0,
             "title": "Positions Per S",
             "type": "number"
           },
@@ -332,11 +346,13 @@
           },
           "unwritten": {
             "default": 0,
+            "minimum": 0,
             "title": "Unwritten",
             "type": "integer"
           },
           "window_s": {
             "default": 0.0,
+            "minimum": 0,
             "title": "Window S",
             "type": "number"
           }
@@ -349,7 +365,7 @@
       },
       "ClientBox": {
         "additionalProperties": false,
-        "description": "An axis-aligned box in client-area pixels; ``x2``/``y2`` are exclusive.",
+        "description": "An axis-aligned box in client-area pixels; ``x2``/``y2`` are exclusive. Closed, as ``ClientPoint``.",
         "properties": {
           "x1": {
             "minimum": 0,
@@ -383,7 +399,7 @@
       },
       "ClientPoint": {
         "additionalProperties": false,
-        "description": "A point in client-area pixels.",
+        "description": "A point in client-area pixels. Closed: it is part of requests too and will not grow.",
         "properties": {
           "x": {
             "title": "X",
@@ -402,8 +418,7 @@
         "type": "object"
       },
       "CommandAck": {
-        "additionalProperties": false,
-        "description": "The answer to an envelope: accepted and queued, or rejected with a reason and forgotten.",
+        "description": "The answer to an envelope: accepted and queued, or rejected with a reason and forgotten.\n\nFor a repeated idempotency key it is the first command's: its id, its state now and its\nexpiry, with ``duplicate`` set.",
         "properties": {
           "accepted": {
             "title": "Accepted",
@@ -432,6 +447,19 @@
             "default": false,
             "title": "Duplicate",
             "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expires At"
           },
           "reason": {
             "anyOf": [
@@ -464,7 +492,6 @@
         "type": "object"
       },
       "CommandEnded": {
-        "additionalProperties": false,
         "description": "A command reached its end: finished, failed or expired. Published once per accepted command.",
         "properties": {
           "command": {
@@ -553,20 +580,31 @@
         "title": "CommandEnvelope",
         "type": "object"
       },
+      "CommandKind": {
+        "description": "The kinds of ``Command``, as a ``CommandStatus`` names them.",
+        "title": "CommandKind",
+        "type": "string",
+        "x-extensible-enum": [
+          "bot",
+          "action",
+          "config",
+          "input_selftest",
+          "record"
+        ]
+      },
       "CommandState": {
         "description": "Life of an accepted command: queued, then running, then one of the three ends.\n\nA queued command that waits too long goes straight to ``EXPIRED``.",
-        "enum": [
+        "title": "CommandState",
+        "type": "string",
+        "x-extensible-enum": [
           "queued",
           "running",
           "finished",
           "failed",
           "expired"
-        ],
-        "title": "CommandState",
-        "type": "string"
+        ]
       },
       "CommandStatus": {
-        "additionalProperties": false,
         "description": "``GET /v1/commands/{command_id}``: where a command is in its life, kept for a while after its end.",
         "properties": {
           "command_id": {
@@ -591,6 +629,7 @@
           "duration_s": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -613,16 +652,20 @@
             "default": null,
             "title": "Ended At"
           },
-          "kind": {
-            "enum": [
-              "bot",
-              "action",
-              "config",
-              "input_selftest",
-              "record"
-            ],
-            "title": "Kind",
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
             "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CommandKind"
           },
           "name": {
             "anyOf": [
@@ -667,6 +710,9 @@
                 ]
               },
               {
+                "$ref": "#/components/schemas/UnknownResult"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -689,6 +735,13 @@
           "state": {
             "$ref": "#/components/schemas/CommandState"
           },
+          "stream_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Stream Id",
+            "type": "string"
+          },
           "submitted_at": {
             "format": "date-time",
             "title": "Submitted At",
@@ -696,10 +749,13 @@
           }
         },
         "required": [
+          "stream_id",
           "command_id",
+          "idempotency_key",
           "kind",
           "state",
-          "submitted_at"
+          "submitted_at",
+          "expires_at"
         ],
         "title": "CommandStatus",
         "type": "object"
@@ -712,7 +768,7 @@
             "maxProperties": 64,
             "minProperties": 1,
             "patternProperties": {
-              "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$": {
+              "^[a-z][a-z0-9_]*(\\.[a-z0-9][a-z0-9_]*)*$": {
                 "anyOf": [
                   {
                     "type": "boolean"
@@ -758,7 +814,6 @@
         "type": "object"
       },
       "DebugFilesResponse": {
-        "additionalProperties": false,
         "description": "``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route.",
         "properties": {
           "folders": {
@@ -779,7 +834,6 @@
         "type": "object"
       },
       "ErrorResponse": {
-        "additionalProperties": false,
         "description": "Body of every non-2xx response.",
         "properties": {
           "code": {
@@ -812,47 +866,57 @@
         "type": "object"
       },
       "EventEnvelope": {
-        "additionalProperties": false,
-        "description": "Wire wrapper used on ``/v1/events``.\n\n``seq`` grows by one with every event of the agent, whoever listens. A listener that\nsees it jump has lost the events between, and reads ``/v1/status`` again. Numbers are\ncomparable only within one ``stream_id``, which is new each time the agent starts.",
+        "description": "Wire wrapper used on ``/v1/events``.\n\n``seq`` grows by one with every event of the agent, whoever listens, and numbers are\ncomparable only within one ``stream_id``, which is new each time the agent starts. A\nlistener that sees ``seq`` jump has lost the events between. What they told about the\nstate is in ``/v1/status``. For the rest it asks: ``/v1/commands/{command_id}`` for each\ncommand it still waits for, and ``/v1/logs`` for alerts, lie detectors and recordings.",
         "properties": {
           "event": {
-            "discriminator": {
-              "mapping": {
-                "alert": "#/components/schemas/Alert",
-                "command_ended": "#/components/schemas/CommandEnded",
-                "frame_stats": "#/components/schemas/FrameStats",
-                "lie_detector_detected": "#/components/schemas/LieDetectorDetected",
-                "player_moved": "#/components/schemas/PlayerMoved",
-                "rune_detected": "#/components/schemas/RuneDetected",
-                "snapshot_changed": "#/components/schemas/SnapshotChanged",
-                "state_changed": "#/components/schemas/StateChanged"
-              },
-              "propertyName": "type"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/StateChanged"
+                "discriminator": {
+                  "mapping": {
+                    "alert": "#/components/schemas/Alert",
+                    "command_ended": "#/components/schemas/CommandEnded",
+                    "frame_stats": "#/components/schemas/FrameStats",
+                    "lie_detector_detected": "#/components/schemas/LieDetectorDetected",
+                    "player_moved": "#/components/schemas/PlayerMoved",
+                    "recording_ended": "#/components/schemas/RecordingEnded",
+                    "rune_detected": "#/components/schemas/RuneDetected",
+                    "snapshot_changed": "#/components/schemas/SnapshotChanged",
+                    "state_changed": "#/components/schemas/StateChanged"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StateChanged"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlayerMoved"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuneDetected"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LieDetectorDetected"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Alert"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FrameStats"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommandEnded"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RecordingEnded"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SnapshotChanged"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/PlayerMoved"
-              },
-              {
-                "$ref": "#/components/schemas/RuneDetected"
-              },
-              {
-                "$ref": "#/components/schemas/LieDetectorDetected"
-              },
-              {
-                "$ref": "#/components/schemas/Alert"
-              },
-              {
-                "$ref": "#/components/schemas/FrameStats"
-              },
-              {
-                "$ref": "#/components/schemas/CommandEnded"
-              },
-              {
-                "$ref": "#/components/schemas/SnapshotChanged"
+                "$ref": "#/components/schemas/UnknownEvent"
               }
             ],
             "title": "Event"
@@ -880,17 +944,17 @@
       },
       "FailureReason": {
         "description": "Why a command that was started did not finish.",
-        "enum": [
+        "title": "FailureReason",
+        "type": "string",
+        "x-extensible-enum": [
           "failed",
           "timed_out",
           "preempted",
+          "agent_stopping",
           "error"
-        ],
-        "title": "FailureReason",
-        "type": "string"
+        ]
       },
       "FrameStats": {
-        "additionalProperties": false,
         "description": "Periodic capture performance sample.",
         "properties": {
           "backend": {
@@ -899,14 +963,17 @@
           },
           "dropped": {
             "default": 0,
+            "minimum": 0,
             "title": "Dropped",
             "type": "integer"
           },
           "fps": {
+            "minimum": 0,
             "title": "Fps",
             "type": "number"
           },
           "p95_latency_ms": {
+            "minimum": 0,
             "title": "P95 Latency Ms",
             "type": "number"
           },
@@ -931,23 +998,27 @@
         "title": "FrameStats",
         "type": "object"
       },
+      "InputBackendName": {
+        "description": "What sends keys and the mouse.",
+        "title": "InputBackendName",
+        "type": "string",
+        "x-extensible-enum": [
+          "interception",
+          "sendinput",
+          "recording",
+          "none"
+        ]
+      },
       "InputInfo": {
-        "additionalProperties": false,
         "description": "Which input backend is active and which devices were detected.",
         "properties": {
           "backend": {
-            "enum": [
-              "interception",
-              "sendinput",
-              "recording",
-              "none"
-            ],
-            "title": "Backend",
-            "type": "string"
+            "$ref": "#/components/schemas/InputBackendName"
           },
           "keyboard_id": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -960,6 +1031,7 @@
           "mouse_id": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -1003,7 +1075,6 @@
         "type": "object"
       },
       "InputSelfTestResult": {
-        "additionalProperties": false,
         "description": "Outcome of ``InputSelfTestRequest``.",
         "properties": {
           "backend": {
@@ -1037,6 +1108,7 @@
           "keyboard_id": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -1067,6 +1139,7 @@
           "mouse_id": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -1089,7 +1162,6 @@
         "type": "object"
       },
       "LieDetectorDetected": {
-        "additionalProperties": false,
         "description": "A lie detector window appeared; the agent preempts everything else.",
         "properties": {
           "ts": {
@@ -1126,8 +1198,19 @@
         "title": "LieDetectorDetected",
         "type": "object"
       },
+      "LogLevel": {
+        "description": "Level of a log record. Open, because a library may log at a level of its own.",
+        "title": "LogLevel",
+        "type": "string",
+        "x-extensible-enum": [
+          "debug",
+          "info",
+          "warning",
+          "error",
+          "critical"
+        ]
+      },
       "LogLine": {
-        "additionalProperties": false,
         "description": "One structured log record from the agent's ring buffer.",
         "properties": {
           "event": {
@@ -1141,15 +1224,7 @@
             "type": "object"
           },
           "level": {
-            "enum": [
-              "debug",
-              "info",
-              "warning",
-              "error",
-              "critical"
-            ],
-            "title": "Level",
-            "type": "string"
+            "$ref": "#/components/schemas/LogLevel"
           },
           "logger": {
             "title": "Logger",
@@ -1171,7 +1246,6 @@
         "type": "object"
       },
       "LogsResponse": {
-        "additionalProperties": false,
         "description": "``GET /v1/logs``: newest-last log records.",
         "properties": {
           "lines": {
@@ -1189,7 +1263,6 @@
         "type": "object"
       },
       "MachineMemory": {
-        "additionalProperties": false,
         "description": "Memory of the machine the agent runs on.",
         "properties": {
           "commit_limit_mb": {
@@ -1213,6 +1286,7 @@
             "type": "integer"
           },
           "used_percent": {
+            "maximum": 100,
             "minimum": 0,
             "title": "Used Percent",
             "type": "integer"
@@ -1229,7 +1303,6 @@
         "type": "object"
       },
       "MemoryResponse": {
-        "additionalProperties": false,
         "description": "``GET /v1/memory``: the machine's memory and the programs holding most of it, biggest first.",
         "properties": {
           "memory": {
@@ -1258,7 +1331,6 @@
         "type": "object"
       },
       "PlayerMoved": {
-        "additionalProperties": false,
         "description": "The player's minimap position changed.",
         "properties": {
           "map_name": {
@@ -1296,7 +1368,6 @@
         "type": "object"
       },
       "ProcessMemory": {
-        "additionalProperties": false,
         "description": "All processes of one program name together.",
         "properties": {
           "name": {
@@ -1372,21 +1443,8 @@
         "type": "object"
       },
       "RecordResult": {
-        "additionalProperties": false,
-        "description": "Outcome of ``RecordRequest``: the recorder has taken it over.\n\nThe bot thread does not wait for the recording. Its folder is listed by\n``/v1/debug/files`` once it is complete.",
+        "description": "Outcome of ``RecordRequest``: the recorder has taken it over.\n\nThe bot thread does not wait for the recording. Its end is a ``recording_ended`` event\nwith this command's id, and its folder is listed by ``/v1/debug/files`` once complete.",
         "properties": {
-          "frames": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Frames"
-          },
           "kind": {
             "const": "record",
             "default": "record",
@@ -1396,18 +1454,6 @@
           "path": {
             "title": "Path",
             "type": "string"
-          },
-          "seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Seconds"
           }
         },
         "required": [
@@ -1416,20 +1462,93 @@
         "title": "RecordResult",
         "type": "object"
       },
+      "RecordingEnded": {
+        "description": "The recording a ``record`` command started is complete, or could not be made.\n\nThe command itself ends when the recorder has taken it over. The recorder publishes this.",
+        "properties": {
+          "command_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "frames": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Frames",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          },
+          "seconds": {
+            "default": 0.0,
+            "minimum": 0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "recording_ended",
+            "default": "recording_ended",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "command_id",
+          "ok"
+        ],
+        "title": "RecordingEnded",
+        "type": "object"
+      },
       "RejectReason": {
         "description": "Why a command was not accepted.",
-        "enum": [
-          "queue_full",
-          "unknown_command",
-          "invalid_arguments",
-          "id_in_use",
-          "key_reused"
-        ],
         "title": "RejectReason",
-        "type": "string"
+        "type": "string",
+        "x-extensible-enum": [
+          "queue_full",
+          "unsupported_kind",
+          "unknown_action",
+          "invalid_arguments",
+          "setting_not_changeable",
+          "refused",
+          "id_in_use",
+          "key_reused",
+          "agent_stopping"
+        ]
       },
       "RuneDetected": {
-        "additionalProperties": false,
         "description": "A rune appeared on the minimap.",
         "properties": {
           "position": {
@@ -1455,13 +1574,13 @@
         "type": "object"
       },
       "SnapshotChanged": {
-        "additionalProperties": false,
-        "description": "Fields of ``StatusResponse`` changed that no other event reports; read ``/v1/status`` for the values.\n\nNot named here: the state (``StateChanged``), the player (``PlayerMoved``), the capture\nnumbers (``FrameStats``), and ``routine_step`` and ``watchers_idle_s``, which never rest.",
+        "description": "Fields of ``StatusResponse`` changed that no other event reports; read ``/v1/status`` for the values.\n\nIt is published after the snapshot it speaks of. The agent's first snapshot names them all.\n\nNot named here: the state (``StateChanged``), the player (``PlayerMoved``), the capture\nnumbers (``FrameStats``), and ``routine_step`` and ``watchers_idle_s``, which never rest.",
         "properties": {
           "changed": {
             "items": {
               "type": "string"
             },
+            "minItems": 1,
             "title": "Changed",
             "type": "array"
           },
@@ -1485,7 +1604,6 @@
         "type": "object"
       },
       "StateChanged": {
-        "additionalProperties": false,
         "description": "The FSM moved between states.",
         "properties": {
           "current": {
@@ -1520,8 +1638,7 @@
         "type": "object"
       },
       "StatusResponse": {
-        "additionalProperties": false,
-        "description": "``GET /v1/status``: one snapshot of the agent.",
+        "description": "``GET /v1/status``: one snapshot of the agent, and where it stands in the event stream.\n\nEverything the event ``event_seq`` and those before it reported is already in the\nsnapshot; later events may be. A ``published_at`` that stays the same means the bot loop\nhas stopped publishing, and another ``stream_id`` means the agent has started again.",
         "properties": {
           "capture": {
             "$ref": "#/components/schemas/CaptureInfo"
@@ -1530,6 +1647,11 @@
             "default": false,
             "title": "Daily Limit Reached",
             "type": "boolean"
+          },
+          "event_seq": {
+            "minimum": 0,
+            "title": "Event Seq",
+            "type": "integer"
           },
           "input": {
             "$ref": "#/components/schemas/InputInfo"
@@ -1568,6 +1690,11 @@
             ],
             "default": null,
             "title": "Preset"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
           },
           "routine": {
             "anyOf": [
@@ -1627,12 +1754,20 @@
             "title": "State Since",
             "type": "string"
           },
+          "stream_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Stream Id",
+            "type": "string"
+          },
           "version": {
             "$ref": "#/components/schemas/VersionInfo"
           },
           "watchers_idle_s": {
             "anyOf": [
               {
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -1659,13 +1794,56 @@
           "state_since",
           "capture",
           "input",
-          "version"
+          "version",
+          "stream_id",
+          "event_seq",
+          "published_at"
         ],
         "title": "StatusResponse",
         "type": "object"
       },
+      "UnknownEvent": {
+        "description": "An event of a newer agent, as an older reader sees it. An agent never sends one.",
+        "properties": {
+          "ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ts"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "UnknownEvent",
+        "type": "object"
+      },
+      "UnknownResult": {
+        "description": "A result of a newer agent, as an older reader sees it. An agent never sends one.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "UnknownResult",
+        "type": "object"
+      },
       "VersionInfo": {
-        "additionalProperties": false,
         "description": "Build/version identity reported by every service.",
         "properties": {
           "api_version": {
@@ -1762,6 +1940,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -1789,6 +1977,9 @@
             "name": "command_id",
             "required": true,
             "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
               "type": "string"
             }
           }
@@ -1803,6 +1994,26 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such command or file"
           },
           "default": {
             "content": {
@@ -1836,6 +2047,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -1863,6 +2084,9 @@
             "name": "root",
             "required": true,
             "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
               "type": "string"
             }
           },
@@ -1871,6 +2095,9 @@
             "name": "folder",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*$",
               "type": "string"
             }
           },
@@ -1879,6 +2106,9 @@
             "name": "name",
             "required": true,
             "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*$",
               "type": "string"
             }
           }
@@ -1889,6 +2119,26 @@
               "application/octet-stream": {}
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such command or file"
           },
           "default": {
             "content": {
@@ -1921,6 +2171,16 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
           },
           "default": {
             "content": {
@@ -1975,6 +2235,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -2007,6 +2277,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -2034,6 +2314,16 @@
               "text/plain": {}
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
           },
           "default": {
             "content": {
@@ -2063,6 +2353,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -2090,6 +2390,16 @@
               "image/jpeg": {}
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
           },
           "default": {
             "content": {
@@ -2123,6 +2433,16 @@
             },
             "description": "OK"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -2154,6 +2474,16 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid token"
           },
           "default": {
             "content": {

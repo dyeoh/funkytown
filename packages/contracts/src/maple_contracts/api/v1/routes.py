@@ -8,12 +8,14 @@ snapshot that CI diffs. Changing a route here is an API change (ADR-0011).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from types import MappingProxyType
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from ...common import ErrorResponse, VersionInfo
+from ...common import ErrorResponse, FileName, Identifier, VersionInfo
 from .control import CommandAck, CommandEnvelope, CommandStatus
 from .events import EventEnvelope
 from .status import DebugFilesResponse, LogsResponse, MemoryResponse, StatusResponse
@@ -63,3 +65,7 @@ AGENT_API_V1: tuple[Route, ...] = (
 )
 
 ERROR_MODEL = ErrorResponse
+PATH_PARAMETERS: Mapping[str, Any] = MappingProxyType(
+    {"command_id": Identifier, "root": Identifier, "folder": FileName, "name": FileName}
+)
+"""What each ``{parameter}`` of a path may be. A file's route has exactly three, never a free path."""
