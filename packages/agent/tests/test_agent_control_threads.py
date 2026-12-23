@@ -120,7 +120,7 @@ def test_commands_of_many_senders_all_run_once_on_the_bot_thread_in_each_senders
 
 
 def test_senders_retrying_one_key_at_once_get_one_command():
-    with BotLoop(LedgerLimits(ended=ROUNDS)) as bot:
+    with BotLoop(LedgerLimits(queued=ROUNDS, ended=ROUNDS)) as bot:
         ended = bot.surface.listen()
 
         def retry(index: int) -> list[CommandAck]:
