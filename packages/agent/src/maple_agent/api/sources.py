@@ -8,16 +8,16 @@ and hands out what no longer changes.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from maple_contracts.api.v1 import MemoryResponse
+from maple_contracts.api.v1 import DebugFilesResponse, MemoryResponse
 from maple_contracts.common import VersionInfo
 from maple_vision.frames import Image
 
 from ..control import ControlClient
 from .files import OpenFile
-from .machine import read_memory
+from .machine import MemoryReader
 from .metrics import Metric
 
 
@@ -44,8 +44,8 @@ class FrameSource(Protocol):
 class FileSource(Protocol):
     """The saved files (``DebugFiles``)."""
 
-    def listing(self) -> dict[str, list[str]]:
-        """File names by ``<root>/<folder>``."""
+    def listing(self) -> DebugFilesResponse:
+        """File names by ``<root>/<folder>``, as many as the contract allows."""
         ...
 
     def open(self, root: str, folder: str, name: str) -> OpenFile | None:
@@ -63,4 +63,4 @@ class ApiSources:
     frames: FrameSource
     files: FileSource
     metrics: Callable[[], Iterable[Metric]]
-    memory: Callable[[int], MemoryResponse] = read_memory
+    memory: Callable[[int], MemoryResponse] = field(default_factory=lambda: MemoryReader().read)

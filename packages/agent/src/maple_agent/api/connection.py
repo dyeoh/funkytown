@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import http.client
 import io
 import socket
 from contextlib import suppress
 from dataclasses import dataclass, field
-from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from threading import Event
 from typing import Any, BinaryIO, cast
@@ -17,18 +15,18 @@ from maple_core.timing import Clock, Deadline
 
 from ..control import EventListener
 from .auth import TokenGate
-from .client import Client, HeadLines, Incoming
+from .client import Client, Incoming
 from .errors import ApiError
 from .files import OpenFile
 from .handlers import Call, Reply
+from .head import HeadLines, body_length, check_address, check_body
+from .places import Visitor
 from .router import Match, Router, read_body, read_query
 from .settings import ApiLimits
 from .stream import EventStream
 from .throttle import Throttle
 
 log = get_logger(__name__)
-
-REQUEST_LINE_WORDS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,25 +44,23 @@ class Service:
 class Connection(BaseHTTPRequestHandler):
     """Reads one request with ``http.server``'s parser, and answers it.
 
-    The standard class runs everything from its constructor. ``busy`` is for a client over the
-    limit: it gets a 503 and nothing it sends is looked at.
+    The standard class runs everything from its constructor.
     """
 
     protocol_version = "HTTP/1.1"
     command: str = ""
 
-    def __init__(self, sock: socket.socket, peer: Any, server: Any, service: Service, *, busy: bool) -> None:
+    def __init__(self, sock: socket.socket, peer: Any, server: Any, service: Service, visitor: Visitor) -> None:
         self._service = service
-        self._busy = busy
+        self._visitor = visitor
         super().__init__(sock, peer, server)
 
     def setup(self) -> None:
         """Put the bounds between the socket and the parser."""
         limits, clock = self._service.limits, self._service.clock
-        self._client = Client(self.request, limits, clock, self._service.stopping)
-        self._stream = cast(
-            "BinaryIO", io.BufferedReader(Incoming(self._client, Deadline.after(limits.request_s, clock)))
-        )
+        self._client = Client(self.request, limits, clock, self._service.stopping, self._visitor.let_go)
+        incoming = Incoming(self._client, Deadline.after(limits.request_s, clock))
+        self._stream = cast("BinaryIO", io.BufferedReader(incoming))
 
     def finish(self) -> None:
         """Nothing is left to flush. Whoever accepted the socket closes it."""
@@ -79,54 +75,44 @@ class Connection(BaseHTTPRequestHandler):
             else:
                 self._send(match, reply)
 
-    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:  # noqa: ARG002 (the base class's signature; both quote the client)
-        """How the parser refuses a head: too large, or not one we can read."""
-        raise ApiError(431 if code == HTTPStatus.REQUEST_HEADER_FIELDS_TOO_LARGE else 400)
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:  # noqa: ARG002 (the base class's signature; all of them quote the client)
+        """How the parser refuses what ``HeadLines`` let through."""
+        raise ApiError(400)
 
     def handle_expect_100(self) -> bool:
         """Say nothing yet: the body is asked for once the head has been accepted."""
         return True
 
     def _reply(self) -> tuple[Match, Reply]:
-        if self._busy:
-            raise ApiError(503, ["too many connections are open"])
-        self._read_head()
+        length = self._read_head()
         service = self._service
         path, _, query = self.path.partition("?")
-        if not service.router.is_open(self.command, path) and not service.gate.admits(self.headers):
-            self._note_refusal()
-            raise ApiError(401)  # before a word about whether the path exists
+        if not service.router.is_open(self.command, path):
+            if not service.gate.admits(self.headers):
+                self._note_refusal()
+                raise ApiError(401)  # before a word about whether the path exists
+            self._visitor.admit()
         match = service.router.find(self.command, path)
-        checked = read_query(match.route, query)
-        body = None if match.route.request is None else read_body(match.route, self._read_body())
+        wanted, limit = match.route.request is not None, service.limits.body_bytes
+        asks = check_body(self.headers, self.request_version, length, wanted=wanted, limit=limit)
+        checked = read_query(match, query)
+        body = read_body(match, self._read_body(length, asks=asks)) if wanted else None
         return match, self._call(match, Call(match.segments, checked, body))
 
-    def _read_head(self) -> None:
+    def _read_head(self) -> int:
+        """Read and check the head; returns the length of the body it announces."""
         self.rfile = cast("Any", HeadLines(self._stream, self._service.limits.head_bytes))
-        try:
-            self.raw_requestline = self.rfile.readline()
-        except http.client.LineTooLong as exc:
-            raise ApiError(431) from exc
-        if not self.raw_requestline:
-            raise ConnectionResetError("closed without a request")
-        if len(self.raw_requestline.split()) != REQUEST_LINE_WORDS:  # two words would be HTTP/0.9
-            raise ApiError(400)
+        self.raw_requestline = self.rfile.readline()
         self.parse_request()
+        host, port = self.request.getsockname()
+        check_address(self.headers, self.request_version, (host, port))
+        return body_length(self.headers)
 
-    def _read_body(self) -> bytes:
-        if "Transfer-Encoding" in self.headers:
-            raise ApiError(422, ["send the body with a Content-Length"])
-        lengths = self.headers.get_all("Content-Length", ["0"])
-        text = str(lengths[0]).strip()
-        if len(lengths) != 1 or not (text.isascii() and text.isdigit()):
-            raise ApiError(400)
-        limit = self._service.limits.body_bytes
-        if len(text) > len(str(limit)) or int(text) > limit:
-            raise ApiError(413)
-        if "Expect" in self.headers:
+    def _read_body(self, length: int, *, asks: bool) -> bytes:
+        if asks:
             self._client.ask_for_the_body()
-        body = self._stream.read(int(text))
-        if len(body) < int(text):
+        body = self._stream.read(length)
+        if len(body) < length:
             raise ConnectionResetError("closed in the middle of the body")
         return body
 

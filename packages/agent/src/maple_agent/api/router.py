@@ -11,7 +11,7 @@ from maple_contracts.api.v1 import AGENT_API_V1, PATH_PARAMETERS, Route
 from maple_contracts.common import Contract
 from pydantic import TypeAdapter, ValidationError
 
-from .errors import ApiError, invalid
+from .errors import ApiError, invalid, known_names
 from .handlers import Handler, Key
 
 MAX_QUERY_FIELDS = 16
@@ -28,6 +28,7 @@ class Match:
     route: Route
     handler: Handler
     segments: Mapping[str, str]
+    known: frozenset[str] = field(repr=False)  # the names an error about the request may repeat
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,7 @@ class Pattern:
     route: Route
     handler: Handler
     parts: tuple[tuple[str, TypeAdapter[str] | None], ...] = field(repr=False)
+    known: frozenset[str] = field(repr=False)
 
     def match(self, segments: list[str]) -> Match | None:
         """The match for a path split at its slashes, or None."""
@@ -48,7 +50,7 @@ class Pattern:
                 found[name] = segment
             elif rule is not None or segment != name:
                 return None
-        return Match(self.route, self.handler, found)
+        return Match(self.route, self.handler, found, self.known)
 
 
 class Router:
@@ -59,7 +61,7 @@ class Router:
         if keys != set(handlers):
             raise ValueError(f"handlers and routes differ: {sorted(keys ^ set(handlers))}")
         self._patterns = tuple(
-            Pattern(route, handlers[route.method, route.path], _parts(route.path)) for route in routes
+            Pattern(route, handlers[route.method, route.path], _parts(route.path), _known(route)) for route in routes
         )
 
     def is_open(self, method: str, path: str) -> bool:
@@ -81,7 +83,7 @@ class Router:
         return [match for pattern in self._patterns if (match := pattern.match(segments)) is not None]
 
 
-def read_query(route: Route, text: str) -> Contract:
+def read_query(match: Match, text: str) -> Contract:
     """The parameters after the ``?``, checked against the route's model; a 422 when they are not valid."""
     try:
         pairs = parse_qsl(
@@ -92,21 +94,27 @@ def read_query(route: Route, text: str) -> Contract:
     given = dict(pairs)
     if len(given) != len(pairs):
         raise ApiError(422, ["a query parameter is given twice"])
-    model: Any = route.query or NoQuery
+    model: Any = match.route.query or NoQuery
     try:
         return model.model_validate_strings(given)
     except ValidationError as exc:
-        raise invalid(exc) from exc
+        raise invalid(exc, match.known) from exc
 
 
-def read_body(route: Route, body: bytes) -> Any:
+def read_body(match: Match, body: bytes) -> Any:
     """The body as the route's request model, read strictly; a 422 when it is not valid."""
-    if route.request is None:
+    model = match.route.request
+    if model is None:
         return None
     try:
-        return route.request.model_validate_json(body, strict=True)
+        return model.model_validate_json(body, strict=True)
     except ValidationError as exc:
-        raise invalid(exc) from exc
+        raise invalid(exc, match.known) from exc
+
+
+def _known(route: Route) -> frozenset[str]:
+    models = [model for model in (route.query, route.request) if model is not None]
+    return frozenset[str]().union(*(known_names(model) for model in models))
 
 
 def _parts(path: str) -> tuple[tuple[str, TypeAdapter[str] | None], ...]:

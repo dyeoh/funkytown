@@ -7,6 +7,7 @@ import traceback
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -20,6 +21,7 @@ from maple_agent.api import (
     LocalApi,
     Metric,
     connection,
+    places,
     server,
     version,
 )
@@ -36,7 +38,7 @@ from maple_contracts.api.v1 import (
 )
 from maple_contracts.common import ClientPoint, Contract, VersionInfo
 from maple_core.bus import EventBus
-from maple_core.secrets import EnvStore, SecretResolver
+from maple_core.secrets import SecretResolver
 from maple_core.timing import Deadline, wait_until
 from maple_vision.frames import Image
 from pydantic import Field
@@ -93,10 +95,32 @@ class Answer:
         return json.loads(self.body)
 
 
+class Store:
+    """The machine's secrets, which counts how often it is asked: each attempt to listen asks once."""
+
+    scheme = "env"
+
+    def __init__(self, token: str | None) -> None:
+        self.token = token
+        self.asked = 0
+
+    def get(self, name: str) -> str | None:
+        self.asked += 1
+        return self.token
+
+    def set(self, name: str, value: str) -> None:
+        raise AssertionError("the API stores nothing")
+
+
+def any_free_port() -> ApiSettings:
+    """Port 0, which the settings themselves refuse."""
+    return ApiSettings.model_construct(bind_host=IPv4Address("127.0.0.1"), port=0, token="env:API")
+
+
 class Rig:
     """The API under test. The test's own thread is the bot thread."""
 
-    def __init__(self, folder: Path, limits: ApiLimits, sources: dict[str, Any], environ: dict[str, str]) -> None:
+    def __init__(self, folder: Path, limits: ApiLimits, sources: dict[str, Any], store: "Store") -> None:
         self.bus = EventBus()
         self.ran: list[int] = []
         registry = CommandRegistry(actions=[Action("change_channel", Channel, self.change)], settings={"names": bool})
@@ -114,8 +138,8 @@ class Rig:
             memory=lambda _top: MemoryResponse(memory=None, processes=[]),
         )
         self.api = LocalApi(
-            ApiSettings(port=0, token="env:API"),
-            SecretResolver([EnvStore(environ)]),
+            any_free_port(),
+            SecretResolver([store]),
             replace(made, **sources),
             limits,
         )
@@ -146,8 +170,11 @@ class Rig:
         self, path: str, method: str = "GET", body: bytes | None = None, headers: dict[str, str] | None = None
     ) -> Answer:
         connection = http.client.HTTPConnection(*self.address, timeout=WAIT_S)
+        given = {"Authorization": f"Bearer {TOKEN}"} if headers is None else headers
+        if body is not None:
+            given = {"Content-Type": "application/json", **given}
         try:
-            connection.request(method, path, body, {"Authorization": f"Bearer {TOKEN}"} if headers is None else headers)
+            connection.request(method, path, body, given)
             response = connection.getresponse()
             return Answer(response.status, response.headers, response.read())
         finally:
@@ -156,20 +183,34 @@ class Rig:
     def stream(self) -> socket.socket:
         """An open event stream whose head has been read: it hears every event from now on."""
         sock = self.connect()
-        sock.sendall(f"GET /v1/events HTTP/1.1\r\nAuthorization: Bearer {TOKEN}\r\n\r\n".encode())
-        head = b""
-        while not head.endswith(b"\r\n\r\n"):
-            head += sock.recv(1)
+        self.send(sock, b"GET /v1/events HTTP/1.1\r\n$HOST\r\n$AUTH\r\n\r\n")
+        head = self.read_until(sock, b"\r\n\r\n")
         assert head.startswith(b"HTTP/1.1 200 ")
-        assert b"Content-Type: text/event-stream\r\n" in head
+        for line in (b"Content-Type: text/event-stream", b"Cache-Control: no-store", b"X-Accel-Buffering: no"):
+            assert line + b"\r\n" in head
         assert b"Content-Length" not in head
         return sock
 
+    def send(self, sock: socket.socket, data: bytes) -> None:
+        """Send ``data`` with ``$HOST`` and ``$AUTH`` put in as the headers they stand for."""
+        host, port = self.address
+        data = data.replace(b"$HOST", f"Host: {host}:{port}".encode())
+        sock.sendall(data.replace(b"$AUTH", f"Authorization: Bearer {TOKEN}".encode()))
+
     def raw(self, data: bytes) -> bytes:
-        """What comes back for ``data``, until the server closes."""
+        """What comes back for ``data`` (see ``send``), until the server closes."""
         with self.connect() as sock:
-            sock.sendall(data)
+            self.send(sock, data)
             return self.rest(sock)
+
+    def read_until(self, sock: socket.socket, end: bytes) -> bytes:
+        """What comes up to and with ``end``, and nothing after it. Fails when the connection ends first."""
+        data = b""
+        while not data.endswith(end):
+            block = sock.recv(1)
+            assert block, f"the connection ended after {data!r}"
+            data += block
+        return data
 
     def rest(self, sock: socket.socket) -> bytes:
         blocks: list[bytes] = []
@@ -183,15 +224,14 @@ class Rig:
 
 @pytest.fixture
 def make_rig(tmp_path: Path) -> Iterator[Callable[..., Rig]]:
-    """Builds a rig and starts it: ``limits`` and ``environ``, and any field of ``ApiSources`` by its name."""
+    """Builds a rig and starts it: ``limits`` and ``store``, and any field of ``ApiSources`` by its name."""
     rigs: list[Rig] = []
 
-    def make(limits: ApiLimits | None = None, environ: dict[str, str] | None = None, **sources: Any) -> Rig:
-        given = {"API": TOKEN} if environ is None else environ
-        rig = Rig(tmp_path, limits or ApiLimits(retry_s=0.05, accept_s=0.02), sources, given)
+    def make(limits: ApiLimits | None = None, store: Store | None = None, **sources: Any) -> Rig:
+        rig = Rig(tmp_path, limits or ApiLimits(retry_s=0.05, accept_s=0.02), sources, store or Store(TOKEN))
         rigs.append(rig)
         rig.api.start()
-        if environ is None:
+        if store is None:
             assert rig.api.wait_listening(WAIT_S)
         return rig
 
@@ -226,6 +266,6 @@ class Written:
 def written(monkeypatch: pytest.MonkeyPatch) -> Written:
     """What the API logs while the test runs, tracebacks included."""
     lines = Written()
-    for module in (connection, server, version):
+    for module in (connection, places, server, version):
         monkeypatch.setattr(module, "log", lines)
     return lines

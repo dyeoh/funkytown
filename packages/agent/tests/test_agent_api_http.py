@@ -3,7 +3,11 @@
 import json
 import logging
 import socket
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -11,6 +15,7 @@ import numpy as np
 import pytest
 from maple_agent.api import ApiLimits, OpenFile
 from maple_agent.api.errors import ApiError
+from maple_agent.api.head import MAX_HEADERS
 from maple_contracts.api.v1 import (
     AGENT_API_V1,
     PROBLEMS,
@@ -31,7 +36,8 @@ from maple_core.logging import RingBufferHandler
 from maple_core.timing import NEVER
 
 TOKEN = "test-token-0123456789-0123456789-abcdef"
-AUTH = f"Authorization: Bearer {TOKEN}\r\n".encode()
+WAIT_S = 20.0
+AUTH = b"$HOST\r\n$AUTH\r\n"
 
 
 def envelope(name: str = "c1", channel: int = 3) -> dict[str, Any]:
@@ -69,9 +75,12 @@ def test_logs_give_the_newest_records_and_the_ring_buffer_is_a_source(make_rig: 
     logger = logging.getLogger("maple.test.api")
     logger.setLevel("DEBUG")
     logger.addHandler(ring)
-    for number in range(150):
-        logger.warning("line %d", number, extra={"number": number, "lost": float("nan")})
-    logger.log(25, "a level of its own \udc80")
+    try:
+        for number in range(150):
+            logger.warning("line %d", number, extra={"number": number, "lost": float("nan")})
+        logger.log(25, "a level of its own \udc80")
+    finally:
+        logger.removeHandler(ring)
     lines = LogsResponse.model_validate_json(rig.ask("/v1/logs").body).lines
     assert len(lines) == 100
     assert (lines[-2].event, lines[-2].fields) == ("line 149", {"number": 149, "lost": None})
@@ -89,6 +98,8 @@ def test_a_screenshot_is_a_jpeg_of_the_region_asked_for(rig: Any):
     assert shape("?region=10,20,30,15&quality=50") == (15, 30, 3)
     assert shape("?region=70,50,500,500") == (10, 10, 3)  # cut to the frame
     assert shape("?region=1%2C2%2C3%2C4") == (4, 3, 3)
+    problem(rig.ask("/v1/screenshot?region=99999,99999,99999,99999"), 422)
+    problem(rig.ask("/v1/screenshot?region=0,0,100000,1"), 422)
     outside = problem(rig.ask("/v1/screenshot?region=80,0,5,5"), 422)
     assert "outside" in str(outside.detail)
 
@@ -121,7 +132,7 @@ def test_memory_gets_the_number_of_programs_asked_for(make_rig: Any):
 
     rig = make_rig(memory=memory)
     assert MemoryResponse.model_validate_json(rig.ask("/v1/memory").body).memory == machine
-    rig.ask("/v1/memory?top=3")
+    assert rig.ask("/v1/memory?top=3").status == 200
     assert asked == [15, 3]
 
 
@@ -137,7 +148,9 @@ def test_a_file_of_the_listing_is_sent_whole(rig: Any):
 
 
 def test_a_file_cut_short_while_it_is_sent_ends_the_connection_and_is_closed(make_rig: Any):
-    file = (make_rig().folder / "short.log").open("w+b")
+    path = make_rig().folder / "short.log"
+    path.write_bytes(b"abcd")
+    file = path.open("rb")
 
     class Files:
         def open(self, **_segments: str) -> OpenFile:
@@ -146,7 +159,7 @@ def test_a_file_cut_short_while_it_is_sent_ends_the_connection_and_is_closed(mak
     rig = make_rig(files=Files())
     answer = rig.raw(b"GET /v1/debug/files/a/b/c.log HTTP/1.1\r\n" + AUTH + b"\r\n")
     assert b"Content-Length: 10\r\n" in answer
-    assert answer.endswith(b"\r\n\r\n")
+    assert answer.endswith(b"\r\n\r\nabcd")
     assert file.closed
 
 
@@ -308,6 +321,14 @@ def test_a_head_request_gets_no_body(rig: Any):
         f"Bearer {TOKEN.upper()}",
         f"Basic {TOKEN}",
         "Bearer \xe9",
+        f"bearer {TOKEN}",
+        f"Bearer\t{TOKEN}",
+        f"Bearer {TOKEN}\t",
+        f"Bearer {TOKEN} ",
+        f"Bearer {TOKEN} x",
+        f"Bearer \xa0{TOKEN}",
+        f"Bearer {TOKEN}\xa0",
+        f"Bearer {TOKEN}=",
     ],
 )
 def test_without_the_token_every_answer_is_the_same(rig: Any, header: str | None):
@@ -327,24 +348,41 @@ def test_without_the_token_every_answer_is_the_same(rig: Any, header: str | None
 
 def test_two_authorization_headers_are_refused(rig: Any):
     assert rig.raw(b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"\r\n").startswith(b"HTTP/1.1 200 ")
-    assert rig.raw(b"GET /v1/version HTTP/1.1\r\n" + AUTH + AUTH + b"\r\n").startswith(b"HTTP/1.1 401 ")
+    assert rig.raw(b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"$AUTH\r\n\r\n").startswith(b"HTTP/1.1 401 ")
+
+
+def test_more_than_one_space_before_the_token_is_fine(rig: Any):
+    assert rig.ask("/v1/version", headers={"Authorization": f"Bearer   {TOKEN}"}).status == 200
+
+
+def test_a_head_request_without_the_token_is_a_401_without_a_body(rig: Any):
+    answer = rig.raw(b"HEAD /v1/status HTTP/1.1\r\n$HOST\r\n\r\n")
+    assert answer.startswith(b"HTTP/1.1 401 ")
+    assert answer.endswith(b"\r\n\r\n")
 
 
 def test_every_route_but_health_asks_for_the_token(rig: Any):
     for route in AGENT_API_V1:
         path = route.path.replace("{", "").replace("}", "")
-        answer = rig.ask(path, route.method, headers={})
+        answer = rig.ask(path, route.method, b"{}" if route.request else None, headers={})
         assert answer.status == (200 if route.auth == "none" else 401)
 
 
 def test_the_token_reaches_no_log_and_no_answer_and_refusals_are_logged_once_a_minute(rig: Any, written: Any):
     for _ in range(5):
         rig.ask("/v1/status", headers={"Authorization": f"Bearer {TOKEN}-wrong"})
-    bodies = [rig.ask(path).body for path in ("/v1/status", f"/v1/{TOKEN}", f"/v1/logs?{TOKEN}=1")]
+    as_a_key = json.dumps({**envelope(), TOKEN: 1}).encode()
+    nested = json.dumps({**envelope(), "command": {"kind": "action", "name": "x", "args": {f"{TOKEN}!": 1}}}).encode()
+    as_a_kind = json.dumps({**envelope(), "command": {"kind": TOKEN}}).encode()
+    refused = [
+        rig.ask(path) for path in ("/v1/status", f"/v1/{TOKEN}", f"/v1/logs?{TOKEN}=1", f"/v1/logs?lines={TOKEN}")
+    ]
+    refused += [rig.ask("/v1/commands", "POST", body) for body in (as_a_key, nested, as_a_kind)]
     said = written.text
     assert said.count("api.unauthorized") == 1
     assert TOKEN not in said
-    assert TOKEN.encode() not in bodies[0] + bodies[1]
+    assert [answer.status for answer in refused] == [503, 404, 422, 422, 422, 422, 422]
+    assert not [answer for answer in refused if TOKEN.encode() in answer.body]
     assert TOKEN not in repr(rig.api) + repr(rig.api._settings)
 
 
@@ -355,11 +393,10 @@ def test_a_body_over_the_limit_is_a_413_before_it_is_read(make_rig: Any):
     rig = make_rig(ApiLimits(body_bytes=100))
     problem(rig.ask("/v1/commands", "POST", b"x" * 100), 422)
     problem(rig.ask("/v1/commands", "POST", b"x" * 101), 413)
-    problem(rig.ask("/v1/commands", "POST", b"x" * 300_000), 413)  # and the client still hears it
-    huge = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Length: " + b"9" * 5000 + b"\r\n\r\n"
-    with rig.connect() as sock:
-        sock.sendall(huge)
-        assert sock.recv(4096).startswith(b"HTTP/1.1 413 ")
+    problem(rig.ask("/v1/commands", "POST", b"x" * 200_000), 413)  # and the client still hears it
+    huge = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Type: application/json\r\nContent-Length: "
+    assert rig.raw(huge + b"9" * 5000 + b"\r\n\r\n").startswith(b"HTTP/1.1 413 ")
+    assert rig.raw(huge + b"0" * 5000 + b"2\r\n\r\n{}").startswith(b"HTTP/1.1 422 ")  # two, written long
 
 
 @pytest.mark.parametrize(
@@ -368,7 +405,7 @@ def test_a_body_over_the_limit_is_a_413_before_it_is_read(make_rig: Any):
         b"GET /v1/health?" + b"x" * 20_000 + b" HTTP/1.1\r\n\r\n",
         b"GET /v1/health HTTP/1.1\r\nX: " + b"x" * 20_000 + b"\r\n\r\n",
         b"GET /v1/health HTTP/1.1\r\n" + b"".join(b"X%d: %s\r\n" % (n, b"x" * 200) for n in range(90)) + b"\r\n",
-        b"GET /v1/health HTTP/1.1\r\n" + b"a:b\r\n" * 150 + b"\r\n",
+        b"GET /v1/health HTTP/1.1\r\n" + b"a:b\r\n" * (MAX_HEADERS + 1) + b"\r\n",
     ],
 )
 def test_a_head_over_the_limit_is_a_431(rig: Any, head: bytes):
@@ -391,6 +428,18 @@ def test_a_head_over_the_limit_is_a_431(rig: Any, head: bytes):
         b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Length: -5\r\n\r\n",
         b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Length: 5\r\nContent-Length: 6\r\n\r\n",
         b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Length: five\r\n\r\n",
+        b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+        b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"Transfer-Encoding: chunked\r\n\r\n",
+        b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"Content-Length: x\r\n\r\n",
+        b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"Content-Length: 2\r\n\r\n{}",
+        b"GET /v1/health HTTP/1.2\r\n$HOST\r\n\r\n",
+        b"GET /v1/health HTTP/1.1\r\n\r\n",  # no Host
+        b"GET /v1/health HTTP/1.1\r\n$HOST\r\n$HOST\r\n\r\n",
+        b"GET /v1/health HTTP/1.1\r\n$HOST\r\nX: a\rY: b\r\n\r\n",
+        b"GET /v1/health\r HTTP/1.1\r\n$HOST\r\n\r\n",
+        b"GET /v1/health HTTP/1.1\r\n$HOST\r\nX: a\r\n folded\r\n\r\n",
+        b"GET /v1/health HTTP/1.1\r\n$HOST\r\nno colon\r\n\r\n",
+        b"GET /v1/health HTTP/1.1\r\nHost : a\r\n\r\n",
     ],
 )
 def test_what_is_not_http_is_a_400_that_quotes_nothing(rig: Any, data: bytes):
@@ -400,31 +449,136 @@ def test_what_is_not_http_is_a_400_that_quotes_nothing(rig: Any, data: bytes):
     assert rig.ask("/v1/health").status == 200
 
 
-def test_a_chunked_body_is_refused(rig: Any):
-    head = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n"
-    assert rig.raw(head).startswith(b"HTTP/1.1 422 ")
-
-
 def test_a_client_that_asks_first_is_told_to_send_its_body(rig: Any):
     body = json.dumps(envelope()).encode()
-    head = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Expect: 100-continue\r\nContent-Length: %d\r\n\r\n" % len(body)
     with rig.connect() as sock:
-        sock.sendall(head)
-        assert sock.recv(4096) == b"HTTP/1.1 100 Continue\r\n\r\n"
+        rig.send(sock, posting(b"Expect: 100-Continue\r\n", len(body)))
+        assert rig.read_until(sock, b"\r\n\r\n") == b"HTTP/1.1 100 Continue\r\n\r\n"
         sock.sendall(body)
         assert rig.rest(sock).startswith(b"HTTP/1.1 200 ")
 
 
+def posting(headers: bytes, length: int, version: bytes = b"1.1") -> bytes:
+    """The head of a command."""
+    head = b"POST /v1/commands HTTP/" + version + b"\r\n" + AUTH + b"Content-Type: application/json\r\n" + headers
+    return head + b"Content-Length: %d\r\n\r\n" % length
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        posting(b"Expect: 200-ok\r\n", 2),
+        posting(b"Expect: 100-continue, x\r\n", 2),
+        posting(b"Expect: 100-continue\r\nExpect: 100-continue\r\n", 2),
+        posting(b"Expect: 100-continue\r\n", 0),
+        posting(b"Expect: 100-continue\r\n", 2, version=b"1.0"),
+        b"GET /v1/version HTTP/1.1\r\n" + AUTH + b"Expect: 100-continue\r\n\r\n",
+    ],
+)
+def test_any_other_expectation_is_a_417(rig: Any, head: bytes):
+    assert rig.raw(head).startswith(b"HTTP/1.1 417 ")
+
+
+def test_a_body_that_is_large_is_refused_before_it_is_asked_for(make_rig: Any):
+    rig = make_rig(ApiLimits(accept_s=0.02, body_bytes=100))
+    assert rig.raw(posting(b"Expect: 100-continue\r\n", 101)).startswith(b"HTTP/1.1 413 ")
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [
+        ("application/json", 200),
+        ("Application/JSON; charset=UTF-8", 200),
+        ("text/plain", 415),
+        ("application/x-www-form-urlencoded", 415),
+        ("application/json; charset=latin-1", 415),
+        ("application/json-seq", 415),
+        ("", 415),
+    ],
+)
+def test_a_command_says_that_it_is_json(rig: Any, kind: str, status: int):
+    headers = {"Authorization": f"Bearer {TOKEN}", "Content-Type": kind}
+    assert rig.ask("/v1/commands", "POST", json.dumps(envelope()).encode(), headers).status == status
+
+
+def test_a_request_from_a_web_page_is_refused(rig: Any):
+    for origin in ("http://evil.example", "null", ""):
+        problem(rig.ask("/v1/health", headers={"Origin": origin}), 403)
+
+
+def test_only_the_address_it_listens_on_is_answered(rig: Any):
+    port = rig.address[1]
+    for host in (f"127.0.0.1:{port}", f"localhost:{port}", f"LOCALHOST:{port}"):
+        assert rig.ask("/v1/health", headers={"Host": host}).status == 200
+    for host in ("127.0.0.1", f"127.0.0.1:{port + 1}", f"evil.example:{port}", f"localhost.evil.example:{port}", ""):
+        problem(rig.ask("/v1/health", headers={"Host": host}), 421)
+
+
+def test_http_1_0_needs_no_host(rig: Any):
+    assert rig.raw(b"GET /v1/health HTTP/1.0\r\n\r\n").startswith(b"HTTP/1.1 200 ")
+
+
 def test_a_client_that_leaves_early_disturbs_nobody(rig: Any):
-    half = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Length: 50\r\n\r\n{"
-    for sent in (b"", b"GET /v1/st", half):
+    half = b"POST /v1/commands HTTP/1.1\r\n" + AUTH + b"Content-Type: application/json\r\nContent-Length: 50\r\n\r\n{"
+    for sent in (b"", b"GET /v1/st", b"GET /v1/status HTTP/1.1\r\n$HOST\r\n", half):
         with rig.connect() as sock:
-            sock.sendall(sent)
+            rig.send(sock, sent)
             sock.shutdown(socket.SHUT_WR)
             rig.rest(sock)
     rig.until(lambda: rig.api.connections == 0)
     assert rig.ask("/v1/health").status == 200
     assert not rig.surface.run_next(NEVER)
+
+
+# --- heavy pages ----------------------------------------------------------------------
+
+
+def test_heavy_pages_are_made_two_at_a_time_and_the_rest_is_still_served(make_rig: Any):
+    inside, let_go = threading.Semaphore(0), threading.Event()
+
+    def memory(_top: int) -> MemoryResponse:
+        inside.release()
+        assert let_go.wait(WAIT_S)
+        return MemoryResponse(memory=None, processes=[])
+
+    rig = make_rig(ApiLimits(accept_s=0.02, heavy_wait_s=0.05), memory=memory)
+    with ThreadPoolExecutor(2) as pool:
+        busy = [pool.submit(rig.ask, "/v1/memory") for _ in range(2)]
+        try:
+            assert all(inside.acquire(timeout=WAIT_S) for _ in range(2))
+            for path in ("/v1/logs", "/v1/screenshot", "/v1/minimap", "/v1/memory", "/v1/debug/files"):
+                assert "at once" in str(problem(rig.ask(path), 503).detail)
+            assert rig.ask("/v1/version").status == 200
+            command = rig.ask("/v1/commands", "POST", json.dumps(envelope()).encode())
+            assert command.json["accepted"]
+        finally:
+            let_go.set()
+        assert [asked.result(WAIT_S).status for asked in busy] == [200, 200]
+    assert rig.ask("/v1/logs").status == 200
+
+
+def test_a_log_source_that_gives_too_much_is_cut(rig: Any):
+    record = {"ts": datetime.now(UTC), "level": "info", "logger": "a", "fields": {}}
+    rig.logs.tail = lambda _lines: [{**record, "event": str(number)} for number in range(600)]
+    lines = rig.ask("/v1/logs?lines=550").json["lines"]
+    assert [line["event"] for line in lines] == [str(number) for number in range(50, 600)]
+
+
+def test_no_text_in_a_record_can_spoil_the_page(rig: Any):
+    bad = "\udc80"
+    fields = {bad: [bad, {bad: (bad, 1)}], "path": Path("a"), "deep": deep(20)}
+    rig.logs.records = [{"ts": datetime.now(UTC), "level": "info", "event": bad, "logger": bad, "fields": fields}]
+    line = rig.ask("/v1/logs").json["lines"][0]
+    assert (line["event"], line["logger"]) == ("?", "?")
+    assert line["fields"]["?"] == ["?", {"?": ["?", 1]}]
+    assert line["fields"]["path"] == "a"
+
+
+def deep(levels: int) -> Any:
+    value: Any = "end"
+    for _ in range(levels):
+        value = [value]
+    return value
 
 
 # --- when a source fails --------------------------------------------------------------

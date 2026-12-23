@@ -1,6 +1,8 @@
 """The parts of the local API without a network: settings, files, version, memory, metrics, throttle, routing."""
 
 import json
+import math
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -9,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from maple_agent.api import ApiLimits, ApiSettings, DebugFiles, Metric, read_memory, read_version
+from maple_agent.api import ApiLimits, ApiSettings, DebugFiles, MemoryReader, Metric, read_version
 from maple_agent.api.auth import MIN_TOKEN_LENGTH, TokenGate, UnusableTokenError
 from maple_agent.api.handlers import Handlers
 from maple_agent.api.machine import MB, Usage, by_program
@@ -17,7 +19,7 @@ from maple_agent.api.metrics import render
 from maple_agent.api.router import Router
 from maple_agent.api.throttle import Throttle
 from maple_agent.api.version import git_revision
-from maple_contracts.api.v1 import AGENT_API_V1
+from maple_contracts.api.v1 import AGENT_API_V1, MemoryResponse
 from maple_core.errors import SettingsError
 from maple_core.settings import load_settings, write_toml
 from maple_core.timing import FakeClock
@@ -49,7 +51,8 @@ def test_settings_come_from_the_file_and_the_environment(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("name", "value"), [("bind_host", "localhost"), ("bind_host", ""), ("port", 70000), ("port", -1), ("host", "x")]
+    ("name", "value"),
+    [("bind_host", "localhost"), ("bind_host", ""), ("port", 70000), ("port", -1), ("port", 0), ("host", "x")],
 )
 def test_settings_that_make_no_sense_are_refused(name: str, value: object):
     with pytest.raises(SettingsError, match=f"api.{name}"):
@@ -65,32 +68,42 @@ def test_a_token_in_place_of_its_reference_is_refused_and_not_repeated():
     assert "0123456789abcdef" not in str(direct.value)
 
 
-def test_limits_are_positive():
+@pytest.mark.parametrize("wrong", [{"connections": 0}, {"send_s": math.nan}, {"close_s": math.inf}, {"look_s": -1.0}])
+def test_limits_are_positive_and_finite(wrong: dict[str, Any]):
     with pytest.raises(ValueError, match="positive"):
-        ApiLimits(connections=0)
+        ApiLimits(**wrong)
 
 
 # --- the token ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("token", ["", "x" * (MIN_TOKEN_LENGTH - 1), "x" * 40 + "\n", "x" * 40 + " y", "é" * 40])
+@pytest.mark.parametrize(
+    "token",
+    ["", "x" * (MIN_TOKEN_LENGTH - 1), "x" * 40 + "\n", "a" + "=" * 40, "x" * 40 + "=", "x" * 40 + " y", "é" * 40],
+)
 def test_a_token_that_is_weak_or_does_not_fit_a_header_is_refused_and_not_repeated(token: str):
     with pytest.raises(UnusableTokenError) as raised:
         TokenGate(token)
     assert not token or token not in str(raised.value)
 
 
-def test_the_scheme_is_read_in_any_case():
-    headers = Message()
-    headers["authorization"] = "bearer " + "t" * 40
-    assert TokenGate("t" * 40).admits(headers)
+def test_the_name_of_the_header_is_read_in_any_case_and_a_folded_value_is_not_taken():
+    gate = TokenGate("t" * 40)
+    for name, value, admitted in (
+        ("authorization", "Bearer " + "t" * 40, True),
+        ("Authorization", "Bearer\r\n " + "t" * 40, False),
+        ("Authorization", "Bearer " + "t" * 40 + "\n", False),
+    ):
+        headers = Message()
+        headers[name] = value
+        assert gate.admits(headers) is admitted
 
 
 # --- routing --------------------------------------------------------------------------
 
 
 def test_every_route_has_a_handler_and_nothing_else_is_served():
-    table = Handlers(None, 1).table()  # type: ignore[arg-type]
+    table = Handlers(None, ApiLimits()).table()  # type: ignore[arg-type]
     assert set(table) == {(route.method, route.path) for route in AGENT_API_V1}
     Router(table)
     with pytest.raises(ValueError, match="differ"):
@@ -117,7 +130,7 @@ def test_the_listing_is_what_the_legacy_page_shows_less_what_no_route_can_name(t
     files = DebugFiles(
         {"debug": tmp_path / "debug", "captcha": tmp_path / "missing", "minigame": tmp_path / "minigames"}
     )
-    assert files.listing() == {
+    assert files.listing().folders == {
         "debug/empty": [],
         "debug/sessions": ["a_session.log", "b_session.log"],
         "minigame/r1": ["a.jpg", "a.json", "frames.npz", "log.jsonl"],
@@ -130,9 +143,71 @@ def test_the_listing_is_what_the_legacy_page_shows_less_what_no_route_can_name(t
         assert (file.read(), opened.size) == (b"x", 1)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is a Windows thing")
+def test_a_junction_out_of_the_folders_is_not_followed(tmp_path: Path):
+    make(tmp_path / "secrets" / "inner", "token.log")
+    make(tmp_path / "debug" / "a", "1.log")
+    for link, target in (("b", "secrets/inner"), ("a/c.log", "secrets")):
+        made = ("cmd", "/c", "mklink", "/J", str(tmp_path / "debug" / link), str(tmp_path / target))
+        subprocess.run(made, check=True, capture_output=True, timeout=30)
+    assert (tmp_path / "debug" / "b" / "token.log").exists()  # Windows itself follows it
+    files = DebugFiles({"debug": tmp_path / "debug"})
+    assert files.listing().folders == {"debug/a": ["1.log"]}
+    assert files.open("debug", "b", "token.log") is None
+
+
+@pytest.mark.parametrize("swap_the_folder", [False, True])
+def test_a_file_swapped_between_the_look_and_the_opening_is_not_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_the_folder: bool
+):
+    make(tmp_path / "debug" / "a", "1.log")
+    make(tmp_path / "other", "1.log")
+    really_open = os.open
+
+    def swap_first(path: str, flags: int) -> int:
+        if swap_the_folder:
+            (tmp_path / "debug" / "a").rename(tmp_path / "gone")
+            (tmp_path / "other").rename(tmp_path / "debug" / "a")
+        else:
+            (tmp_path / "other" / "1.log").replace(path)
+        return really_open(path, flags)
+
+    monkeypatch.setattr(os, "open", swap_first)
+    assert DebugFiles({"debug": tmp_path / "debug"}).open("debug", "a", "1.log") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pipes among its files")
+def test_a_pipe_is_not_a_file_and_nobody_waits_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    make(tmp_path / "debug" / "a", "1.log")
+    os.mkfifo(tmp_path / "debug" / "a" / "2.log")
+    files = DebugFiles({"debug": tmp_path / "debug"})
+    assert files.listing().folders == {"debug/a": ["1.log"]}
+    really_open = os.open
+
+    def swap_first(path: str, flags: int) -> int:
+        (tmp_path / "debug" / "a" / "2.log").replace(path)
+        return really_open(path, flags)
+
+    monkeypatch.setattr(os, "open", swap_first)
+    assert files.open("debug", "a", "1.log") is None
+
+
+@pytest.mark.parametrize(("limit", "names", "truncated"), [(5, 2, True), (6, 3, False), (3, 0, True), (2, 1, True)])
+def test_a_listing_is_cut_at_its_limit_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, names: int, truncated: bool
+):
+    make(tmp_path / "debug" / "a", "1.log")
+    make(tmp_path / "debug" / "b", "1.log", "2.log", "3.log")
+    monkeypatch.setattr("maple_agent.api.files.MAX_LISTED", limit)
+    listing = DebugFiles({"debug": tmp_path / "debug"}).listing()
+    assert listing.truncated is truncated
+    listed = listing.folders.get("debug/b", listing.folders["debug/a"])
+    assert len(listed) == names
+
+
 def test_a_file_that_cannot_be_opened_is_not_there(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     make(tmp_path / "debug" / "a", "1.log")
-    monkeypatch.setattr(Path, "open", lambda *_args: (_ for _ in ()).throw(PermissionError()))
+    monkeypatch.setattr(os, "open", lambda *_args: (_ for _ in ()).throw(PermissionError()))
     assert DebugFiles({"debug": tmp_path / "debug"}).open("debug", "a", "1.log") is None
 
 
@@ -143,7 +218,7 @@ def test_a_link_out_of_the_folders_is_not_followed(tmp_path: Path):
     (tmp_path / "debug" / "a" / "token.log").symlink_to(tmp_path / "secrets" / "token.log")
     (tmp_path / "debug" / "b").symlink_to(tmp_path / "secrets")
     files = DebugFiles({"debug": tmp_path / "debug"})
-    assert files.listing() == {"debug/a": []}
+    assert files.listing().folders == {"debug/a": []}
     assert files.open("debug", "a", "token.log") is None
     assert files.open("debug", "b", "token.log") is None
 
@@ -166,13 +241,24 @@ def test_a_deployed_agent_reports_its_stamp(tmp_path: Path):
     assert version.build.files == ("a.py",)
 
 
-@pytest.mark.parametrize("text", [b'{"version": ', b'["not", "a", "stamp"]', b'{"version": "1"}', b"\xff\xfe\xff"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        b'{"version": ',
+        b'["not", "a", "stamp"]',
+        b'{"version": "1"}',
+        b"\xff\xfe\xff",
+        b'{"version": "1", "commit": "c", "built_at": "private words"}',
+        b'{"version": "1", "commit": "' + b"c" * 1024 * 1024 + b'"}',
+    ],
+)
 def test_a_damaged_stamp_is_no_stamp_and_is_logged(tmp_path: Path, text: bytes, written: Any):
     (tmp_path / "build_stamp.json").write_bytes(text)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.37.0"\n', encoding="utf-8")
     version = read_version(tmp_path, NOW)
     assert (version.version, version.build) == ("1.37.0", None)
-    assert "api.build_stamp_unreadable" in written.text
+    assert "api.build_stamp_unreadable" in written.lines[0]
+    assert "private words" not in written.lines[0].split("Traceback")[0]
 
 
 def test_a_checkout_reports_its_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -198,18 +284,31 @@ def test_without_git_there_is_no_commit(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_programs_are_added_up_by_name_and_ranked_by_what_they_were_promised():
     usages = [Usage("a.exe", MB, 2 * MB), Usage("b.exe", 5 * MB, 3 * MB), Usage("a.exe", MB, 2 * MB)]
-    assert [
-        (entry.name, entry.processes, entry.working_set_mb, entry.private_mb) for entry in by_program(usages, 5)
-    ] == [
+    assert [(entry.name, entry.processes, entry.working_set_mb, entry.private_mb) for entry in by_program(usages)] == [
         ("a.exe", 2, 2, 4),
         ("b.exe", 1, 5, 3),
     ]
-    assert len(by_program(usages, 1)) == 1
+    assert by_program([Usage("\udc80.exe", 0, 0)])[0].name == "?.exe"
+
+
+def test_a_reading_is_kept_for_a_second_whoever_asks():
+    clock = FakeClock()
+    looks: list[float] = []
+
+    def look() -> MemoryResponse:
+        looks.append(clock.now())
+        return MemoryResponse(memory=None, processes=by_program(Usage(f"{n}.exe", 0, n * MB) for n in range(9)))
+
+    reader = MemoryReader(look, clock)
+    assert [len(reader.read(top).processes) for top in (3, 50, 1)] == [3, 9, 1]
+    clock.advance(1.0)
+    assert reader.read(1).processes[0].name == "8.exe"
+    assert looks == [0.0, 1.0]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="reads the Windows API")
 def test_this_machines_memory_can_be_read():
-    read = read_memory(3)
+    read = MemoryReader().read(3)
     assert read.memory is not None
     assert 0 < read.memory.free_mb < read.memory.total_mb <= read.memory.commit_limit_mb
     assert len(read.processes) == 3
@@ -218,7 +317,7 @@ def test_this_machines_memory_can_be_read():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="what other systems answer")
 def test_elsewhere_there_is_no_reading():
-    read = read_memory(3)
+    read = MemoryReader().read(3)
     assert (read.memory, read.processes) == (None, [])
 
 
@@ -237,12 +336,37 @@ def test_metrics_of_one_name_stand_together_with_their_labels_escaped():
         "# HELP a_ms How\\nlong",
         "# TYPE a_ms gauge",
         'a_ms{path="x\\"\\\\\\n",n="1"} 1.0',
-        'a_ms{path="y"} inf',
+        'a_ms{path="y"} +Inf',
         "# HELP b_total Count",
         "# TYPE b_total counter",
         "b_total 2.0",
     ]
     assert render([]) == ""
+    assert render([Metric("a", "", float("-inf")), Metric("b", "", float("nan"))]).count("a -Inf\n") == 1
+    assert "b NaN\n" in render([Metric("b", "", float("nan"))])
+
+
+@pytest.mark.parametrize(
+    ("name", "labels"),
+    [
+        ("a-b", ()),
+        ("1a", ()),
+        ("", ()),
+        ("a\n", ()),
+        ("a", (("b:c", ""),)),
+        ("a", (("__b", ""),)),
+        ("a", (("b", ""),) * 2),
+    ],
+)
+def test_a_metric_that_prometheus_would_not_read_cannot_be_made(name: str, labels: tuple[tuple[str, str], ...]):
+    with pytest.raises(ValueError, match="label"):
+        Metric(name, "", 1, labels)
+
+
+def test_metrics_of_one_name_agree_on_what_they_are():
+    for other in (Metric("a", "other", 1), Metric("a", "help", 1, kind="counter")):
+        with pytest.raises(ValueError, match="differ"):
+            render([Metric("a", "help", 1), other])
 
 
 def test_a_throttled_line_comes_once_a_minute_with_the_count():

@@ -10,7 +10,6 @@ from maple_contracts.common import BuildStamp, VersionInfo
 from maple_core.errors import SettingsError
 from maple_core.logging import get_logger
 from maple_core.settings import read_toml
-from pydantic import ValidationError
 
 from .. import __version__
 
@@ -18,6 +17,7 @@ log = get_logger(__name__)
 
 PACKAGE = "maple-agent"
 BUILD_STAMP = "build_stamp.json"  # written into the installation's folder by the deploy tool
+MAX_STAMP_BYTES = 1024 * 1024  # a real one, with its file names, is a few KB
 GIT_TIMEOUT_S = 10.0
 
 
@@ -34,16 +34,15 @@ def read_version(root: Path, started_at: datetime) -> VersionInfo:
 def read_build_stamp(root: Path) -> BuildStamp | None:
     """What the deploy tool wrote about ``root``, or None for a checkout that was not deployed."""
     try:
-        text = (root / BUILD_STAMP).read_text(encoding="utf-8-sig")  # PowerShell writes a byte-order mark
+        with (root / BUILD_STAMP).open("rb") as file:
+            data = file.read(MAX_STAMP_BYTES + 1)
+        if len(data) > MAX_STAMP_BYTES:
+            raise ValueError("no stamp is that large")
+        return BuildStamp.model_validate_json(data.decode("utf-8-sig"))  # PowerShell writes a byte-order mark
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:  # a ``ValidationError`` is a ``ValueError``; its text quotes the file
         log.warning("api.build_stamp_unreadable", detail=type(exc).__name__)
-        return None
-    try:
-        return BuildStamp.model_validate_json(text)
-    except ValidationError as exc:
-        log.warning("api.build_stamp_unreadable", detail=exc.errors(include_input=False)[0]["msg"])
         return None
 
 

@@ -12,23 +12,22 @@ from .client import Client
 from .settings import ApiLimits
 
 HEARTBEAT = b": nothing new\n\n"
+BATCH_EVENTS = 64
+BATCH_BYTES = 64 * 1024  # a batch ends with the event that reaches this
+UNNAMED = "unknown"
 
 
 def framed(envelope: EventEnvelope) -> bytes:
     """An event as the contract frames it. JSON escapes line ends, so the data is one line."""
-    return f"id: {envelope.seq}\nevent: {envelope.event.type}\ndata: {envelope.model_dump_json()}\n\n".encode()
+    kind = envelope.event.type
+    name = kind if kind.isascii() and kind.isidentifier() else UNNAMED  # a line end in it would forge a field
+    return f"id: {envelope.seq}\nevent: {name}\ndata: {envelope.model_dump_json()}\n\n".encode()
 
 
 class EventStream:
     """Writes events until the client has gone, the listener is closed or the API stops."""
 
-    def __init__(
-        self,
-        client: Client,
-        stopping: threading.Event,
-        limits: ApiLimits,
-        clock: Clock,
-    ) -> None:
+    def __init__(self, client: Client, stopping: threading.Event, limits: ApiLimits, clock: Clock) -> None:
         self._client = client
         self._stopping = stopping
         self._limits = limits
@@ -38,16 +37,31 @@ class EventStream:
         """Send what ``listener`` hears. Raises ``OSError`` when the client is too slow or has gone."""
         heartbeat = Deadline.after(self._limits.heartbeat_s, self._clock)
         while not self._stopping.is_set():
-            events = _next_events(listener, self._limits.look_s)
+            events = next_batch(listener, self._limits.look_s)
             if not events and (listener.closed or self._client.gone()):
                 return
             if events or heartbeat.expired:
-                self._client.send(b"".join(map(framed, events)) or HEARTBEAT)
+                self._client.send(events or HEARTBEAT)
                 heartbeat = Deadline.after(self._limits.heartbeat_s, self._clock)
-        self._client.send(b"".join(map(framed, listener.drain())))
+        for _ in range(self._limits.stream_queue):  # what waited when the stop came, and no more
+            events = next_batch(listener, 0.0)
+            if not events:
+                return
+            self._client.send(events)
 
 
-def _next_events(listener: EventListener, timeout_s: float) -> list[EventEnvelope]:
-    """The next event and those that wait behind it; none when nothing came in time."""
-    first = listener.get(timeout_s)
-    return [] if first is None else [first, *listener.drain()]
+def next_batch(listener: EventListener, timeout_s: float) -> bytes:
+    """The next event and those that wait behind it, up to a size; nothing when none came in time.
+
+    The rest stays in the listener's queue, which is bounded: a client that is far behind costs a
+    batch of memory, and not its whole backlog as text.
+    """
+    frames: list[bytes] = []
+    size = 0
+    while size < BATCH_BYTES and len(frames) < BATCH_EVENTS:
+        envelope = listener.get(0.0 if frames else timeout_s)
+        if envelope is None:
+            break
+        frames.append(framed(envelope))
+        size += len(frames[-1])
+    return b"".join(frames)

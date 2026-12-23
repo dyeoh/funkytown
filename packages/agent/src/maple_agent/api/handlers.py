@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from maple_contracts.api.v1 import (
     CommandEnvelope,
-    DebugFilesResponse,
     LogLevel,
     LogLine,
     LogsQuery,
@@ -25,7 +25,9 @@ from ..control import EventListener, TooManyListenersError
 from .errors import ApiError
 from .files import OpenFile
 from .metrics import render
+from .settings import ApiLimits
 from .sources import ApiSources
+from .text import sendable, sendable_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +39,7 @@ class Call:
     body: Any = None  # the route's request model
 
 
-LOG_BLOCK = 100
+LOG_BLOCK = 250
 LOG_PAUSE_S = 0.001
 
 Reply = bytes | OpenFile | EventListener
@@ -49,9 +51,11 @@ Key = tuple[str, str]  # method and path, as in the route table
 class Handlers:
     """The routes' answers, from the ``ApiSources`` alone."""
 
-    def __init__(self, sources: ApiSources, stream_queue: int) -> None:
+    def __init__(self, sources: ApiSources, limits: ApiLimits) -> None:
         self._sources = sources
-        self._stream_queue = stream_queue
+        self._stream_queue = limits.stream_queue
+        self._heavy_wait_s = limits.heavy_wait_s
+        self._turns = threading.BoundedSemaphore(limits.heavy)
 
     def table(self) -> Mapping[Key, Handler]:
         """The handler of each route."""
@@ -59,17 +63,34 @@ class Handlers:
             ("GET", "/v1/health"): lambda _call: b"",
             ("GET", "/v1/version"): lambda _call: _json(self._sources.version),
             ("GET", "/v1/status"): self.status,
-            ("GET", "/v1/logs"): self.logs,
-            ("GET", "/v1/screenshot"): self.screenshot,
-            ("GET", "/v1/minimap"): self.minimap,
-            ("GET", "/v1/metrics"): lambda _call: render(self._sources.metrics()).encode(),
-            ("GET", "/v1/memory"): self.memory,
-            ("GET", "/v1/debug/files"): self.files,
-            ("GET", "/v1/debug/files/{root}/{folder}/{name}"): self.file,
+            ("GET", "/v1/logs"): self._in_turn(self.logs),
+            ("GET", "/v1/screenshot"): self._in_turn(self.screenshot),
+            ("GET", "/v1/minimap"): self._in_turn(self.minimap),
+            ("GET", "/v1/metrics"): lambda _call: render(self._sources.metrics()).encode("utf-8", "replace"),
+            ("GET", "/v1/memory"): self._in_turn(self.memory),
+            ("GET", "/v1/debug/files"): self._in_turn(self.files),
+            ("GET", "/v1/debug/files/{root}/{folder}/{name}"): self._in_turn(self.file),
             ("POST", "/v1/commands"): self.submit,
             ("GET", "/v1/commands/{command_id}"): self.command,
             ("GET", "/v1/events"): self.events,
         }
+
+    def _in_turn(self, handler: Handler) -> Handler:
+        """``handler``, run by few threads at a time.
+
+        Its work competes with the bot thread for the interpreter and the processor, so what many
+        clients ask for at once is done one after the other, or refused.
+        """
+
+        def run(call: Call) -> Reply:
+            if not self._turns.acquire(timeout=self._heavy_wait_s):
+                raise ApiError(503, ["too many large pages are asked for at once"])
+            try:
+                return handler(call)
+            finally:
+                self._turns.release()
+
+        return run
 
     def status(self, _call: Call) -> bytes:
         """The newest snapshot; 503 before the first."""
@@ -81,7 +102,7 @@ class Handlers:
     def logs(self, call: Call) -> bytes:
         """The newest log records, oldest first."""
         query: LogsQuery = call.query
-        return logs_page(self._sources.logs.tail(query.lines))
+        return logs_page(self._sources.logs.tail(query.lines)[-query.lines :])
 
     def screenshot(self, call: Call) -> bytes:
         """The newest frame, or a part of it, as a JPEG."""
@@ -105,7 +126,7 @@ class Handlers:
 
     def files(self, _call: Call) -> bytes:
         """The listing of saved files."""
-        return _json(DebugFilesResponse(folders=self._sources.files.listing()))
+        return _json(self._sources.files.listing())
 
     def file(self, call: Call) -> OpenFile:
         """One file of that listing."""
@@ -148,7 +169,9 @@ def logs_page(records: Sequence[Mapping[str, Any]]) -> bytes:
     """The records as the JSON of a ``LogsResponse``, made a block at a time.
 
     Made in one go, 2000 records keep the interpreter busy for about 8 ms, and the bot thread
-    was seen to wake up to 9 ms late. The pauses let it in.
+    was seen to wake up to 9 ms late. A block keeps it for about 1 ms, and the pauses let the bot
+    thread in. On Windows a pause lasts up to one tick of the default timer, 15.6 ms, whatever is
+    asked for: 2000 records have 7 of them and take about 0.12 s, and the usual 100 have none.
     """
     lines: list[bytes] = []
     for start in range(0, len(records), LOG_BLOCK):
@@ -163,17 +186,10 @@ def log_line(record: Mapping[str, Any]) -> LogLine:
     return LogLine(
         ts=record["ts"],
         level=LogLevel(record["level"]),
-        event=_sendable(record["event"]),
-        logger=record["logger"],
-        fields={key: _sendable(value) for key, value in record["fields"].items()},
+        event=sendable(str(record["event"])),
+        logger=sendable(str(record["logger"])),
+        fields=sendable_value(record["fields"]),
     )
-
-
-def _sendable(value: Any) -> Any:
-    """Text without the lone surrogates a Windows file name can hold: one such record would spoil the whole page."""
-    if not isinstance(value, str) or value.isascii():
-        return value
-    return value.encode("utf-8", "replace").decode("utf-8")
 
 
 def _json(model: BaseModel) -> bytes:

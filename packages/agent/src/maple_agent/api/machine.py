@@ -7,7 +7,9 @@ seen. Read-only. Everywhere but on Windows there is no answer: ``memory`` is Non
 from __future__ import annotations
 
 import ctypes
+import math
 import sys
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -15,11 +17,15 @@ from pathlib import PureWindowsPath
 from typing import Any
 
 from maple_contracts.api.v1 import MachineMemory, MemoryResponse, ProcessMemory
+from maple_core.timing import SYSTEM_CLOCK, Clock
+
+from .text import sendable
 
 MB = 2**20
 QUERY_LIMITED = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: enough for the name and the counters
 MAX_PROCESSES = 4096
 MAX_PATH = 1024
+KEEP_S = 1.0
 
 
 class MemoryStatus(ctypes.Structure):
@@ -54,32 +60,70 @@ class Usage:
     private: int
 
 
-def read_memory(top: int) -> MemoryResponse:
-    """The machine's memory and the ``top`` programs with most private memory, biggest first.
+class MemoryReader:
+    """Reads the machine's memory, and keeps each reading for a second.
 
-    All processes of one name are one entry. A process this user may not look at is left out.
+    So a page that many clients poll walks the processes once a second, however many they are.
     """
+
+    def __init__(self, look: Callable[[], MemoryResponse] | None = None, clock: Clock = SYSTEM_CLOCK) -> None:
+        self._look = look or system_look()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._read_at = -math.inf
+        self._reading = MemoryResponse(memory=None, processes=[])
+
+    def read(self, top: int) -> MemoryResponse:
+        """The machine's memory and the ``top`` programs with most private memory, biggest first.
+
+        All processes of one name are one entry. A process this user may not look at is left out.
+        """
+        with self._lock:
+            now = self._clock.now()
+            if now - self._read_at >= KEEP_S:
+                self._reading, self._read_at = self._look(), now
+            reading = self._reading
+        return MemoryResponse(memory=reading.memory, processes=reading.processes[:top])
+
+
+def system_look() -> Callable[[], MemoryResponse]:
+    """What reads this system's memory and all of its programs. Its libraries are loaded here, once."""
     if sys.platform != "win32":
-        return MemoryResponse(memory=None, processes=[])
+        return lambda: MemoryResponse(memory=None, processes=[])
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # our own: ``ctypes.windll`` is shared
     psapi = ctypes.WinDLL("psapi", use_last_error=True)
-    return MemoryResponse(memory=_machine(kernel32), processes=by_program(_processes(kernel32, psapi), top))
+    _declare(kernel32, psapi)
+    return lambda: MemoryResponse(memory=_machine(kernel32), processes=by_program(_processes(kernel32, psapi)))
 
 
-def by_program(processes: Iterable[Usage], top: int) -> list[ProcessMemory]:
-    """The ``top`` program names by private memory, each with all its processes added up."""
+def _declare(kernel32: Any, psapi: Any) -> None:
+    """The types of every function used: without them ctypes takes a handle for a 32-bit number."""
+    handle, number, flag, pointer = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.POINTER
+    for function, result, arguments in (
+        (kernel32.GlobalMemoryStatusEx, flag, [pointer(MemoryStatus)]),
+        (kernel32.OpenProcess, handle, [number, flag, number]),
+        (kernel32.CloseHandle, flag, [handle]),
+        (kernel32.QueryFullProcessImageNameW, flag, [handle, number, wintypes.LPWSTR, pointer(number)]),
+        (psapi.EnumProcesses, flag, [pointer(number), number, pointer(number)]),
+        (psapi.GetProcessMemoryInfo, flag, [handle, pointer(MemoryCounters), number]),
+    ):
+        function.restype, function.argtypes = result, arguments
+
+
+def by_program(processes: Iterable[Usage]) -> list[ProcessMemory]:
+    """The program names by private memory, biggest first, each with all its processes added up."""
     programs: dict[str, list[Usage]] = {}
     for process in processes:
         programs.setdefault(process.name, []).append(process)
     private = {name: sum(process.private for process in group) for name, group in programs.items()}
     return [
         ProcessMemory(
-            name=name,
+            name=sendable(name),
             processes=len(programs[name]),
             working_set_mb=round(sum(process.working_set for process in programs[name]) / MB),
             private_mb=round(private[name] / MB),
         )
-        for name in sorted(private, key=lambda name: private[name], reverse=True)[:top]
+        for name in sorted(private, key=lambda name: private[name], reverse=True)
     ]
 
 
@@ -98,17 +142,6 @@ def _machine(kernel32: Any) -> MachineMemory | None:
 
 
 def _processes(kernel32: Any, psapi: Any) -> Iterator[Usage]:
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    text, counters = wintypes.LPWSTR, ctypes.POINTER(MemoryCounters)
-    kernel32.QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        text,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, counters, wintypes.DWORD]
     ids = (wintypes.DWORD * MAX_PROCESSES)()
     used = wintypes.DWORD()
     if not psapi.EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(used)):

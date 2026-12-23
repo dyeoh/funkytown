@@ -6,17 +6,18 @@ import socket
 import socketserver
 import sys
 import threading
-from collections.abc import Callable
 from typing import Any
 
-from maple_core.errors import MapleError
 from maple_core.logging import get_logger
 from maple_core.secrets import SecretResolver
 from maple_core.timing import SYSTEM_CLOCK, Clock, Deadline
 
 from .auth import TokenGate
+from .client import turn_away
 from .connection import Connection, Service
+from .errors import ApiError
 from .handlers import Handlers
+from .places import ConnectionThreads, Visitor
 from .router import Router
 from .settings import ApiLimits, ApiSettings
 from .sources import ApiSources
@@ -25,76 +26,6 @@ from .throttle import Throttle
 log = get_logger(__name__)
 
 BACKLOG = 16  # connections the system holds until the listening thread takes them
-
-
-class ConnectionThreads:
-    """The threads that serve connections: at most so many, and all of them known.
-
-    They are daemon threads, so that one stuck in a source can never keep the process alive.
-    """
-
-    def __init__(self, limits: ApiLimits) -> None:
-        self._limits = limits
-        self._places = threading.BoundedSemaphore(limits.connections)
-        self._refusals = threading.BoundedSemaphore(limits.refusals)
-        self._lock = threading.Lock()
-        self._open: set[threading.Thread] = set()
-
-    @property
-    def count(self) -> int:
-        """How many connections are open, those being refused included."""
-        with self._lock:
-            return len(self._open)
-
-    def start(self, sock: socket.socket, serve: Callable[[bool], None]) -> bool:
-        """Run ``serve(busy)`` on a thread of its own and then close ``sock``.
-
-        ``busy`` is set when every place is taken. False when even the threads that say so are:
-        then nothing runs, and the caller closes ``sock``.
-        """
-        busy = not self._places.acquire(blocking=False)
-        if busy and not self._refusals.acquire(blocking=False):
-            return False
-        place = self._refusals if busy else self._places
-        thread = threading.Thread(target=self._run, args=(sock, serve, place, busy), name="api-connection", daemon=True)
-        with self._lock:
-            self._open.add(thread)
-        try:
-            thread.start()
-        except RuntimeError:  # the system gives no more threads
-            self._forget(thread, place)
-            raise
-        return True
-
-    def close(self, deadline: Deadline) -> int:
-        """Wait for the open connections to end; returns how many are still open when the deadline has passed."""
-        with self._lock:
-            threads = list(self._open)
-        for thread in threads:
-            thread.join(deadline.remaining())
-        return self.count
-
-    def _run(
-        self,
-        sock: socket.socket,
-        serve: Callable[[bool], None],
-        place: threading.Semaphore,
-        busy: bool,  # noqa: FBT001 (a thread's positional arguments)
-    ) -> None:
-        try:
-            serve(busy)
-        except OSError:  # gone before it was served
-            pass
-        except Exception:
-            log.exception("api.connection_failed")
-        finally:
-            sock.close()
-            self._forget(threading.current_thread(), place)
-
-    def _forget(self, thread: threading.Thread, place: threading.Semaphore) -> None:
-        with self._lock:
-            self._open.remove(thread)
-        place.release()
 
 
 class Listening(socketserver.TCPServer):
@@ -116,21 +47,23 @@ class Listening(socketserver.TCPServer):
         super().server_bind()
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        """Hand a connection to a thread, or close it when there are far too many."""
+        """Hand a connection to a thread, or turn it away when there is no place for it."""
 
-        def serve(busy: bool) -> None:  # noqa: FBT001 (called by ConnectionThreads)
-            Connection(request, client_address, self, self._service, busy=busy)
+        def serve(visitor: Visitor) -> None:
+            Connection(request, client_address, self, self._service, visitor)
 
-        if not self._threads.start(request, serve):
+        if not self._threads.start(request, str(client_address[0]), serve):
+            turn_away(request, ApiError(503, ["too many connections are open"]))
             self.shutdown_request(request)
             count = self._service.throttle.count("full")
             if count:
-                log.warning("api.connections_full", closed_count=count)
+                log.warning("api.connections_full", refused_count=count)
 
     def handle_error(self, request: Any, client_address: Any) -> None:  # noqa: ARG002 (the base class's signature)
-        """A connection that could not be handed over."""
-        if self._service.throttle.count("handover"):
-            log.exception("api.connection_failed")
+        """A connection that could not be handed over, as when the system gives no more threads."""
+        count = self._service.throttle.count("handover")
+        if count:
+            log.exception("api.connection_failed", failed_count=count)
 
 
 class LocalApi:
@@ -153,14 +86,14 @@ class LocalApi:
         self._secrets = secrets
         self._limits = limits or ApiLimits()
         self._clock = clock
-        self._router = Router(Handlers(sources, self._limits.stream_queue).table())
+        self._router = Router(Handlers(sources, self._limits).table())
         self._throttle = Throttle(clock)
         self._stopping = threading.Event()
         self._listening = threading.Event()
-        self._connections = ConnectionThreads(self._limits)
+        self._connections = ConnectionThreads(self._limits, self._throttle)
         self._thread = threading.Thread(target=self._run, name="api-listen", daemon=True)
         self._address: tuple[str, int] | None = None
-        self._problem = ""  # why it does not listen, so that a new reason is logged and an old one is not
+        self._problem = ("", "")  # why it does not listen, so that a new reason is logged and an old one is not
 
     @property
     def address(self) -> tuple[str, int] | None:
@@ -189,8 +122,8 @@ class LocalApi:
         """
         self._stopping.set()
         deadline = Deadline.after(self._limits.close_s, self._clock)
-        if self._thread.ident is not None:
-            self._thread.join(deadline.remaining())
+        if self._thread.ident is not None:  # half the time at most: a store that hangs must not cost the clients theirs
+            self._thread.join(deadline.sub(self._limits.close_s / 2).remaining())
         left = self._connections.close(deadline)
         if left:
             log.warning("api.threads_left", left_count=left)
@@ -223,22 +156,29 @@ class LocalApi:
             return None
 
     def _not_listening(self, reason: str, exc: Exception) -> None:
-        if reason != self._problem:
+        # never the text: it may be a store's, and hold a part of the secret
+        detail = type(exc).__name__ if not isinstance(exc, OSError) else f"{type(exc).__name__} {exc.errno}"
+        if (reason, detail) != self._problem:
             log.warning(
                 "api.not_listening",
                 reason=reason,
-                detail=str(exc) if isinstance(exc, (MapleError, OSError)) else type(exc).__name__,
+                detail=detail,
                 port=self._settings.port,
                 retry_s=self._limits.retry_s,
             )
-        self._problem = reason
+        self._problem = (reason, detail)
 
     def _accept(self, server: Listening) -> None:
+        if self._stopping.is_set():
+            server.server_close()
+            return
         host, port = server.socket.getsockname()
-        self._problem = ""
+        self._problem = ("", "")
         self._address = (host, port)
         self._listening.set()
         log.info("api.listening", host=host, port=port)
+        if not self._settings.bind_host.is_loopback:
+            log.warning("api.unencrypted", host=host, port=port)
         try:
             while not self._stopping.is_set():
                 server.handle_request()

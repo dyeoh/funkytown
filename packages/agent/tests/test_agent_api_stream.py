@@ -3,15 +3,20 @@
 import socket
 import struct
 import sys
+import threading
+from datetime import UTC, datetime
+from itertools import count
 from typing import Any
 
 import pytest
 from maple_agent.api import ApiLimits
-from maple_agent.api.stream import framed
+from maple_agent.api.stream import BATCH_EVENTS, framed, next_batch
 from maple_agent.control.events import MAX_LISTENERS
-from maple_contracts.api.v1 import Alert, AlertSeverity, EventEnvelope, RuneDetected
+from maple_contracts.api.v1 import Alert, AlertSeverity, EventEnvelope, RuneDetected, UnknownEvent
 from maple_contracts.common import ErrorResponse
 
+WAIT_S = 20.0
+NOW = datetime(2026, 12, 24, tzinfo=UTC)
 QUICK = ApiLimits(accept_s=0.02, look_s=0.02, heartbeat_s=0.05)
 
 
@@ -60,19 +65,21 @@ def test_last_event_id_is_ignored(rig: Any):
     for x in range(5):
         rig.rune(x)
     with rig.connect() as sock:
-        head = f"GET /v1/events HTTP/1.1\r\nAuthorization: Bearer {'test-token-0123456789-0123456789-abcdef'}\r\n"
-        sock.sendall(f"{head}Last-Event-ID: 2\r\n\r\n".encode())
-        rig.until(lambda: rig.listeners == 1)
+        rig.send(sock, b"GET /v1/events HTTP/1.1\r\n$HOST\r\n$AUTH\r\nLast-Event-ID: 2\r\n\r\n")
+        rig.read_until(sock, b"\r\n\r\n")
         rig.rune(5)
-        data = b""
-        while not data.endswith(b"}\n\n"):
-            data += sock.recv(65536)
-    assert data.count(b"\nid: ") == 1
-    assert b"\nid: 6\n" in data
+        assert rig.read_until(sock, b"\n").startswith(b"id: 6\n")
+
+
+def test_a_type_with_a_line_end_in_it_forges_no_field():
+    event = UnknownEvent(type="a\ndata: forged")
+    frame = framed(EventEnvelope(stream_id="s", seq=1, event=event))
+    assert frame.startswith(b"id: 1\nevent: unknown\ndata: {")
+    assert frame.count(b"\n") == 4
 
 
 def test_text_with_line_ends_stays_on_one_line():
-    event = Alert(ts="2026-12-24T00:00:00Z", severity=AlertSeverity.INFO, code="x", message="a\nb\r\n\ndata: c\u2028d")  # type: ignore[arg-type]
+    event = Alert(ts=NOW, severity=AlertSeverity.INFO, code="x", message="a\nb\r\n\ndata: c\u2028d")
     frame = framed(EventEnvelope(stream_id="s", seq=1, event=event))
     assert frame.endswith(b"\n\n")
     assert read(frame.removesuffix(b"\n\n")).event == event
@@ -116,25 +123,58 @@ def test_a_client_that_drops_while_events_flow_gives_its_listener_back(rig: Any)
     rig.until(noticed)
 
 
+def big_alert() -> Alert:
+    return Alert(ts=NOW, severity=AlertSeverity.INFO, code="x", message="x" * 100_000)
+
+
 def test_a_client_that_does_not_read_is_cut_off_and_never_holds_up_the_publisher(make_rig: Any):
-    rig = make_rig(ApiLimits(accept_s=0.02, send_s=0.2, stream_queue=8))
+    rig = make_rig(ApiLimits(accept_s=0.02, look_s=0.05, send_s=0.2, stream_queue=8))
+    published = count()
     with rig.stream():
-        event = Alert(ts="2026-12-24T00:00:00Z", severity=AlertSeverity.INFO, code="x", message="x" * 100_000)  # type: ignore[arg-type]
 
         def cut_off() -> bool:
-            rig.bus.publish(event)
+            assert next(published) < 2000  # 200 MB: no socket's buffers hold that
+            rig.bus.publish(big_alert())
             return rig.listeners == 0
 
         rig.until(cut_off)
 
 
-def test_a_slow_client_sees_the_gap_in_the_numbers(make_rig: Any):
+def test_a_backlog_is_sent_in_batches_of_a_bounded_size(rig: Any):
+    with rig.surface.listen(200) as listener:
+        for _ in range(3):
+            rig.bus.publish(big_alert())
+        for x in range(100):
+            rig.rune(x)
+        sizes = [next_batch(listener, 0.0).count(b"id: ") for _ in range(6)]
+    assert sizes == [1, 1, 1, BATCH_EVENTS, 100 - BATCH_EVENTS, 0]
+
+
+def test_a_slow_client_sees_the_gap_in_the_numbers(make_rig: Any, monkeypatch: pytest.MonkeyPatch):
+    framing, go_on = threading.Event(), threading.Event()
+
+    def slowly(envelope: EventEnvelope) -> bytes:
+        framing.set()
+        assert go_on.wait(WAIT_S)
+        return framed(envelope)
+
+    monkeypatch.setattr("maple_agent.api.stream.framed", slowly)
     rig = make_rig(ApiLimits(accept_s=0.02, stream_queue=4))
-    listener = rig.surface.listen(4)  # what the stream does, without the network's own buffers
-    for x in range(10):
-        rig.rune(x)
-    assert [envelope.seq for envelope in listener.drain()] == [7, 8, 9, 10]
-    listener.close()
+    with rig.stream() as sock:
+        rig.rune(1)
+        assert framing.wait(WAIT_S)  # the first event is taken, and nothing else is until it is framed
+        for x in range(2, 12):
+            rig.rune(x)
+        go_on.set()
+        assert [read(frame).seq for frame in frames(sock, 5)] == [1, 8, 9, 10, 11]
+
+
+def test_a_half_closed_connection_ends_the_stream(make_rig: Any):
+    rig = make_rig(ApiLimits(accept_s=0.02, look_s=0.02))
+    with rig.stream() as sock:
+        sock.shutdown(socket.SHUT_WR)
+        assert rig.rest(sock) == b""  # as the contract says: a client keeps its sending side open
+    rig.until(lambda: rig.listeners == 0)
 
 
 def test_one_stream_too_many_is_a_503_and_a_place_comes_free(make_rig: Any):

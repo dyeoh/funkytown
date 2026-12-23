@@ -6,7 +6,7 @@ through ``ApiSources`` alone, on threads of its own, and the agent runs the same
 
 from .errors import ApiError
 from .files import DebugFiles, OpenFile
-from .machine import read_memory
+from .machine import MemoryReader
 from .metrics import Metric
 from .server import LocalApi
 from .settings import ApiLimits, ApiSettings
@@ -23,8 +23,8 @@ __all__ = [
     "FrameSource",
     "LocalApi",
     "LogSource",
+    "MemoryReader",
     "Metric",
     "OpenFile",
-    "read_memory",
     "read_version",
 ]

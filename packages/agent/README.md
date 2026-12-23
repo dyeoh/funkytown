@@ -12,7 +12,8 @@ The bot runtime, ported from legacy funkytown one subsystem at a time (ADR-0009)
 | `api.settings` | `ApiSettings` (`bind_host`, `port`, `token`) and `ApiLimits` |
 | `api.sources` | `ApiSources`: everything the API can reach, as small read-only interfaces |
 | `api.handlers`, `api.router` | One handler for each route of the contract's table, and the way from a request line to it |
-| `api.connection`, `api.client`, `api.stream` | One connection: its request, its answer or its event stream, and the bounds on each |
+| `api.places` | `ConnectionThreads`: who may take a thread |
+| `api.connection`, `api.head`, `api.client`, `api.stream` | One connection: its request, taken strictly, its answer or its event stream, and the bounds on each |
 | `api.auth` | `TokenGate`: the bearer token |
 | `api.files`, `api.machine`, `api.version`, `api.metrics` | The debug files, the machine's memory, the build stamp, Prometheus text |
 | `control.surface` | `ControlSurface`: commands in, snapshots and events out (ADR-0007). `ControlClient` is the side for everybody outside the bot thread |
@@ -62,33 +63,38 @@ api.start()      # returns at once; a thread of its own reads the token and list
 surface.close()  # first: the streams still carry its last events
 api.close()      # stops listening, ends the streams, waits up to 5 s; True when nothing is left
 ```
-`start` never fails because of the network or the token. Without a usable token, or while the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s. The token is read when the API begins to listen, so a new one needs a restart of the agent.
+`start` never fails because of the network or the token. Without a usable token, or while the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s. The token is read at each of these attempts, so one that is entered while the agent runs is found. Once the API listens it keeps the token it has: another one needs a restart of the agent.
 
 **Settings**
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `api.bind_host` | `127.0.0.1` | The IPv4 address to listen on. Another machine can connect only when this is the address of a network interface |
+| `api.bind_host` | `127.0.0.1` | The IPv4 address to listen on. Another machine can connect only when this is the address of a network interface. Then the token and everything served travel unencrypted, and the agent logs `api.unencrypted` |
 | `api.port` | 8379 | 8377 is the legacy status server's and 8378 the VM tool's page |
-| `api.token` | `dpapi:agent_api_token` | The reference to the token (ADR-0006): at least 32 letters, digits and `-._~+/` |
+| `api.token` | `dpapi:agent_api_token` | The reference to the token (ADR-0006): at least 32 characters, each a letter, a digit or one of `-._~+/`, and no `=` |
 
 **Limits** (`ApiLimits`, constants)
 
 | What | Limit | Past it |
 |---|---|---|
-| Open connections, a thread each | 32 | 503; past 4 more, closed without an answer |
+| Open connections, a thread each (and one that listens) | 32 | 503, or a reset when the client is already sending |
+| Connections of one address that have not shown the token | 8 | the oldest is let go; with 4 of those still ending, 503 |
 | Event streams | 16 (`MAX_LISTENERS`) | 503 |
-| Request line and headers | 16 KB, 100 headers | 431 |
+| Pictures, logs, memory, debug files, at a time | 2 | wait up to 2 s, then 503 |
+| Request line and headers | 16 KB, 64 headers | 431 |
 | Body | 128 KB | 413 |
 | The whole request to arrive | 5 s | closed |
 | A client to take one block of an answer | 10 s | closed |
+| One file to be sent | 10 minutes | cut off |
+| Folders and files in the listing | 5000 | left out, and `truncated` is set |
 | Events waiting for a slow client | 1024 | the oldest are dropped, and the numbers jump |
 
 **What a client must do**
-- Send `Authorization: Bearer <token>` with everything but `/v1/health`. A wrong token and none get the same 401.
+- Send `Authorization: Bearer <token>` with everything but `/v1/health`: that word as it is written here, a space, the token. A wrong token and none get the same 401.
+- Use the address the agent listens on, not a machine's name: another `Host` is a 421. Send no `Origin` (a 403), and `Content-Type: application/json` with a command (else a 415).
 - Open a connection for each request: the agent closes it after its answer.
 - Send only what the contract declares: an unknown query parameter or field is a 422.
-- For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).
+- For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Keep the sending side of the connection open while reading: the agent takes a half-closed one for a client that has left. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).
 
 ```bash
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8379/v1/events
@@ -96,10 +102,11 @@ curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8379/v1/events
 
 **Rules**
 - **It cannot hold up the bot thread:** it reaches the agent only through `ControlClient` and the sources, on its own threads. A source is called on several threads at once, takes nothing the bot thread waits for, and hands out what no longer changes.
-- **Whatever keeps the interpreter busy for milliseconds** is done in blocks with a pause between them, as `/v1/logs` does: the bot thread shares the interpreter.
-- **Nothing a client sends is a path.** The three segments of a debug file are compared with the names the folders hold.
+- **Whatever keeps the interpreter busy for milliseconds** is made two at a time (`Handlers`), and in blocks with a pause between them where it can be, as `/v1/logs` is: the bot thread shares the interpreter. 2000 log lines take about 0.12 s that way, nearly all of it pauses.
+- **Nothing a client sends is a path.** The three segments of a debug file are compared with the names the folders hold, and no link or junction is followed.
 - **A client cannot fill the log:** refusals and failures are logged once a minute of each kind, with their number.
-- **The token is in no log and no answer.** The API keeps a digest of it.
+- **The token is in no log and no answer.** The API keeps a digest of it, and an answer repeats no name or value it was sent.
+- **What a loop turn costs under load:** `benchmarks/measure_api_load.py`, run by hand; the figures are in ADR-0007.
 
 ## Tuning
 `WalkTuning.stop_s` is the only class-specific number. It is the distance the
@@ -114,21 +121,24 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | Module | Public names |
 |---|---|
 | `maple_agent.api.auth` | `TokenGate`, `UnusableTokenError` |
-| `maple_agent.api.client` | `Client`, `HeadLines`, `Incoming` |
+| `maple_agent.api.client` | `Client`, `Incoming`, `turn_away` |
 | `maple_agent.api.connection` | `Connection`, `Service` |
-| `maple_agent.api.errors` | `ApiError`, `invalid` |
+| `maple_agent.api.errors` | `ApiError`, `invalid`, `known_names` |
 | `maple_agent.api.files` | `DebugFiles`, `OpenFile` |
 | `maple_agent.api.handlers` | `Call`, `Handlers`, `log_line`, `logs_page`, `part_of` |
-| `maple_agent.api.machine` | `MemoryCounters`, `MemoryStatus`, `Usage`, `by_program`, `read_memory` |
+| `maple_agent.api.head` | `HeadLines`, `body_length`, `check_address`, `check_body` |
+| `maple_agent.api.machine` | `MemoryCounters`, `MemoryReader`, `MemoryStatus`, `Usage`, `by_program`, `system_look` |
 | `maple_agent.api.metrics` | `Metric`, `render` |
+| `maple_agent.api.places` | `ConnectionThreads`, `Visitor` |
 | `maple_agent.api.router` | `Match`, `NoQuery`, `Pattern`, `Router`, `read_body`, `read_query` |
-| `maple_agent.api.server` | `ConnectionThreads`, `Listening`, `LocalApi` |
+| `maple_agent.api.server` | `Listening`, `LocalApi` |
 | `maple_agent.api.settings` | `ApiLimits`, `ApiSettings` |
 | `maple_agent.api.sources` | `ApiSources`, `FileSource`, `FrameSource`, `LogSource` |
-| `maple_agent.api.stream` | `EventStream`, `framed` |
+| `maple_agent.api.stream` | `EventStream`, `framed`, `next_batch` |
+| `maple_agent.api.text` | `sendable`, `sendable_value` |
 | `maple_agent.api.throttle` | `Throttle` |
 | `maple_agent.api.version` | `git_revision`, `read_build_stamp`, `read_version` |
-| `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `Metric`, `OpenFile`, `read_memory`, `read_version` |
+| `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `MemoryReader`, `Metric`, `OpenFile`, `read_version` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |

@@ -176,7 +176,7 @@ forbidden_modules =
     tornado
 
 [importlinter:contract:api-third-party]
-name = The local API itself imports nothing from outside the standard library but pydantic
+name = The local API imports no library itself but pydantic; what maple_core and maple_vision bring is theirs
 type = forbidden
 source_modules =
     maple_agent.api
