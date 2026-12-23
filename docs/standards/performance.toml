@@ -324,6 +324,46 @@ status = "enforced"
 phase = "R4"
 what = "One countdown frame of the figure lock-on: the white blobs, their repaired masks, both ways to a lock"
 
+# The control surface (maple_agent.control), measured on the development PC (2026-12-23); the limits
+# leave room for a shared CI runner, which is 2 to 3 times slower and noisy:
+# - The bot loop asks for a command on every turn, nearly always for nothing: 0.08 to 0.09 us.
+# - A snapshot is published at most once a turn: 5.9 to 6.6 us with one listener, building the model
+#   and sending SnapshotChanged included. An event to four listeners whose queues are full: 2.4 to
+#   2.9 us, on whichever thread publishes it. Both are held to what core.bus.publish is held to.
+# - A submit runs on the sender's thread, 5.2 to 6.3 us with 0 to 160 commands waiting (the limit is
+#   32). It shares the ledger's lock and the interpreter with the bot thread, so it must stay short.
+[[budget]]
+name = "agent.control_idle"
+limit = 2
+unit = "us"
+status = "enforced"
+phase = "R5"
+what = "One bot loop turn's look for a command when none is waiting"
+
+[[budget]]
+name = "agent.control_snapshot"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R5"
+what = "Building and publishing one status snapshot with a changed field, one event listener"
+
+[[budget]]
+name = "agent.control_event"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R5"
+what = "One bus event numbered and queued for four listeners whose queues are full"
+
+[[budget]]
+name = "agent.control_submit"
+limit = 200
+unit = "us"
+status = "enforced"
+phase = "R5"
+what = "One action submitted from another thread: checked, queued, acknowledged"
+
 [[budget]]
 name = "agent.preemption"
 limit = 15

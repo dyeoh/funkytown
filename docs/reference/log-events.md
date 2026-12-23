@@ -18,6 +18,9 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `capture.tracker_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` | `tracker` |
 | `capture.turn_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |
 | `capture.unwritten_run` | warning | `packages/vision/src/maple_vision/capture/service.py` | `backend`, `streak_count` |
+| `control.command_ended` | info | `packages/agent/src/maple_agent/control/surface.py` | `command_id`, `detail`, `duration_s`, `kind`, `name`, `reason`, `state` |
+| `control.command_raised` | exception | `packages/agent/src/maple_agent/control/surface.py` | `command_id` |
+| `control.command_rejected` | warning | `packages/agent/src/maple_agent/control/surface.py` | `command_id`, `detail`, `kind`, `reason` |
 | `fsm.listener_failed` | exception | `packages/core/src/maple_core/fsm.py` | `trigger` |
 | `input.backend_failed` | exception | `packages/input/src/maple_input/guard.py` | `backend`, `key` |
 | `input.cursor_not_restored` | warning | `packages/input/src/maple_input/devices.py` | `x_px`, `y_px` |

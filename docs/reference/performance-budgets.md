@@ -33,5 +33,9 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `solver.figure_paths_update` | 100 ms | enforced | R4 | One update of the figure path tracker on a new field of a recorded round, after the launch |
 | `solver.figure_filter_update` | 100 ms | enforced | R4 | One update of the figure filter tracker on a new field of a recorded round, after the launch |
 | `solver.figure_lock_frame` | 100 ms | enforced | R4 | One countdown frame of the figure lock-on: the white blobs, their repaired masks, both ways to a lock |
+| `agent.control_idle` | 2 us | enforced | R5 | One bot loop turn's look for a command when none is waiting |
+| `agent.control_snapshot` | 50 us | enforced | R5 | Building and publishing one status snapshot with a changed field, one event listener |
+| `agent.control_event` | 50 us | enforced | R5 | One bus event numbered and queued for four listeners whose queues are full |
+| `agent.control_submit` | 200 us | enforced | R5 | One action submitted from another thread: checked, queued, acknowledged |
 | `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |
