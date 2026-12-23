@@ -18,6 +18,7 @@ OFFLINE_TOOLS = ('maple_assettools', 'maple_devtools')     # in the workspace, n
 LIVE_CHECKS = ['tests.live.assets.test_assets_live', 'tests.live.solver.test_rune_live',
                'tests.live.solver.test_captcha_live', 'tests.live.solver.test_lie_detector_live',
                'tests.live.solver.test_entry_notice_live', 'tests.live.solver.test_violetta_live',
+               'tests.live.solver.test_figure_live',
                'tests.live.matching.test_matching_live']
 RUNNER = ROOT / 'scripts' / 'vm' / 'live-check' / 'live_run.py'
 
@@ -142,6 +143,39 @@ def test_the_violetta_checks_summary_takes_numpy_numbers_and_its_verdict_ignores
     assert result.returncode == 0, result.stderr[-1500:]
 
 
+def test_the_figure_checks_summary_takes_numpy_numbers_and_its_verdict_ignores_the_waits():
+    # PR #83 and #84, as for the entry notice; and a recorded round that was not played to its end fails it
+    code = ('import json, numpy as np\n'
+            'from tests.live.solver import figure_check as check\n'
+            'numbers = {"rounds": np.int64(0), "seen": np.bool_(True), "ms": np.float32(1.5)}\n'
+            'assert json.loads(check.summary_text({"live": numbers})) == {"live": {"rounds": 0, "seen": True, "ms": 1.5}}\n'
+            'live = {"frames": check.MIN_FRAMES, "differences": [], "standby_windows_seen": 3, "locks_on_live_frames": 0,\n'
+            '        "countdown_frames_with_a_lock": 4, "rounds_with_a_window_put_on": 1,\n'
+            '        "farthest_from_the_recorded_points_px": 0.0001}\n'
+            'good = {"differences": [], "live": live}\n'
+            'for multiplier in (1.0, 3.5):\n'
+            '    assert check.passed({**good, "timing_multiplier": multiplier})\n'
+            '    assert not check.passed({**good, "differences": ["a frame"], "timing_multiplier": multiplier})\n'
+            'for name in ("standby_windows_seen", "countdown_frames_with_a_lock", "rounds_with_a_window_put_on"):\n'
+            '    assert not check.passed({**good, "live": {**live, name: 0}}), name\n'
+            'assert not check.passed({**good, "live": {**live, "frames": check.MIN_FRAMES - 1}})\n'
+            'assert not check.passed({**good, "live": {**live, "farthest_from_the_recorded_points_px": 3.0}})\n'
+            'assert check.passed({**good, "live": {**live, "locks_on_live_frames": 9}})      # something white and still\n'
+            'assert check.too_small(np.zeros((768, 1366, 3), np.uint8)) is None\n'
+            'assert "800x600" in check.too_small(np.zeros((600, 800, 3), np.uint8))\n'
+            'assert not check.passed({**good, "live": {"error": "no frame"}})\n'
+            'try:\n'
+            '    check.summary_text({"ms": float("nan")})\n'
+            'except ValueError:\n'
+            '    pass\n'
+            'else:\n'
+            '    raise AssertionError("not a number must be refused")\n'
+            'assert check.timing_multiplier() > 0\n')
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True,
+                            timeout=180)
+    assert result.returncode == 0, result.stderr[-1500:]
+
+
 def test_the_runner_refuses_a_check_it_does_not_have(tmp_path):
     env = {**os.environ, 'LIVE_ONLY': 'lie_detector, captha', 'LIVE_SKIP_WAIT': '1', 'LIVE_OUT': str(tmp_path)}
     result = subprocess.run([sys.executable, str(RUNNER)], capture_output=True, text=True, timeout=60, env=env)
@@ -158,6 +192,6 @@ def test_the_starter_for_one_check_runs_the_same_runner_as_the_one_for_all():
         assert [line for line in whole if line.startswith(start)] == [line for line in one if line.startswith(start)]
     assert any(line.startswith('set /p LIVE_ONLY=') for line in one)
     names = re.findall(r'^    \("(\w+)", "tests/live', RUNNER.read_text(encoding='utf-8'), flags=re.MULTILINE)
-    assert len(names) >= 7 and 'violetta' in names
+    assert len(names) >= 8 and 'violetta' in names and 'figure' in names
     offered = next(line for line in one if line.startswith('echo Checks:'))
     assert [name.strip() for name in offered.split(':', 1)[1].split(',')] == names   # it offers the runner's, all of them

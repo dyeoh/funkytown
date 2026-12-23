@@ -14,6 +14,7 @@ bot's status page.
 | `lie_detector` | the text Lie Detector both ways: the panel, the pass notice and 18 simulated solves on recorded pictures, then the panel and notice searches on frames of the running game (alone and with a recorded panel and notice put on them) | yes | about six minutes |
 | `entry_notice` | the entry notice both ways: every recorded notice picture and look-alike, the detector and the tracker over real-frame sequences and scripted runs, then every result on frames of the running game (alone and with a recorded notice put on them), with a detector of each side on them | yes | about six minutes |
 | `violetta` | the Violetta minigame both ways: every recorded window through the buttons, the reveal and the figure network, the 18 recorded shuffles and made ones through the fit, one recorded round's figures and made rounds through the tracker, then two trackers of each side on frames of the running game (alone and with a recorded Violetta window put on them) | yes | about eight minutes |
+| `figure` | the figure-tracking Lie Detector both ways: every recorded figure picture, the shapes at every angle, recorded and made countdowns through the lock, the bundled recorded round and drawn rounds through both trackers (the filter taking over among them), then the lock, the standby test and both trackers on frames of the running game (alone and with a recorded figure window put on them); and how long one update of each tracker takes on each side | yes | about ten minutes |
 | `matching` | the legacy matcher and `maple_vision.matching` on frames of the running game | yes | five minutes |
 
 ## 1. Build the bundle (host)
@@ -49,7 +50,7 @@ Each check's summary and output are served by the bot's status page as soon as t
 ```powershell
 $vm = 'http://10.0.100.11:8377'
 Invoke-RestMethod "$vm/debug/file?path=debug/live/all_done.json"          # exit codes; there when all have run
-Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, lie_detector, entry_notice, violetta, matching
+Invoke-RestMethod "$vm/debug/file?path=debug/live/captcha_summary.json"   # also assets, rune, lie_detector, entry_notice, violetta, figure, matching
 Invoke-WebRequest -UseBasicParsing "$vm/debug/file?path=debug/live/captcha_run.log" | Select-Object -Expand Content
 ```
 - Use a timeout of 40 s or more while a check runs: the status page answers slowly then.
