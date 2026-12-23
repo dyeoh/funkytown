@@ -3,13 +3,27 @@
     "schemas": {
       "ActionRequest": {
         "additionalProperties": false,
-        "description": "``POST /v1/actions/{name}``: run a named, registered agent action.\n\nExamples: ``swap_character``, ``change_channel``, ``go_to_town``,\n``open_cash_shop``. Arguments are validated by the action itself.",
+        "description": "Run a named action the agent has registered.\n\nExamples: ``swap_character``, ``change_channel``, ``go_to_town``,\n``open_cash_shop``. Arguments are validated by the action itself.",
         "properties": {
           "args": {
             "additionalProperties": true,
             "default": {},
+            "maxProperties": 32,
             "title": "Args",
             "type": "object"
+          },
+          "kind": {
+            "const": "action",
+            "default": "action",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Name",
+            "type": "string"
           },
           "timeout_s": {
             "default": 120.0,
@@ -19,56 +33,10 @@
             "type": "number"
           }
         },
-        "title": "ActionRequest",
-        "type": "object"
-      },
-      "ActionResult": {
-        "additionalProperties": false,
-        "description": "Outcome of a completed action (also published as an event).",
-        "properties": {
-          "command_id": {
-            "title": "Command Id",
-            "type": "string"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Detail"
-          },
-          "duration_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Duration S"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          }
-        },
         "required": [
-          "command_id",
-          "name",
-          "ok"
+          "name"
         ],
-        "title": "ActionResult",
+        "title": "ActionRequest",
         "type": "object"
       },
       "Alert": {
@@ -117,6 +85,39 @@
         "title": "AlertSeverity",
         "type": "string"
       },
+      "BotCommand": {
+        "description": "What ``BotRequest`` asks of the bot as a whole.",
+        "enum": [
+          "start",
+          "stop",
+          "pause",
+          "resume",
+          "reload",
+          "restart"
+        ],
+        "title": "BotCommand",
+        "type": "string"
+      },
+      "BotRequest": {
+        "additionalProperties": false,
+        "description": "Start, stop, pause, resume, reload or restart.",
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/BotCommand"
+          },
+          "kind": {
+            "const": "bot",
+            "default": "bot",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "BotRequest",
+        "type": "object"
+      },
       "BotState": {
         "description": "Agent lifecycle states.\n\nPorted 1:1 from legacy ``src/common/bot_state.py`` (values are the wire\nnames, stable across versions) plus ``LIE_DETECTOR``, ``PAUSED`` and\n``ERROR`` for the new runtime. Transitions are defined by the agent's FSM\ntable, not here.",
         "enum": [
@@ -139,6 +140,129 @@
         ],
         "title": "BotState",
         "type": "string"
+      },
+      "BuildStamp": {
+        "additionalProperties": false,
+        "description": "What the deploy tool wrote about this installation (``build_stamp.json``, ADR-0011).",
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Branch"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Built At"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "deployed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Deployed At"
+          },
+          "dirty": {
+            "default": false,
+            "title": "Dirty",
+            "type": "boolean"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "folders": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "lock_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lock Sha256"
+          },
+          "manifest_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Manifest Sha256"
+          },
+          "restored": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Restored"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "wheels": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Wheels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "commit"
+        ],
+        "title": "BuildStamp",
+        "type": "object"
       },
       "CaptureInfo": {
         "additionalProperties": false,
@@ -181,9 +305,39 @@
             "title": "Fps",
             "type": "number"
           },
+          "overrun": {
+            "default": 0,
+            "title": "Overrun",
+            "type": "integer"
+          },
+          "p50_latency_ms": {
+            "default": 0.0,
+            "title": "P50 Latency Ms",
+            "type": "number"
+          },
           "p95_latency_ms": {
             "default": 0.0,
             "title": "P95 Latency Ms",
+            "type": "number"
+          },
+          "positions_per_s": {
+            "default": 0.0,
+            "title": "Positions Per S",
+            "type": "number"
+          },
+          "ready": {
+            "default": false,
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "unwritten": {
+            "default": 0,
+            "title": "Unwritten",
+            "type": "integer"
+          },
+          "window_s": {
+            "default": 0.0,
+            "title": "Window S",
             "type": "number"
           }
         },
@@ -247,16 +401,18 @@
         "title": "ClientPoint",
         "type": "object"
       },
-      "CommandAccepted": {
+      "CommandAck": {
         "additionalProperties": false,
-        "description": "Commands are queued, not executed inline; poll status or watch events.",
+        "description": "The answer to an envelope: accepted and queued, or rejected with a reason and forgotten.",
         "properties": {
           "accepted": {
-            "default": true,
             "title": "Accepted",
             "type": "boolean"
           },
           "command_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
             "title": "Command Id",
             "type": "string"
           },
@@ -271,22 +427,323 @@
             ],
             "default": null,
             "title": "Detail"
+          },
+          "duplicate": {
+            "default": false,
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RejectReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommandState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
-          "command_id"
+          "command_id",
+          "accepted"
         ],
-        "title": "CommandAccepted",
+        "title": "CommandAck",
+        "type": "object"
+      },
+      "CommandEnded": {
+        "additionalProperties": false,
+        "description": "A command reached its end: finished, failed or expired. Published once per accepted command.",
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/CommandStatus"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "command_ended",
+            "default": "command_ended",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "command"
+        ],
+        "title": "CommandEnded",
+        "type": "object"
+      },
+      "CommandEnvelope": {
+        "additionalProperties": false,
+        "description": "``POST /v1/commands``: one command, with the sender's names for it.\n\n``command_id`` names this command; the sender makes it, so it can match events and look\nthe command up even when the acknowledgement was lost. ``idempotency_key`` names what the\nsender wants done: a retry repeats the key (with the same or a new id) and gets the first\ncommand back. A UUID is a good value for both.",
+        "properties": {
+          "command": {
+            "discriminator": {
+              "mapping": {
+                "action": "#/components/schemas/ActionRequest",
+                "bot": "#/components/schemas/BotRequest",
+                "config": "#/components/schemas/ConfigPatch",
+                "input_selftest": "#/components/schemas/InputSelfTestRequest",
+                "record": "#/components/schemas/RecordRequest"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BotRequest"
+              },
+              {
+                "$ref": "#/components/schemas/ActionRequest"
+              },
+              {
+                "$ref": "#/components/schemas/ConfigPatch"
+              },
+              {
+                "$ref": "#/components/schemas/InputSelfTestRequest"
+              },
+              {
+                "$ref": "#/components/schemas/RecordRequest"
+              }
+            ],
+            "title": "Command"
+          },
+          "command_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "expires_in_s": {
+            "default": 60.0,
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "title": "Expires In S",
+            "type": "number"
+          },
+          "idempotency_key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Idempotency Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id",
+          "idempotency_key",
+          "command"
+        ],
+        "title": "CommandEnvelope",
+        "type": "object"
+      },
+      "CommandState": {
+        "description": "Life of an accepted command: queued, then running, then one of the three ends.\n\nA queued command that waits too long goes straight to ``EXPIRED``.",
+        "enum": [
+          "queued",
+          "running",
+          "finished",
+          "failed",
+          "expired"
+        ],
+        "title": "CommandState",
+        "type": "string"
+      },
+      "CommandStatus": {
+        "additionalProperties": false,
+        "description": "``GET /v1/commands/{command_id}``: where a command is in its life, kept for a while after its end.",
+        "properties": {
+          "command_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration S"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ended At"
+          },
+          "kind": {
+            "enum": [
+              "bot",
+              "action",
+              "config",
+              "input_selftest",
+              "record"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "result": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "input_selftest": "#/components/schemas/InputSelfTestResult",
+                    "record": "#/components/schemas/RecordResult"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InputSelfTestResult"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RecordResult"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Result"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommandState"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id",
+          "kind",
+          "state",
+          "submitted_at"
+        ],
+        "title": "CommandStatus",
         "type": "object"
       },
       "ConfigPatch": {
         "additionalProperties": false,
-        "description": "``PATCH /v1/config``: dotted-path updates, validated against AgentSettings.\n\nSecrets are never sent in clear: a value of the form ``{\"secret_ref\": ...}``\nstores a reference, and ``PUT /v1/secrets/{name}`` (local only) sets them.",
+        "description": "Change settings by dotted path, for the settings the agent allows to be changed this way.\n\nNever a secret: those are entered on the machine itself (ADR-0006).",
         "properties": {
           "changes": {
-            "additionalProperties": true,
+            "maxProperties": 64,
+            "minProperties": 1,
+            "patternProperties": {
+              "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 128
+            },
             "title": "Changes",
             "type": "object"
+          },
+          "kind": {
+            "const": "config",
+            "default": "config",
+            "title": "Kind",
+            "type": "string"
           },
           "persist": {
             "default": true,
@@ -298,6 +755,27 @@
           "changes"
         ],
         "title": "ConfigPatch",
+        "type": "object"
+      },
+      "DebugFilesResponse": {
+        "additionalProperties": false,
+        "description": "``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route.",
+        "properties": {
+          "folders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Folders",
+            "type": "object"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "DebugFilesResponse",
         "type": "object"
       },
       "ErrorResponse": {
@@ -335,16 +813,18 @@
       },
       "EventEnvelope": {
         "additionalProperties": false,
-        "description": "Wire wrapper used on ``/v1/events`` (sequence numbers detect gaps).",
+        "description": "Wire wrapper used on ``/v1/events``.\n\n``seq`` grows by one with every event of the agent, whoever listens. A listener that\nsees it jump has lost the events between, and reads ``/v1/status`` again. Numbers are\ncomparable only within one ``stream_id``, which is new each time the agent starts.",
         "properties": {
           "event": {
             "discriminator": {
               "mapping": {
                 "alert": "#/components/schemas/Alert",
+                "command_ended": "#/components/schemas/CommandEnded",
                 "frame_stats": "#/components/schemas/FrameStats",
                 "lie_detector_detected": "#/components/schemas/LieDetectorDetected",
                 "player_moved": "#/components/schemas/PlayerMoved",
                 "rune_detected": "#/components/schemas/RuneDetected",
+                "snapshot_changed": "#/components/schemas/SnapshotChanged",
                 "state_changed": "#/components/schemas/StateChanged"
               },
               "propertyName": "type"
@@ -367,21 +847,47 @@
               },
               {
                 "$ref": "#/components/schemas/FrameStats"
+              },
+              {
+                "$ref": "#/components/schemas/CommandEnded"
+              },
+              {
+                "$ref": "#/components/schemas/SnapshotChanged"
               }
             ],
             "title": "Event"
           },
           "seq": {
+            "minimum": 1,
             "title": "Seq",
             "type": "integer"
+          },
+          "stream_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
+            "title": "Stream Id",
+            "type": "string"
           }
         },
         "required": [
+          "stream_id",
           "seq",
           "event"
         ],
         "title": "EventEnvelope",
         "type": "object"
+      },
+      "FailureReason": {
+        "description": "Why a command that was started did not finish.",
+        "enum": [
+          "failed",
+          "timed_out",
+          "preempted",
+          "error"
+        ],
+        "title": "FailureReason",
+        "type": "string"
       },
       "FrameStats": {
         "additionalProperties": false,
@@ -482,9 +988,23 @@
         "title": "InputInfo",
         "type": "object"
       },
+      "InputSelfTestRequest": {
+        "additionalProperties": false,
+        "description": "Run the input device auto-detection again. It moves the cursor, so it is the bot thread's to run.",
+        "properties": {
+          "kind": {
+            "const": "input_selftest",
+            "default": "input_selftest",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "InputSelfTestRequest",
+        "type": "object"
+      },
       "InputSelfTestResult": {
         "additionalProperties": false,
-        "description": "``POST /v1/input/selftest``: re-run Interception device auto-detection.",
+        "description": "Outcome of ``InputSelfTestRequest``.",
         "properties": {
           "backend": {
             "title": "Backend",
@@ -525,6 +1045,12 @@
             ],
             "default": null,
             "title": "Keyboard Id"
+          },
+          "kind": {
+            "const": "input_selftest",
+            "default": "input_selftest",
+            "title": "Kind",
+            "type": "string"
           },
           "mouse_hwid": {
             "anyOf": [
@@ -662,6 +1188,75 @@
         "title": "LogsResponse",
         "type": "object"
       },
+      "MachineMemory": {
+        "additionalProperties": false,
+        "description": "Memory of the machine the agent runs on.",
+        "properties": {
+          "commit_limit_mb": {
+            "minimum": 0,
+            "title": "Commit Limit Mb",
+            "type": "integer"
+          },
+          "commit_mb": {
+            "minimum": 0,
+            "title": "Commit Mb",
+            "type": "integer"
+          },
+          "free_mb": {
+            "minimum": 0,
+            "title": "Free Mb",
+            "type": "integer"
+          },
+          "total_mb": {
+            "minimum": 0,
+            "title": "Total Mb",
+            "type": "integer"
+          },
+          "used_percent": {
+            "minimum": 0,
+            "title": "Used Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_mb",
+          "free_mb",
+          "used_percent",
+          "commit_mb",
+          "commit_limit_mb"
+        ],
+        "title": "MachineMemory",
+        "type": "object"
+      },
+      "MemoryResponse": {
+        "additionalProperties": false,
+        "description": "``GET /v1/memory``: the machine's memory and the programs holding most of it, biggest first.",
+        "properties": {
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineMemory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessMemory"
+            },
+            "title": "Processes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "memory",
+          "processes"
+        ],
+        "title": "MemoryResponse",
+        "type": "object"
+      },
       "PlayerMoved": {
         "additionalProperties": false,
         "description": "The player's minimap position changed.",
@@ -700,13 +1295,55 @@
         "title": "PlayerMoved",
         "type": "object"
       },
+      "ProcessMemory": {
+        "additionalProperties": false,
+        "description": "All processes of one program name together.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "private_mb": {
+            "minimum": 0,
+            "title": "Private Mb",
+            "type": "integer"
+          },
+          "processes": {
+            "minimum": 0,
+            "title": "Processes",
+            "type": "integer"
+          },
+          "working_set_mb": {
+            "minimum": 0,
+            "title": "Working Set Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "processes",
+          "working_set_mb",
+          "private_mb"
+        ],
+        "title": "ProcessMemory",
+        "type": "object"
+      },
       "RecordRequest": {
         "additionalProperties": false,
-        "description": "``POST /v1/debug/record``: dump the recorder ring buffer (and optionally keep recording).",
+        "description": "Dump the recorder's ring buffer to a frame folder, and optionally keep recording.",
         "properties": {
+          "kind": {
+            "const": "record",
+            "default": "record",
+            "title": "Kind",
+            "type": "string"
+          },
           "label": {
             "anyOf": [
               {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]*$",
                 "type": "string"
               },
               {
@@ -736,28 +1373,60 @@
       },
       "RecordResult": {
         "additionalProperties": false,
-        "description": "Where the recording (a frame folder) was written.",
+        "description": "Outcome of ``RecordRequest``: the recorder has taken it over.\n\nThe bot thread does not wait for the recording. Its folder is listed by\n``/v1/debug/files`` once it is complete.",
         "properties": {
           "frames": {
-            "title": "Frames",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames"
+          },
+          "kind": {
+            "const": "record",
+            "default": "record",
+            "title": "Kind",
+            "type": "string"
           },
           "path": {
             "title": "Path",
             "type": "string"
           },
           "seconds": {
-            "title": "Seconds",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seconds"
           }
         },
         "required": [
-          "path",
-          "frames",
-          "seconds"
+          "path"
         ],
         "title": "RecordResult",
         "type": "object"
+      },
+      "RejectReason": {
+        "description": "Why a command was not accepted.",
+        "enum": [
+          "queue_full",
+          "unknown_command",
+          "invalid_arguments",
+          "id_in_use",
+          "key_reused"
+        ],
+        "title": "RejectReason",
+        "type": "string"
       },
       "RuneDetected": {
         "additionalProperties": false,
@@ -783,6 +1452,36 @@
           "position"
         ],
         "title": "RuneDetected",
+        "type": "object"
+      },
+      "SnapshotChanged": {
+        "additionalProperties": false,
+        "description": "Fields of ``StatusResponse`` changed that no other event reports; read ``/v1/status`` for the values.\n\nNot named here: the state (``StateChanged``), the player (``PlayerMoved``), the capture\nnumbers (``FrameStats``), and ``routine_step`` and ``watchers_idle_s``, which never rest.",
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          },
+          "type": {
+            "const": "snapshot_changed",
+            "default": "snapshot_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "changed"
+        ],
+        "title": "SnapshotChanged",
         "type": "object"
       },
       "StateChanged": {
@@ -882,6 +1581,32 @@
             "default": null,
             "title": "Routine"
           },
+          "routine_length": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Routine Length"
+          },
+          "routine_step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Routine Step"
+          },
           "server_online": {
             "anyOf": [
               {
@@ -904,6 +1629,18 @@
           },
           "version": {
             "$ref": "#/components/schemas/VersionInfo"
+          },
+          "watchers_idle_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Watchers Idle S"
           },
           "window": {
             "anyOf": [
@@ -935,6 +1672,17 @@
             "default": "v1",
             "title": "Api Version",
             "type": "string"
+          },
+          "build": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildStamp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "git_sha": {
             "anyOf": [
@@ -991,7 +1739,49 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/v1/actions/{command_id}": {
+    "/v1/commands": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandEnvelope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Queue a command; a refusal is a 200 with its reason"
+      }
+    },
+    "/v1/commands/{command_id}": {
       "get": {
         "parameters": [
           {
@@ -1008,7 +1798,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionResult"
+                  "$ref": "#/components/schemas/CommandStatus"
                 }
               }
             },
@@ -1030,12 +1820,60 @@
             "bearer": []
           }
         ],
-        "summary": "Result of a queued action"
+        "summary": "State and outcome of a command"
       }
     },
-    "/v1/actions/{name}": {
-      "post": {
+    "/v1/debug/files": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugFilesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Saved screenshots, recordings and earlier logs"
+      }
+    },
+    "/v1/debug/files/{root}/{folder}/{name}": {
+      "get": {
         "parameters": [
+          {
+            "in": "path",
+            "name": "root",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "name",
@@ -1045,24 +1883,10 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommandAccepted"
-                }
-              }
+              "application/octet-stream": {}
             },
             "description": "OK"
           },
@@ -1082,133 +1906,7 @@
             "bearer": []
           }
         ],
-        "summary": "Run a registered action"
-      }
-    },
-    "/v1/bot/{command}": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "command",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommandAccepted"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Start/stop/pause/resume/reload/restart"
-      }
-    },
-    "/v1/config": {
-      "patch": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfigPatch"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CommandAccepted"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Validated runtime settings change"
-      }
-    },
-    "/v1/debug/record": {
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordResult"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Dump the frame/input/event recorder to a frame folder"
+        "summary": "One file of that listing"
       }
     },
     "/v1/events": {
@@ -1264,38 +1962,6 @@
         "summary": "Liveness probe"
       }
     },
-    "/v1/input/selftest": {
-      "post": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InputSelfTestResult"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Re-run input device auto-detection"
-      }
-    },
     "/v1/logs": {
       "get": {
         "responses": {
@@ -1326,6 +1992,38 @@
           }
         ],
         "summary": "Recent structured log lines (?lines=N)"
+      }
+    },
+    "/v1/memory": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Machine memory and the programs using most of it (?top=N)"
       }
     },
     "/v1/metrics": {

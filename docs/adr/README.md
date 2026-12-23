@@ -10,7 +10,7 @@ One file per decision. Copy `0000-template.md` for a new one. A decision that ch
 | [ADR-0004](0004-capture-probing.md) | One capture backend with a health check | accepted, amended 2026-12-14 |
 | [ADR-0005](0005-wz-asset-manifest.md) | WZ asset manifest | accepted |
 | [ADR-0006](0006-secrets.md) | Secrets | accepted, amended 2026-12-14 |
-| [ADR-0007](0007-ways-of-running-and-control-surface.md) | Ways of running, and one control surface | accepted |
+| [ADR-0007](0007-ways-of-running-and-control-surface.md) | Ways of running, and one control surface | accepted, amended 2026-12-23 |
 | [ADR-0008](0008-solver-as-a-library.md) | Solvers are a library; local and central mode | accepted |
 | [ADR-0009](0009-legacy-adoption-and-freeze.md) | Legacy adopts leaf packages; the rest is frozen | accepted |
 | [ADR-0010](0010-standards-and-their-enforcement.md) | Standards are enforced by tools; README.md is the one rule file | accepted, amended 2026-12-18 |

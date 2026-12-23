@@ -11,9 +11,16 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+IDENTIFIER_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9_-]*$"
+IDENTIFIER_MAX_LENGTH = 64
 
 NonNegInt = Annotated[int, Field(ge=0)]
+Identifier = Annotated[
+    str, StringConstraints(pattern=IDENTIFIER_PATTERN, min_length=1, max_length=IDENTIFIER_MAX_LENGTH)
+]
+"""A plain name: no dot, slash, space or quote, so it can hold neither a path nor a command line."""
 
 
 class Contract(BaseModel):
@@ -59,6 +66,23 @@ class ClientBox(Contract):
         return ClientPoint(x=(self.x1 + self.x2) // 2, y=(self.y1 + self.y2) // 2)
 
 
+class BuildStamp(Contract):
+    """What the deploy tool wrote about this installation (``build_stamp.json``, ADR-0011)."""
+
+    version: str
+    commit: str
+    branch: str | None = None
+    dirty: bool = False  # built from a checkout with uncommitted changes
+    built_at: datetime | None = None
+    deployed_at: datetime | None = None
+    lock_sha256: str | None = None
+    manifest_sha256: str | None = None  # the bundle's manifest; None before bundles exist (R6)
+    files: tuple[str, ...] = ()
+    folders: tuple[str, ...] = ()
+    wheels: tuple[str, ...] = ()
+    restored: str | None = None  # the earlier deploy whose files this one put back
+
+
 class VersionInfo(Contract):
     """Build/version identity reported by every service."""
 
@@ -67,6 +91,7 @@ class VersionInfo(Contract):
     git_sha: str | None = None
     api_version: str = "v1"
     started_at: datetime | None = None
+    build: BuildStamp | None = None  # None for a checkout that was not deployed
 
 
 class ErrorResponse(Contract):

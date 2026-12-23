@@ -13,7 +13,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from ...common import ClientBox, ClientPoint, Contract
+from ...common import ClientBox, ClientPoint, Contract, Identifier
+from .control import CommandStatus
 from .status import BotState
 
 
@@ -82,14 +83,45 @@ class FrameStats(EventBase):
     dropped: int = 0
 
 
+class CommandEnded(EventBase):
+    """A command reached its end: finished, failed or expired. Published once per accepted command."""
+
+    type: Literal["command_ended"] = "command_ended"
+    command: CommandStatus
+
+
+class SnapshotChanged(EventBase):
+    """Fields of ``StatusResponse`` changed that no other event reports; read ``/v1/status`` for the values.
+
+    Not named here: the state (``StateChanged``), the player (``PlayerMoved``), the capture
+    numbers (``FrameStats``), and ``routine_step`` and ``watchers_idle_s``, which never rest.
+    """
+
+    type: Literal["snapshot_changed"] = "snapshot_changed"
+    changed: tuple[str, ...]
+
+
 Event = Annotated[
-    StateChanged | PlayerMoved | RuneDetected | LieDetectorDetected | Alert | FrameStats,
+    StateChanged
+    | PlayerMoved
+    | RuneDetected
+    | LieDetectorDetected
+    | Alert
+    | FrameStats
+    | CommandEnded
+    | SnapshotChanged,
     Field(discriminator="type"),
 ]
 
 
 class EventEnvelope(Contract):
-    """Wire wrapper used on ``/v1/events`` (sequence numbers detect gaps)."""
+    """Wire wrapper used on ``/v1/events``.
 
-    seq: int
+    ``seq`` grows by one with every event of the agent, whoever listens. A listener that
+    sees it jump has lost the events between, and reads ``/v1/status`` again. Numbers are
+    comparable only within one ``stream_id``, which is new each time the agent starts.
+    """
+
+    stream_id: Identifier
+    seq: Annotated[int, Field(ge=1)]
     event: Event
