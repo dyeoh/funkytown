@@ -1,6 +1,6 @@
 # maple-solver
 
-What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out), the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next), the Lie Detector's entry notice (frames in: where the moving notice is, whether it is confirmed, whether a sighting is still the notice, and whether its text is the notice's own) and the Violetta minigame (window crops in, the slot she ends in out, turn by turn). The figure tracker follows (`docs/roadmap.md`, R4).
+What the bot works out from pictures, as a library (ADR-0008): a picture in, an answer out. Today that is the rune (a crop of the rune's arrows in, the directions out), the Lie Detector's text captcha (a run of strip frames in, the text to type out), the text Lie Detector around it (frames in: the panel, its strip, the pass notice, and what to do next), the Lie Detector's entry notice (frames in: where the moving notice is, whether it is confirmed, whether a sighting is still the notice, and whether its text is the notice's own) and the Violetta minigame (window crops in, the slot she ends in out, turn by turn) and the figure-tracking minigame (play-area frames in, the point the cursor belongs on out).
 
 | Module | Use it for |
 |---|---|
@@ -34,6 +34,15 @@ What the bot works out from pictures, as a library (ADR-0008): a picture in, an 
 | `violetta.two_pass` | `pin_two_pass(frames)`: the greedy passes that answer when the fit has none |
 | `violetta.shuffle` | `pin_shuffle(frames)`: a shuffle's answer (`Pinned`), whatever happens |
 | `violetta.tracker` | `ViolettaTracker(finder, ...)`: `update(window, t)` gives a `TurnResult` when an answer window opens; `slot` None means her slot is not known: do not click |
+| `figure.lock` | `LockFinder`: the still white target in the countdown, `update(play_bgr, t)` until it gives the lock; `mask` its shape. `is_standby(frame, rect, sprite)`: the window that only announces the round. A play area is the 758x508 crop at `PLAY_RECT` of the window; finding the window is the caller's |
+| `figure.choice` | `make_tracker(lock_xy, lock_mask, t0, kind)`: the tracker for a round; `SafeTracker`: the path tracker, and the filter from its last point when it fails; `kind_for(paths_tracker=...)` |
+| `figure.paths` | `PathTracker`: several possible paths at once on what moves by itself. `update(play_bgr, t, earlier)` gives the cursor point; `aim_state()` what the cursor needs until the next one |
+| `figure.tracker` | `FigureTracker`, the same interface: the pose filter with the motion tracker as a second opinion; `taking_over(...)` goes on from another tracker's state |
+| `figure.own_motion` | `OwnMotion(template)`: how much of a pose's outline moves against the background and is new; `look(...)` once per field, then call it with poses |
+| `figure.pose_filter`, `figure.cues` | the particle filter of rigid poses, and the image cues its poses are scored on |
+| `figure.motion`, `figure.appearance`, `figure.step_clock` | the motion tracker (leftover optical flow, a Kalman filter), the target's look it follows for a while, and how many game frames a gap stands for |
+| `figure.background` | the background's motion between two fields (`fit_background`, `QuadraticBackground`), a second layer taken out (`remove_layer2`), `FieldMotion`: one round's fields |
+| `figure.template`, `figure.cursor`, `figure.field` | the silhouette at any angle and its symmetry; the smoothed cursor point and our crosshair in the picture; a frame as the trackers see it (`prepare`), units and shared types |
 
 ## Rules
 - **Solvers never send input** and never capture the screen. The caller passes the pictures (for the rune, a function that gives the current crop) and acts on the answer itself. Where a solve is a sequence of steps (the text Lie Detector), the solver decides each step and hands it to the caller, which reads, types, clicks, waits and records.
@@ -42,8 +51,8 @@ What the bot works out from pictures, as a library (ADR-0008): a picture in, an 
 - **Heavy models load in the background** (`ModelSlot.preload`), never on the bot thread. A caller that needs the model sooner waits for it, up to a deadline.
 - **A model's own settings stay beside it** (the rune's `rune.json`, the captcha reader's `reader.json`): their shape is the solver's own. The manifest says which settings file goes with which model. A model made of several files (the captcha reader: three networks of two files each) has one entry per file, all naming the one settings file.
 - **Data that is not a model** (the captcha's name list) is read from a path the caller passes, and is not in the manifest. A learned weight vector is a model (the entry notice's text check, `entry_notice_text`): it has a research commit and evaluation numbers, and the manifest checks it like a network file.
-- **Pictures a solver matches against** (the pass notice's text line and OK sprites, the entry notice's text template, Violetta's sprites) are the caller's, loaded through the asset registry (`assets/manifest.json`, ADR-0005; Violetta's are not pinned yet, `docs/port-backlog.md`); the solver never reads a picture file.
-- **Ported code keeps legacy's behaviour**, checked by the parity tests (`tests/parity/test_rune_parity.py`, `tests/parity/test_captcha_parity.py`, `tests/parity/test_lie_detector_parity.py`, `tests/parity/test_entry_notice_parity.py`, `tests/parity/test_violetta_parity.py`). What looked wrong on the way is listed in `docs/port-backlog.md`, not fixed in the port.
+- **Pictures a solver matches against** (the pass notice's text line and OK sprites, the entry notice's text template, Violetta's sprites, the figure's standby window) are the caller's, loaded through the asset registry (`assets/manifest.json`, ADR-0005; Violetta's and the figure's are not pinned yet, `docs/port-backlog.md`); the solver never reads a picture file.
+- **Ported code keeps legacy's behaviour**, checked by the parity tests (`tests/parity/test_rune_parity.py`, `tests/parity/test_captcha_parity.py`, `tests/parity/test_lie_detector_parity.py`, `tests/parity/test_entry_notice_parity.py`, `tests/parity/test_violetta_parity.py`, `tests/parity/test_figure_parity.py`). What looked wrong on the way is listed in `docs/port-backlog.md`, not fixed in the port.
 
 ## Public API
 <!-- public-api:start -->
@@ -61,6 +70,20 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_solver.entry_notice.text` | `TextWeightsError`, `cutout`, `features`, `is_other_text`, `load_text_weights`, `text_score`, `weights_size` |
 | `maple_solver.entry_notice.track` | `better`, `distance`, `drifts_like_the_notice`, `extended` |
 | `maple_solver.entry_notice.tracker` | `NoticeTracker` |
+| `maple_solver.figure.appearance` | `Appearance` |
+| `maple_solver.figure.background` | `FieldMotion`, `NodeGrid`, `QuadraticBackground`, `bg_field`, `fit_background`, `inner_mask`, `node_grid`, `remove_layer2`, `sourced` |
+| `maple_solver.figure.choice` | `SafeTracker`, `kind_for`, `make_tracker` |
+| `maple_solver.figure.cues` | `DiscSampler`, `LetterMask`, `Maps`, `PoseSampler`, `Sampler`, `cover_crosshair`, `cues`, `difference`, `neutral` |
+| `maple_solver.figure.cursor` | `CursorFilter`, `OneEuro`, `cursor_disc` |
+| `maple_solver.figure.field` | `AimState`, `SharedField`, `field_shift`, `flow_between`, `grown`, `is_repeat`, `no_stopwatch`, `peak_offset`, `pixel_grid`, `prepare`, `since`, `tint_of` |
+| `maple_solver.figure.lock` | `LockFinder`, `blue_glow`, `find_lock`, `in_countdown_band`, `is_standby`, `most_complete`, `repair_lock`, `sized_blobs`, `white_blobs` |
+| `maple_solver.figure.motion` | `MotionTracker` |
+| `maple_solver.figure.own_motion` | `OwnMotion`, `outline` |
+| `maple_solver.figure.paths` | `GreyFields`, `PathTracker` |
+| `maple_solver.figure.pose_filter` | `PoseFilter`, `pose_scores` |
+| `maple_solver.figure.step_clock` | `StepClock` |
+| `maple_solver.figure.template` | `Template`, `aim_point`, `edge_map`, `symmetry_period` |
+| `maple_solver.figure.tracker` | `FigureTracker` |
 | `maple_solver.lie_detector.attempts` | `AttemptReading`, `AttemptSteps`, `HumanLook`, `HumanWatch`, `Note`, `Outcome`, `OutcomeSeen`, `OutcomeWatch`, `Verdict`, `farthest_corner`, `run_attempts`, `shown_panel`, `slice_deadline`, `strip_shows` |
 | `maple_solver.lie_detector.keys` | `Answers`, `KeyStroke`, `answer_to_type`, `key_of` |
 | `maple_solver.lie_detector.panel` | `PanelDetector`, `PanelFinder`, `PanelMatch`, `best_near`, `input_point`, `layout_score`, `outline_template`, `strip_box`, `strip_score` |
@@ -89,4 +112,4 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 - **Imports from maple:** `maple_core` (enforced by import-linter: never `maple_input`, the agent or a capture, UI or web-framework library).
 
 ## Tests
-`uv run pytest packages/solver` runs on any platform with stand-in networks and a fake rune service on 127.0.0.1; nothing leaves the machine. The tests that need the real rune model (Git LFS) are marked `model` and skip without it; leave them out with `-m "not live and not slow and not bench and not model"`. The captcha networks (15 MB) and the Violetta network (0.6 MB) are in git, not Git LFS, so their tests on recorded strips and windows always run. The Lie Detector's and the entry notice's tests run on the recorded panels, notices and entry notices in `tests/fixtures/lie_detector`, with their pictures loaded through `maple_vision.assets` (a test-only import: the package itself takes them from its caller). Benchmarks: `uv run pytest packages/solver -m bench` (the full rune read needs its model). Parity with the legacy code: `uv run pytest tests/parity/test_rune_parity.py tests/parity/test_captcha_parity.py tests/parity/test_lie_detector_parity.py tests/parity/test_entry_notice_parity.py tests/parity/test_violetta_parity.py`.
+`uv run pytest packages/solver` runs on any platform with stand-in networks and a fake rune service on 127.0.0.1; nothing leaves the machine. The tests that need the real rune model (Git LFS) are marked `model` and skip without it; leave them out with `-m "not live and not slow and not bench and not model"`. The captcha networks (15 MB) and the Violetta network (0.6 MB) are in git, not Git LFS, so their tests on recorded strips and windows always run. The Lie Detector's and the entry notice's tests run on the recorded panels, notices and entry notices in `tests/fixtures/lie_detector`, with their pictures loaded through `maple_vision.assets` (a test-only import: the package itself takes them from its caller). The figure trackers' run on the recorded countdowns, the bundled frames of a recorded round (`assets/detection/figure/bench_clip.npz`) and drawn rounds. Benchmarks: `uv run pytest packages/solver -m bench` (the full rune read needs its model). Parity with the legacy code: `uv run pytest tests/parity/test_rune_parity.py tests/parity/test_captcha_parity.py tests/parity/test_lie_detector_parity.py tests/parity/test_entry_notice_parity.py tests/parity/test_violetta_parity.py tests/parity/test_figure_parity.py`.
