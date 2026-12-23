@@ -53,7 +53,7 @@ The order is enforced by import-linter (`.importlinter`). Third-party imports ar
 - **Capture callback** (the capture library's thread): crop, copy, reject unwritten images, hand over.
 - **CaptureWorker**: convert, publish to the single-slot `FrameBuffer`, run the trackers, feed burst taps.
 - **BotThread**: the only thread that sends input. Solvers and watchdogs give it intents; a CRITICAL intent preempts gameplay.
-- **API threads**: one that listens and one for each open connection (at most 32). They serve snapshots and events and hand over commands, and never touch bot state.
+- **API threads**: one that listens, and at most 32 more, one for each open connection. They serve snapshots and events and hand over commands, and never touch bot state.
 
 ## The UI (ADR-0002, amended)
 - `maple-ui` is a separate program. It sees the agent only through the local API: it sends commands and shows snapshots and events.

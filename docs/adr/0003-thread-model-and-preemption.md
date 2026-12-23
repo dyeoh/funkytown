@@ -42,4 +42,4 @@
 - **The UI has no thread in the agent**: it is its own process (ADR-0002).
 
 ## Amendment, 2026-12-24
-- **There is no asyncio loop.** The local API runs on threads of its own: one that listens and one for each open connection, at most 32 (ADR-0007). They reach the agent through the `ControlClient` and read-only sources only. Where the watchdogs run is decided with them in R6.
+- **There is no asyncio loop.** The local API runs on threads of its own: one that listens, and one for each open connection, of which there are at most 32 (ADR-0007). They reach the agent through the `ControlClient` and read-only sources only. Where the watchdogs run is decided with them in R6.
