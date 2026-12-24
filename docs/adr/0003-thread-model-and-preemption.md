@@ -1,6 +1,6 @@
 # ADR-0003: Thread model, preemption and timing
 
-- **Status:** accepted, amended 2026-12-14 and 2026-12-24 (see the end)
+- **Status:** accepted, amended 2026-12-14, 2026-12-24 and 2026-12-25 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -43,3 +43,11 @@
 
 ## Amendment, 2026-12-24
 - **There is no asyncio loop.** The local API runs on threads of its own: one that listens, and one for each open connection, of which there are at most 32 (ADR-0007). They reach the agent through the `ControlClient` and read-only sources only. Where the watchdogs run is decided with them in R6.
+
+## Amendment, 2026-12-25: the lanes as built
+- **Commands and intents are two queues.** Commands from outside wait in the control surface (ADR-0007) and never preempt. The three lanes (`maple_agent.runtime.lanes`) hold intents, which the agent's own watchers and solvers hand in. The bot thread serves CRITICAL first, then one command, then RECOVERY and GAMEPLAY.
+- **Who does what when a CRITICAL intent comes in.** The thread that hands it in fires the abort token and flushes the GAMEPLAY lane. The bot thread lets go of the keys: it is the only sender, and the token has woken it. Measured from the intent to the key-up: 0.06 ms on the development PC.
+- **The token is made new** when the bot thread takes the CRITICAL intent, so that the step that answers it can wait.
+- **The state says which lanes are served:** all of them while farming (`enabled`), only CRITICAL while paused or in error, CRITICAL and RECOVERY otherwise.
+- **Input is bound to the bot thread.** A press, a move or a click from another thread is refused. A key or a button may be let up from any thread, so that an agent whose bot thread hangs can still be stopped with nothing held.
+- **Watch-only is a backend, not a condition.** While the setting is on, the backend refuses every event and the driver's module is not loaded. Only the settings file on the machine turns it off, at the next start; an environment variable and a command cannot.

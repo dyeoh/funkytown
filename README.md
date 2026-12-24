@@ -28,7 +28,7 @@ packages/        the rewrite: one folder per package (uv workspace, ADR-0001)
   vision/          capture, frame buffer, minimap and player tracking
   input/           key table, Interception backend, KeyGuard
   solver/          model manifest and solvers as a library (rune, captcha, Lie Detector)
-  agent/           the bot process (movement, the control surface and its local API today; runtime, routines later)
+  agent/           the bot process (runtime, control surface, local API, movement today; it only watches; routines later)
   assettools/      offline WZ extraction and the asset manifest
   devtools/        repository checks and hook entry points (never imported at run time)
   ruff.toml, pyrightconfig.json   strict lint and typing for every package

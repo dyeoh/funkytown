@@ -37,5 +37,8 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `agent.control_snapshot` | 100 us | enforced | R5 | Building one status snapshot with every field and part, and publishing it with a changed field to one listener |
 | `agent.control_event` | 50 us | enforced | R5 | One command_ended event numbered and queued for four listeners whose queues are full |
 | `agent.control_submit` | 200 us | enforced | R5 | One action checked, queued and acknowledged, with no other thread contending |
-| `agent.preemption` | 15 ms | planned | R6 | From a CRITICAL intent to every held key released |
+| `agent.loop_turn` | 50 us | enforced | R6 | One turn of the bot loop with a game window and nothing to do: look, state, command, intent, no snapshot due |
+| `agent.loop_status` | 100 us | enforced | R6 | Building one status snapshot from the running agent's own parts, and publishing it to one listener |
+| `agent.intent_submit` | 50 us | enforced | R6 | Handing in one GAMEPLAY and one CRITICAL intent, with the token and the flush, and taking the second |
+| `agent.preemption` | 15 ms | enforced | R6 | From a CRITICAL intent to every held key released |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |
