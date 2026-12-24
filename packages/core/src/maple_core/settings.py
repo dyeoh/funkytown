@@ -58,6 +58,15 @@ def _parse_env_value(raw: str) -> Any:
         return raw
 
 
+def env_text(name: str, environ: Mapping[str, str] | None = None) -> str | None:
+    """One environment variable as it is written; None when it is not set or empty.
+
+    For what has to be known before the settings are read, such as the folder their file is in.
+    """
+    source = os.environ if environ is None else environ
+    return source.get(name) or None
+
+
 def env_overrides(prefix: str, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Collect ``{prefix}A__B=value`` variables into ``{"a": {"b": value}}``."""
     source = os.environ if environ is None else environ
