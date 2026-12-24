@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import socket
 import socketserver
 import sys
@@ -116,17 +117,18 @@ class LocalApi:
         """Wait until it listens; False when it does not within ``timeout_s``."""
         return self._listening.wait(timeout_s)
 
-    def close(self) -> bool:
-        """Stop listening, end the streams and wait for the threads, ``close_s`` at most.
+    def close(self, within_s: float = math.inf) -> bool:
+        """Stop listening, end the streams and wait for the threads, ``close_s`` at most, or ``within_s`` if shorter.
 
         True when nothing is left. A thread that is stuck in a source is left behind; it cannot
         keep the process alive. The control surface is closed before this, so that the streams
         still carry its last events.
         """
         self._stopping.set()
-        deadline = Deadline.after(self._limits.close_s, self._clock)
+        within_s = min(self._limits.close_s, within_s)
+        deadline = Deadline.after(within_s, self._clock)
         if self._thread.ident is not None:  # half the time at most: a store that hangs must not cost the clients theirs
-            self._thread.join(deadline.sub(self._limits.close_s / 2).remaining())
+            self._thread.join(deadline.sub(within_s / 2).remaining())
         left = self._connections.close(deadline)
         if left:
             log.warning("api.threads_left", left_count=left)

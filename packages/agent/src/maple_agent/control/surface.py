@@ -9,7 +9,7 @@ made here, and the ends of commands are announced in one order.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,6 +18,7 @@ from typing import Protocol, cast
 
 from maple_contracts.api.v1 import (
     AgentStatus,
+    BotCommand,
     CommandAck,
     CommandEnded,
     CommandEnvelope,
@@ -144,8 +145,11 @@ class ControlSurface:
 
     # --- the bot thread ---------------------------------------------------------------
 
-    def run_next(self, abort: AbortToken) -> bool:
+    def run_next(self, abort: AbortToken, only: Collection[BotCommand] | None = None) -> bool:
         """Announce the commands that expired, then run the oldest waiting one, if any; True when one ran.
+
+        With ``only`` it runs the oldest of those ``bot`` commands and leaves the others waiting: that
+        is for a long step, which serves what may end it and nothing else.
 
         Called at the loop boundary, so a command never interrupts a step. One command a
         call: whatever is critical gets its turn before the next. Nothing starts while
@@ -155,7 +159,7 @@ class ControlSurface:
             return False
         self._claim_thread()
         self._announce()
-        taken = self._ledger.take(abort)
+        taken = self._ledger.take(abort, None if only is None else lambda entry: _is_one_of(entry, only))
         if taken is None:
             return False
         entry, prepared = taken
@@ -246,6 +250,10 @@ class ControlSurface:
             detail=status.detail,
             duration_s=status.duration_s,
         )
+
+
+def _is_one_of(entry: Entry, commands: Collection[BotCommand]) -> bool:
+    return entry.kind is CommandKind.BOT and entry.name in commands  # an action may be called "stop" too
 
 
 def _failed(reason: FailureReason, detail: str) -> Outcome:
