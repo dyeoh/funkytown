@@ -14,7 +14,8 @@ The bot runtime, ported from legacy funkytown one subsystem at a time (ADR-0009)
 | `api.handlers`, `api.router` | One handler for each route of the contract's table, and the way from a request line to it |
 | `api.places` | `ConnectionThreads`: who may take a thread |
 | `api.connection`, `api.head`, `api.client`, `api.stream` | One connection: its request, taken strictly, its answer or its event stream, and the bounds on each |
-| `api.auth` | `TokenGate`: the bearer token |
+| `api.auth` | `TokenGate`: whether a request carries the token, and the change to a new one |
+| `api.tokens`, `api.token_cli` | The token in the machine's store: `ensure_token`, `new_token`, `fingerprint`; and the same on the command line |
 | `api.files`, `api.machine`, `api.version`, `api.metrics` | The debug files, the machine's memory, the build stamp, Prometheus text |
 | `control.surface` | `ControlSurface`: commands in, snapshots and events out (ADR-0007). `ControlClient` is the side for everybody outside the bot thread |
 | `control.registry` | `CommandRegistry`: the typed handlers, named `Action`s and changeable settings an agent takes, fixed when it is built |
@@ -58,12 +59,27 @@ Nothing in `control` opens a socket or starts a thread.
 ## Local API
 ```python
 api = LocalApi(settings.api, default_resolver(data_dir), ApiSources(control=surface, ...))
-api.start()      # returns at once; a thread of its own reads the token and listens
+api.start()      # returns at once; a thread of its own reads the token, or makes the first one, and listens
 ...
 surface.close()  # first: the streams still carry its last events
 api.close()      # stops listening, ends the streams, waits up to 5 s; True when nothing is left
 ```
-`start` never fails because of the network or the token. Without a usable token, or while the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s. The token is read at each of these attempts, so one that is entered while the agent runs is found. Once the API listens it keeps the token it has: another one needs a restart of the agent.
+`start` never fails because of the network or the token. While the token cannot be read, or the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s.
+
+**The token** (ADR-0007)
+- **The first one** is made by the agent, when the store has none (`api.token_created`).
+- **One that is there is never replaced by the agent.** `api.not_listening` gives the reason: `token_unreadable` (a damaged file, a DPAPI failure, another Windows user's file), `token_unusable` (too short, or with characters a header cannot carry), `token_not_stored` (the first one could not be written). The first two need a person: put the store right, or make a new token.
+- **To replace it with a UI:** its "API access" page (R6), which calls `new_token(resolver, settings.api.token)`.
+- **To replace it without one,** on the machine itself and **as the Windows user the agent runs as** (nobody else can read the agent's secrets, and what another user writes the agent cannot read):
+  ```bash
+  python -m maple_agent.api.token_cli new --data-dir <the agent's data folder>          # makes, stores and prints a new token
+  python -m maple_agent.api.token_cli fingerprint --data-dir <the agent's data folder>  # its short name, as in the log
+  python -m maple_agent.api.token_cli show --data-dir <the agent's data folder>         # prints the token
+  ```
+  `--ref` names the secret when the setting `api.token` is not the default. The command logs nothing. `new` also replaces a token that cannot be read.
+- **A running agent takes the new token** at the first request that carries it (`api.token_changed`). From then on the old one is a 401, and the event streams opened with it end within about a second. Until then the old one is still good, so show the new one once to shut the old one out.
+- **After a 401** a client on the same machine reads the token from the store again and retries once. Another client needs the new token from a person. The agent looks into its store at most once in 3 s, so a retry that fails is worth repeating after that time, and no sooner.
+- **Its fingerprint,** 8 hex characters of its SHA-256, is all that is ever logged, and `/v1/logs` leaves even that out.
 
 **Settings**
 
@@ -88,11 +104,12 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 | A client to take one block of an answer | 10 s | closed |
 | One file to be sent | 10 minutes | cut off |
 | Folders and files in the listing | 5000 | left out, and `truncated` is set |
+| Looks into the store because of a token that does not match | one in 3 s, one thread | 401 at once |
 | Events waiting for a slow client | 1024 | the oldest are dropped, and the numbers jump |
 
 **What a client must do**
 - Send `Authorization: Bearer <token>` with everything but `/v1/health`: that word as it is written here, a space, the token. A wrong token and none get the same 401.
-- Use the address the agent listens on with its port, or a name from `api.allowed_hosts` with that port or none in `Host`. Any other `Host` is a 421, which does not say what is accepted. HTTP libraries take `Host` from the URL, so this is about the URL. Send no `Origin` (a 403), and `Content-Type: application/json` with a command (else a 415).
+- Use the address the agent listens on with its port, or a name from `api.allowed_hosts` with that port or none in `Host`. Any other `Host` is a 421, which does not say what is accepted. HTTP libraries take `Host` from the URL, so this is about the URL. Send no `Origin` and no `Sec-Fetch-Site` (a 403), and `Content-Type: application/json` with a command (else a 415).
 - Open a connection for each request: the agent closes it after its answer.
 - Send only what the contract declares: an unknown query parameter or field is a 422.
 - For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Keep the sending side of the connection open while reading: the agent takes a half-closed one for a client that has left. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).
