@@ -13,7 +13,7 @@ from maple_core.logging import get_logger
 from maple_core.timing import Clock
 
 from .throttle import Throttle
-from .tokens import MIN_TOKEN_LENGTH, digest_of, short_name, usable
+from .tokens import ABSENT, MIN_TOKEN_LENGTH, TokenError, digest_of, short_name, usable
 
 log = get_logger(__name__)
 
@@ -38,7 +38,7 @@ class TokenGate:
     """
 
     def __init__(
-        self, token: str, stored: Callable[[], str], throttle: Throttle, clock: Clock, reread_s: float
+        self, token: str, stored: Callable[[], str | None], throttle: Throttle, clock: Clock, reread_s: float
     ) -> None:
         self._accepted = Accepted(digest_of(usable(token)), 1)
         self._stored = stored
@@ -102,12 +102,15 @@ class TokenGate:
 
     def _read(self) -> bytes | None:
         try:
-            return digest_of(usable(self._stored()))
-        except Exception as exc:  # noqa: BLE001 (a store fails in its own ways; its text may hold a part of the secret)
-            count = self._throttle.count("token_reread")
+            token = self._stored()
+            if token is None:
+                raise TokenError(ABSENT, "the store has none")
+        except TokenError as exc:
+            count = self._throttle.count(exc.reason)
             if count:
-                log.warning("api.token_not_reread", detail=type(exc).__name__, failed_count=count)
+                log.warning("api.token_not_reread", reason=exc.reason, detail=exc.detail, failed_count=count)
             return None
+        return digest_of(token)
 
     def _change(self, digest: bytes) -> int:
         with self._changing:

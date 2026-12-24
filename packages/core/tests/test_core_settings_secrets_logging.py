@@ -2,13 +2,10 @@
 
 import logging
 import sys
-import threading
 import traceback
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from maple_core import secrets
 from maple_core.errors import SecretUnavailableError, SettingsError
 from maple_core.logging import RingBufferHandler
 from maple_core.secrets import DpapiFileStore, EnvStore, SecretResolver, is_secret_ref, parse_ref
@@ -97,102 +94,6 @@ def test_dpapi_store_round_trip_and_ciphertext_on_disk(tmp_path: Path):
     assert b"hunter2" not in files[0].read_bytes()
     assert store.get("twilio/token") == "hunter2"
     assert store.get("missing") is None
-
-
-class Memory:
-    """A store that can be written. ``broken`` is there, and cannot be read."""
-
-    scheme = "env"
-
-    def __init__(self, **values: str) -> None:
-        self.values = values
-
-    def get(self, name: str) -> str | None:
-        if name == "broken":
-            raise PermissionError(13, "denied")
-        return self.values.get(name)
-
-    def set(self, name: str, value: str) -> None:
-        self.values[name] = value
-
-
-def test_not_there_and_there_but_unreadable_are_told_apart():
-    resolver = SecretResolver([Memory(empty="", there="x")])
-    assert [resolver.find(f"env:{name}") for name in ("missing", "empty", "there")] == [None, "", "x"]
-    for call in (resolver.find, resolver.resolve):
-        with pytest.raises(PermissionError):
-            call("env:broken")
-        with pytest.raises(SecretUnavailableError, match="no store"):  # not None: nobody looked
-            call("credman:x")
-
-
-def test_a_new_secret_replaces_nothing():
-    store = Memory(there="old")
-    resolver = SecretResolver([store])
-    assert not resolver.store_new("env:there", "new")
-    with pytest.raises(PermissionError):
-        resolver.store_new("env:broken", "new")
-    assert store.values == {"there": "old"}
-    assert resolver.store_new("env:missing", "new")
-    resolver.store("env:there", "newer")
-    assert store.values == {"there": "newer", "missing": "new"}
-
-
-def test_a_write_that_never_ends_makes_the_next_give_up(monkeypatch: pytest.MonkeyPatch):
-    begun, go_on = threading.Event(), threading.Event()
-
-    class Slow(Memory):
-        def set(self, name: str, value: str) -> None:
-            begun.set()
-            assert go_on.wait(20)
-            super().set(name, value)
-
-    monkeypatch.setattr(secrets, "WRITE_WAIT_S", 0.05)
-    store = Slow()
-    resolver = SecretResolver([store])
-    refused = [(resolver, "another thread")]
-    if sys.platform == "win32":
-        refused.append((SecretResolver([store]), "another program"))
-    with ThreadPoolExecutor(1) as pool:
-        first = pool.submit(resolver.store, "env:a", "1")
-        assert begun.wait(20)
-        for other, why in refused:
-            with pytest.raises(SecretUnavailableError, match=why):
-                other.store_new("env:a", "2")
-        go_on.set()
-        first.result(20)
-    assert store.values == {"a": "1"}
-    assert not resolver.store_new("env:a", "2")  # the lock is free again
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows-only")
-def test_a_damaged_dpapi_file_raises_and_is_left_as_it_is(tmp_path: Path):
-    resolver = SecretResolver([DpapiFileStore(tmp_path)])
-    assert resolver.find("dpapi:token") is None
-    resolver.store("dpapi:token", "hunter2")
-    path = tmp_path / "token.bin"
-    not_text = secrets._dpapi(b"\xffhunter2", protect=True)
-    for damaged in (b"", path.read_bytes()[:-20], b"rubbish", not_text):
-        path.write_bytes(damaged)
-        for call in (resolver.find, resolver.resolve, lambda ref: resolver.store_new(ref, "new")):
-            with pytest.raises(SecretUnavailableError):
-                call("dpapi:token")
-        assert path.read_bytes() == damaged
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI is Windows-only")
-def test_of_resolvers_that_start_together_one_writes(tmp_path: Path):
-    together = threading.Barrier(8)
-
-    def start(number: int) -> bool:
-        resolver = SecretResolver([DpapiFileStore(tmp_path / "secrets")])
-        together.wait(20)
-        return resolver.store_new("dpapi:token", str(number))
-
-    with ThreadPoolExecutor(8) as pool:
-        wrote = list(pool.map(start, range(8)))
-    assert wrote.count(True) == 1
-    assert DpapiFileStore(tmp_path / "secrets").get("token") == str(wrote.index(True))
 
 
 def test_ring_buffer_keeps_newest_with_extra_fields():

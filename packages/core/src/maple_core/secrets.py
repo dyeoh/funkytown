@@ -17,23 +17,25 @@ things: ``find`` returns None for the first only, and ``store_new`` replaces nei
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import os
 import sys
 import threading
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from ctypes import wintypes
 from pathlib import Path
+from secrets import token_hex
 from typing import Protocol
 
-from .errors import SecretUnavailableError
+from .errors import SecretNotStoredError, SecretUnavailableError, WaitTimeoutError, error_kind
+from .file_lock import file_lock
+from .timing import DEFAULT_POLL_S, Deadline, sleep
 
 SCHEMES = ("dpapi", "credman", "env")
 KEYRING_USERNAME = "maple"
 CRYPTPROTECT_UI_FORBIDDEN = 0x1  # fail rather than open a prompt that nobody is there to answer
-WRITE_WAIT_S = 5.0  # for another program, or another thread, to finish writing a secret
-MUTEX_ACQUIRED = frozenset({0x00, 0x80})  # WAIT_OBJECT_0, and WAIT_ABANDONED: its holder has died
+WRITE_WAIT_S = 5.0  # for another thread and another program, together, to finish writing a secret
+REPLACE_WAIT_S = 1.0  # for a reader to close the file that is to be replaced
 
 
 def parse_ref(ref: str) -> tuple[str, str]:
@@ -60,6 +62,10 @@ class SecretStore(Protocol):
 
     scheme: str
 
+    def lock_file(self, name: str) -> Path | None:
+        """The file whose lock keeps other programs from writing this secret; None when no other can."""
+        ...
+
     def get(self, name: str) -> str | None:
         """The secret, or None if it is not set. One that is there but cannot be read raises."""
         ...
@@ -77,6 +83,10 @@ class EnvStore:
     def __init__(self, environ: dict[str, str] | None = None) -> None:
         self._environ = environ
 
+    def lock_file(self, name: str) -> Path | None:  # noqa: ARG002 (the SecretStore signature)
+        """None: nobody writes here."""
+        return None
+
     def get(self, name: str) -> str | None:
         """Value of environment variable ``name``."""
         source = os.environ if self._environ is None else self._environ
@@ -84,13 +94,24 @@ class EnvStore:
 
     def set(self, name: str, value: str) -> None:  # noqa: ARG002 (the SecretStore signature)
         """Not supported: environment secrets are provided by the host."""
-        raise SecretUnavailableError(f"env secret {name!r} is read-only")
+        raise SecretNotStoredError("the environment is read-only")
 
 
 class CredManStore:
-    """Windows Credential Manager through ``keyring`` (service = secret name)."""
+    """Windows Credential Manager through ``keyring`` (service = secret name).
+
+    It has no "write only when absent" of its own. The lock files in ``lock_dir`` give it one among the
+    programs that use the same folder; without a folder only the threads of one resolver take turns.
+    """
 
     scheme = "credman"
+
+    def __init__(self, lock_dir: Path | None = None) -> None:
+        self._lock_dir = lock_dir
+
+    def lock_file(self, name: str) -> Path | None:
+        """A file in ``lock_dir``."""
+        return None if self._lock_dir is None else self._lock_dir / f"credman-{_file_name(name)}.lock"
 
     def get(self, name: str) -> str | None:
         """Read the credential (needs an interactive logon session)."""
@@ -132,6 +153,10 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
         kernel32.LocalFree(result.pbData)
 
 
+def _file_name(name: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
+
+
 class DpapiFileStore:
     """One DPAPI-encrypted file per secret under ``directory``."""
 
@@ -141,8 +166,11 @@ class DpapiFileStore:
         self._dir = directory
 
     def _path(self, name: str) -> Path:
-        safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in name)
-        return self._dir / f"{safe}.bin"
+        return self._dir / f"{_file_name(name)}.bin"
+
+    def lock_file(self, name: str) -> Path | None:
+        """A file beside the secret's own, so it is as private as that and no other store shares it."""
+        return self._dir / f"{_file_name(name)}.lock"
 
     def get(self, name: str) -> str | None:
         """Decrypt the secret file (only the same Windows user can)."""
@@ -156,44 +184,34 @@ class DpapiFileStore:
             raise SecretUnavailableError(f"secret {name!r} is not text") from None
 
     def set(self, name: str, value: str) -> None:
-        """Encrypt and atomically write the secret file."""
+        """Encrypt and atomically write the secret file. Whatever fails, the old one stays and nothing else is left."""
+        data = _dpapi(value.encode("utf-8"), protect=True)
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._path(name)
-        tmp = path.with_suffix(".tmp")
-        with tmp.open("wb") as file:
-            file.write(_dpapi(value.encode("utf-8"), protect=True))
-            file.flush()
-            os.fsync(file.fileno())  # a power cut must not leave an empty file under the secret's name
-        tmp.replace(path)
-
-
-@contextmanager
-def _machine_lock(name: str) -> Generator[None, None, None]:
-    """Hold a named mutex, so that one program on this Windows machine at a time is in the block.
-
-    Elsewhere it does nothing: the stores that can be written are Windows'.
-    """
-    if sys.platform != "win32":
-        yield
-        return
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
-    kernel32.CreateMutexW.restype = wintypes.HANDLE
-    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    kernel32.WaitForSingleObject.restype = wintypes.DWORD
-    kernel32.ReleaseMutex.argtypes = kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    mutex = kernel32.CreateMutexW(None, False, f"Global\\{name}")  # Global: in every logon session
-    if not mutex:
-        raise SecretUnavailableError(f"the lock for writing secrets cannot be had: {ctypes.get_last_error()}")
-    try:
-        if kernel32.WaitForSingleObject(mutex, int(WRITE_WAIT_S * 1000)) not in MUTEX_ACQUIRED:
-            raise SecretUnavailableError("another program is still writing this secret")
+        tmp = path.with_name(f"{path.name}.{token_hex(8)}.tmp")
         try:
-            yield
-        finally:
-            kernel32.ReleaseMutex(mutex)
-    finally:
-        kernel32.CloseHandle(mutex)
+            with tmp.open("xb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())  # a power cut must not leave an empty file under the secret's name
+            _replace(tmp, path)
+        except BaseException:
+            with suppress(OSError):
+                tmp.unlink()
+            raise
+
+
+def _replace(source: Path, target: Path) -> None:
+    """Rename over ``target``. Windows refuses that for as long as somebody has the file open, so it is tried again."""
+    deadline = Deadline.after(REPLACE_WAIT_S)
+    while True:
+        try:
+            source.replace(target)
+            return
+        except PermissionError:
+            if deadline.expired:
+                raise
+        sleep(DEFAULT_POLL_S)
 
 
 class SecretResolver:
@@ -220,23 +238,36 @@ class SecretResolver:
         return value
 
     def store(self, ref: str, value: str) -> None:
-        """Write ``value`` to the store named by ``ref``'s scheme."""
-        store, name = self._store_of(ref)
-        with self._only_writer(ref):
-            store.set(name, value)
+        """Write ``value`` to the store named by ``ref``'s scheme.
 
-    def store_new(self, ref: str, value: str) -> bool:
-        """Write ``value`` only when the store has nothing under ``ref``; False when it has.
-
-        The look and the writing are one step for every resolver on the machine, so of two programs
-        that start together one writes. A secret that is there but cannot be read raises, and stays.
+        Raises what the store raises, or ``SecretNotStoredError`` when another writer does not finish.
         """
         store, name = self._store_of(ref)
-        with self._only_writer(ref):
-            if store.get(name) is not None:
-                return False
+        with self._only_writer(store, name):
             store.set(name, value)
-            return True
+
+    def store_new(self, ref: str, value: str) -> tuple[str, bool]:
+        """Write ``value`` only when the store has nothing under ``ref``.
+
+        Returns what the store holds now, and whether this call wrote it. The look, the writing and
+        the reading back are one step for every program that uses the store (``lock_file``), so of
+        two that start together one writes. A secret that is there but cannot be read raises as in
+        ``find``, and stays; when nothing could be written it is a ``SecretNotStoredError``.
+        """
+        store, name = self._store_of(ref)
+        with self._only_writer(store, name):
+            held = store.get(name)
+            if held is not None:
+                return held, False
+            try:
+                store.set(name, value)
+            except SecretNotStoredError:
+                raise
+            except Exception as exc:  # noqa: BLE001 (each store fails in its own way; its text is not passed on)
+                raise SecretNotStoredError(error_kind(exc)) from None
+            if store.get(name) != value:
+                raise SecretNotStoredError("the store did not keep it")
+            return value, True
 
     def _store_of(self, ref: str) -> tuple[SecretStore, str]:
         scheme, name = parse_ref(ref)
@@ -246,14 +277,29 @@ class SecretResolver:
         return store, name
 
     @contextmanager
-    def _only_writer(self, ref: str) -> Generator[None, None, None]:
-        if not self._writing.acquire(timeout=WRITE_WAIT_S):
-            raise SecretUnavailableError("another thread is still writing a secret")
+    def _only_writer(self, store: SecretStore, name: str) -> Generator[None, None, None]:
+        """One thread and one program at a time, both waited for under one deadline."""
+        deadline = Deadline.after(WRITE_WAIT_S)
+        if not self._writing.acquire(timeout=deadline.remaining()):
+            raise SecretNotStoredError("timed out: another thread is still writing")
         try:
-            with _machine_lock(f"maple-secret-{hashlib.sha256(ref.encode()).hexdigest()}"):
+            with ExitStack() as held:
+                path = store.lock_file(name)
+                if path is not None:
+                    _enter(held, path, deadline)
                 yield
         finally:
             self._writing.release()
+
+
+def _enter(held: ExitStack, path: Path, deadline: Deadline) -> None:
+    """Take the lock into ``held``. Only its own errors are translated, not those of the block it guards."""
+    try:
+        held.enter_context(file_lock(path, deadline))
+    except WaitTimeoutError:
+        raise SecretNotStoredError("timed out: another program is still writing") from None
+    except OSError as exc:
+        raise SecretNotStoredError(f"the lock failed: {error_kind(exc)}") from None
 
 
 def default_resolver(data_dir: Path) -> SecretResolver:
@@ -261,5 +307,5 @@ def default_resolver(data_dir: Path) -> SecretResolver:
     stores: list[SecretStore] = [EnvStore()]
     if sys.platform == "win32":
         stores.append(DpapiFileStore(data_dir / "secrets"))
-        stores.append(CredManStore())
+        stores.append(CredManStore(lock_dir=data_dir / "secrets"))
     return SecretResolver(stores)

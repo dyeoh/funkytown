@@ -33,3 +33,20 @@ class SettingsError(MapleError):
 
 class SecretUnavailableError(MapleError):
     """A ``SecretRef`` could not be resolved by any configured store."""
+
+
+class SecretNotStoredError(SecretUnavailableError):
+    """A secret was not written. ``kind`` says why, and holds no text of a store."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"the secret was not stored: {kind}")
+        self.kind = kind
+
+
+def error_kind(exc: BaseException) -> str:
+    """The error's type, with its number when it has one: what can be said of an error whose text may be private."""
+    for name in ("errno", "winerror"):  # the second is all that pywin32's errors have
+        number = getattr(exc, name, None)
+        if isinstance(number, int):
+            return f"{type(exc).__name__} {number}"
+    return type(exc).__name__

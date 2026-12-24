@@ -18,7 +18,7 @@ from maple_agent.api.machine import MB, Usage, by_program
 from maple_agent.api.metrics import render
 from maple_agent.api.router import Router
 from maple_agent.api.throttle import Throttle
-from maple_agent.api.tokens import MIN_TOKEN_LENGTH, UnusableTokenError, usable
+from maple_agent.api.tokens import MIN_TOKEN_LENGTH, UNUSABLE, TokenError, usable
 from maple_agent.api.version import git_revision
 from maple_contracts.api.v1 import AGENT_API_V1, MemoryResponse
 from maple_core.errors import SettingsError
@@ -104,8 +104,9 @@ def test_limits_are_positive_and_finite(wrong: dict[str, Any]):
     ["", "x" * (MIN_TOKEN_LENGTH - 1), "x" * 40 + "\n", "a" + "=" * 40, "x" * 40 + "=", "x" * 40 + " y", "é" * 40],
 )
 def test_a_token_that_is_weak_or_does_not_fit_a_header_is_refused_and_not_repeated(token: str):
-    with pytest.raises(UnusableTokenError) as raised:
+    with pytest.raises(TokenError) as raised:
         usable(token)
+    assert raised.value.reason == UNUSABLE
     assert not token or token not in str(raised.value)
 
 

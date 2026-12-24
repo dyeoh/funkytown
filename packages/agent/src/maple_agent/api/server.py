@@ -8,6 +8,7 @@ import sys
 import threading
 from typing import Any
 
+from maple_core.errors import error_kind
 from maple_core.logging import get_logger
 from maple_core.secrets import SecretResolver
 from maple_core.timing import SYSTEM_CLOCK, Clock, Deadline
@@ -22,7 +23,7 @@ from .router import Router
 from .settings import ApiLimits, ApiSettings
 from .sources import ApiSources
 from .throttle import Throttle
-from .tokens import TokenNotStoredError, UnusableTokenError, ensure_token
+from .tokens import TokenError, ensure_token, read_token
 
 log = get_logger(__name__)
 
@@ -142,26 +143,32 @@ class LocalApi:
             self._stopping.wait(self._limits.retry_s)
 
     def _open_gate(self) -> TokenGate | None:
-        ref = self._settings.token
         try:
-            token = ensure_token(self._secrets, ref)
-        except UnusableTokenError as exc:
-            self._not_listening("token_unusable", exc)
-        except TokenNotStoredError as exc:
-            self._not_listening("token_not_stored", exc.__cause__ or exc)
-        except Exception as exc:  # noqa: BLE001 (a store fails in its own ways, and each is logged)
-            self._not_listening("token_unreadable", exc)  # it is there, and stays as it is
-        else:
-            return self._gate_for(token)
-        return None
-
-    def _gate_for(self, token: str) -> TokenGate:
-        if self._gate is None:
-            secrets, ref = self._secrets, self._settings.token
-            reread_s = self._limits.token_reread_s
-            self._gate = TokenGate(token, lambda: secrets.resolve(ref), self._throttle, self._clock, reread_s)
-        self._gate.accept(token)
+            if self._gate is None:
+                self._gate = self._new_gate()
+            else:
+                self._read_anew(self._gate)
+        except TokenError as exc:  # one that is there stays as it is
+            self._not_listening(exc.reason, exc.detail)
+            return None
         return self._gate
+
+    def _new_gate(self) -> TokenGate:
+        secrets, ref = self._secrets, self._settings.token
+        token = ensure_token(secrets, ref)
+        return TokenGate(
+            token, lambda: read_token(secrets, ref), self._throttle, self._clock, self._limits.token_reread_s
+        )
+
+    def _read_anew(self, gate: TokenGate) -> None:
+        """Listening begins again: take the token that is stored now. None is made, for the gate has one."""
+        token = read_token(self._secrets, self._settings.token)
+        if token is not None:
+            gate.accept(token)
+            return
+        count = self._throttle.count("token_missing")
+        if count:
+            log.warning("api.token_missing", missing_count=count)
 
     def _bind(self, gate: TokenGate) -> Listening | None:
         address = (str(self._settings.bind_host), self._settings.port)
@@ -170,12 +177,10 @@ class LocalApi:
         try:
             return Listening(address, service, self._connections)
         except OSError as exc:
-            self._not_listening("cannot_bind", exc)
+            self._not_listening("cannot_bind", error_kind(exc))
             return None
 
-    def _not_listening(self, reason: str, exc: BaseException) -> None:
-        # never the text: it may be a store's, and hold a part of the secret
-        detail = type(exc).__name__ if not isinstance(exc, OSError) else f"{type(exc).__name__} {exc.errno}"
+    def _not_listening(self, reason: str, detail: str) -> None:
         if (reason, detail) != self._problem:
             log.warning(
                 "api.not_listening",

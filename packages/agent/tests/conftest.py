@@ -112,6 +112,9 @@ class Store:
         self.refuses = False
         self.written: list[str] = []
 
+    def lock_file(self, name: str) -> Path | None:
+        return None
+
     def get(self, name: str) -> str | None:
         self.asked += 1
         if self.error is not None:
@@ -275,9 +278,12 @@ class Written:
         self.lines: list[str] = []
 
     def write(self, event: str, **fields: object) -> None:
+        self.lines.append(f"{event} {fields}")
+
+    def exception(self, event: str, **fields: object) -> None:
         self.lines.append(f"{event} {fields} {traceback.format_exc()}")
 
-    debug = info = warning = error = exception = write
+    debug = info = warning = error = write
 
     @property
     def text(self) -> str:

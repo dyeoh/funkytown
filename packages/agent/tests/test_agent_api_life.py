@@ -219,7 +219,8 @@ def test_without_a_usable_token_nothing_is_served_until_there_is_one(make_rig: A
     assert rig.api.address is None
     not_stored, unusable = written.lines  # one for each reason
     assert "'token_not_stored', 'detail': 'PermissionError 13'" in not_stored
-    assert "'token_unusable', 'detail': 'UnusableTokenError'" in unusable
+    assert "'token_unusable'" in unusable
+    assert store.token not in unusable
     assert store.written == []  # a weak token is not replaced
     store.token = TOKEN
     assert rig.api.wait_listening(WAIT_S)
@@ -234,7 +235,7 @@ def test_the_text_of_a_stores_error_is_not_logged(make_rig: Any, monkeypatch: py
     monkeypatch.setattr(conftest.Store, "get", fail)
     rig = make_rig(store=store)
     rig.until(lambda: "SecretUnavailableError" in written.text)
-    assert not [line for line in written.lines if "half-of-the-secret" in line.split("Traceback")[0]]
+    assert "half-of-the-secret" not in written.text
 
 
 def test_an_address_others_can_reach_is_warned_about(written: Any):

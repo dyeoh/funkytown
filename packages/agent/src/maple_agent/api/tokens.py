@@ -10,7 +10,7 @@ import hashlib
 import re
 from secrets import token_urlsafe
 
-from maple_core.errors import MapleError
+from maple_core.errors import MapleError, SecretNotStoredError, error_kind
 from maple_core.logging import get_logger
 from maple_core.secrets import SecretResolver
 
@@ -22,26 +22,35 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+")  # without the ``=`` of RFC 67
 FINGERPRINT_LENGTH = 8
 
 
-class UnusableTokenError(MapleError):
-    """The machine's token is too short, or holds something a header cannot carry."""
+ABSENT = "token_absent"
+UNREADABLE = "token_unreadable"
+UNUSABLE = "token_unusable"
+NOT_STORED = "token_not_stored"
 
 
-class TokenNotStoredError(MapleError):
-    """A token was made, but the store did not take it. The cause is the store's own error."""
+class TokenError(MapleError):
+    """There is no token to work with. ``reason`` is one of the four above.
+
+    ``detail`` is the kind of error and never a store's text, which may hold a part of the token.
+    For the same reason the store's error is not chained to it.
+    """
+
+    def __init__(self, reason: str, detail: str) -> None:
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
 
 
 def usable(token: str) -> str:
-    """``token`` itself, or ``UnusableTokenError``, which does not repeat it."""
+    """``token`` itself, or a ``TokenError`` when it is too short or holds something a header cannot carry."""
     if len(token) < MIN_TOKEN_LENGTH or not TOKEN_PATTERN.fullmatch(token):
-        raise UnusableTokenError(
-            f"the API token needs at least {MIN_TOKEN_LENGTH} characters, each a letter, a digit or one of -._~+/"
-        )
+        raise TokenError(UNUSABLE, f"not {MIN_TOKEN_LENGTH} characters or more out of A-Z a-z 0-9 -._~+/")
     return token
 
 
 def digest_of(token: str) -> bytes:
-    """What the agent keeps of a token."""
-    return hashlib.sha256(token.encode()).digest()
+    """What the agent keeps of a usable token."""
+    return hashlib.sha256(token.encode("ascii")).digest()
 
 
 def short_name(digest: bytes) -> str:
@@ -50,40 +59,53 @@ def short_name(digest: bytes) -> str:
 
 
 def fingerprint(token: str) -> str:
-    """The first characters of the token's SHA-256: the only form of it that is logged, and what a UI shows."""
+    """The first characters of a usable token's SHA-256: all of it that is ever logged, and what a UI shows."""
     return short_name(digest_of(token))
 
 
-def ensure_token(secrets: SecretResolver, ref: str) -> str:
-    """The stored token, made first when the store has none.
+def read_token(secrets: SecretResolver, ref: str) -> str | None:
+    """The stored token, or None when the store has none. A ``TokenError`` when it cannot be read or used."""
+    try:
+        token = secrets.find(ref)
+    except Exception as exc:  # noqa: BLE001 (each store fails in its own way; its text is not passed on)
+        raise TokenError(UNREADABLE, error_kind(exc)) from None
+    return None if token is None else usable(token)
 
-    A token that is there is never replaced here: one that cannot be read raises the store's own
-    error, and one that is too weak an ``UnusableTokenError``. A new one in its place would lock out
-    every client without a word. Of two agents that start together one writes (``store_new``), and
-    both use what they then read.
+
+def ensure_token(secrets: SecretResolver, ref: str) -> str:
+    """The stored token, made first when the store has none. For an agent's start, and nothing after it.
+
+    A token that is there is never replaced here: one that cannot be read or used raises. A new one
+    in its place would lock out every client without a word. Of two agents that start together one
+    writes (``store_new``), and both use what the store then holds.
     """
-    stored = secrets.find(ref)
-    return usable(_first_token(secrets, ref) if stored is None else stored)
+    token = read_token(secrets, ref)
+    if token is not None:
+        return token
+    try:
+        token, made = secrets.store_new(ref, token_urlsafe(TOKEN_BYTES))
+    except SecretNotStoredError as exc:
+        raise TokenError(NOT_STORED, exc.kind) from None
+    except Exception as exc:  # noqa: BLE001 (as above: one has appeared meanwhile, and cannot be read)
+        raise TokenError(UNREADABLE, error_kind(exc)) from None
+    usable(token)
+    if made:
+        log.info("api.token_created", token_fingerprint=fingerprint(token))
+    return token
 
 
 def new_token(secrets: SecretResolver, ref: str) -> str:
     """Replace the token, whatever is stored, and return the new one. Only for somebody who asked for it.
 
-    A running agent takes it at the first request that carries it, and the old one is refused from then on.
+    A ``TokenError`` when the store does not take it, as the environment never does.
     """
     token = token_urlsafe(TOKEN_BYTES)
-    secrets.store(ref, token)
-    if secrets.resolve(ref) != token:
-        raise TokenNotStoredError("the store holds another token than the one just written")
-    return token
-
-
-def _first_token(secrets: SecretResolver, ref: str) -> str:
     try:
-        made = secrets.store_new(ref, token_urlsafe(TOKEN_BYTES))
-        stored = secrets.resolve(ref)
-    except Exception as exc:
-        raise TokenNotStoredError("the first token could not be stored") from exc
-    if made:
-        log.info("api.token_created", token_fingerprint=fingerprint(stored))
-    return stored
+        secrets.store(ref, token)
+    except SecretNotStoredError as exc:
+        raise TokenError(NOT_STORED, exc.kind) from None
+    except Exception as exc:  # noqa: BLE001 (as above)
+        raise TokenError(NOT_STORED, error_kind(exc)) from None
+    if read_token(secrets, ref) != token:
+        raise TokenError(NOT_STORED, "the store holds something else")
+    return token

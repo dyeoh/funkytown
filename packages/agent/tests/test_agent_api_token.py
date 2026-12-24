@@ -12,13 +12,16 @@ from maple_agent.api import ApiLimits
 from maple_agent.api.server import Listening
 from maple_agent.api.tokens import (
     MIN_TOKEN_LENGTH,
+    NOT_STORED,
     TOKEN_PATTERN,
-    TokenNotStoredError,
+    UNREADABLE,
+    UNUSABLE,
+    TokenError,
     ensure_token,
     fingerprint,
     new_token,
 )
-from maple_core.secrets import DpapiFileStore, SecretResolver
+from maple_core.secrets import DpapiFileStore, EnvStore, SecretResolver
 from maple_core.timing import FakeClock
 
 WAIT_S = 20.0
@@ -76,7 +79,7 @@ def test_a_token_that_cannot_be_read_is_left_alone_and_the_api_stays_off(make_ri
     assert (store.token, store.written) == (OLD, [])
     [line] = written.lines
     assert "api.not_listening {'reason': 'token_unreadable', 'detail': 'OSError 5'" in line
-    assert "half-of-the-secret" not in line.split("Traceback")[0]
+    assert "half-of-the-secret" not in written.text
     store.error = None
     assert rig.api.wait_listening(WAIT_S)
     assert answer(rig, OLD) == 200
@@ -90,7 +93,7 @@ def test_a_damaged_file_is_left_as_it_is(tmp_path: Path):
     path = tmp_path / "api.bin"
     damaged = path.read_bytes()[:-10]
     path.write_bytes(damaged)
-    with pytest.raises(Exception, match="DPAPI"):
+    with pytest.raises(TokenError, match=f"{UNREADABLE}: SecretUnavailableError"):
         ensure_token(secrets, "dpapi:api")
     assert path.read_bytes() == damaged
     assert ensure_token(secrets, "dpapi:other") != token
@@ -99,10 +102,56 @@ def test_a_damaged_file_is_left_as_it_is(tmp_path: Path):
 
 def test_a_store_that_forgets_what_it_was_given_is_noticed(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(Store, "set", lambda _store, _name, _value: None)
-    with pytest.raises(TokenNotStoredError):
-        ensure_token(SecretResolver([Store(None)]), "env:API")
-    with pytest.raises(TokenNotStoredError):
-        new_token(SecretResolver([Store(OLD)]), "env:API")
+    for call, held in ((ensure_token, None), (new_token, OLD)):
+        with pytest.raises(TokenError) as raised:
+            call(SecretResolver([Store(held)]), "env:API")
+        assert raised.value.reason == NOT_STORED
+
+
+def test_a_token_in_the_environment_is_used_and_never_written():
+    assert ensure_token(SecretResolver([EnvStore({"API": OLD})]), "env:API") == OLD
+    for call, held in ((ensure_token, {}), (new_token, {"API": OLD})):
+        with pytest.raises(TokenError, match=f"{NOT_STORED}: the environment is read-only"):
+            call(SecretResolver([EnvStore(held)]), "env:API")
+
+
+@pytest.mark.parametrize(("appears", "reason"), [(OSError(5, "half-of-the-secret"), UNREADABLE), ("short", UNUSABLE)])
+def test_what_appears_while_the_first_token_is_made_is_named_as_what_it_is(
+    written: Any, monkeypatch: pytest.MonkeyPatch, appears: Any, reason: str
+):
+    looks = iter([None, appears])
+
+    def get(_store: object, _name: str) -> str | None:
+        seen = next(looks)
+        if isinstance(seen, Exception):
+            raise seen
+        return seen
+
+    monkeypatch.setattr(Store, "get", get)
+    store = Store(None)
+    with pytest.raises(TokenError) as raised:
+        ensure_token(SecretResolver([store]), "env:API")
+    assert raised.value.reason == reason
+    assert (raised.value.__cause__, raised.value.__suppress_context__, "half" in str(raised.value)) == (
+        None,
+        reason == UNREADABLE,
+        False,
+    )
+    assert (store.written, written.lines) == ([], [])
+
+
+def test_an_agent_that_has_a_token_makes_none_when_the_store_has_lost_it(
+    make_rig: Any, written: Any, monkeypatch: pytest.MonkeyPatch
+):
+    rig = make_rig()
+    rig.store.token = None
+    with monkeypatch.context() as patch:
+        patch.setattr(Listening, "handle_request", lambda _server: 1 / 0)
+        rig.until(lambda: written.text.count("api.listening_failed") >= 3)
+    rig.until(lambda: rig.api.address is not None)
+    assert answer(rig, OLD) == 200
+    assert rig.store.written == []
+    assert written.text.count("api.token_missing") == 1
 
 
 # --- a new token while the agent runs -------------------------------------------------
@@ -253,7 +302,7 @@ def test_a_store_that_fails_keeps_the_token_it_has(make_rig: Any, written: Any):
         clock.advance(REREAD_S)
     failed = [line for line in written.lines if "api.token_not_reread" in line]
     assert len(failed) == 1
-    assert "{'detail': 'OSError', 'failed_count': 1}" in failed[0]
+    assert "{'reason': 'token_unreadable', 'detail': 'OSError 5', 'failed_count': 1}" in failed[0]
     rig.store.error = None
     assert answer(rig, NEW) == 200
 
