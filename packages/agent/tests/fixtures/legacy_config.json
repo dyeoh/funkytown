@@ -1,0 +1,42 @@
+{
+  "presets": {
+    "1": {
+      "command_book": "kanna",
+      "routine": "lowerlevel3loot",
+      "auto_ardent": true
+    },
+    "2": {
+      "command_book": "hayato",
+      "routine": "lockeddoorvac"
+    },
+    "3": null,
+    "4": null
+  },
+  "notifications": {
+    "sms_enabled": true,
+    "twilio_account_sid": "ACmade-up-account",
+    "twilio_auth_token": "made-up-auth-token",
+    "twilio_from_number": "+10000000001",
+    "twilio_to_number": "+10000000002",
+    "char_name": "MadeUpName"
+  },
+  "rune_solver": {
+    "base_url": "http://127.0.0.1:8001"
+  },
+  "api_server": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8377
+  },
+  "updater": {
+    "enabled": false,
+    "interval_sec": 300,
+    "auto_restart": false
+  },
+  "server_monitor": {
+    "ms_exe_path": "C:\\Games\\MapleStory\\MapleStory.exe"
+  },
+  "lie_detector": {
+    "name_list": false
+  }
+}

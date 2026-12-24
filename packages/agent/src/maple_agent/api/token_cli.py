@@ -1,9 +1,10 @@
 """The API token on a machine without a UI, for a person at that machine.
 
-    python -m maple_agent.api.token_cli fingerprint --data-dir <the agent's data folder>
-    python -m maple_agent.api.token_cli new --data-dir ...     # replaces the token, and prints the new one
-    python -m maple_agent.api.token_cli show --data-dir ...    # prints the token
+    python -m maple_agent.api.token_cli fingerprint
+    python -m maple_agent.api.token_cli new     # replaces the token, and prints the new one
+    python -m maple_agent.api.token_cli show    # prints the token
 
+It looks in the agent's own data folder (``maple_agent.folders``) unless ``--data-dir`` names another.
 Run it as the Windows user the agent runs as: nobody else can read the agent's secrets. It logs nothing.
 """
 
@@ -16,8 +17,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import NoReturn
 
+from maple_core.errors import SettingsError
 from maple_core.secrets import SecretResolver, default_resolver, is_secret_ref
 
+from ..folders import data_folder
 from .settings import TOKEN_REF
 from .tokens import NOT_STORED, UNREADABLE, UNUSABLE, TokenError, fingerprint, new_token, read_token
 
@@ -59,15 +62,19 @@ def main(argv: Sequence[str] | None = None, resolver: Callable[[Path], SecretRes
     """Run the command line; 0 when it did what was asked."""
     parser = Parser(prog="python -m maple_agent.api.token_cli", description="The local API's token.")
     parser.add_argument("verb", choices=VERBS)
-    parser.add_argument("--data-dir", type=Path, required=True, help="the agent's data folder, which holds its secrets")
+    parser.add_argument("--data-dir", type=Path, help="the agent's data folder, when it is not the default")
     parser.add_argument("--ref", default=TOKEN_REF, help="the setting api.token, when it is not the default")
     args = parser.parse_args(argv)
-    if not args.data_dir.is_dir():
-        parser.refuse("--data-dir: there is no such folder")
+    try:
+        folder = data_folder(args.data_dir).root
+    except SettingsError:
+        parser.refuse("--data-dir is needed: this machine has no default for it")
+    if not folder.is_dir():
+        parser.refuse("--data-dir: there is no such folder (without it: the agent has not run here yet)")
     if not is_secret_ref(args.ref):
         parser.refuse("--ref: a secret reference is needed, such as dpapi:agent_api_token")
     try:
-        said = run(args.verb, resolver(args.data_dir), args.ref)
+        said = run(args.verb, resolver(folder), args.ref)
     except TokenError as exc:
         print(f"{MEANINGS[exc.reason]} ({exc.detail})", file=sys.stderr)  # noqa: T201 (a console command)
         return 1
