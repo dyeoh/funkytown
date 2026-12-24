@@ -15,7 +15,8 @@ The bot runtime, ported from legacy funkytown one subsystem at a time (ADR-0009)
 | `api.places` | `ConnectionThreads`: who may take a thread |
 | `api.connection`, `api.head`, `api.client`, `api.stream` | One connection: its request, taken strictly, its answer or its event stream, and the bounds on each |
 | `api.auth` | `TokenGate`: whether a request carries the token, and the change to a new one |
-| `api.tokens`, `api.token_cli` | The token in the machine's store: `ensure_token`, `new_token`, `fingerprint`; and the same on the command line |
+| `api.tokens` | The token in the machine's store: `ensure_token` for an agent's start, `new_token` for a person who replaces it, `read_token`, `fingerprint` |
+| `api.token_cli` | `new_token`, `read_token` and `fingerprint` on the command line. It never makes a first token unasked |
 | `api.files`, `api.machine`, `api.version`, `api.metrics` | The debug files, the machine's memory, the build stamp, Prometheus text |
 | `control.surface` | `ControlSurface`: commands in, snapshots and events out (ADR-0007). `ControlClient` is the side for everybody outside the bot thread |
 | `control.registry` | `CommandRegistry`: the typed handlers, named `Action`s and changeable settings an agent takes, fixed when it is built |
@@ -67,7 +68,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 `start` never fails because of the network or the token. While the token cannot be read, or the address is taken, the agent runs without its API: one `api.not_listening` line says why, and it tries again every 30 s.
 
 **The token** (ADR-0007)
-- **The first one** is made by the agent, when the store has none (`api.token_created`).
+- **The first one** is made by the agent at its start, when the store has none (`api.token_created`). An agent that already has one makes none when the store has lost it (`api.token_missing`).
 - **One that is there is never replaced by the agent.** `api.not_listening` gives the reason: `token_unreadable` (a damaged file, a DPAPI failure, another Windows user's file), `token_unusable` (too short, or with characters a header cannot carry), `token_not_stored` (the first one could not be written). The first two need a person: put the store right, or make a new token.
 - **To replace it with a UI:** its "API access" page (R6), which calls `new_token(resolver, settings.api.token)`.
 - **To replace it without one,** on the machine itself and **as the Windows user the agent runs as** (nobody else can read the agent's secrets, and what another user writes the agent cannot read):
@@ -76,9 +77,9 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
   python -m maple_agent.api.token_cli fingerprint --data-dir <the agent's data folder>  # its short name, as in the log
   python -m maple_agent.api.token_cli show --data-dir <the agent's data folder>         # prints the token
   ```
-  `--ref` names the secret when the setting `api.token` is not the default. The command logs nothing. `new` also replaces a token that cannot be read.
-- **A running agent takes the new token** at the first request that carries it (`api.token_changed`). From then on the old one is a 401, and the event streams opened with it end within about a second. Until then the old one is still good, so show the new one once to shut the old one out.
-- **After a 401** a client on the same machine reads the token from the store again and retries once. Another client needs the new token from a person. The agent looks into its store at most once in 3 s, so a retry that fails is worth repeating after that time, and no sooner.
+  `--ref` names the secret when the setting `api.token` is not the default. The command logs nothing, prints only what is a usable token, and repeats nothing of a command line it refuses. `new` also replaces a token that cannot be read or used.
+- **A running agent takes the new token** within 3 s of traffic (`api.token_changed`): it looks into its store at most that often, when a request comes or an open event stream wakes. Nobody has to show the new token. From then on the old one is a 401, and the event streams opened with it end within about a second. While the store cannot be read or holds nothing usable the agent keeps the token it has (`api.token_not_reread`).
+- **After a 401** a client on the same machine reads the token from the store again and retries once. Another client needs the new token from a person. The new token can get a 401 for up to 3 s after the change, when the agent had looked just before it, so a retry that fails is worth repeating after that time, and no sooner. A 401 that stays means another store or a store the agent cannot read: see its log.
 - **Its fingerprint,** 8 hex characters of its SHA-256, is all that is ever logged, and `/v1/logs` leaves even that out.
 
 **Settings**
@@ -104,7 +105,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 | A client to take one block of an answer | 10 s | closed |
 | One file to be sent | 10 minutes | cut off |
 | Folders and files in the listing | 5000 | left out, and `truncated` is set |
-| Looks into the store because of a token that does not match | one in 3 s, one thread | 401 at once |
+| Looks into the store while there is traffic | one in 3 s, one thread (one more after a change) | the token stays what it was |
 | Events waiting for a slow client | 1024 | the oldest are dropped, and the numbers jump |
 
 **What a client must do**
