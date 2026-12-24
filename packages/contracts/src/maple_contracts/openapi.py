@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Mapping
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,10 +19,24 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
 
 from . import __version__
-from .api.v1.routes import AGENT_API_V1, ERROR_MODEL, PATH_PARAMETERS, Route
+from .api.v1.routes import AGENT_API_V1, ERROR_MODEL, EVENT_STREAM, JSON, PATH_PARAMETERS, PROBLEMS, Route
 
 REF_PREFIX = "#/components/schemas/"
 Refs = Mapping[type[BaseModel], dict[str, Any]]
+API_DESCRIPTION = (
+    "One request a connection. An unknown path is a 404 and another method of a known path a 405, both with an"
+    " ErrorResponse; without a valid token either is a 401. `Host` is the address and port the agent listens on,"
+    " or a name its settings allow."
+    " A query parameter that is not declared is a 422. Nothing in a path is percent-decoded."
+)
+STREAM_DESCRIPTION = (
+    "Server-sent events until either side closes: `id` is the event's `seq`, `event` its `type`, `data` the"
+    " EventEnvelope (`x-event-data`) as JSON on one line. A line that starts with a colon is a comment, sent when"
+    " nothing has happened for a while. A client keeps its sending side open: a half-closed connection ends the"
+    " stream. `EventSource` cannot send the token. There is no replay and `Last-Event-ID` is ignored:"
+    " when `id` jumps, or `stream_id` changes, read `/v1/status`, look up the commands still waited for,"
+    " and read `/v1/logs`."
+)
 SNAPSHOT = Path(__file__).resolve().parents[2] / "openapi" / "agent-v1.json"
 
 
@@ -44,7 +59,48 @@ def _models(routes: tuple[Route, ...]) -> list[tuple[type[BaseModel], Literal["v
 
 
 def _error(description: str, refs: Refs) -> dict[str, object]:
-    return {"description": description, "content": {"application/json": {"schema": refs[ERROR_MODEL]}}}
+    return {"description": description, "content": {JSON: {"schema": refs[ERROR_MODEL]}}}
+
+
+def _described(status: int, route: Route) -> str:
+    meaning = PROBLEMS[status].meaning
+    if status == HTTPStatus.SERVICE_UNAVAILABLE and route.unavailable:
+        return f"{route.unavailable}, or the agent is too busy. {meaning}"
+    return meaning
+
+
+def _success(route: Route, refs: Refs) -> dict[str, object]:
+    if route.media_type == EVENT_STREAM and route.response is not None:
+        # OpenAPI 3.1 has no word for the items of a stream (3.2 has ``itemSchema``)
+        stream = {"schema": {"type": "string"}, "x-event-data": refs[route.response]}
+        return {"description": STREAM_DESCRIPTION, "content": {route.media_type: stream}}
+    if route.response is not None:
+        return {"description": "OK", "content": {route.media_type: {"schema": refs[route.response]}}}
+    if route.media_type != JSON:
+        binary = {} if route.media_type.startswith("text/") else {"format": "binary"}
+        return {"description": "OK", "content": {route.media_type: {"schema": {"type": "string", **binary}}}}
+    return {"description": "OK, without a body"}
+
+
+def query_parameters(query: type[BaseModel]) -> list[dict[str, object]]:
+    """A query model as the document's parameters."""
+    schema = query.model_json_schema()
+    required = schema.get("required", [])
+    return [
+        {"name": name, "in": "query", "required": name in required, "schema": _without_null(value)}
+        for name, value in schema["properties"].items()
+    ]
+
+
+def _without_null(schema: dict[str, Any]) -> dict[str, Any]:
+    """An optional parameter is left out, never null: a query has no such value."""
+    options = [option for option in schema.get("anyOf", []) if option != {"type": "null"}]
+    if len(options) != 1:
+        return schema
+    kept = {key: value for key, value in schema.items() if key != "anyOf"}
+    if kept.get("default", ...) is None:
+        del kept["default"]
+    return {**kept, **options[0]}
 
 
 def _path_parameter(name: str) -> dict[str, object]:
@@ -53,26 +109,18 @@ def _path_parameter(name: str) -> dict[str, object]:
 
 
 def _operation(route: Route, refs: Refs) -> dict[str, object]:
-    ok: dict[str, object] = {"description": "OK"}
-    if route.response is not None:
-        ok["content"] = {route.media_type: {"schema": refs[route.response]}}
-    elif route.media_type != "application/json":
-        ok["content"] = {route.media_type: {}}
-    params = [p.strip("{}") for p in route.path.split("/") if p.startswith("{")]
-    responses: dict[str, object] = {"200": ok, "default": _error("Error", refs)}
-    if route.auth == "token":
-        responses["401"] = _error("No valid token", refs)
-    if params:
-        responses["404"] = _error("No such command or file", refs)
+    responses: dict[str, object] = {"200": _success(route, refs), "default": _error("Error", refs)}
+    responses.update({str(status): _error(_described(status, route), refs) for status in route.errors})
     op: dict[str, object] = {"summary": route.summary, "responses": responses}
+    params = [_path_parameter(name) for name in route.parameters]
+    if route.query is not None:
+        params += query_parameters(route.query)
     if params:
-        op["parameters"] = [_path_parameter(name) for name in params]
+        op["parameters"] = params
     if route.request is not None:
-        op["requestBody"] = {"required": True, "content": {"application/json": {"schema": refs[route.request]}}}
+        op["requestBody"] = {"required": True, "content": {JSON: {"schema": refs[route.request]}}}
     if route.auth == "token":
         op["security"] = [{"bearer": []}]
-    if route.method == "WS":
-        op["x-websocket"] = True
     return op
 
 
@@ -83,11 +131,14 @@ def build_openapi(routes: tuple[Route, ...] = AGENT_API_V1, title: str = "maple 
     refs = {model: by_mode[model, mode] for model, mode in models}
     paths: dict[str, dict[str, object]] = {}
     for route in routes:
-        method = "get" if route.method == "WS" else route.method.lower()
-        paths.setdefault(route.path, {})[method] = _operation(route, refs)
+        paths.setdefault(route.path, {})[route.method.lower()] = _operation(route, refs)
     return {
         "openapi": "3.1.0",
-        "info": {"title": title, "version": f"v1 (maple-contracts {__version__})"},
+        "info": {
+            "title": title,
+            "version": f"v1 (maple-contracts {__version__})",
+            "description": API_DESCRIPTION,
+        },
         "paths": paths,
         "components": {
             "schemas": schema.get("$defs", {}),

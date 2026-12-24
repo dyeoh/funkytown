@@ -4,6 +4,17 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 
 | Event | Level | Where | Fields |
 |---|---|---|---|
+| `api.build_stamp_unreadable` | warning | `packages/agent/src/maple_agent/api/version.py` | `detail` |
+| `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/places.py` | `failed_count` |
+| `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/server.py` | `failed_count` |
+| `api.connections_full` | warning | `packages/agent/src/maple_agent/api/server.py` | `refused_count` |
+| `api.listening` | info | `packages/agent/src/maple_agent/api/server.py` | `host`, `port` |
+| `api.listening_failed` | exception | `packages/agent/src/maple_agent/api/server.py` |  |
+| `api.not_listening` | warning | `packages/agent/src/maple_agent/api/server.py` | `detail`, `port`, `reason`, `retry_s` |
+| `api.request_failed` | exception | `packages/agent/src/maple_agent/api/connection.py` | `failed_count`, `route` |
+| `api.threads_left` | warning | `packages/agent/src/maple_agent/api/server.py` | `left_count` |
+| `api.unauthorized` | warning | `packages/agent/src/maple_agent/api/connection.py` | `client_host`, `refused_count` |
+| `api.unencrypted` | warning | `packages/agent/src/maple_agent/api/server.py` | `host`, `port` |
 | `bus.handler_failed` | exception | `packages/core/src/maple_core/bus.py` | `event_type` |
 | `bus.handler_slow` | warning | `packages/core/src/maple_core/bus.py` | `elapsed_ms`, `event_type`, `handler` |
 | `capture.open_failed` | exception | `packages/vision/src/maple_vision/capture/service.py` |  |

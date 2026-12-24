@@ -9,7 +9,7 @@
   An exception in one handler is logged and never breaks the publisher or
   other handlers.
 * ``subscribe_queue`` gives a bounded queue for consumers on other threads
-  (API WebSocket, recorder). When full the *oldest* event is dropped and
+  (the API's event streams, recorder). When full the *oldest* event is dropped and
   counted, so a slow consumer can never block the bot.
 """
 

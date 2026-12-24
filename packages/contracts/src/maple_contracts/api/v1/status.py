@@ -177,6 +177,10 @@ class MemoryResponse(Report):
 
 
 class DebugFilesResponse(Report):
-    """``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route."""
+    """``GET /v1/debug/files``: file names by ``<root>/<folder>``, the first two parts of a file's own route.
+
+    At most 5000 folders and files together. A file that is left out is still served by its name.
+    """
 
     folders: dict[str, list[str]]
+    truncated: bool = False  # there are more than the listing shows

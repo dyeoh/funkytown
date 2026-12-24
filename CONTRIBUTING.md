@@ -69,7 +69,7 @@ A pull request into `develop` is done when:
   - Packages are not versioned or tagged on their own. The root version tracks the legacy bot until the cutover, which is `2.0.0`.
   - What is deployed is a bundle with a build stamp (version and commit); the agent reports it.
 - **API versions:**
-  - `maple_contracts.api.v1` is frozen to additive changes from the first agent that serves it (roadmap R5). Until then it may still be corrected.
+  - `maple_contracts.api.v1` is frozen to additive changes from the first agent that serves it (roadmap R6). Until then it may still be corrected.
   - After that, anything breaking needs a `v2` module.
   - Regenerate the OpenAPI snapshot when you change a route.
 

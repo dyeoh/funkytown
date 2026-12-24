@@ -2,6 +2,7 @@
 
 import logging
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,16 @@ def test_invalid_values_raise_settings_error(tmp_path: Path):
     bad.write_text("name = ", encoding="utf-8")
     with pytest.raises(SettingsError):
         read_toml(bad)
+
+
+def test_a_settings_error_names_the_setting_and_not_its_value():
+    pasted = "".join(["s3", "cret"])  # in two parts: a traceback shows this source too
+    with pytest.raises(SettingsError, match=r"api\.port") as loading:
+        load_settings(Demo, None, environ={}, cli={"api.port": pasted})
+    with pytest.raises(SettingsError, match=r"api\.port") as patching:
+        apply_patch(Demo(), {"api.port": pasted})
+    for raised in (loading, patching):
+        assert "s3cret" not in "".join(traceback.format_exception(raised.value))
 
 
 def test_apply_patch_revalidates_and_write_round_trips(tmp_path: Path):

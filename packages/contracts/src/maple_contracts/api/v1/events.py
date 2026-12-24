@@ -1,8 +1,8 @@
 """Events published on the agent's bus and streamed on ``/v1/events``.
 
 The same classes are used in-process (event bus) and on the wire
-(WebSocket JSON, discriminated by ``type``), so producers and consumers can
-never drift apart.
+(server-sent events with JSON data, discriminated by ``type``), so producers
+and consumers can never drift apart.
 """
 
 from __future__ import annotations
@@ -167,7 +167,20 @@ Event = Annotated[KnownEvent | UnknownEvent, Field(union_mode="left_to_right")]
 
 
 class EventEnvelope(Report):
-    """Wire wrapper used on ``/v1/events``.
+    """Wire wrapper used on ``/v1/events``, a stream of server-sent events (``text/event-stream``).
+
+    Each one is sent as ``id`` (its ``seq``), ``event`` (the event's ``type``) and ``data``
+    (this envelope as JSON on one line). Lines that start with a colon are comments: the agent
+    sends one when nothing has happened for a while, so that both sides notice a dead connection.
+
+    There is no replay, and a ``Last-Event-ID`` is ignored. The agent begins to listen just before
+    it sends the 200, so every event after the 200 is in the stream, and one from just before it
+    may be. So a client opens the stream first and reads ``/v1/status`` second: events up to its
+    ``event_seq`` are in it already.
+
+    A client keeps its sending side open while it reads: the agent takes a half-closed connection
+    for a client that has left, and ends the stream. A browser's ``EventSource`` cannot read this
+    stream: it cannot send the token, and the agent refuses requests with an ``Origin``.
 
     ``seq`` grows by one with every event of the agent, whoever listens, and numbers are
     comparable only within one ``stream_id``, which is new each time the agent starts. A

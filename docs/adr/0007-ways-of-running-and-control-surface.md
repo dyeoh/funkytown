@@ -1,6 +1,6 @@
 # ADR-0007: Ways of running, and one control surface
 
-- **Status:** accepted, amended 2026-12-23 (see the end)
+- **Status:** accepted, amended 2026-12-23 and 2026-12-24 (see the end)
 - **Date:** 2026-12-14
 
 ## Context
@@ -61,3 +61,56 @@ Not built. When a machine outside the orchestrator's network must be managed, th
 - **An id made by the agent:** the sender could not match events to a command whose acknowledgement it never got.
 - **Letting `stop` and `pause` preempt a gameplay step:** ADR-0003 gives that to the CRITICAL lane only. To be decided with the lanes in R6.
 - **Leaving a recording's end to the file listing:** the listing shows a finished folder, but a recording that failed would look like one that is still being written.
+
+## Amendment, 2026-12-24: the local API is the standard library's, and events are server-sent
+**Context.** The surface of the last amendment needed a server. The contract planned a websocket for the events, which the standard library does not have. Measured in a fresh Python 3.11 process on the development PC, on top of pydantic, serving one route and answering one request, three runs each:
+
+| Server | Private memory added | Time to the first answer | Packages to ship |
+|---|---|---|---|
+| standard library `http.server` | 0.6 to 0.8 MB | 35 ms | 0 |
+| standard library + `websockets` | 3.4 to 4.9 MB | 0.2 s | 1 |
+| Starlette + uvicorn | 9 to 12 MB | 0.9 s | 7 |
+| aiohttp | 11 to 13 MB | 0.5 s | 9 |
+| FastAPI + uvicorn | 21 to 23 MB | 1.5 s | 10 |
+
+**Decision** (the owner's, 2026-12-24).
+- **The standard library only:** `http.server` and `socketserver`, a thread a connection, one request a connection. No web framework and no new package; import-linter holds it.
+- **Events are server-sent events:** `GET /v1/events` answers `text/event-stream`, so one HTTP port serves everything. `id` is the event's `seq`, `event` its type, `data` the `EventEnvelope`. There is no replay and `Last-Event-ID` is ignored: a client that lost events reads the snapshot, as after any gap.
+
+**Why.** A game VM has 6.1 GB with about 3 GB free, so memory did not decide. What did:
+- the control surface is made for threads: a listener waits in a blocking `get`, which a connection's own thread calls directly;
+- there is no package to deliver offline, and to keep patched, for the one part that listens on the network;
+- the project has its own route table, OpenAPI document and pydantic validation, which is most of what a framework would bring.
+
+**What follows from it.**
+- **Exactly the route table is served.** The server cannot be built with a handler too few or too many.
+- **The token comes before everything about the API.** Without it a request gets the same 401, whether its route exists or not; only `/v1/health` is open. Only what is wrong with the request as such is said earlier: unreadable HTTP, a head that is too large, another `Host`, an `Origin`. The setting `api.token` holds a reference (ADR-0006). A token has at least 32 characters, letters, digits and `-._~+/`; the padding `=` is not taken, because it would only make a short one look long.
+- **No web page is a client.** A request with an `Origin` is refused, and `Host` must be the address and port the agent listens on (or `localhost` for the loopback address), so a page cannot reach the API through its reader's browser, nor under a name of its own that points here. A machine's own name is accepted only when the owner lists it in `api.allowed_hosts` (none by default; with the agent's port or without one, never with another). The 421 does not say which names are.
+- **The agent never waits for its API.** With no token, or an address that is taken, it logs that once and tries again every 30 s.
+- **The default port is 7777** (the owner's choice, 2026-12-24). It is clear of the legacy status server (8377) and the VM tool's page (8378), which may run on the same machine.
+- **A path from a client is never used as a path.** A debug file's three segments are compared with the names in the folders; nothing is joined or decoded, and no link, junction or mount point is followed.
+- **Idle connections cannot keep a client out.** An address has at most 8 connections that have not shown the token yet; with one more the oldest is let go. What remains possible: a program that opens connections faster than they are let go (12 of one address within 0.1 s) gets that address refused for as long as it goes on, on the loopback address together with every other program there; enough addresses together can take all the places. The API is then out of reach, and the bot goes on.
+- **Heavy pages are made two at a time:** the pictures, the logs, the memory and the debug files. Others wait up to 2 s and then get a 503.
+
+**Price.**
+- The routing, the token check, the size limits, the timeouts and the connection cap are ours to write, test and keep right.
+- A thread for each open connection, so their number is capped: 32, of which 16 at most are event streams, beside the one that listens.
+- No TLS: on a local network everything travels in the clear, the token as well as the screenshots, the logs, the files and the commands. `api.bind_host` is the loopback address unless somebody changes it, the agent logs a warning when it is not, and remote orchestration still gets its own ADR.
+- The API shares the interpreter with the bot thread, which the next paragraph measures.
+
+**What it costs the bot thread.** Measured on the development PC (Ryzen 7 9800X3D, Windows 11, Python 3.11.2, two game VMs running), 1.6 to 2 s a scene. A turn is `run_next` with nothing to do and one published snapshot. The clients were in a second process: four polling `/v1/status`, one reading the events, and in some scenes a fifth polling one more page twice a second.
+
+| | Turn, median | Turn, p95 | Wakes late, worst |
+|---|---|---|---|
+| Without the API (8 runs) | 0.07 to 0.10 ms | 0.11 to 0.18 ms | 1.2 ms |
+| Four status clients, pauses of 1 s, 50 ms or none | 0.08 to 0.11 ms | 0.13 to 0.22 ms | 2.0 ms |
+| with 2000 log lines, made in one go (5 runs) | 0.09 to 0.11 ms | 0.13 to 0.19 ms | 9 ms |
+| with 2000 log lines, made in blocks of 100 (3 runs) | 0.09 to 0.10 ms | 0.13 to 0.16 ms | 1.3 to 5.7 ms |
+| with the memory page (5 runs) | 0.09 to 0.10 ms | 0.14 to 0.17 ms | 1.0 ms |
+| with a screenshot (5 runs) | 0.09 to 0.11 ms | 0.16 to 0.21 ms | 4.5 ms |
+
+- **These figures are from before the review of 2026-12-24.** Since then log lines are made in blocks of 250, heavy pages two at a time, events in batches and the memory reading is kept for a second. Nothing has been measured again.
+- **Not measured:** the file listing, large commands, several heavy pages at once, and any of it on a game VM, which has fewer and slower processors.
+- `packages/agent/benchmarks/measure_api_load.py` repeats it. It was rewritten from the script that gave these figures, with the file listing added, and has not been run in this form. No budget rests on it: it is too noisy for a shared CI runner.
+
+**Alternatives considered.** The four others in the table. `websockets` was the closest: one small package, but a second protocol and a second port or a hand-written upgrade, for a stream that only ever goes one way.

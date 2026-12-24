@@ -10,7 +10,7 @@
 
 ## Decision
 - **One version for the workspace.** Packages are not versioned or tagged on their own. The root version tracks the legacy bot until the cutover, which is `2.0.0`.
-- **API versions are separate from the product version.** `maple_contracts.api.v1` is frozen to additive changes from the first agent that serves it (roadmap R5); a breaking change after that is a `v2` module. Until then nothing implements or calls it, and it may still be corrected (as the capture backend values were on 2026-12-14).
+- **API versions are separate from the product version.** `maple_contracts.api.v1` is frozen to additive changes from the first agent that serves it (roadmap R6; decided 2026-12-24, when R5 was complete but nothing served it yet); a breaking change after that is a `v2` module. Until then nothing implements or calls it, and it may still be corrected (as the capture backend values were on 2026-12-14).
 - **A bundle is the unit of deployment:** a self-contained folder holding the code, a Python environment with every dependency already installed, and a build stamp (version, commit, build time, SHA-256 of the bundle manifest).
 - **The UI is an optional part of a bundle.** `maple-ui` and its Qt libraries are left out of a bundle for a headless VM. Their size is measured when the UI is built (roadmap R6); only the Qt modules the UI uses are bundled.
 - **The agent reports its build stamp** in `/version` and in its snapshot, so "what is running" has one answer.

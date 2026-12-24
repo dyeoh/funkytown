@@ -82,6 +82,15 @@ def read_toml(path: Path | None) -> dict[str, Any]:
         raise SettingsError(f"cannot read settings file {path}: {exc}") from exc
 
 
+def _problems(exc: ValidationError) -> str:
+    """What is wrong, without the values: somebody may have put a secret where its reference belongs (ADR-0006).
+
+    The pydantic error itself shows them, so it is not chained either.
+    """
+    errors = exc.errors(include_url=False, include_input=False, include_context=False)
+    return "; ".join(f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in errors)
+
+
 def load_settings(
     model: type[M],
     toml_path: Path | None = None,
@@ -99,7 +108,7 @@ def load_settings(
     try:
         return model.model_validate(data)
     except ValidationError as exc:
-        raise SettingsError(f"invalid settings: {exc}") from exc
+        raise SettingsError(f"invalid settings: {_problems(exc)}") from None
 
 
 def apply_patch(current: M, changes: Mapping[str, Any]) -> M:
@@ -110,7 +119,7 @@ def apply_patch(current: M, changes: Mapping[str, Any]) -> M:
     try:
         return type(current).model_validate(data)
     except ValidationError as exc:
-        raise SettingsError(f"invalid settings change: {exc}") from exc
+        raise SettingsError(f"invalid settings change: {_problems(exc)}") from None
 
 
 def write_toml(settings: BaseModel, path: Path) -> None:

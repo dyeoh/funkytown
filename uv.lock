@@ -995,6 +995,7 @@ source = { editable = "packages/agent" }
 dependencies = [
     { name = "maple-contracts" },
     { name = "maple-core" },
+    { name = "maple-vision" },
     { name = "pydantic" },
 ]
 
@@ -1002,6 +1003,7 @@ dependencies = [
 requires-dist = [
     { name = "maple-contracts", editable = "packages/contracts" },
     { name = "maple-core", editable = "packages/core" },
+    { name = "maple-vision", editable = "packages/vision" },
     { name = "pydantic", specifier = ">=2.7,<3" },
 ]
 
