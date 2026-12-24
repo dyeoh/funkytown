@@ -9,45 +9,73 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 
 from maple_vision.capture.service import NO_BACKEND, CaptureService
-from maple_vision.frames import FrameBuffer, Image
+from maple_vision.frames import Frame, Image
 from maple_vision.minimap.tracker import MinimapTracker
 
 from .api import Metric
-from .runtime import AgentInput, BotLoop
+from .runtime import AgentInput, BotLoop, WorldModel
 from .runtime.status import capture_info
 from .runtime.world import is_calibrated
 
 
-class NewestPictures:
-    """The newest frame and the newest minimap. None once there is no game window: an old picture would mislead."""
+class SessionFrame:
+    """The newest frame together with the capture session it came from (a ``FrameTracker``).
 
-    def __init__(self, frames: FrameBuffer, tracker: MinimapTracker, capture: CaptureService) -> None:
-        self._frames = frames
+    The capture service never empties its ``FrameBuffer``: after the game was closed and opened again
+    the buffer still holds the old game's last frame until a new one comes, and nothing there tells.
+    """
+
+    def __init__(self) -> None:
+        self._held: tuple[Frame, int] | None = None
+
+    def on_frame(self, frame: Frame, session: int) -> None:
+        """On the capture worker: a frame was published."""
+        self._held = (frame, session)
+
+    def on_idle(self, *, capturing: bool) -> None:
+        """On the capture worker: no frame came. Without a client area the last one is over."""
+        if not capturing:
+            self._held = None
+
+    def of(self, session: int) -> Frame | None:
+        """The newest frame, if it is from ``session``."""
+        held = self._held
+        return held[0] if held is not None and held[1] == session else None
+
+
+class NewestPictures:
+    """The newest frame and the newest minimap of the running capture session, and never of one before it."""
+
+    def __init__(self, newest: SessionFrame, tracker: MinimapTracker, capture: CaptureService) -> None:
+        self._newest = newest
         self._tracker = tracker
         self._capture = capture
 
     def screenshot(self) -> Image | None:
         """The game's client area."""
-        frame = self._frames.latest()
-        if frame is None or self._capture.backend_name == NO_BACKEND:
+        if self._capture.backend_name == NO_BACKEND:
             return None
-        return frame.image
+        frame = self._newest.of(self._capture.sessions)
+        return None if frame is None else frame.image
 
     def minimap(self) -> Image | None:
         """The minimap's part of the newest frame, when it is known to be the minimap."""
-        output = self._tracker.outputs.latest()
-        if output is None or not is_calibrated(output.calibration) or self._capture.backend_name == NO_BACKEND:
+        if self._capture.backend_name == NO_BACKEND:
             return None
-        return output.picture
+        output = self._tracker.outputs.latest()
+        calibration = None if output is None else output.calibration
+        if output is None or calibration is None or not is_calibrated(calibration):
+            return None
+        return output.picture if calibration.session == self._capture.sessions else None
 
 
 def agent_metrics(
-    capture: CaptureService, tracker: MinimapTracker, bot: BotLoop, agent_input: AgentInput
+    world: WorldModel, capture: CaptureService, bot: BotLoop, agent_input: AgentInput
 ) -> Callable[[], Iterable[Metric]]:
     """The agent's measurements, for ``/v1/metrics``."""
 
     def read() -> Iterable[Metric]:
-        seen, turns = capture_info(capture, tracker, ready=False), bot.times.figures
+        seen, turns = capture_info(world.seen), bot.times.figures
         return (
             Metric("maple_capture_images_per_s", "Frames published in the last window", seen.fps),
             Metric("maple_capture_age_p50_ms", "Age of a frame when it is published, median", seen.p50_latency_ms),
@@ -60,7 +88,7 @@ def agent_metrics(
             Metric("maple_bot_turn_p50_ms", "Time of a turn without its wait, median", turns.p50_ms),
             Metric("maple_bot_turn_p95_ms", "Time of a turn without its wait, p95", turns.p95_ms),
             Metric("maple_bot_turn_longest_ms", "The longest turn of the last window", turns.longest_ms),
-            Metric("maple_input_refused_total", "Input refused", agent_input.refusals(), kind="counter"),
+            Metric("maple_input_refused_total", "Input refused", agent_input.refusals.count, kind="counter"),
         )
 
     return read

@@ -9,11 +9,11 @@ from __future__ import annotations
 from types import MappingProxyType
 
 from maple_contracts.api.v1 import BotCommand, BotRequest, BotState
-from maple_core.fsm import StateMachine
 
 from ..control import CommandContext, CommandFailedError, CommandHandler, CommandRefusedError, Done
-from .states import Trigger
+from .states import HELD, StateKeeper
 from .stop import StopRequest
+from .world import WorldModel
 
 NOT_YET = MappingProxyType(
     {
@@ -27,8 +27,9 @@ NOT_YET = MappingProxyType(
 class BotCommands:
     """Runs ``bot`` commands, on the bot thread."""
 
-    def __init__(self, fsm: StateMachine[BotState], stop: StopRequest) -> None:
-        self._fsm = fsm
+    def __init__(self, state: StateKeeper, world: WorldModel, stop: StopRequest) -> None:
+        self._state = state
+        self._world = world
         self._stop = stop
 
     def handler(self) -> CommandHandler[BotRequest]:
@@ -54,15 +55,16 @@ class BotCommands:
         raise CommandFailedError(f"nothing carries out {request.command.value!r}")  # a kind this version does not know
 
     def _pause(self) -> Done:
-        if self._fsm.state is BotState.PAUSED:
-            return Done("it was paused already")
-        if not self._fsm.can_fire(Trigger.PAUSE):
-            raise CommandFailedError(f"it cannot be paused while its state is {self._fsm.state.value!r}")
-        self._fsm.fire(Trigger.PAUSE)
-        return Done()
+        before = self._state.now
+        if not self._state.pause():
+            raise CommandFailedError(f"it cannot be paused while its state is {before.value!r}: resume it first")
+        return Done("it was paused already" if before is BotState.PAUSED else None)
 
     def _resume(self) -> Done:
-        if not self._fsm.can_fire(Trigger.RESUME):
+        before = self._state.now
+        if before not in HELD:
             return Done("it was not paused")
-        self._fsm.fire(Trigger.RESUME)
+        self._state.resume(self._world.seen)
+        if self._state.now is BotState.PAUSED:
+            return Done("the error is cleared; it was paused before and still is")
         return Done()

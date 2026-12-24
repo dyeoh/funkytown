@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +29,7 @@ from maple_vision.capture.window import make_dpi_aware
 from maple_vision.frames import FrameBuffer
 from maple_vision.minimap.calibration import MinimapCalibrator
 from maple_vision.minimap.player import PlayerMatcher
-from maple_vision.minimap.tracker import MinimapTracker, TrackContext
+from maple_vision.minimap.tracker import MinimapTracker
 
 from .api import ApiSources, DebugFiles, LocalApi, read_version
 from .control import CommandRegistry, ControlOptions, ControlSurface
@@ -37,26 +37,29 @@ from .control.surface import utc_now
 from .folders import ASSETS, DataFolder, installation
 from .legacy_settings import LegacySettings
 from .runtime import (
+    Act,
     AgentInput,
     BotLoop,
     BotParts,
     IntentLanes,
+    StateKeeper,
     StopRequest,
+    Telling,
+    TrackerFeed,
     WorldModel,
     new_state_machine,
     open_agent_input,
 )
 from .runtime.commands import BotCommands
 from .runtime.inputs import open_interception
-from .runtime.states import game_phase
 from .runtime.status import StatusReport
 from .settings import AgentSettings
-from .sources import NewestPictures, agent_metrics
+from .sources import NewestPictures, SessionFrame, agent_metrics
 
 log = get_logger(__name__)
 
 PLAYER_MARKER = "detection.minimap.player"  # the game's own sprite, in the asset manifest
-STOP_WITHIN_S = 15.0  # for everything: the bot thread, the API (5 s of its own) and the capture (5 s of its own)
+STOP_WITHIN_S = 15.0  # for everything: each step gets what is left of it, the API 5 s at most
 BOT_WITHIN_S = 4.0
 
 
@@ -100,8 +103,11 @@ class AppContext:
     bus: EventBus
     fsm: StateMachine[BotState]
     frames: FrameBuffer
+    newest: SessionFrame
     capture: CaptureService
     tracker: MinimapTracker
+    world: WorldModel  # the bot thread's; others read ``world.seen`` only
+    status: StatusReport
     input: AgentInput
     lanes: IntentLanes
     control: ControlSurface
@@ -127,31 +133,27 @@ class Vision:
     """The capture and what runs on it."""
 
     frames: FrameBuffer
+    newest: SessionFrame
     capture: CaptureService
     tracker: MinimapTracker
 
 
-def build_vision(
-    settings: AgentSettings, fsm: StateMachine[BotState], bus: EventBus, root: Path, outside: Outside
-) -> Vision:
+def build_vision(settings: AgentSettings, feed: TrackerFeed, bus: EventBus, root: Path, outside: Outside) -> Vision:
     """The capture service with the minimap tracker on it. Raises when the marker's sprite is not the pinned one."""
     sprite = AssetRegistry.from_dir(root / ASSETS).load(PLAYER_MARKER)
     # No store for the boxes: they are kept by map, and nothing tells the agent the map yet.
     tracker = MinimapTracker(
-        MinimapCalibrator(clock=outside.clock),
-        PlayerMatcher(sprite),
-        lambda: TrackContext(game_phase(fsm.state), None),
-        clock=outside.clock,
+        MinimapCalibrator(clock=outside.clock), PlayerMatcher(sprite), lambda: feed.context, clock=outside.clock
     )
-    frames, title = FrameBuffer(), settings.capture.window_title
+    frames, newest, title = FrameBuffer(), SessionFrame(), settings.capture.window_title
     capture = CaptureService(
-        lambda: outside.open_capture(title), frames, bus=bus, clock=outside.clock, trackers=[tracker]
+        lambda: outside.open_capture(title), frames, bus=bus, clock=outside.clock, trackers=[newest, tracker]
     )
-    return Vision(frames, capture, tracker)
+    return Vision(frames, newest, capture, tracker)
 
 
-def build_context(given: Given, outside: Outside | None = None) -> AppContext:
-    """Every part of the agent, wired and not started.
+def build_context(given: Given, outside: Outside | None = None, acts: Mapping[str, Act] | None = None) -> AppContext:
+    """Every part of the agent, wired and not started. ``acts`` says who answers which intent: nobody yet.
 
     Raises when the installation is incomplete, or when the agent is not watch-only and the input
     driver cannot be used. Nothing needs undoing then.
@@ -160,22 +162,24 @@ def build_context(given: Given, outside: Outside | None = None) -> AppContext:
     settings, clock = given.settings, outside.clock
     root = outside.installation()
     version = read_version(root, outside.utc_now())
-    bus, fsm, lanes, stop = EventBus(clock), new_state_machine(clock), IntentLanes(), StopRequest()
-    vision = build_vision(settings, fsm, bus, root, outside)
+    bus, lanes, stop, feed = EventBus(clock), IntentLanes(), StopRequest(), TrackerFeed()
+    fsm = new_state_machine(clock)
+    vision = build_vision(settings, feed, bus, root, outside)
     agent_input = open_agent_input(watch_only=settings.watch_only, open_backend=outside.open_input, clock=clock)
-    registry = CommandRegistry([BotCommands(fsm, stop).handler()])
+    world, state = WorldModel(vision.capture, vision.tracker, clock), StateKeeper(fsm, lanes, feed)
+    registry = CommandRegistry([BotCommands(state, world, stop).handler()])
     control = ControlSurface(registry, bus, ControlOptions(clock=clock, utc_now=outside.utc_now))
-    world = WorldModel(vision.capture, vision.tracker, clock)
-    seen, fixed = (vision.capture, vision.tracker), (agent_input.info(), version)
-    status = StatusReport(fsm, world, seen, fixed, outside.utc_now)
-    bot = BotLoop(BotParts(fsm, world, status, lanes, control, agent_input, bus, clock, outside.utc_now))
+    status = StatusReport(fsm, world, agent_input.info(), version, outside.utc_now)
+    telling = Telling(status, world, control, bus, clock, outside.utc_now)
+    fsm.on_change(telling.state_changed)
+    bot = BotLoop(BotParts(state, world, telling, lanes, control, agent_input, stop, clock, acts or {}))
     sources = ApiSources(
         control=control,
         version=version,
         logs=given.logs,
-        frames=NewestPictures(vision.frames, vision.tracker, vision.capture),
+        frames=NewestPictures(vision.newest, vision.tracker, vision.capture),
         files=DebugFiles({"debug": given.folder.debug}),
-        metrics=agent_metrics(vision.capture, vision.tracker, bot, agent_input),
+        metrics=agent_metrics(world, vision.capture, bot, agent_input),
     )
     secrets = outside.secrets(given.folder.root)
     return AppContext(
@@ -187,8 +191,11 @@ def build_context(given: Given, outside: Outside | None = None) -> AppContext:
         bus=bus,
         fsm=fsm,
         frames=vision.frames,
+        newest=vision.newest,
         capture=vision.capture,
         tracker=vision.tracker,
+        world=world,
+        status=status,
         input=agent_input,
         lanes=lanes,
         control=control,
@@ -204,40 +211,56 @@ class AgentStoppedError(MapleError):
     """The agent was stopped before or while it started. It cannot be started again."""
 
 
+class AgentStartedError(MapleError):
+    """The agent was started before. It goes on as it is."""
+
+
 class Agent:
     """The owner of a context: it starts the threads, and ends them in the opposite order of need.
 
     Started once: capture, bot thread, API. Stopped once, however far the start had come: the bot
-    thread first (it lets go of every key), then the control surface, so that the event streams still
-    carry its last events, then the API, then the capture.
+    thread first, then the input, so that no key stays down whatever that thread does, then the
+    control surface, so that the event streams still carry its last events, then the API, then the
+    capture. A step of the stop that fails does not keep the next ones from running.
     """
 
     def __init__(self, context: AppContext) -> None:
         self.context = context
         self._turn = threading.Lock()  # starting and stopping take turns
         self._stopping = threading.Event()
+        self._started = False
         self._clean: bool | None = None  # how the stop went; None before it
 
     def start(self) -> None:
-        """Start everything. When it cannot, or a stop came first (``AgentStoppedError``), nothing is left running."""
+        """Start everything. When it cannot, or a stop came first (``AgentStoppedError``), nothing is left running.
+
+        On an agent that was started already it raises ``AgentStartedError`` and changes nothing.
+        """
         try:
             self._begin()
-        except BaseException:
+        except AgentStartedError:
+            raise
+        except BaseException as exc:
+            if not isinstance(exc, AgentStoppedError):
+                self.context.stop.ask("start_failed", failed=True)
             self.stop()
             raise
 
     def _begin(self) -> None:
         parts = self.context
         with self._turn:
+            if self._started:
+                raise AgentStartedError("the agent was started already")
             for begin in (parts.capture.start, parts.bot.start, parts.api.start):
                 if self._stopping.is_set():
                     raise AgentStoppedError("the agent was stopped before it had started")
                 begin()
+            self._started = True
 
     def stop(self) -> bool:
         """End everything, within ``STOP_WITHIN_S``. From any thread but the agent's own, as often as one likes.
 
-        True when no thread of the bot or the API is left.
+        True when every step went well and no thread of the agent is left.
         """
         self._stopping.set()
         with self._turn:
@@ -248,11 +271,32 @@ class Agent:
     def _end(self) -> bool:
         parts = self.context
         deadline = Deadline.after(STOP_WITHIN_S, SYSTEM_CLOCK)  # real time: it is real threads that are waited for
-        bot_ended = parts.bot.stop(deadline.sub(BOT_WITHIN_S))
-        if not bot_ended:
-            parts.input.guard.release_all()  # its thread hangs: the keys go up without it
-        parts.control.close()
-        api_ended = parts.api.close()
-        parts.capture.stop()
-        log.info("agent.stopped", bot_ended=bot_ended, api_ended=api_ended, reason=parts.stop.reason or "asked")
-        return bot_ended and api_ended
+        bot = _step("bot", lambda: parts.bot.stop(BOT_WITHIN_S))
+        let_go = _step("input", parts.input.disarm_and_let_go)
+        control = _step("control", parts.control.close)
+        api = _step("api", lambda: parts.api.close(deadline.remaining()))
+        capture = _step("capture", lambda: parts.capture.stop(deadline.remaining()))
+        clean = bot and let_go and control and api and capture
+        reason = parts.stop.reason or "asked"
+        if clean:
+            log.info("agent.stopped", reason=reason)
+        else:
+            log.warning(
+                "agent.stopped_badly",
+                reason=reason,
+                bot_ended=bot,
+                input_let_go=let_go,
+                control_ended=control,
+                api_ended=api,
+                capture_ended=capture,
+            )
+        return clean
+
+
+def _step(name: str, end: Callable[[], bool | None]) -> bool:
+    """Run one step of the stop; False when it says so or fails. Nothing it raises reaches the next step."""
+    try:
+        return end() is not False
+    except Exception:
+        log.exception("agent.stop_step_failed", step=name)
+        return False

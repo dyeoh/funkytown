@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import socket
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -21,15 +20,18 @@ from maple_agent.bootstrap import Agent, AppContext, Given, Outside, build_conte
 from maple_agent.control import CommandRegistry, ControlOptions, ControlSurface
 from maple_agent.folders import DataFolder, installation
 from maple_agent.runtime import (
+    Act,
     BotLoop,
     BotParts,
     IntentLanes,
+    StateKeeper,
     StopRequest,
+    Telling,
+    TrackerFeed,
     WorldModel,
     new_state_machine,
     open_agent_input,
 )
-from maple_agent.runtime.bot import Act
 from maple_agent.runtime.commands import BotCommands
 from maple_agent.runtime.status import StatusReport
 from maple_agent.settings import AgentSettings
@@ -38,12 +40,12 @@ from maple_contracts.common import VersionInfo
 from maple_core.bus import EventBus
 from maple_core.logging import RingBufferHandler
 from maple_core.secrets import SecretResolver
-from maple_core.timing import Clock, Deadline, FakeClock, wait_until
+from maple_core.timing import SYSTEM_CLOCK, Deadline, FakeClock, wait_until
 from maple_input.backend import FakeBackend as FakeInput
 from maple_vision.assets.registry import AssetRegistry
 from maple_vision.capture.backend import CaptureBackend, ClientGeometry
 from maple_vision.capture.backend import FakeBackend as FakeCapture
-from maple_vision.capture.replay import FrameFolderWriter, ReplayBackend
+from maple_vision.capture.replay import INDEX, FrameFolderWriter, ReplayBackend
 from maple_vision.frames import Frame, Image
 
 WAIT_S = 20.0  # bound on every wait: reached only when something hangs
@@ -76,10 +78,15 @@ def bgra(image: Image) -> Image:
 
 
 def recording(folder: Path) -> Path:
-    """Three frames of a walking player, then the last one again a minute later: the replay stays open till then."""
+    """Three frames of a walking player, and then the last one again, four times a second for a minute."""
     with FrameFolderWriter(folder) as writer:
-        for number, (at, x) in enumerate(((0.0, 100), (0.05, 110), (0.1, 120), (60.0, 120)), start=1):
-            writer.add(Frame(screen((x, 40)), number, at))
+        for number, x in enumerate((100, 110, 120), start=1):
+            writer.add(Frame(screen((x, 40)), number, number * 0.05))
+    index = folder / INDEX
+    last = json.loads(index.read_text(encoding="utf-8").splitlines()[-1])
+    again = (last | {"seq": 3 + n, "captured_at": 0.15 + n * 0.25} for n in range(1, 240))
+    with index.open("a", encoding="utf-8", newline="\n") as file:
+        file.writelines(json.dumps(line) + "\n" for line in again)
     return folder
 
 
@@ -96,44 +103,34 @@ class LoopRig:
     clock: FakeClock = field(default_factory=lambda: FakeClock(100.0))
     state: BotState = BotState.CLIENT_CLOSED
     acts: Mapping[str, Act] = field(default_factory=dict[str, Act])
-    loop_clock: Clock | None = None  # for a test that runs the loop on its real thread
+    threaded: bool = False  # the loop is to run on its own thread, in real time
 
     def __post_init__(self) -> None:
         self.source: FakeCapture | None = None
         self.sent = FakeInput(self.clock)
         self.bus = EventBus()
         self.events = self.bus.subscribe_queue()
-        self.lanes, self.stop = IntentLanes(), StopRequest()
+        self.lanes, self.stop, feed = IntentLanes(), StopRequest(), TrackerFeed(self.state)
+        self.feed = feed
         self.fsm = new_state_machine(self.clock, self.state)
         outside = Outside(open_capture=lambda _title: self.source, clock=self.clock)
-        self.vision = build_vision(AgentSettings(), self.fsm, self.bus, installation(), outside)
+        self.vision = build_vision(AgentSettings(), feed, self.bus, installation(), outside)
         self.input = open_agent_input(watch_only=False, open_backend=lambda: self.sent)
-        self.input.backend.claim()
-        self.surface = ControlSurface(
-            CommandRegistry([BotCommands(self.fsm, self.stop).handler()]), self.bus, ControlOptions(clock=self.clock)
-        )
-        self.world = WorldModel(self.vision.capture, self.vision.tracker, self.clock)
-        self.status = StatusReport(
-            self.fsm,
-            self.world,
-            (self.vision.capture, self.vision.tracker),
-            (self.input.info(), VersionInfo(package="maple-agent", version="2.0.0")),
-            lambda: NOW,
-        )
-        clock = self.loop_clock or self.clock
+        clock = SYSTEM_CLOCK if self.threaded else self.clock
+        self.world = WorldModel(self.vision.capture, self.vision.tracker, clock)
+        self.keeper = StateKeeper(self.fsm, self.lanes, feed)
+        commands = BotCommands(self.keeper, self.world, self.stop)
+        self.surface = ControlSurface(CommandRegistry([commands.handler()]), self.bus, ControlOptions(clock=clock))
+        version = VersionInfo(package="maple-agent", version="2.0.0")
+        self.status = StatusReport(self.fsm, self.world, self.input.info(), version, lambda: NOW)
+        telling = Telling(self.status, self.world, self.surface, self.bus, clock, lambda: NOW)
+        self.fsm.on_change(telling.state_changed)
         parts = BotParts(
-            self.fsm,
-            self.world,
-            self.status,
-            self.lanes,
-            self.surface,
-            self.input,
-            self.bus,
-            clock,
-            lambda: NOW,
-            self.acts,
+            self.keeper, self.world, telling, self.lanes, self.surface, self.input, self.stop, clock, self.acts
         )
         self.loop = BotLoop(parts)
+        if not self.threaded:
+            self.input.backend.claim()
 
     def open_window(self) -> FakeCapture:
         self.source = FakeCapture(ClientGeometry(*CLIENT))
@@ -160,7 +157,7 @@ class LoopRig:
 class MadeAgent:
     """A whole agent, on a real loopback port the system chose, with a replayed recording for a game."""
 
-    def __init__(self, folder: Path, **settings: Any) -> None:
+    def __init__(self, folder: Path, acts: Mapping[str, Act] | None = None, **settings: Any) -> None:
         self.folder = DataFolder(folder / "data")
         self.folder.make()
         self.store = Store(TOKEN)
@@ -176,6 +173,7 @@ class MadeAgent:
                 open_input=self.open_input,
                 secrets=lambda _root: SecretResolver([self.store]),
             ),
+            acts,
         )
         self.agent = Agent(self.context)
 
@@ -219,8 +217,7 @@ def own_threads() -> list[str]:
     return [thread.name for thread in threading.enumerate() if thread.name.startswith(OWN_THREADS)]
 
 
-def free_port() -> int:
-    """A port that was free a moment ago, for settings that must name one."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def on_any_port(settings: AgentSettings) -> AgentSettings:
+    """``settings`` with a token from the test's store, on a port the system picks when it listens."""
+    api = ApiSettings.model_construct(bind_host=IPv4Address("127.0.0.1"), port=0, token="env:API", allowed_hosts=())
+    return settings.model_copy(update={"api": api})
