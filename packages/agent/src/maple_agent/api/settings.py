@@ -62,6 +62,7 @@ class ApiLimits:
     read_look_s: float = 0.1  # the same for a request that is still arriving: how soon its place comes free
     stream_queue: int = 1024  # events that wait for a slow client before the oldest is dropped
     retry_s: float = 30.0  # between two attempts to listen
+    token_reread_s: float = 3.0  # between two looks into the store because of a token that does not match
     accept_s: float = 0.25  # how soon the listening thread notices a stop
     close_s: float = 5.0  # for everything to end
 

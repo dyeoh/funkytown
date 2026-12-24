@@ -22,6 +22,7 @@ from .router import Router
 from .settings import ApiLimits, ApiSettings
 from .sources import ApiSources
 from .throttle import Throttle
+from .tokens import TokenNotStoredError, UnusableTokenError, ensure_token
 
 log = get_logger(__name__)
 
@@ -70,8 +71,8 @@ class LocalApi:
     """The agent's HTTP server (ADR-0007). It serves exactly ``AGENT_API_V1``.
 
     ``start`` returns at once and never fails because of the network or the token: the agent
-    does not depend on its API. A thread of its own reads the token, listens, and while it cannot
-    do either tries again every ``retry_s``.
+    does not depend on its API. A thread of its own reads the token, or makes the machine's first
+    one, and listens; while it cannot do either it tries again every ``retry_s``.
     """
 
     def __init__(
@@ -92,6 +93,7 @@ class LocalApi:
         self._listening = threading.Event()
         self._connections = ConnectionThreads(self._limits, self._throttle)
         self._thread = threading.Thread(target=self._run, name="api-listen", daemon=True)
+        self._gate: TokenGate | None = None  # one for good: a stream that outlives the listening still sees a change
         self._address: tuple[str, int] | None = None
         self._problem = ("", "")  # why it does not listen, so that a new reason is logged and an old one is not
 
@@ -133,18 +135,33 @@ class LocalApi:
 
     def _run(self) -> None:
         while not self._stopping.is_set():
-            gate = self._read_token()
+            gate = self._open_gate()
             server = None if gate is None else self._bind(gate)
             if server is not None:
                 self._accept(server)
             self._stopping.wait(self._limits.retry_s)
 
-    def _read_token(self) -> TokenGate | None:
+    def _open_gate(self) -> TokenGate | None:
+        ref = self._settings.token
         try:
-            return TokenGate(self._secrets.resolve(self._settings.token))
+            token = ensure_token(self._secrets, ref)
+        except UnusableTokenError as exc:
+            self._not_listening("token_unusable", exc)
+        except TokenNotStoredError as exc:
+            self._not_listening("token_not_stored", exc.__cause__ or exc)
         except Exception as exc:  # noqa: BLE001 (a store fails in its own ways, and each is logged)
-            self._not_listening("no_usable_token", exc)
-            return None
+            self._not_listening("token_unreadable", exc)  # it is there, and stays as it is
+        else:
+            return self._gate_for(token)
+        return None
+
+    def _gate_for(self, token: str) -> TokenGate:
+        if self._gate is None:
+            secrets, ref = self._secrets, self._settings.token
+            reread_s = self._limits.token_reread_s
+            self._gate = TokenGate(token, lambda: secrets.resolve(ref), self._throttle, self._clock, reread_s)
+        self._gate.accept(token)
+        return self._gate
 
     def _bind(self, gate: TokenGate) -> Listening | None:
         address = (str(self._settings.bind_host), self._settings.port)
@@ -156,7 +173,7 @@ class LocalApi:
             self._not_listening("cannot_bind", exc)
             return None
 
-    def _not_listening(self, reason: str, exc: Exception) -> None:
+    def _not_listening(self, reason: str, exc: BaseException) -> None:
         # never the text: it may be a store's, and hold a part of the secret
         detail = type(exc).__name__ if not isinstance(exc, OSError) else f"{type(exc).__name__} {exc.errno}"
         if (reason, detail) != self._problem:

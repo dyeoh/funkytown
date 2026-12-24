@@ -209,6 +209,7 @@ def rig_sources(rig: Any) -> Any:
 
 def test_without_a_usable_token_nothing_is_served_until_there_is_one(make_rig: Any, written: Any):
     store = conftest.Store(None)
+    store.refuses = True
     rig = make_rig(store=store)
     rig.until(lambda: store.asked >= 3)
     assert rig.api.address is None
@@ -216,8 +217,10 @@ def test_without_a_usable_token_nothing_is_served_until_there_is_one(make_rig: A
     asked = store.asked
     rig.until(lambda: store.asked >= asked + 3)
     assert rig.api.address is None
-    assert [line.count("no_usable_token") for line in written.lines] == [1, 1]  # one for each reason
-    assert "UnusableTokenError" in written.text
+    not_stored, unusable = written.lines  # one for each reason
+    assert "'token_not_stored', 'detail': 'PermissionError 13'" in not_stored
+    assert "'token_unusable', 'detail': 'UnusableTokenError'" in unusable
+    assert store.written == []  # a weak token is not replaced
     store.token = TOKEN
     assert rig.api.wait_listening(WAIT_S)
     assert rig.ask("/v1/version").status == 200

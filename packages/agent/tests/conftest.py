@@ -20,9 +20,11 @@ from maple_agent.api import (
     DebugFiles,
     LocalApi,
     Metric,
+    auth,
     connection,
     places,
     server,
+    tokens,
     version,
 )
 from maple_agent.control import Action, CommandContext, CommandRegistry, ControlSurface
@@ -39,7 +41,7 @@ from maple_contracts.api.v1 import (
 from maple_contracts.common import ClientPoint, Contract, VersionInfo
 from maple_core.bus import EventBus
 from maple_core.secrets import SecretResolver
-from maple_core.timing import Deadline, wait_until
+from maple_core.timing import SYSTEM_CLOCK, Clock, Deadline, wait_until
 from maple_vision.frames import Image
 from pydantic import Field
 
@@ -96,20 +98,31 @@ class Answer:
 
 
 class Store:
-    """The machine's secrets, which counts how often it is asked: each attempt to listen asks once."""
+    """The machine's secrets, which counts how often it is asked: each attempt to listen asks once.
+
+    ``error`` stands for a token that is there but cannot be read, ``refuses`` for a store that takes nothing.
+    """
 
     scheme = "env"
 
     def __init__(self, token: str | None) -> None:
         self.token = token
         self.asked = 0
+        self.error: Exception | None = None
+        self.refuses = False
+        self.written: list[str] = []
 
     def get(self, name: str) -> str | None:
         self.asked += 1
+        if self.error is not None:
+            raise self.error
         return self.token
 
     def set(self, name: str, value: str) -> None:
-        raise AssertionError("the API stores nothing")
+        if self.refuses:
+            raise PermissionError(13, "read-only")
+        self.written.append(value)
+        self.token = value
 
 
 def any_free_port(allowed_hosts: tuple[str, ...] = ()) -> ApiSettings:
@@ -122,7 +135,11 @@ def any_free_port(allowed_hosts: tuple[str, ...] = ()) -> ApiSettings:
 class Rig:
     """The API under test. The test's own thread is the bot thread."""
 
-    def __init__(self, folder: Path, limits: ApiLimits, sources: dict[str, Any], store: "Store") -> None:
+    def __init__(
+        self, folder: Path, limits: ApiLimits, sources: dict[str, Any], store: "Store", clock: Clock = SYSTEM_CLOCK
+    ) -> None:
+        self.store = store
+        self.token = TOKEN  # what this client shows
         self.bus = EventBus()
         self.ran: list[int] = []
         registry = CommandRegistry(actions=[Action("change_channel", Channel, self.change)], settings={"names": bool})
@@ -144,6 +161,7 @@ class Rig:
             SecretResolver([store]),
             replace(made, **sources),
             limits,
+            clock,
         )
 
     def change(self, arguments: Channel, _context: CommandContext) -> None:
@@ -172,7 +190,7 @@ class Rig:
         self, path: str, method: str = "GET", body: bytes | None = None, headers: dict[str, str] | None = None
     ) -> Answer:
         connection = http.client.HTTPConnection(*self.address, timeout=WAIT_S)
-        given = {"Authorization": f"Bearer {TOKEN}"} if headers is None else headers
+        given = {"Authorization": f"Bearer {self.token}"} if headers is None else headers
         if body is not None:
             given = {"Content-Type": "application/json", **given}
         try:
@@ -197,7 +215,7 @@ class Rig:
         """Send ``data`` with ``$HOST`` and ``$AUTH`` put in as the headers they stand for."""
         host, port = self.address
         data = data.replace(b"$HOST", f"Host: {host}:{port}".encode())
-        sock.sendall(data.replace(b"$AUTH", f"Authorization: Bearer {TOKEN}".encode()))
+        sock.sendall(data.replace(b"$AUTH", f"Authorization: Bearer {self.token}".encode()))
 
     def raw(self, data: bytes) -> bytes:
         """What comes back for ``data`` (see ``send``), until the server closes."""
@@ -226,11 +244,13 @@ class Rig:
 
 @pytest.fixture
 def make_rig(tmp_path: Path) -> Iterator[Callable[..., Rig]]:
-    """Builds a rig and starts it: ``limits`` and ``store``, and any field of ``ApiSources`` by its name."""
+    """Builds a rig and starts it: ``limits``, ``store`` and ``clock``, and any field of ``ApiSources`` by its name."""
     rigs: list[Rig] = []
 
-    def make(limits: ApiLimits | None = None, store: Store | None = None, **sources: Any) -> Rig:
-        rig = Rig(tmp_path, limits or ApiLimits(retry_s=0.05, accept_s=0.02), sources, store or Store(TOKEN))
+    def make(
+        limits: ApiLimits | None = None, store: Store | None = None, clock: Clock = SYSTEM_CLOCK, **sources: Any
+    ) -> Rig:
+        rig = Rig(tmp_path, limits or ApiLimits(retry_s=0.05, accept_s=0.02), sources, store or Store(TOKEN), clock)
         rigs.append(rig)
         rig.api.start()
         if store is None:
@@ -268,6 +288,6 @@ class Written:
 def written(monkeypatch: pytest.MonkeyPatch) -> Written:
     """What the API logs while the test runs, tracebacks included."""
     lines = Written()
-    for module in (connection, places, server, version):
+    for module in (auth, connection, places, server, tokens, version):
         monkeypatch.setattr(module, "log", lines)
     return lines

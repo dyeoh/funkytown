@@ -13,6 +13,9 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `api.not_listening` | warning | `packages/agent/src/maple_agent/api/server.py` | `detail`, `port`, `reason`, `retry_s` |
 | `api.request_failed` | exception | `packages/agent/src/maple_agent/api/connection.py` | `failed_count`, `route` |
 | `api.threads_left` | warning | `packages/agent/src/maple_agent/api/server.py` | `left_count` |
+| `api.token_changed` | info | `packages/agent/src/maple_agent/api/auth.py` | `new_token_fingerprint`, `old_token_fingerprint` |
+| `api.token_created` | info | `packages/agent/src/maple_agent/api/tokens.py` | `token_fingerprint` |
+| `api.token_not_reread` | warning | `packages/agent/src/maple_agent/api/auth.py` | `detail`, `failed_count` |
 | `api.unauthorized` | warning | `packages/agent/src/maple_agent/api/connection.py` | `client_host`, `refused_count` |
 | `api.unencrypted` | warning | `packages/agent/src/maple_agent/api/server.py` | `host`, `port` |
 | `bus.handler_failed` | exception | `packages/core/src/maple_core/bus.py` | `event_type` |

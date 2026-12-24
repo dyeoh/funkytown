@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 
 from maple_contracts.api.v1 import EventEnvelope
 from maple_core.timing import Clock, Deadline
@@ -25,7 +26,7 @@ def framed(envelope: EventEnvelope) -> bytes:
 
 
 class EventStream:
-    """Writes events until the client has gone, the listener is closed or the API stops."""
+    """Writes events until the client has gone, its token is replaced, the listener is closed or the API stops."""
 
     def __init__(self, client: Client, stopping: threading.Event, limits: ApiLimits, clock: Clock) -> None:
         self._client = client
@@ -33,11 +34,16 @@ class EventStream:
         self._limits = limits
         self._clock = clock
 
-    def run(self, listener: EventListener) -> None:
-        """Send what ``listener`` hears. Raises ``OSError`` when the client is too slow or has gone."""
+    def run(self, listener: EventListener, admitted: Callable[[], bool]) -> None:
+        """Send what ``listener`` hears, for as long as the client is ``admitted``.
+
+        Raises ``OSError`` when the client is too slow or has gone.
+        """
         heartbeat = Deadline.after(self._limits.heartbeat_s, self._clock)
         while not self._stopping.is_set():
             events = next_batch(listener, self._limits.look_s)
+            if not admitted():
+                return
             if not events and (listener.closed or self._client.gone()):
                 return
             if events or heartbeat.expired:
@@ -45,7 +51,7 @@ class EventStream:
                 heartbeat = Deadline.after(self._limits.heartbeat_s, self._clock)
         for _ in range(self._limits.stream_queue):  # what waited when the stop came, and no more
             events = next_batch(listener, 0.0)
-            if not events:
+            if not events or not admitted():
                 return
             self._client.send(events)
 

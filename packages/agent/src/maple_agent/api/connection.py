@@ -50,6 +50,7 @@ class Connection(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
     command: str = ""
+    generation = 0  # of the token this request was admitted with
 
     def __init__(self, sock: socket.socket, peer: Any, server: Any, service: Service, visitor: Visitor) -> None:
         self._service = service
@@ -89,9 +90,11 @@ class Connection(BaseHTTPRequestHandler):
         service = self._service
         path, _, query = self.path.partition("?")
         if not service.router.is_open(self.command, path):
-            if not service.gate.admits(self.headers):
+            generation = service.gate.admits(self.headers)
+            if generation is None:
                 self._note_refusal()
                 raise ApiError(401)  # before a word about whether the path exists
+            self.generation = generation
             self._visitor.admit()
         match = service.router.find(self.command, path)
         wanted, limit = match.route.request is not None, service.limits.body_bytes
@@ -142,7 +145,7 @@ class Connection(BaseHTTPRequestHandler):
         service = self._service
         stream = EventStream(self._client, service.stopping, service.limits, service.clock)
         try:
-            stream.run(listener)
+            stream.run(listener, lambda: service.gate.generation == self.generation)
         except OSError:
             raise
         except Exception:  # noqa: BLE001 (logged; the head is out, so all that is left is to close)
