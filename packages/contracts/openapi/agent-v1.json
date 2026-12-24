@@ -1974,7 +1974,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "413": {
             "content": {
@@ -2129,7 +2129,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "404": {
             "content": {
@@ -2261,7 +2261,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -2419,7 +2419,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "404": {
             "content": {
@@ -2554,7 +2554,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -2659,7 +2659,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -2791,7 +2791,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -2928,7 +2928,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -3050,7 +3050,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -3173,7 +3173,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -3322,7 +3322,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -3444,7 +3444,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {
@@ -3566,7 +3566,7 @@
                 }
               }
             },
-            "description": "The request has an `Origin`: it comes from a web page, and none may use this API"
+            "description": "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API"
           },
           "417": {
             "content": {

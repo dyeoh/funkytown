@@ -44,7 +44,10 @@ PROBLEMS: Mapping[int, Problem] = MappingProxyType(
     {
         400: Problem("bad_request", "Not an HTTP/1.0 or 1.1 request the agent can read, or a body where none belongs"),
         401: Problem("unauthorized", "No valid token. Nothing more is said, whatever was asked for"),
-        403: Problem("forbidden", "The request has an `Origin`: it comes from a web page, and none may use this API"),
+        403: Problem(
+            "forbidden",
+            "The request has an `Origin` or a `Sec-Fetch-Site`: it comes from a browser, and no page may use this API",
+        ),
         404: Problem("not_found", "No such route, command or file"),
         405: Problem("method_not_allowed", "The path takes another method, which `Allow` names"),
         413: Problem("body_too_large", "The body is larger than any valid envelope"),

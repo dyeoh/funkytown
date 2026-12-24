@@ -507,6 +507,9 @@ def test_a_command_says_that_it_is_json(rig: Any, kind: str, status: int):
 def test_a_request_from_a_web_page_is_refused(rig: Any):
     for origin in ("http://evil.example", "null", ""):
         problem(rig.ask("/v1/health", headers={"Origin": origin}), 403)
+    for site in ("cross-site", "same-origin", "none", ""):  # a browser sends it without an Origin too
+        problem(rig.ask("/v1/health", headers={"Sec-Fetch-Site": site}), 403)
+        problem(rig.ask("/v1/version", headers={"sec-fetch-site": site, "Authorization": f"Bearer {TOKEN}"}), 403)
 
 
 def test_only_the_address_it_listens_on_is_answered(rig: Any):
