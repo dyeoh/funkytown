@@ -40,6 +40,8 @@ class EventStream:
         Raises ``OSError`` when the client is too slow or has gone.
         """
         heartbeat = Deadline.after(self._limits.heartbeat_s, self._clock)
+        if not admitted():
+            return
         while not self._stopping.is_set():
             events = next_batch(listener, self._limits.look_s)
             if not admitted():

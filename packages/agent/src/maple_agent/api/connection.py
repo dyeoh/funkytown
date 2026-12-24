@@ -138,14 +138,24 @@ class Connection(BaseHTTPRequestHandler):
                 self._client.send_file(media_type, file, reply.size)
         else:
             with reply:
-                self._client.begin_stream(media_type)
-                self._stream_events(reply, match.route.path)
+                self._send_events(match, reply)
+
+    def _send_events(self, match: Match, listener: EventListener) -> None:
+        if not self._still_admitted():  # the token was replaced since this request was read
+            self._note_refusal()
+            self._client.refuse(ApiError(401))
+            return
+        self._client.begin_stream(match.route.media_type)
+        self._stream_events(listener, match.route.path)
+
+    def _still_admitted(self) -> bool:
+        return self._service.gate.still_admits(self.generation)
 
     def _stream_events(self, listener: EventListener, path: str) -> None:
         service = self._service
         stream = EventStream(self._client, service.stopping, service.limits, service.clock)
         try:
-            stream.run(listener, lambda: service.gate.generation == self.generation)
+            stream.run(listener, self._still_admitted)
         except OSError:
             raise
         except Exception:  # noqa: BLE001 (logged; the head is out, so all that is left is to close)

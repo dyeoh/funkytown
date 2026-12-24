@@ -32,9 +32,10 @@ class Accepted:
 class TokenGate:
     """Knows a digest of the token and says whether a request carries it.
 
-    A token that does not match makes it read the store again (``stored``), at most once in
-    ``reread_s`` and on one thread at a time; meanwhile the others are refused without waiting. If
-    the stored token is the one that was sent, it takes the place of the old one, at once and for all.
+    While there is traffic it looks into the store again (``stored``): at most once in ``reread_s``,
+    on one thread, and the others go on without waiting. A holder of the current token makes it take
+    whatever other usable token is stored; anybody else only the very token they have sent. From then
+    on the old one is refused. A look that finds nothing usable changes nothing.
     """
 
     def __init__(
@@ -43,10 +44,13 @@ class TokenGate:
         self._accepted = Accepted(digest_of(usable(token)), 1)
         self._stored = stored
         self._throttle = throttle  # for the log lines
-        self._rereads = Throttle(clock, reread_s)
-        self._changing = threading.Lock()
-        self._reading = threading.Lock()
-        self._last_read: bytes | None = None  # what the store held then
+        self._clock = clock
+        self._reread_s = reread_s
+        self._reading = threading.Lock()  # only ever tried, never waited for
+        self._changing = threading.Lock()  # for every change of ``_accepted`` and of what follows
+        self._looks = 1  # into the store, by anybody; the token given here was just read
+        self._looked_at = clock.now()
+        self._last_read: bytes | None = self._accepted.digest
 
     @property
     def generation(self) -> int:
@@ -65,40 +69,48 @@ class TokenGate:
         if found is None or len(found[1]) < MIN_TOKEN_LENGTH:
             return None
         digest = digest_of(found[1])
-        return self._generation_of(digest) or self._look_again(digest)
-
-    def accept(self, token: str) -> None:
-        """Take ``token`` from now on, and no other."""
-        self._change(digest_of(usable(token)))
-
-    def _generation_of(self, digest: bytes) -> int | None:
+        self._look_when_due(digest)
         accepted = self._accepted
         return accepted.generation if hmac.compare_digest(digest, accepted.digest) else None
 
-    def _look_again(self, sent: bytes) -> int | None:
-        if not self._reading.acquire(blocking=False):
-            return None
+    def still_admits(self, generation: int) -> bool:
+        """Whether whoever was admitted under ``generation`` still is. A stream asks each time it wakes."""
+        accepted = self._accepted
+        if accepted.generation != generation:
+            return False
+        self._look_when_due(accepted.digest)
+        return self._accepted.generation == generation
+
+    def accept(self, token: str) -> None:
+        """Take ``token``, which was just read from the store, from now on, and no other."""
+        digest = digest_of(usable(token))
+        with self._changing:
+            self._note_look(digest)
+            self._take(digest)
+
+    def _look_when_due(self, sent: bytes) -> None:
+        if not self._due(sent) or not self._reading.acquire(blocking=False):
+            return
         try:
-            generation = self._generation_of(sent)  # another thread may have changed it just now
-            if generation is not None or not self._may_read(sent):
-                return generation
-            self._last_read = self._read()
-            if self._last_read is None or not hmac.compare_digest(sent, self._last_read):
-                return None
-            return self._change(sent)
+            if self._due(sent):  # and no other thread has looked since
+                looks = self._looks
+                self._settle(self._read(), sent, looks)
         finally:
             self._reading.release()
 
-    def _may_read(self, sent: bytes) -> bool:
-        """Whether the store may be asked now.
+    def _due(self, sent: bytes) -> bool:
+        """Whether somebody who sends this may make us look now.
 
-        Somebody who sends wrong tokens without a pause could use up every turn, and keep out the
-        client that has the new one. So the token that was found in the store last time needs no
-        turn. It costs one more read for each change of the store, and only its holder can cause it.
+        Wrong tokens without a pause could use up every turn, and so keep the new one out or the old
+        one in. So when the last look found another token than the accepted one, the holder of either
+        needs no turn. That is one look more for each change of the store, and only they can cause it.
         """
-        if self._last_read is not None and hmac.compare_digest(sent, self._last_read):
+        if self._clock.now() - self._looked_at >= self._reread_s:
             return True
-        return self._rereads.count("stored") > 0
+        found, accepted = self._last_read, self._accepted.digest
+        if found is None or hmac.compare_digest(found, accepted):
+            return False
+        return hmac.compare_digest(sent, found) or hmac.compare_digest(sent, accepted)
 
     def _read(self) -> bytes | None:
         try:
@@ -112,15 +124,29 @@ class TokenGate:
             return None
         return digest_of(token)
 
-    def _change(self, digest: bytes) -> int:
+    def _settle(self, found: bytes | None, sent: bytes, looks: int) -> None:
+        """Act on what a look found, unless ``accept`` was given something newer while it was read."""
         with self._changing:
-            old = self._accepted
-            if hmac.compare_digest(digest, old.digest):
-                return old.generation
-            self._accepted = Accepted(digest, old.generation + 1)
+            if self._looks != looks:
+                return
+            self._note_look(found)
+            by_holder = hmac.compare_digest(sent, self._accepted.digest)
+            if found is not None and (by_holder or hmac.compare_digest(sent, found)):
+                self._take(found)
+
+    def _note_look(self, found: bytes | None) -> None:
+        self._looks += 1
+        self._looked_at = self._clock.now()
+        self._last_read = found
+
+    def _take(self, digest: bytes) -> None:
+        """With ``_changing`` held, so that the log has the changes in their order. No request waits for that lock."""
+        old = self._accepted
+        if hmac.compare_digest(digest, old.digest):
+            return
+        self._accepted = Accepted(digest, old.generation + 1)
         log.info(
             "api.token_changed",
             old_token_fingerprint=short_name(old.digest),
             new_token_fingerprint=short_name(digest),
         )
-        return old.generation + 1
