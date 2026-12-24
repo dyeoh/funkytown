@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from maple_core.errors import SettingsError
-from maple_core.settings import load_settings, read_toml
+from maple_core.settings import env_overrides, read_toml, settings_from
 from maple_vision.capture.window import GAME_TITLE
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -51,7 +51,8 @@ def load_agent_settings(file: Path, environ: Mapping[str, str] | None = None) ->
     ``watch_only`` is the exception: a variable may turn it on but not off, because one that was left
     behind in some shell must not be what lets the agent press keys.
     """
-    settings = load_settings(AgentSettings, file, ENV_PREFIX, environ=environ)
-    if not settings.watch_only and read_toml(file).get(WATCH_ONLY) is not False:
+    written = read_toml(file)  # once: the check below must be about what was used
+    settings = settings_from(AgentSettings, written, env_overrides(ENV_PREFIX, environ))
+    if not settings.watch_only and written.get(WATCH_ONLY) is not False:
         raise SettingsError(f"{WATCH_ONLY} can be turned off only in the settings file {file}")
     return settings

@@ -125,8 +125,12 @@ def test_without_a_folder_and_without_an_agents_own_it_is_refused(
     monkeypatch.setenv("MAPLE_DATA_DIR", str(tmp_path / "none"))
     with pytest.raises(SystemExit):
         token_cli.main(["show"])
-    assert "has not run here" in capsys.readouterr().err
+    assert "MAPLE_DATA_DIR names a folder that is not there" in capsys.readouterr().err
     monkeypatch.delenv("MAPLE_DATA_DIR")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "none"))
+    with pytest.raises(SystemExit):
+        token_cli.main(["show"])
+    assert "has not run here" in capsys.readouterr().err
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     with pytest.raises(SystemExit):
         token_cli.main(["show"])

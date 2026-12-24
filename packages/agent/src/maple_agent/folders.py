@@ -15,6 +15,7 @@ from maple_core.errors import SettingsError
 from maple_core.settings import env_text
 
 DATA_DIR_VARIABLE = "MAPLE_DATA_DIR"
+DATA_DIR_OPTION = "--data-dir"
 LOCAL_APP_DATA = "LOCALAPPDATA"
 FOLDER_NAME = "maple-agent"
 ASSETS = "assets"
@@ -26,6 +27,7 @@ class DataFolder:
     """The agent's data folder. Its secrets are placed by ``maple_core.secrets.default_resolver``."""
 
     root: Path
+    named_by: str = "the default"  # or the option or variable that named it
 
     @property
     def settings_file(self) -> Path:
@@ -54,14 +56,16 @@ def data_folder(given: Path | None = None, environ: Mapping[str, str] | None = N
     Nothing is made or read. A ``SettingsError`` when nothing names one, as on a system without ``LOCALAPPDATA``.
     """
     if given is not None:
-        return DataFolder(given.absolute())
+        if not str(given).strip():
+            raise SettingsError(f"{DATA_DIR_OPTION} names no folder")
+        return DataFolder(given.absolute(), DATA_DIR_OPTION)
     named = env_text(DATA_DIR_VARIABLE, environ)
     if named is not None:
-        return DataFolder(Path(named).absolute())
+        return DataFolder(Path(named).absolute(), DATA_DIR_VARIABLE)
     local = env_text(LOCAL_APP_DATA, environ)
     if local is None:
-        raise SettingsError(f"no data folder: give --data-dir or set {DATA_DIR_VARIABLE}")
-    return DataFolder(Path(local) / FOLDER_NAME)
+        raise SettingsError(f"no data folder: give {DATA_DIR_OPTION} or set {DATA_DIR_VARIABLE}")
+    return DataFolder(Path(local).absolute() / FOLDER_NAME)
 
 
 def installation(start: Path | None = None) -> Path:

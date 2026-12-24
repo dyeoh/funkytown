@@ -9,12 +9,23 @@ numbers stand in that file in clear, and are not taken over into memory that som
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import Annotated, Any
 
 from maple_core.errors import SettingsError, error_kind
 from maple_core.timing import SYSTEM_CLOCK, Clock, Deadline, sleep
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    ValidationError,
+    field_serializer,
+)
 
 CONFIG = Path(".settings", "config.json")
 REWRITE_WAIT_S = 1.0  # the legacy bot empties the file and writes it anew: a half-written one is read again
@@ -39,7 +50,8 @@ class LegacyNotifications(LegacyPart):
     """Whether to send texts, and for whom. Not the account they are sent with."""
 
     sms_enabled: StrictBool = False
-    char_name: str = Field(default="", repr=False)  # private: never logged
+    char_name: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
+    """Private. No dump, text or log line of the settings has it: ``char_name.get_secret_value()`` gives it."""
 
 
 class LegacyLieDetector(LegacyPart):
@@ -56,9 +68,22 @@ class LegacyLieDetector(LegacyPart):
 class LegacySettings(LegacyPart):
     """What the agent takes from a legacy bot's settings."""
 
-    presets: dict[str, LegacyPreset | None] = {}
+    presets: Annotated[Mapping[str, LegacyPreset | None], AfterValidator(MappingProxyType)] = Field(
+        default_factory=lambda: MappingProxyType[str, LegacyPreset | None]({})
+    )
     notifications: LegacyNotifications = LegacyNotifications()
     lie_detector: LegacyLieDetector = LegacyLieDetector()
+
+    @field_serializer("presets")
+    def _presets(self, presets: Mapping[str, LegacyPreset | None]) -> dict[str, LegacyPreset | None]:
+        return dict(presets)  # pydantic writes no read-only mapping
+
+
+KNOWN_NAMES = frozenset(
+    name
+    for part in (LegacySettings, LegacyPreset, LegacyNotifications, LegacyLieDetector)
+    for name in part.model_fields
+)
 
 
 def read_legacy_settings(folder: Path, clock: Clock = SYSTEM_CLOCK) -> LegacySettings:
@@ -68,17 +93,26 @@ def read_legacy_settings(folder: Path, clock: Clock = SYSTEM_CLOCK) -> LegacySet
         return LegacySettings.model_validate(_read_json(path, Deadline.after(REWRITE_WAIT_S, clock)))
     except ValidationError as exc:
         errors = exc.errors(include_url=False, include_input=False, include_context=False)
-        problems = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in errors)
+        problems = "; ".join(f"{_where(error['loc'])}: {error['msg']}" for error in errors)
         raise SettingsError(f"legacy settings {path}: {problems}") from None
 
 
+def _where(location: tuple[int | str, ...]) -> str:
+    """The place in the file by our own names. Any other key is the file's, and stays there."""
+    return ".".join(part if part in KNOWN_NAMES else "*" for part in map(str, location))
+
+
 def _read_json(path: Path, deadline: Deadline) -> Any:
+    """The file's content. While the legacy bot writes it, it may be cut short, locked or not there for a moment."""
     while True:
         try:
             return json.loads(path.read_bytes())
+        except (PermissionError, FileNotFoundError) as exc:
+            problem = f"cannot be read: {error_kind(exc)}"
         except OSError as exc:
             raise SettingsError(f"legacy settings {path} cannot be read: {error_kind(exc)}") from None
         except ValueError:  # its text quotes the file
-            if deadline.expired:
-                raise SettingsError(f"legacy settings {path} are not valid JSON") from None
+            problem = "are not valid JSON"
+        if deadline.expired:
+            raise SettingsError(f"legacy settings {path} {problem}")
         sleep(REWRITE_POLL_S, clock=deadline.clock)

@@ -20,7 +20,7 @@ from typing import NoReturn
 from maple_core.errors import SettingsError
 from maple_core.secrets import SecretResolver, default_resolver, is_secret_ref
 
-from ..folders import data_folder
+from ..folders import DATA_DIR_OPTION, DATA_DIR_VARIABLE, data_folder
 from .settings import TOKEN_REF
 from .tokens import NOT_STORED, UNREADABLE, UNUSABLE, TokenError, fingerprint, new_token, read_token
 
@@ -31,6 +31,12 @@ MEANINGS: Mapping[str, str] = MappingProxyType(
         NOT_STORED: "the new token could not be stored",
         UNREADABLE: "the stored token cannot be read (is this the agent's Windows user?); `new` replaces it",
         UNUSABLE: "what is stored is no usable token, and is not shown; `new` replaces it",
+    }
+)
+NOT_THERE: Mapping[str, str] = MappingProxyType(
+    {
+        DATA_DIR_OPTION: f"{DATA_DIR_OPTION}: there is no such folder",
+        DATA_DIR_VARIABLE: f"the variable {DATA_DIR_VARIABLE} names a folder that is not there",
     }
 )
 
@@ -66,15 +72,15 @@ def main(argv: Sequence[str] | None = None, resolver: Callable[[Path], SecretRes
     parser.add_argument("--ref", default=TOKEN_REF, help="the setting api.token, when it is not the default")
     args = parser.parse_args(argv)
     try:
-        folder = data_folder(args.data_dir).root
+        folder = data_folder(args.data_dir)
     except SettingsError:
         parser.refuse("--data-dir is needed: this machine has no default for it")
-    if not folder.is_dir():
-        parser.refuse("--data-dir: there is no such folder (without it: the agent has not run here yet)")
+    if not folder.root.is_dir():
+        parser.refuse(NOT_THERE.get(folder.named_by, "the agent has not run here yet: it has no data folder"))
     if not is_secret_ref(args.ref):
         parser.refuse("--ref: a secret reference is needed, such as dpapi:agent_api_token")
     try:
-        said = run(args.verb, resolver(folder), args.ref)
+        said = run(args.verb, resolver(folder.root), args.ref)
     except TokenError as exc:
         print(f"{MEANINGS[exc.reason]} ({exc.detail})", file=sys.stderr)  # noqa: T201 (a console command)
         return 1

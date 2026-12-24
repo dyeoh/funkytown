@@ -9,6 +9,7 @@ from maple_agent.legacy_settings import read_legacy_settings
 from maple_agent.settings import AgentSettings, load_agent_settings
 from maple_core.errors import SettingsError
 from maple_core.timing import FakeClock
+from pydantic import ValidationError
 
 LEGACY = Path(__file__).parent / "fixtures" / "legacy_config.json"
 
@@ -72,6 +73,17 @@ def test_the_data_folder_is_the_given_one_then_the_environments_then_the_users(t
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_folder_named_by_spaces_is_none_and_every_folder_is_absolute(tmp_path: Path):
+    environ = {"MAPLE_DATA_DIR": "  ", "LOCALAPPDATA": "local"}
+    found = data_folder(None, environ)
+    assert (found.root, found.named_by) == (Path("local").absolute() / "maple-agent", "the default")
+    assert data_folder(None, {"MAPLE_DATA_DIR": "here"}).root == Path("here").absolute()
+    with pytest.raises(SettingsError, match="names no folder"):
+        data_folder(Path("  "), environ)
+    with pytest.raises(SettingsError, match="--data-dir"):
+        data_folder(None, {"LOCALAPPDATA": " "})
+
+
 def test_the_log_lies_outside_what_the_api_serves(tmp_path: Path):
     folder = DataFolder(tmp_path / "new")
     folder.make()
@@ -111,7 +123,7 @@ def test_a_legacy_bots_settings_are_read_and_not_a_byte_is_changed(tmp_path: Pat
     assert (first.command_book, first.routine, first.auto_ardent) == ("kanna", "lowerlevel3loot", True)
     assert (second.routine, second.auto_ardent) == ("lockeddoorvac", False)
     assert read.presets["3"] is None
-    assert (read.notifications.sms_enabled, read.notifications.char_name) == (True, "MadeUpName")
+    assert read.notifications.sms_enabled
     switches = read.lie_detector
     assert (switches.name_list, switches.paths_tracker, switches.text_check) == (False, True, False)
     assert (path.read_bytes(), path.stat().st_mtime_ns, sorted(bot.rglob("*"))) == before
@@ -119,10 +131,21 @@ def test_a_legacy_bots_settings_are_read_and_not_a_byte_is_changed(tmp_path: Pat
 
 def test_no_secret_and_no_name_of_the_legacy_file_can_be_shown(tmp_path: Path):
     read = read_legacy_settings(legacy_bot(tmp_path))
-    everything = read.model_dump_json()
-    assert "made-up" not in everything
-    assert "+1000" not in everything
-    assert "MadeUpName" not in repr(read)
+    shown = [read.model_dump_json(), str(read.model_dump()), repr(read), str(read), str(read.notifications.char_name)]
+    assert "kanna" in shown[0]
+    for text in shown:
+        assert "MadeUpName" not in text
+        assert "made-up" not in text
+        assert "+1000" not in text
+    assert read.notifications.char_name.get_secret_value() == "MadeUpName"  # whoever needs it has to ask
+
+
+def test_what_was_read_cannot_be_changed(tmp_path: Path):
+    read = read_legacy_settings(legacy_bot(tmp_path))
+    with pytest.raises(TypeError):
+        read.presets["1"] = None  # type: ignore[index]
+    with pytest.raises(ValidationError):
+        read.presets = {}
 
 
 def test_a_legacy_file_without_the_optional_parts_has_the_legacy_defaults(tmp_path: Path):
@@ -137,6 +160,28 @@ def test_a_switch_that_is_text_is_an_error_that_names_it_and_not_its_value(tmp_p
     with pytest.raises(SettingsError, match=r"lie_detector\.name_list") as refused:
         read_legacy_settings(bot)
     assert "no-thanks" not in str(refused.value)
+
+
+def test_an_error_does_not_repeat_the_files_own_keys(tmp_path: Path):
+    bot = legacy_bot(tmp_path, '{"presets": {"MadeUpName": {"auto_ardent": "yes"}}}')
+    with pytest.raises(SettingsError, match=r"presets\.\*\.auto_ardent") as refused:
+        read_legacy_settings(bot)
+    assert "MadeUpName" not in str(refused.value)
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "in use"), FileNotFoundError(2, "being replaced")])
+def test_a_file_that_is_locked_or_away_for_a_moment_is_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+):
+    bot, read_bytes, times = legacy_bot(tmp_path), Path.read_bytes, iter([error, error])
+
+    def held_for_a_moment(path: Path) -> bytes:
+        for problem in times:
+            raise problem
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", held_for_a_moment)
+    assert read_legacy_settings(bot, FakeClock()).presets["1"] is not None
 
 
 def test_a_file_the_legacy_bot_is_just_writing_is_read_again(tmp_path: Path):
@@ -158,4 +203,4 @@ def test_a_legacy_file_that_stays_broken_is_said(tmp_path: Path, text: str):
 
 def test_a_folder_without_a_legacy_bot_is_said(tmp_path: Path):
     with pytest.raises(SettingsError, match="cannot be read"):
-        read_legacy_settings(tmp_path)
+        read_legacy_settings(tmp_path, FakeClock())
