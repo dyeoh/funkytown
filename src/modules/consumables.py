@@ -2,12 +2,18 @@
 Consumable Manager
 ==================
 
-Centralized manager for consumable potions and periodic buffs
-(wealth potions, union meso coupons, EXP buffs, etc.).
+Centralized manager for the two consumables every class uses: the wealth
+potion and the union meso coupon. Nothing else is pressed: the EXP buff,
+the mush buff, double EXP and union luck were dropped on the owner's word
+(2026-12-25), and a command book that still names keys for them is not
+asked for them.
 
-Replaces the duplicated wealth/potion logic across 16 command books.
-Reads potion key bindings from the current command book's Key class
-and manages cooldown timers centrally.
+The two keys are common to all classes and come from the settings
+(``consumables.wealth_key``, ``consumables.union_meso_key``; default ``y``
+and ``7``). A command book whose character has them on other keys says so
+in its Key class (``WEALTH`` or ``WEALTH_POTION``, ``UNION_MESO``), and
+that wins. An empty setting turns a consumable off for every class that
+does not name its own key.
 
 Integration point: called from bot.py main loop while mobbing keys
 are already released, before command_book.buff.main().
@@ -22,6 +28,7 @@ import time
 
 from src.common import config, utils
 from src.common.command_timing import t
+from src.common.local_settings import local_settings
 from src.common.vkeys import press
 
 # ---------------------------------------------------------------------------
@@ -31,20 +38,22 @@ WEALTH_COOLDOWN = 30.5 * 60       # 30.5 minutes (small wealth potion)
 UNION_MESO_COOLDOWN = 30.5 * 60   # 30.5 minutes
 
 # ---------------------------------------------------------------------------
-# Well-known potion key attribute names in command book Key classes.
-# Maps consumable name -> list of possible Key attribute names to search.
+# The common keys: one setting each, with the key most characters have them on.
+# Not in local_settings' DEFAULT_CONFIG on purpose: defaults there are written
+# into every config file, where they would outlive a new default.
+# ---------------------------------------------------------------------------
+_COMMON_KEY_SETTINGS = {
+    'wealth':     ('consumables.wealth_key', 'y'),
+    'union_meso': ('consumables.union_meso_key', '7'),
+}
+
+# ---------------------------------------------------------------------------
+# A command book's own keys: Key attribute names that override the common key.
 # ---------------------------------------------------------------------------
 _POTION_KEY_NAMES = {
     'wealth':     ['WEALTH', 'WEALTH_POTION'],
     'union_meso': ['UNION_MESO'],
-    'exp_buff':   ['EXP_BUFF'],
-    'mush_buff':  ['MUSH_BUFF'],
-    'double_exp': ['DOUBLE_EXP'],
-    'union_luck': ['UNION_LUCK'],
 }
-
-# Consumables grouped under the union_meso timer — pressed together.
-_UNION_GROUP = ['exp_buff', 'mush_buff', 'double_exp', 'union_luck']
 
 # Buff icon template map: consumable name -> templates.py constant name.
 # Used by _buff_active() to check the buff bar for active icons.
@@ -58,11 +67,11 @@ class ConsumableManager:
     """
     Centralized consumable potion and buff manager.
 
-    Reads potion key bindings from the current command book's Key class.
-    Manages two independent cooldown timers:
+    Takes the two keys from the settings, or from the current command
+    book's Key class when it names its own. Manages two independent
+    cooldown timers:
       - **wealth**: presses the wealth potion key
-      - **union_meso**: presses union meso + any extra buff keys
-        (exp_buff, mush_buff, double_exp, union_luck)
+      - **union_meso**: presses the union meso key
 
     Buff icon verification: when templates are available, checks the buff
     bar (top 1/8th of frame) for active buff icons before pressing. If the
@@ -96,33 +105,41 @@ class ConsumableManager:
 
     def configure(self, module):
         """
-        Read potion key bindings from a command book module's Key class.
+        Set the two keys for a command book: its own where its Key class
+        names one, the common key from the settings otherwise.
 
         Resets all timers so consumables fire on the first buff cycle
         after loading a new command book. Also clears the meso cap flag
         since this is called on character swap.
 
         Args:
-            module: The imported command book module (has a Key class).
+            module: The imported command book module (may have a Key class).
         """
         self._keys.clear()
         self._timers.clear()
         self.meso_capped = False
 
-        if not hasattr(module, 'Key'):
-            return
+        key_class = getattr(module, 'Key', None)
+        found = []
+        for consumable in _COMMON_KEY_SETTINGS:
+            key, source = self._key_for(consumable, key_class)
+            if not key:
+                continue
+            self._keys[consumable] = key
+            found.append(f'{consumable} ({key}, {source})')
 
-        key_class = module.Key
-        for consumable, attr_names in _POTION_KEY_NAMES.items():
-            for attr in attr_names:
-                val = getattr(key_class, attr, None)
-                if val is not None:
-                    self._keys[consumable] = val
-                    break
-
-        found = [name for name in self._keys]
         if found:
             print(f"[Consumables] Keys loaded: {', '.join(found)}")
+
+    @staticmethod
+    def _key_for(consumable, key_class):
+        """(key, where it came from) for CONSUMABLE; the key is empty when it is off."""
+        for attr in _POTION_KEY_NAMES[consumable]:
+            own = getattr(key_class, attr, None)
+            if own:
+                return own, 'command book'
+        setting, default = _COMMON_KEY_SETTINGS[consumable]
+        return local_settings.get(setting, default) or '', 'common'
 
     def reset_cap(self):
         """Reset the daily meso cap flag (called at midnight or on demand)."""
@@ -162,14 +179,12 @@ class ConsumableManager:
                 self._timers['wealth'] = time.time()
                 pressed_any = True
 
-        # --- Union meso + grouped buffs (shared timer) ---
+        # --- Union meso coupon (independent timer) ---
         if not self.meso_capped and self._should_apply('union_meso', now):
             if self._buff_active('union_meso', frame):
                 self._timers['union_meso'] = now
             else:
                 self._press_key('union_meso')
-                for grouped in _UNION_GROUP:
-                    self._press_key(grouped)
                 self._timers['union_meso'] = time.time()
                 pressed_any = True
 
