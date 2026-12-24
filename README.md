@@ -172,7 +172,7 @@ CI runs the legacy tests (`tests/`, on Windows) but no lint on legacy code.
 | `docs/legacy-bot.md` | Running and fixing the legacy bot |
 | `docs/runbooks/` | Operations: VMs, deploys, CI runners, game patch day |
 | `docs/reference/` | Generated: log events, packages, budgets |
-| `docs/plans/` | Plans for work that waits |
+| `docs/plans/` | Plans: the agent (R6), and work that waits |
 
 ## License
 MIT. See [LICENSE](LICENSE).
