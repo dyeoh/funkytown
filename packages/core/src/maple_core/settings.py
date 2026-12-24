@@ -59,12 +59,13 @@ def _parse_env_value(raw: str) -> Any:
 
 
 def env_text(name: str, environ: Mapping[str, str] | None = None) -> str | None:
-    """One environment variable as it is written; None when it is not set or empty.
+    """One environment variable as it is written; None when it is not set, or holds nothing but spaces.
 
     For what has to be known before the settings are read, such as the folder their file is in.
     """
     source = os.environ if environ is None else environ
-    return source.get(name) or None
+    value = source.get(name, "")
+    return value if value.strip() else None
 
 
 def env_overrides(prefix: str, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
@@ -108,12 +109,20 @@ def load_settings(
     environ: Mapping[str, str] | None = None,
 ) -> M:
     """Build ``model`` from defaults, then TOML, then env, then CLI (dotted keys)."""
-    data = read_toml(toml_path)
-    data = deep_merge(data, env_overrides(env_prefix, environ))
     cli_layer: dict[str, Any] = {}
     for dotted, value in (cli or {}).items():
         set_dotted(cli_layer, dotted, value)
-    data = deep_merge(data, cli_layer)
+    return settings_from(model, read_toml(toml_path), env_overrides(env_prefix, environ), cli_layer)
+
+
+def settings_from(model: type[M], *layers: Mapping[str, Any]) -> M:
+    """Build ``model`` from its defaults and ``layers``, each over the one before it.
+
+    For a caller that has to look at a layer itself: it reads the file once and passes it here.
+    """
+    data: dict[str, Any] = {}
+    for layer in layers:
+        data = deep_merge(data, layer)
     try:
         return model.model_validate(data)
     except ValidationError as exc:
