@@ -8,7 +8,7 @@ Runtime foundations shared by the agent, solver and orchestrator.
 | `bus` | `EventBus`: typed pub/sub. Sync handlers are isolated from each other. Queue subscribers are bounded and drop the oldest event when full |
 | `fsm` | `StateMachine` driven by an explicit `{(state, trigger): Transition}` table with guards and an `ANY` wildcard source |
 | `settings` | `load_settings(Model, toml, env_prefix, cli)`: defaults < TOML < `MAPLE_A__B` env < CLI. `apply_patch`, `write_toml` (atomic) |
-| `secrets` | `SecretRef` strings (`dpapi:`, `credman:`, `env:`) resolved by `SecretResolver`. DPAPI is primary on headless VMs, Credential Manager on bare metal |
+| `secrets` | `SecretRef` strings (`dpapi:`, `credman:`, `env:`) resolved by `SecretResolver`. DPAPI is primary on headless VMs, Credential Manager on bare metal. `find` returns None only for a secret that is not there, and raises for one that cannot be read; `store_new` writes only where there is none, one program on the machine at a time |
 | `logging` | `configure_logging()` (console + rotating JSON file; returns the ring buffer that serves `/v1/logs`), `get_logger(__name__)` |
 | `errors` | `MapleError`, `AbortedError`, `WaitTimeoutError`, `IllegalTransitionError`, `SettingsError`, `SecretUnavailableError` |
 

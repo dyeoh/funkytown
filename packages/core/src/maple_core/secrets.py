@@ -9,13 +9,20 @@ Settings never contain secrets, only references::
 Why both: Credential Manager is tied to an interactive logon session and can
 fail when the agent runs as a scheduled task on a headless VM, while DPAPI
 (user scope) works for that service account without a session.
+
+A secret that is not there and one that is there but cannot be read are two different
+things: ``find`` returns None for the first only, and ``store_new`` replaces neither.
 """
 
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import sys
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
 from typing import Protocol
@@ -24,6 +31,9 @@ from .errors import SecretUnavailableError
 
 SCHEMES = ("dpapi", "credman", "env")
 KEYRING_USERNAME = "maple"
+CRYPTPROTECT_UI_FORBIDDEN = 0x1  # fail rather than open a prompt that nobody is there to answer
+WRITE_WAIT_S = 5.0  # for another program, or another thread, to finish writing a secret
+MUTEX_ACQUIRED = frozenset({0x00, 0x80})  # WAIT_OBJECT_0, and WAIT_ABANDONED: its holder has died
 
 
 def parse_ref(ref: str) -> tuple[str, str]:
@@ -51,7 +61,7 @@ class SecretStore(Protocol):
     scheme: str
 
     def get(self, name: str) -> str | None:
-        """The secret, or None if it is not set."""
+        """The secret, or None if it is not set. One that is there but cannot be read raises."""
         ...
 
     def set(self, name: str, value: str) -> None:
@@ -113,7 +123,7 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
     source = _blob(data)
     result = _DataBlob()
     func = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
-    ok = func(ctypes.byref(source), None, None, None, None, 0, ctypes.byref(result))
+    ok = func(ctypes.byref(source), None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(result))
     if not ok:
         raise SecretUnavailableError(f"DPAPI {'protect' if protect else 'unprotect'} failed: {ctypes.GetLastError()}")
     try:
@@ -136,18 +146,54 @@ class DpapiFileStore:
 
     def get(self, name: str) -> str | None:
         """Decrypt the secret file (only the same Windows user can)."""
-        path = self._path(name)
-        if not path.exists():
+        try:
+            data = self._path(name).read_bytes()
+        except FileNotFoundError:
             return None
-        return _dpapi(path.read_bytes(), protect=False).decode("utf-8")
+        try:
+            return _dpapi(data, protect=False).decode("utf-8")
+        except UnicodeDecodeError:  # not passed on: the error object holds the secret's bytes
+            raise SecretUnavailableError(f"secret {name!r} is not text") from None
 
     def set(self, name: str, value: str) -> None:
         """Encrypt and atomically write the secret file."""
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._path(name)
         tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(_dpapi(value.encode("utf-8"), protect=True))
+        with tmp.open("wb") as file:
+            file.write(_dpapi(value.encode("utf-8"), protect=True))
+            file.flush()
+            os.fsync(file.fileno())  # a power cut must not leave an empty file under the secret's name
         tmp.replace(path)
+
+
+@contextmanager
+def _machine_lock(name: str) -> Generator[None, None, None]:
+    """Hold a named mutex, so that one program on this Windows machine at a time is in the block.
+
+    Elsewhere it does nothing: the stores that can be written are Windows'.
+    """
+    if sys.platform != "win32":
+        yield
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.ReleaseMutex.argtypes = kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    mutex = kernel32.CreateMutexW(None, False, f"Global\\{name}")  # Global: in every logon session
+    if not mutex:
+        raise SecretUnavailableError(f"the lock for writing secrets cannot be had: {ctypes.get_last_error()}")
+    try:
+        if kernel32.WaitForSingleObject(mutex, int(WRITE_WAIT_S * 1000)) not in MUTEX_ACQUIRED:
+            raise SecretUnavailableError("another program is still writing this secret")
+        try:
+            yield
+        finally:
+            kernel32.ReleaseMutex(mutex)
+    finally:
+        kernel32.CloseHandle(mutex)
 
 
 class SecretResolver:
@@ -155,25 +201,59 @@ class SecretResolver:
 
     def __init__(self, stores: list[SecretStore]) -> None:
         self._stores = {s.scheme: s for s in stores}
+        self._writing = threading.Lock()
+
+    def find(self, ref: str) -> str | None:
+        """The secret, or None when, and only when, its store has none.
+
+        One that is there but cannot be read raises, as the store does: ``SecretUnavailableError``,
+        an ``OSError`` or the credential manager's own error.
+        """
+        store, name = self._store_of(ref)
+        return store.get(name)
 
     def resolve(self, ref: str) -> str:
         """Return the secret value or raise ``SecretUnavailableError``."""
-        scheme, name = parse_ref(ref)
-        store = self._stores.get(scheme)
-        if store is None:
-            raise SecretUnavailableError(f"no store configured for scheme {scheme!r}")
-        value = store.get(name)
+        value = self.find(ref)
         if value is None:
             raise SecretUnavailableError(f"secret {ref!r} is not set")
         return value
 
     def store(self, ref: str, value: str) -> None:
         """Write ``value`` to the store named by ``ref``'s scheme."""
+        store, name = self._store_of(ref)
+        with self._only_writer(ref):
+            store.set(name, value)
+
+    def store_new(self, ref: str, value: str) -> bool:
+        """Write ``value`` only when the store has nothing under ``ref``; False when it has.
+
+        The look and the writing are one step for every resolver on the machine, so of two programs
+        that start together one writes. A secret that is there but cannot be read raises, and stays.
+        """
+        store, name = self._store_of(ref)
+        with self._only_writer(ref):
+            if store.get(name) is not None:
+                return False
+            store.set(name, value)
+            return True
+
+    def _store_of(self, ref: str) -> tuple[SecretStore, str]:
         scheme, name = parse_ref(ref)
         store = self._stores.get(scheme)
         if store is None:
             raise SecretUnavailableError(f"no store configured for scheme {scheme!r}")
-        store.set(name, value)
+        return store, name
+
+    @contextmanager
+    def _only_writer(self, ref: str) -> Generator[None, None, None]:
+        if not self._writing.acquire(timeout=WRITE_WAIT_S):
+            raise SecretUnavailableError("another thread is still writing a secret")
+        try:
+            with _machine_lock(f"maple-secret-{hashlib.sha256(ref.encode()).hexdigest()}"):
+                yield
+        finally:
+            self._writing.release()
 
 
 def default_resolver(data_dir: Path) -> SecretResolver:
