@@ -62,7 +62,7 @@ def test_settings_that_make_no_sense_are_refused(name: str, value: object):
 @pytest.mark.parametrize(
     "name",
     [
-        *("", "*", "*.nord", "a.nord:8379", "http://a.nord", "a b", "a..nord", ".nord", "a.", "-a", "a-", "a_b"),
+        *("", "*", "*.nord", "a.nord:7777", "http://a.nord", "a b", "a..nord", ".nord", "a.", "-a", "a-", "a_b"),
         *("é.nord", "a\n", "a" * 64, ".".join(["a" * 60] * 5)),
     ],
 )

@@ -10,7 +10,7 @@ from typing import Annotated
 from maple_core.secrets import is_secret_ref
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-DEFAULT_PORT = 8379  # 8377 is the legacy status server and 8378 the VM tool's page: all may run on one machine
+DEFAULT_PORT = 7777  # the owner's choice; clear of the legacy status server (8377) and the VM tool's page (8378)
 LOOPBACK = "127.0.0.1"
 TOKEN_REF = "dpapi:agent_api_token"  # noqa: S105 (where the token is kept, not the token)
 

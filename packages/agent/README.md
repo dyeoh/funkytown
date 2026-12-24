@@ -70,7 +70,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 | Setting | Default | Meaning |
 |---|---|---|
 | `api.bind_host` | `127.0.0.1` | The IPv4 address to listen on. Another machine can connect only when this is the address of a network interface. Then the token and everything served travel unencrypted, and the agent logs `api.unencrypted` |
-| `api.port` | 8379 | 8377 is the legacy status server's and 8378 the VM tool's page |
+| `api.port` | 7777 | Clear of the legacy status server (8377) and the VM tool's page (8378) |
 | `api.allowed_hosts` | none | Names a client may use for this machine besides its address, such as `["my-pc.nord"]`: at most 16 host names, without a port or a wildcard, in any case |
 | `api.token` | `dpapi:agent_api_token` | The reference to the token (ADR-0006): at least 32 characters, each a letter, a digit or one of `-._~+/`, and no `=` |
 
@@ -98,7 +98,7 @@ api.close()      # stops listening, ends the streams, waits up to 5 s; True when
 - For events: open `/v1/events` first, then read `/v1/status`, and leave out events up to its `event_seq`. Keep the sending side of the connection open while reading: the agent takes a half-closed one for a client that has left. Reconnect when the stream ends or has said nothing for well over 15 s, the time after which the agent sends a comment. After a gap in `id` or a new `stream_id`, read the snapshot again (`packages/contracts/README.md`).
 
 ```bash
-curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8379/v1/events
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/v1/events
 ```
 
 **Rules**
