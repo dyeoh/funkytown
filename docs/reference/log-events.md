@@ -6,7 +6,9 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 |---|---|---|---|
 | `agent.start_failed` | critical | `packages/agent/src/maple_agent/program.py` | `detail` |
 | `agent.starting` | info | `packages/agent/src/maple_agent/program.py` | `api_host`, `api_port`, `commit`, `data_folder`, `deployed`, `input_backend`, `legacy_preset_count`, `version`, `watch_only` |
-| `agent.stopped` | info | `packages/agent/src/maple_agent/bootstrap.py` | `api_ended`, `bot_ended`, `reason` |
+| `agent.stop_step_failed` | exception | `packages/agent/src/maple_agent/bootstrap.py` | `step` |
+| `agent.stopped` | info | `packages/agent/src/maple_agent/bootstrap.py` | `reason` |
+| `agent.stopped_badly` | warning | `packages/agent/src/maple_agent/bootstrap.py` | `api_ended`, `bot_ended`, `capture_ended`, `control_ended`, `input_let_go`, `reason` |
 | `api.build_stamp_unreadable` | warning | `packages/agent/src/maple_agent/api/version.py` | `detail` |
 | `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/places.py` | `failed_count` |
 | `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/server.py` | `failed_count` |
@@ -22,12 +24,13 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `api.token_not_reread` | warning | `packages/agent/src/maple_agent/api/auth.py` | `detail`, `failed_count`, `reason` |
 | `api.unauthorized` | warning | `packages/agent/src/maple_agent/api/connection.py` | `client_host`, `refused_count` |
 | `api.unencrypted` | warning | `packages/agent/src/maple_agent/api/server.py` | `host`, `port` |
-| `bot.intent_ignored` | info | `packages/agent/src/maple_agent/runtime/bot.py` | `intent`, `lane` |
+| `bot.intent_ignored` | info | `packages/agent/src/maple_agent/runtime/bot.py` | `ignored_count`, `intent`, `lane` |
 | `bot.loop_ended` | info | `packages/agent/src/maple_agent/runtime/bot.py` |  |
 | `bot.loop_started` | info | `packages/agent/src/maple_agent/runtime/bot.py` |  |
-| `bot.state_changed` | info | `packages/agent/src/maple_agent/runtime/bot.py` | `current`, `previous`, `trigger` |
+| `bot.state_changed` | info | `packages/agent/src/maple_agent/runtime/telling.py` | `current`, `previous`, `trigger` |
 | `bot.step_aborted` | info | `packages/agent/src/maple_agent/runtime/bot.py` | `intent`, `reason` |
 | `bot.step_timed_out` | warning | `packages/agent/src/maple_agent/runtime/bot.py` | `detail`, `intent` |
+| `bot.thread_failed` | exception | `packages/agent/src/maple_agent/runtime/bot.py` |  |
 | `bot.thread_stuck` | error | `packages/agent/src/maple_agent/runtime/bot.py` |  |
 | `bot.turn_failed` | exception | `packages/agent/src/maple_agent/runtime/bot.py` | `failed_count` |
 | `bus.handler_failed` | exception | `packages/core/src/maple_core/bus.py` | `event_type` |

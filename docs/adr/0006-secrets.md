@@ -48,4 +48,4 @@ A named mutex, which was tried first, belongs to the first Windows account that 
 - It lies outside the bundle, so a bundle can be replaced without touching it, and outside the legacy bot's folder, where the agent writes nothing.
 - The agent and the token's command line find it in the same way (`maple_agent.folders.data_folder`).
 
-**A legacy bot's `.settings/config.json` holds secrets in clear** (the Twilio account and token), beside the pickles named above. The agent's reader leaves them out; the migration has to take them from there.
+**A legacy bot's `.settings/config.json` holds private values in clear,** beside the pickles named above: Twilio's account SID, its token and the two phone numbers. The agent's reader leaves all four out; the migration has to take them from there. The character's name in that file is read, but no dump or text of the settings shows it.

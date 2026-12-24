@@ -11,11 +11,20 @@ maple-agent --data-dir D:\agent-test         # another data folder
 maple-agent --settings other.toml            # another settings file
 maple-agent --legacy-settings C:\funkytown   # reads that legacy bot's settings, and writes nothing there
 ```
-It runs until Ctrl+C or the `stop` command, and then lets go of everything within 15 s. Its exit code is 0, or 1 when it could not start (wrong settings, a data folder it cannot use, an incomplete installation, no input driver when it is needed). A missing game window, a taken port or an unreadable token is no failure: it goes on, says so in its status or its log, and tries again.
+It runs until Ctrl+C, Ctrl+Break, SIGTERM or the `stop` command, and then ends everything within 15 s; another signal meanwhile changes nothing. **Closing its console window is no clean stop:** Windows ends the process at once, or after 5 s at most. Stop it in one of the other ways.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | It was stopped, and nothing was left behind |
+| 1 | It could not start: wrong settings, a file or folder it cannot use, an incomplete installation, no input driver when it is needed |
+| 2 | The command line is wrong |
+| 3 | It ended badly: the bot thread died, or the stop left something behind (`agent.stopped_badly` in the log says what) |
+
+A missing game window, a taken port or an unreadable token is no failure: it goes on, says so in its status or its log, and tries again.
 
 It can run beside a legacy bot on the same machine: it has its own port, its own data folder and its own capture of the window, and touches no file of the legacy bot.
 
-**Data folder:** `%LOCALAPPDATA%\maple-agent`, or what `MAPLE_DATA_DIR` or `--data-dir` names (the last wins). It should be private to the Windows user (ADR-0006).
+**Data folder:** `%LOCALAPPDATA%\maple-agent` (proposed: the owner has still to confirm it), or what `MAPLE_DATA_DIR` or `--data-dir` names (the last wins). It should be private to the Windows user (ADR-0006).
 
 | In it | What |
 |---|---|
@@ -24,7 +33,7 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `logs/agent.log` | The JSON log, five older files of 10 MB kept. A start adds to it. Not served by the API: it names the token's fingerprint |
 | `debug/<folder>/<file>` | What `/v1/debug/files` serves |
 
-**Settings.** A variable `MAPLE_AGENT_<PART>__<NAME>`, such as `MAPLE_AGENT_API__PORT`, overrides the file. An unknown name is an error.
+**Settings.** A variable `MAPLE_AGENT_<PART>__<NAME>`, such as `MAPLE_AGENT_API__PORT`, overrides the file, with one exception: `MAPLE_AGENT_WATCH_ONLY` can turn watch-only on but not off, and the agent does not start when it tries. An unknown name is an error.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -41,9 +50,9 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `folders`, `settings`, `legacy_settings` | The data folder, the agent's settings, and a legacy bot's, read only |
 | `sources` | What the API reads of the running agent: pictures and metrics |
 | `runtime.bot` | `BotLoop`: the bot thread, one `turn` at a time |
-| `runtime.lanes` | `Intent` and `IntentLanes`: what other threads want of the bot thread, in three lanes |
-| `runtime.states`, `runtime.commands` | The table of states, and the `bot` commands |
-| `runtime.world`, `runtime.status`, `runtime.turns` | What the bot thread knows of the screen, the status snapshot, the loop's times |
+| `runtime.lanes`, `runtime.steps` | `Intent` and `IntentLanes`: what other threads want of the bot thread, in three lanes; `StepContext`: what the step that answers one works with |
+| `runtime.states`, `runtime.commands`, `runtime.stop` | The table of states and `StateKeeper`, which moves it; the `bot` commands; the request to stop |
+| `runtime.world`, `runtime.status`, `runtime.telling`, `runtime.turns` | What the bot thread sees, one frozen `Seen` a look; the status made of it; its events and snapshots; the loop's times |
 | `runtime.inputs` | `WatchOnlyBackend`, and `BotThreadBackend`, which only the bot thread can press through |
 | `movement.walker` | `HorizontalWalker.walk(x, bounds=, deadline=, abort=)`: closed-loop walk to a minimap x. Moves are HOLD (far) or PULSE (near), each followed by a SETTLE; frames are gated by `seq` and age, keys are always released |
 | `movement.types` | The ports: `PositionSample(x, y, seq, captured_at)`, `PositionSource.latest()`, `KeyActuator.press/release` |
@@ -67,32 +76,40 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `control.events` | `EventHub` and `EventListener`: numbered bus events on bounded queues |
 
 ## Runtime
-**One turn of the bot loop,** about every 10 ms: let go of every key if something CRITICAL has come in, and answer it; else look at the world, move the state on, run one command or, when none waits, one intent. Then a snapshot, when anything in it has changed or none was published for a second.
+**One turn of the bot loop,** with a wait of 10 ms after it: answer what is CRITICAL, if something is; else look at the world, move the state on, run one command or, when none waits, answer one intent. Then a snapshot, when anything in it has changed or none was published for a second. After four CRITICAL intents in a row one command has its turn.
 
 **Rules**
-- **Only the bot thread owns state and presses keys.** Another thread hands in an `Intent` with `IntentLanes.submit`, which never waits for the bot thread and is False when the lane is full.
-- **A CRITICAL intent** fires the abort token of the running step and flushes GAMEPLAY on the thread that hands it in. The bot thread then lets go of the keys and answers it. An intent whose name nobody answers (`BotParts.acts`) is logged as `bot.intent_ignored`.
-- **A step** passes its token to every wait and lets an `AbortedError` through. One that ends in an error holds no key afterwards.
-- **An error nobody expected** makes the state `error`. The loop goes on and answers CRITICAL intents only, until somebody sends `resume`.
+- **Only the bot thread owns state and presses keys.** The capture worker gets what it needs of the state as one frozen value (`TrackerFeed`).
+- **Another thread hands in an `Intent`** with `IntentLanes.submit`, which never waits for the bot thread. A lane keeps one waiting intent for each name, the newest, so a watcher may hand in the same one on every frame. It is False when the lane is full of 32 other names.
+- **A CRITICAL intent** ends a running GAMEPLAY or RECOVERY step, and flushes GAMEPLAY. The bot thread then lets go of the keys and answers it. It does not end a CRITICAL step: it waits for its end. An intent whose name nobody answers is logged as `bot.intent_ignored`, once a minute.
+- **What was planned before** a pause, an error or the loss of the window is not done after it: RECOVERY and GAMEPLAY are flushed.
+- **An error nobody expected** makes the state `error`. The loop goes on, answers CRITICAL intents and takes commands, and nothing else, until somebody sends `resume`. When the bot thread itself dies the agent stops.
+
+**Writing a step** (an `Act`, which gets the intent and a `StepContext`). While it runs the bot loop does not turn, so:
+- **wait with `step.sleep(seconds)`,** and in a loop that computes call `step.tick()` at least every 0.1 s (`TICK_EVERY_S`). Both keep the snapshots coming, let `stop` through, and `pause` when the step is not CRITICAL. A tick costs microseconds;
+- **pass `step.abort` to every other wait,** and make that wait no longer than 0.1 s between two ticks;
+- **let an `AbortedError` through** and leave within a moment. The loop lets go of every key;
+- a *command* gets no `tick`. An action that takes long hands its work in as an intent and returns.
 
 | State | Entered when | Left when |
 |---|---|---|
 | `client_closed` | at the start; the window has been gone for a second | a window is there |
-| `client_launched` | a window is there, or `resume` | the player's marker is on a minimap; the window is gone |
+| `client_launched` | a window is there | the player's marker is on a minimap; the window is gone |
 | `idle` | the player's marker is on a minimap | the window is gone |
 | `paused` | `pause`, from the three above | `resume` only, also when the game closes |
 | `error` | an unexpected error in a turn | `resume` |
 
-The other states of the contract have no way in yet. A stop is no state: the event streams end.
+`resume` leads straight to the one of the first three that the world shows. An error that came during a pause gives way to the pause, and a second `resume` ends that. The other states of the contract have no way in yet. A stop is no state: the event streams end.
 
 | Command | Answer |
 |---|---|
 | `stop` | The process ends |
-| `pause`, `resume` | The state above. Asking for what already is succeeds and says so |
+| `pause` | The state above. In `error` it fails: `resume` first |
+| `resume` | See above. It succeeds and says so when there was nothing to resume |
 | `start`, `reload`, `restart` | Refused with the reason: there is nothing to start or reload, and it cannot start itself again |
 | every other kind | `unsupported_kind` or `unknown_action` |
 
-**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `capture.ready` means that the minimap is calibrated. The figures are those of the capture's last full minute. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, `watchers_idle_s`, and in `input` the devices and the self-test.
+**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, `watchers_idle_s`, and in `input` the devices and the self-test.
 
 ## Control surface
 Nothing in `control` opens a socket or starts a thread.
@@ -111,7 +128,7 @@ Nothing in `control` opens a socket or starts a thread.
 **Close every listener,** in a `with` block or in `finally`, when its client has gone. One left open keeps its queue and one of the 16 places, and costs every event a little, until the surface is closed.
 
 **What the bot loop calls** (one thread, the bot thread; a second one gets `WrongThreadError`):
-- `run_next(abort)` at its loop boundary: it announces the commands that expired, then runs one command.
+- `run_next(abort)` at its loop boundary: it announces the commands that expired, then runs one command. A step that takes long calls it with `only`, the `bot` commands that may end the step.
 - `publish_snapshot(build)`: `build` returns the `AgentStatus`. The surface reads the event number before it calls `build`, so change the state first and publish the event after, and the snapshot can say which events it contains.
 
 `close()` comes last, when the loop has ended: new commands are refused as `agent_stopping`, and every listener is closed.
@@ -229,7 +246,7 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.api.tokens` | `TokenError`, `digest_of`, `ensure_token`, `fingerprint`, `new_token`, `read_token`, `short_name`, `usable` |
 | `maple_agent.api.version` | `git_revision`, `read_build_stamp`, `read_version` |
 | `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `MemoryReader`, `Metric`, `OpenFile`, `read_version` |
-| `maple_agent.bootstrap` | `Agent`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `open_game_capture`, `prepare_process` |
+| `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `open_game_capture`, `prepare_process` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |
@@ -244,19 +261,21 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.movement.types` | `KeyActuator`, `PositionSample`, `PositionSource`, `WalkModel`, `direction_key` |
 | `maple_agent.movement.walker` | `HorizontalWalker`, `WalkOutcome`, `WalkResult`, `WalkTuning`, `clamp_target` |
 | `maple_agent.movement` | `HorizontalWalker`, `KeyActuator`, `PositionSample`, `PositionSource`, `WalkModel`, `WalkOutcome`, `WalkResult`, `WalkTuning`, `clamp_target`, `direction_key` |
-| `maple_agent.program` | `main` |
+| `maple_agent.program` | `StopSignals`, `main` |
 | `maple_agent.runtime.bot` | `BotLoop`, `BotParts`, `LoopSettings` |
 | `maple_agent.runtime.commands` | `BotCommands` |
-| `maple_agent.runtime.inputs` | `AgentInput`, `BotThreadBackend`, `InputRefusedError`, `WatchOnlyBackend`, `open_agent_input`, `open_interception` |
+| `maple_agent.runtime.inputs` | `AgentInput`, `BotThreadBackend`, `InputRefusedError`, `Refusals`, `WatchOnlyBackend`, `open_agent_input`, `open_interception` |
 | `maple_agent.runtime.lanes` | `Intent`, `IntentLanes`, `Lane` |
-| `maple_agent.runtime.states` | `Trigger`, `game_phase`, `new_state_machine`, `transitions` |
+| `maple_agent.runtime.states` | `StateKeeper`, `TrackerFeed`, `Trigger`, `game_phase`, `new_state_machine`, `transitions` |
 | `maple_agent.runtime.status` | `StatusReport`, `capture_info` |
+| `maple_agent.runtime.steps` | `StepContext` |
 | `maple_agent.runtime.stop` | `StopRequest` |
+| `maple_agent.runtime.telling` | `Telling` |
 | `maple_agent.runtime.turns` | `TurnFigures`, `TurnTimes` |
-| `maple_agent.runtime.world` | `WorldModel`, `WorldSettings`, `is_calibrated` |
-| `maple_agent.runtime` | `AgentInput`, `BotLoop`, `BotParts`, `InputRefusedError`, `Intent`, `IntentLanes`, `Lane`, `LoopSettings`, `StopRequest`, `Trigger`, `WatchOnlyBackend`, `WorldModel`, `new_state_machine`, `open_agent_input` |
+| `maple_agent.runtime.world` | `Seen`, `WorldModel`, `WorldSettings`, `is_calibrated` |
+| `maple_agent.runtime` | `Act`, `AgentInput`, `BotLoop`, `BotParts`, `InputRefusedError`, `Intent`, `IntentLanes`, `Lane`, `LoopSettings`, `Seen`, `StateKeeper`, `StepContext`, `StopRequest`, `TICK_EVERY_S`, `Telling`, `TrackerFeed`, `Trigger`, `WorldModel`, `new_state_machine`, `open_agent_input` |
 | `maple_agent.settings` | `AgentSettings`, `CaptureSection`, `LoggingSection`, `Section`, `load_agent_settings` |
-| `maple_agent.sources` | `NewestPictures`, `agent_metrics` |
+| `maple_agent.sources` | `NewestPictures`, `SessionFrame`, `agent_metrics` |
 <!-- public-api:end -->
 
 ## Dependencies

@@ -1,6 +1,6 @@
 # ADR-0007: Ways of running, and one control surface
 
-- **Status:** accepted, amended 2026-12-23 and 2026-12-24 (see the end)
+- **Status:** accepted, amended 2026-12-23, 2026-12-24 and 2026-12-25 (see the end)
 - **Date:** 2026-12-14
 
 ## Context
@@ -142,3 +142,9 @@ Not built. When a machine outside the orchestrator's network must be managed, th
 - **A grace period for the old token:** a token is replaced because somebody should no longer have it.
 - **Watching the file, or a "reload" command:** the first does not work for every store, the second would let a client make the agent change its token; the traffic itself says when to look.
 - **No token on the loopback address:** the three reasons above.
+
+## Amendment, 2026-12-25: `stop` and `pause` end a running step
+Decided in the review of the agent's first part; the owner has still to confirm it. This settles what the amendment of 2026-12-23 left to the lanes, and changes "commands never preempt" and "oldest first" there.
+- **During a step** (ADR-0003) the bot thread serves `stop`, and unless the step is CRITICAL also `pause` and `resume`, ahead of every other waiting command and among themselves oldest first. A `stop` ends any step, a `pause` one that is not CRITICAL. Everything else waits for the end of the step.
+- **Between steps** nothing has changed: one command a turn, oldest first.
+- **Why:** a movement step takes seconds and a solve up to 25 s. A person who presses stop does not wait that long.
