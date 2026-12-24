@@ -22,6 +22,7 @@ DIGITS = re.compile(r"[0-9]+")
 MAX_HEADERS = 64  # below the 100 at which ``http.client`` gives up on its own
 MAX_LENGTH_DIGITS = 18
 NEWEST = "HTTP/1.1"
+FROM_A_BROWSER = ("Origin", "Sec-Fetch-Site")  # the second also comes with requests that have no ``Origin``
 
 
 class HeadLines:
@@ -61,7 +62,7 @@ def check_address(headers: Message, version: str, address: tuple[str, int], allo
     hosts = headers.get_all("Host", [])
     if len(hosts) > 1 or (not hosts and version == NEWEST):
         raise ApiError(400, ["one Host header is needed"])
-    if "Origin" in headers:
+    if any(name in headers for name in FROM_A_BROWSER):
         raise ApiError(403)
     host, port = address
     names = {host, LOOPBACK, "localhost"} if ip_address(host).is_loopback else {host}

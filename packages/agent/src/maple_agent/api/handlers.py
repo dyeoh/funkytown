@@ -41,6 +41,8 @@ class Call:
 
 LOG_BLOCK = 250
 LOG_PAUSE_S = 0.001
+WITHHELD_FIELDS = frozenset({"token_fingerprint", "old_token_fingerprint", "new_token_fingerprint"})
+"""Fields of the token's own events (``tokens``, ``auth``): nothing about the token leaves over the API (ADR-0007)."""
 
 Reply = bytes | OpenFile | EventListener
 """A body, a file to send, or a listener to stream. Whoever gets one of the last two closes it."""
@@ -182,13 +184,14 @@ def logs_page(records: Sequence[Mapping[str, Any]]) -> bytes:
 
 
 def log_line(record: Mapping[str, Any]) -> LogLine:
-    """A record of the ring buffer as the contract shows it."""
+    """A record of the ring buffer as the contract shows it, without what is said about the token."""
+    fields = {name: value for name, value in record["fields"].items() if name not in WITHHELD_FIELDS}
     return LogLine(
         ts=record["ts"],
         level=LogLevel(record["level"]),
         event=sendable(str(record["event"])),
         logger=sendable(str(record["logger"])),
-        fields=sendable_value(record["fields"]),
+        fields=sendable_value(fields),
     )
 
 

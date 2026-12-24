@@ -22,7 +22,7 @@ and enums only, with no I/O or runtime behaviour.
 - **Commands:** every change to a running agent is one `CommandEnvelope` on `POST /v1/commands`; its life is in ADR-0007. No command carries free text except an action's `args` and a setting's value, which the agent checks itself.
 - **Query parameters** are strict too: each route's are a model in `api.v1.queries`, and one that is not declared, given twice or out of bounds is a 422.
 - **Answers:** a 200 has the route's own body; `Route.errors` says which other statuses a route can give, each an `ErrorResponse` with the code in `PROBLEMS`. A command that is refused is a 200 with a `CommandAck`: an `ErrorResponse` to `POST /v1/commands` means no command was read.
-- **A client** sends `Host` with the address and port the agent listens on, or a name its settings allow (HTTP libraries send what is in the URL), never an `Origin`, and `Content-Type: application/json` with a command.
+- **A client** sends `Host` with the address and port the agent listens on, or a name its settings allow (HTTP libraries send what is in the URL), never an `Origin` or a `Sec-Fetch-Site`, and `Content-Type: application/json` with a command.
 - **The event stream** is server-sent events, `GET /v1/events` as `text/event-stream`:
   ```
   id: 42

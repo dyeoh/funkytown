@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 from maple_agent.api import ApiLimits, ApiSettings, DebugFiles, MemoryReader, Metric, read_version
-from maple_agent.api.auth import MIN_TOKEN_LENGTH, TokenGate, UnusableTokenError
+from maple_agent.api.auth import TokenGate
 from maple_agent.api.handlers import Handlers
 from maple_agent.api.machine import MB, Usage, by_program
 from maple_agent.api.metrics import render
 from maple_agent.api.router import Router
 from maple_agent.api.throttle import Throttle
+from maple_agent.api.tokens import MIN_TOKEN_LENGTH, UNUSABLE, TokenError, usable
 from maple_agent.api.version import git_revision
 from maple_contracts.api.v1 import AGENT_API_V1, MemoryResponse
 from maple_core.errors import SettingsError
@@ -103,13 +104,15 @@ def test_limits_are_positive_and_finite(wrong: dict[str, Any]):
     ["", "x" * (MIN_TOKEN_LENGTH - 1), "x" * 40 + "\n", "a" + "=" * 40, "x" * 40 + "=", "x" * 40 + " y", "é" * 40],
 )
 def test_a_token_that_is_weak_or_does_not_fit_a_header_is_refused_and_not_repeated(token: str):
-    with pytest.raises(UnusableTokenError) as raised:
-        TokenGate(token)
+    with pytest.raises(TokenError) as raised:
+        usable(token)
+    assert raised.value.reason == UNUSABLE
     assert not token or token not in str(raised.value)
 
 
 def test_the_name_of_the_header_is_read_in_any_case_and_a_folded_value_is_not_taken():
-    gate = TokenGate("t" * 40)
+    clock = FakeClock()
+    gate = TokenGate("t" * 40, lambda: "t" * 40, Throttle(clock), clock, 3.0)
     for name, value, admitted in (
         ("authorization", "Bearer " + "t" * 40, True),
         ("Authorization", "Bearer\r\n " + "t" * 40, False),
@@ -117,7 +120,7 @@ def test_the_name_of_the_header_is_read_in_any_case_and_a_folded_value_is_not_ta
     ):
         headers = Message()
         headers[name] = value
-        assert gate.admits(headers) is admitted
+        assert (gate.admits(headers) == 1) is admitted
 
 
 # --- routing --------------------------------------------------------------------------

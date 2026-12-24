@@ -50,6 +50,7 @@ class Connection(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
     command: str = ""
+    generation = 0  # of the token this request was admitted with
 
     def __init__(self, sock: socket.socket, peer: Any, server: Any, service: Service, visitor: Visitor) -> None:
         self._service = service
@@ -89,9 +90,11 @@ class Connection(BaseHTTPRequestHandler):
         service = self._service
         path, _, query = self.path.partition("?")
         if not service.router.is_open(self.command, path):
-            if not service.gate.admits(self.headers):
+            generation = service.gate.admits(self.headers)
+            if generation is None:
                 self._note_refusal()
                 raise ApiError(401)  # before a word about whether the path exists
+            self.generation = generation
             self._visitor.admit()
         match = service.router.find(self.command, path)
         wanted, limit = match.route.request is not None, service.limits.body_bytes
@@ -135,14 +138,24 @@ class Connection(BaseHTTPRequestHandler):
                 self._client.send_file(media_type, file, reply.size)
         else:
             with reply:
-                self._client.begin_stream(media_type)
-                self._stream_events(reply, match.route.path)
+                self._send_events(match, reply)
+
+    def _send_events(self, match: Match, listener: EventListener) -> None:
+        if not self._still_admitted():  # the token was replaced since this request was read
+            self._note_refusal()
+            self._client.refuse(ApiError(401))
+            return
+        self._client.begin_stream(match.route.media_type)
+        self._stream_events(listener, match.route.path)
+
+    def _still_admitted(self) -> bool:
+        return self._service.gate.still_admits(self.generation)
 
     def _stream_events(self, listener: EventListener, path: str) -> None:
         service = self._service
         stream = EventStream(self._client, service.stopping, service.limits, service.clock)
         try:
-            stream.run(listener)
+            stream.run(listener, self._still_admitted)
         except OSError:
             raise
         except Exception:  # noqa: BLE001 (logged; the head is out, so all that is left is to close)

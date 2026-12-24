@@ -1,6 +1,6 @@
 # ADR-0006: Secrets as references, DPAPI on VMs, Credential Manager on bare metal
 
-- **Status:** accepted, amended 2026-12-14 (see the end)
+- **Status:** accepted, amended 2026-12-14 and 2026-12-24 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -13,7 +13,7 @@
   - `credman:<name>`: Windows Credential Manager via `keyring`. The **default on bare metal**.
   - `env:<NAME>`: an environment variable, for CI and tests.
 - **Resolution:** `maple_core.secrets.SecretResolver` resolves references when they're used. Values are never logged or returned by the API.
-- **Provisioning:** secrets are entered on the machine itself, through the UI or `maple-agent` on the command line, and written to the agent's store.
+- **Provisioning:** secrets are entered on the machine itself, through the UI or `maple-agent` on the command line, and written to the agent's store. The one exception is the token of the agent's own API, which the agent makes itself (amendment of 2026-12-24).
 - **Migration:** `maple-agent migrate-settings` imports the legacy pickles into the store once, then the legacy files can be deleted.
 
 ## Consequences
@@ -26,3 +26,17 @@
 
 ## Amendment, 2026-12-14
 Secrets are no longer pushed by the orchestrator: it is optional, and no command accepted over the API may write a secret (ADR-0007).
+
+## Amendment, 2026-12-24
+**The agent makes one secret itself:** the token of its local API, at its first start, when the store has none (ADR-0007). Every other secret is still entered by a person, on the machine.
+
+**A missing secret and one that cannot be read are two things.** `SecretResolver.find` returns None only for the first and raises for the second, and `store_new` writes only where there is nothing. A secret that is there is replaced only when a person asks for it. DPAPI is called so that it can never open a prompt.
+
+**Writers take turns,** the threads of a process first and then the processes, for 5 s together:
+- **`dpapi:`** a lock file beside the secret's own file, `<name>.lock`. It is as private as the secret, and no other store shares it.
+- **`credman:`** a lock file in the same folder, because the Credential Manager has no "write only when absent". It holds among programs that use the same data folder. Two agents of one Windows user with different data folders and the same `credman:` reference are not kept apart; such agents need references of their own.
+- **`env:`** none: it is never written, and says so.
+
+The operating system holds the lock (`msvcrt.locking` on Windows, `flock` elsewhere) and gives it back when its holder dies. The empty file stays.
+
+A named mutex, which was tried first, belongs to the first Windows account that makes it, and any account on the machine can take its name before the agent does.
