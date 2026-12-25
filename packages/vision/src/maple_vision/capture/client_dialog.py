@@ -99,12 +99,18 @@ class WindowsDesktop:
     no other user of ``ctypes.windll`` in the process sees them.
     """
 
+    # Declared here and not in ``__init__``: on another system the type checker takes everything
+    # after the platform check for unreachable, and would not know these names.
+    _user: Any
+    _kernel: Any
+    _callback: Any
+
     def __init__(self) -> None:
         if sys.platform != "win32":
             raise OSError(NOT_WINDOWS)
-        self._user: Any = ctypes.WinDLL("user32")
-        self._kernel: Any = ctypes.WinDLL("kernel32")
-        self._callback: Any = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        self._user = ctypes.WinDLL("user32")
+        self._kernel = ctypes.WinDLL("kernel32")
+        self._callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         self._declare()
 
     def _declare(self) -> None:
