@@ -618,3 +618,25 @@ def test_only_the_contracts_events_are_numbered():
     bench.bus.publish(UnknownEvent(type="x"))
     bench.bus.publish(rune(1))
     assert [envelope.seq for envelope in listener.drain()] == [1]
+
+
+def test_a_step_that_runs_takes_only_the_bot_commands_it_may_and_leaves_the_rest_in_order():
+    ran: list[str] = []
+
+    def bot(request: BotRequest, _context: CommandContext) -> None:
+        ran.append(request.command.value)
+
+    def action(_arguments: Number, _context: CommandContext) -> None:
+        ran.append("an action called stop")
+
+    registry = CommandRegistry([CommandHandler(BotRequest, bot)], [Action("stop", Number, action)])
+    surface = ControlSurface(registry, EventBus())
+    waiting = (ActionRequest(name="stop"), *(BotRequest(command=c) for c in (BotCommand.RESUME, BotCommand.STOP)))
+    for number, sent in enumerate(waiting):
+        surface.submit(CommandEnvelope(command_id=f"c{number}", idempotency_key=f"c{number}", command=sent))
+    assert surface.run_next(NEVER, {BotCommand.STOP})
+    assert not surface.run_next(NEVER, {BotCommand.STOP})
+    assert ran == ["stop"]
+    while surface.run_next(NEVER):
+        pass
+    assert ran == ["stop", "an action called stop", "resume"]

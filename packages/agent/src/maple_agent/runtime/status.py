@@ -1,0 +1,69 @@
+"""The agent's status as the snapshot shows it, made on the bot thread from what the agent really is."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+
+from maple_contracts.api.v1 import AgentStatus, BotState, CaptureBackendName, CaptureInfo, InputInfo
+from maple_contracts.common import VersionInfo
+from maple_core.fsm import StateMachine
+from maple_vision.capture.stats import CaptureSnapshot
+
+from .world import Seen, WorldModel
+
+
+def capture_info(seen: Seen) -> CaptureInfo:
+    """The capture as one look saw it, with the figures of its last finished window; zeros before the first."""
+    figures = seen.capture or CaptureSnapshot(seen.backend, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0)
+    return CaptureInfo(
+        backend=CaptureBackendName(seen.backend),
+        client_size=None if seen.window is None else (seen.window.width, seen.window.height),
+        ready=seen.ready,
+        fps=figures.images_per_s,
+        p50_latency_ms=max(0.0, figures.age_ms_p50),
+        p95_latency_ms=max(0.0, figures.age_ms_p95),
+        window_s=figures.window_s,
+        positions_per_s=0.0 if seen.minimap is None else seen.minimap.samples_per_s,
+        unwritten=figures.unwritten,
+        overrun=figures.overrun,
+    )
+
+
+class StatusReport:
+    """Says cheaply whether the status has changed, and builds it when it has."""
+
+    def __init__(
+        self,
+        fsm: StateMachine[BotState],
+        world: WorldModel,
+        input_info: InputInfo,
+        version: VersionInfo,
+        utc_now: Callable[[], datetime],
+    ) -> None:
+        self._fsm = fsm
+        self._world = world
+        self._input = input_info
+        self._version = version
+        self._state_since = utc_now()
+
+    def state_changed(self, at: datetime) -> None:
+        """The state machine has just moved."""
+        self._state_since = at
+
+    def facts(self) -> tuple[object, ...]:
+        """Everything in the status that can change. Two that are equal make the same status."""
+        return self._fsm.state, self._state_since, self._world.seen
+
+    def build(self) -> AgentStatus:
+        """The status as of the last look."""
+        seen = self._world.seen
+        return AgentStatus(
+            state=self._fsm.state,
+            state_since=self._state_since,
+            player=seen.player,
+            window=seen.window,
+            capture=capture_info(seen),
+            input=self._input,
+            version=self._version,
+        )

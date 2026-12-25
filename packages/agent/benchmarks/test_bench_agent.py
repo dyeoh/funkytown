@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from itertools import count
+from pathlib import Path
 from typing import Annotated
 
+import cv2
+import numpy as np
 import pytest
+from maple_agent.bootstrap import AppContext, Given, Outside, build_context
 from maple_agent.control import Action, CommandContext, CommandRegistry, ControlOptions, ControlSurface, LedgerLimits
+from maple_agent.folders import DataFolder
+from maple_agent.runtime import Act, Intent, IntentLanes, Lane, StepContext
+from maple_agent.settings import AgentSettings
 from maple_contracts.api.v1 import (
     ActionRequest,
     AgentStatus,
@@ -24,13 +33,21 @@ from maple_contracts.api.v1 import (
 )
 from maple_contracts.common import BuildStamp, ClientPoint, Contract, VersionInfo
 from maple_core.bus import EventBus
-from maple_core.timing import NEVER
+from maple_core.logging import RingBufferHandler
+from maple_core.secrets import SecretResolver
+from maple_core.timing import NEVER, SYSTEM_CLOCK
 from maple_devtools.bench import budget_limit, micros_per_call
+from maple_input.backend import KEY_UP, FakeBackend
+from maple_input.keys import resolve
+from maple_vision.capture.backend import ClientGeometry
+from maple_vision.capture.backend import FakeBackend as FakeCapture
+from maple_vision.capture.stats import P95, percentile
 from pydantic import Field
 
 pytestmark = pytest.mark.bench
 
 NOW = datetime(2026, 12, 24, tzinfo=UTC)
+PREEMPTIONS, WAIT_S = 60, 20.0
 SUBMITS, ROUNDS = 32, 5  # the last round has up to 160 commands waiting, five times the real limit
 
 
@@ -133,3 +150,104 @@ def test_one_submit():
     )
     measured = micros_per_call(lambda: control.submit(next(waiting)), calls=SUBMITS, rounds=ROUNDS)
     assert measured <= budget_limit("agent.control_submit")
+
+
+# --- the bot loop -----------------------------------------------------------------------------
+
+
+def running(folder: Path, acts: Mapping[str, Act] | None = None, *, sent: FakeBackend | None = None) -> AppContext:
+    """An agent with a game window, a frame and a minimap. Its loop and its capture are turned by hand."""
+    source = FakeCapture(ClientGeometry(1366, 768))
+    outside = Outside(
+        open_capture=lambda _title: source,
+        open_input=lambda: sent or FakeBackend(),
+        secrets=lambda _root: SecretResolver([]),
+    )
+    settings = AgentSettings(watch_only=sent is None)
+    context = build_context(Given(settings, DataFolder(folder), RingBufferHandler()), outside, acts)
+    context.capture.step()
+    image = np.full((768, 1366, 4), 40, np.uint8)
+    cv2.rectangle(image, (7, 68), (250, 146), (230, 230, 230, 255), 2)
+    image[..., 3] = 255
+    source.emit(image, SYSTEM_CLOCK.now())
+    context.capture.step()
+    return context
+
+
+def looked(folder: Path) -> AppContext:
+    """The same, with this thread as its bot thread: it has taken its first look and published it."""
+    context = running(folder)
+    context.bot.turn()
+    snapshot = context.control.snapshot()
+    assert snapshot is not None
+    assert snapshot.capture.ready
+    return context
+
+
+def test_a_turn_with_nothing_to_do(tmp_path: Path):
+    context = looked(tmp_path)
+    assert micros_per_call(context.bot.turn) <= budget_limit("agent.loop_turn")
+
+
+def test_the_status_from_its_real_sources(tmp_path: Path):
+    context = looked(tmp_path)
+    build = context.status.build
+    with context.control.listen():
+        measured = micros_per_call(lambda: context.control.publish_snapshot(build))
+    assert measured <= budget_limit("agent.loop_status")
+
+
+def test_handing_in_an_intent():
+    lanes = IntentLanes()
+    walk, death = Intent("walk", Lane.GAMEPLAY), Intent("death", Lane.CRITICAL)
+
+    def hand_in() -> None:  # the dear case: one to flush, a token to fire, and taking it out again
+        lanes.submit(walk)
+        lanes.submit(death)
+        lanes.take(Lane.CRITICAL)
+
+    assert micros_per_call(hand_in) <= budget_limit("agent.intent_submit")
+
+
+def test_a_tick_with_nothing_due(tmp_path: Path):
+    measured: list[float] = []
+
+    def step(_intent: Intent, step: StepContext) -> None:
+        measured.append(micros_per_call(step.tick))
+
+    context = running(tmp_path, {"step": step})
+    context.lanes.submit(Intent("step", Lane.CRITICAL))
+    context.bot.turn()
+    assert measured[0] <= budget_limit("agent.step_tick")
+
+
+def test_from_a_critical_intent_to_the_keys_let_go(tmp_path: Path):
+    """The loop on its real thread, in a step that holds four keys and waits; to the last key, 95th percentile."""
+    keys = [resolve(name) for name in ("a", "s", "left", "up")]
+    sent = FakeBackend()
+    holding, answered = threading.Event(), threading.Event()
+
+    def combo(_intent: Intent, step: StepContext) -> None:
+        for key in keys:
+            context.input.guard.hold(key)
+        holding.set()
+        step.sleep(WAIT_S)
+
+    acts: dict[str, Act] = {"combo": combo, "death": lambda _intent, _step: answered.set()}
+    context = running(tmp_path, acts, sent=sent)
+    took_ms: list[float] = []
+    context.bot.start()
+    try:
+        for _ in range(PREEMPTIONS):
+            holding.clear()
+            answered.clear()
+            context.lanes.submit(Intent("combo", Lane.RECOVERY))
+            assert holding.wait(WAIT_S)
+            handed_in = SYSTEM_CLOCK.now()
+            context.lanes.submit(Intent("death", Lane.CRITICAL))
+            assert answered.wait(WAIT_S)
+            assert [event.kind for event in sent.events[-len(keys) :]] == [KEY_UP] * len(keys)
+            took_ms.append((sent.events[-1].at - handed_in) * 1000)
+    finally:
+        assert context.bot.stop(WAIT_S)
+    assert percentile(took_ms, P95) <= budget_limit("agent.preemption")

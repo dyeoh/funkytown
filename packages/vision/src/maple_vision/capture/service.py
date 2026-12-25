@@ -157,15 +157,16 @@ class CaptureService:  # private-methods: 14 (over the cap before it was set; sp
         self._thread = threading.Thread(target=self._run, name=WORKER_NAME, daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
-        """Stop the worker and release the backend."""
+    def stop(self, timeout_s: float = JOIN_TIMEOUT_S) -> bool:
+        """Stop the worker and release the backend; False when the worker has not ended within ``timeout_s``."""
         self._abort.fire("capture service stopped")
         with self._handed:
             self._handed.notify_all()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
-            thread.join(JOIN_TIMEOUT_S)
+            thread.join(timeout_s)
         self._release()
+        return thread is None or not thread.is_alive()
 
     def _run(self) -> None:
         try:

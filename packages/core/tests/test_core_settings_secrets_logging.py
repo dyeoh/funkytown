@@ -9,7 +9,15 @@ import pytest
 from maple_core.errors import SecretUnavailableError, SettingsError
 from maple_core.logging import RingBufferHandler
 from maple_core.secrets import DpapiFileStore, EnvStore, SecretResolver, is_secret_ref, parse_ref
-from maple_core.settings import apply_patch, env_overrides, load_settings, read_toml, write_toml
+from maple_core.settings import (
+    apply_patch,
+    env_overrides,
+    env_text,
+    load_settings,
+    read_toml,
+    settings_from,
+    write_toml,
+)
 from pydantic import BaseModel
 
 
@@ -38,6 +46,16 @@ def test_layers_defaults_toml_env_cli(tmp_path: Path):
 
 def test_env_overrides_nesting_and_strings():
     assert env_overrides("MAPLE_", {"MAPLE_A__B__C": "x y", "MAPLE_N": "3"}) == {"a": {"b": {"c": "x y"}}, "n": 3}
+
+
+def test_one_variable_is_read_as_it_is_written():
+    environ = {"A": "007", "EMPTY": "", "SPACES": "  "}
+    assert [env_text(name, environ) for name in ("A", "EMPTY", "SPACES", "NONE")] == ["007", None, None, None]
+
+
+def test_each_layer_lies_over_the_one_before_it():
+    settings = settings_from(Demo, {"name": "vm1", "api": {"port": 9000}}, {"api": {"port": 9100}})
+    assert (settings.name, settings.api.port, settings.api.host) == ("vm1", 9100, "127.0.0.1")
 
 
 def test_invalid_values_raise_settings_error(tmp_path: Path):

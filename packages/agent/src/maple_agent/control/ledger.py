@@ -204,8 +204,10 @@ class CommandLedger:
 
     # --- the bot thread ---------------------------------------------------------------
 
-    def take(self, abort: AbortToken) -> tuple[Entry, Prepared] | None:
-        """The oldest waiting command, now running; None when there is none or ``abort`` is fired.
+    def take(self, abort: AbortToken, wanted: Callable[[Entry], bool] | None = None) -> tuple[Entry, Prepared] | None:
+        """The oldest waiting command, or the oldest ``wanted`` one, now running; None when there is none.
+
+        None also when ``abort`` is fired.
 
         One step under the lock, with the clock read inside it: a command that is overdue, or
         a command at all once ``abort`` has fired, is not started.
@@ -214,9 +216,10 @@ class CommandLedger:
         with self._lock:
             now = self._clock.now()
             self._sweep(now)
-            if abort.fired or not self._queue:
+            entry = next((waiting for waiting in self._queue if wanted is None or wanted(waiting)), None)
+            if abort.fired or entry is None:
                 return None
-            entry = self._queue.popleft()
+            self._queue.remove(entry)
             entry.stage = Stage(Outcome(CommandState.RUNNING), started_at, now)
             self._mark()
             prepared = entry.prepared

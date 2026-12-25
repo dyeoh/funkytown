@@ -104,10 +104,42 @@ def test_a_damaged_token_is_said_and_only_new_replaces_it(tmp_path: Path, capsys
     assert capsys.readouterr().out == new
 
 
+@pytest.mark.usefixtures("quiet")
+def test_without_a_folder_it_looks_in_the_agents_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("MAPLE_DATA_DIR", str(tmp_path))
+    asked: list[Path] = []
+
+    def resolver(folder: Path) -> SecretResolver:
+        asked.append(folder)
+        return SecretResolver([Store(OLD)])
+
+    assert token_cli.main(["show", "--ref", "env:API"], resolver) == 0
+    assert (asked, capsys.readouterr().out) == ([tmp_path], f"{OLD}\n")
+
+
+def test_without_a_folder_and_without_an_agents_own_it_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setenv("MAPLE_DATA_DIR", str(tmp_path / "none"))
+    with pytest.raises(SystemExit):
+        token_cli.main(["show"])
+    assert "MAPLE_DATA_DIR names a folder that is not there" in capsys.readouterr().err
+    monkeypatch.delenv("MAPLE_DATA_DIR")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "none"))
+    with pytest.raises(SystemExit):
+        token_cli.main(["show"])
+    assert "has not run here" in capsys.readouterr().err
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    with pytest.raises(SystemExit):
+        token_cli.main(["show"])
+    assert "is needed" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "words",
     [
-        ["show"],
         ["other", "--data-dir", "."],
         ["show", "--data-dir", "no/such"],
         ["show", "--data-dir", ".", "--ref", OLD],

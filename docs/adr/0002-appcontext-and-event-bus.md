@@ -1,6 +1,6 @@
 # ADR-0002: AppContext dependency injection, a typed event bus, and the UI as a client
 
-- **Status:** accepted, amended 2026-12-14 (see the end)
+- **Status:** accepted, amended 2026-12-14 and 2026-12-25 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -45,3 +45,8 @@
 - **Later options stay open:** because the UI needs only the API, it can be rewritten in another toolkit or language without touching the agent. A GPUI (Rust) window is under consideration for after the Qt one (`docs/roadmap.md`, future features).
 - **Consequences:** the local API must be complete before the UI works (roadmap R5 before R6). The UI can be tested headless in CI. The bundle grows by Qt's size, and the UI process uses more memory than tkinter did, only while a window is open.
 - **Alternatives considered:** refactoring tkinter onto the control surface (keeps the hand-built plumbing and the missing tests); a web page served by the agent (needs a browser open inside a memory-tight VM); the UI in the agent's process (shares the interpreter with the bot thread).
+
+## Amendment, 2026-12-25: what the first `AppContext` holds
+- **Built and started apart.** `maple_agent.bootstrap.build_context` makes every part and starts nothing. `Agent` owns the context and alone starts and stops its threads: capture, bot thread, API at the start; bot thread, input, control surface, API, capture at the end. A start that fails, or that a stop overtakes, leaves nothing running, and a step of the stop that fails does not keep the next ones from running.
+- **It holds what exists:** the settings, those of a legacy bot when it was pointed at one, the data folder, the version, the clock, the bus, the state machine, the frame buffer and the running session's newest frame, the capture, the minimap tracker, the world model and the status made of it, the input, the lanes, the control surface, the bot loop, the API, the secret resolver, the log ring buffer and the request to stop. Assets, solver and recorder join it with the parts that need them.
+- **There is no `LegacyConfigShim`** and no migration of the 571 references: the shell is replaced (ADR-0009). What the agent needs of a legacy bot's settings it reads with `maple_agent.legacy_settings`, which never writes.

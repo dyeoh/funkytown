@@ -368,13 +368,61 @@ status = "enforced"
 phase = "R5"
 what = "One action checked, queued and acknowledged, with no other thread contending"
 
+# The bot loop (maple_agent.runtime), measured on the development PC (2026-12-25) next to three game
+# VMs; a shared CI runner is 2 to 3 times slower and noisy:
+# - It waits 10 ms between two turns, which is at most 100 turns a second; on Windows without the
+#   finer timer about 64. An idle turn must cost next to nothing: 6.1 us. At 50 us, 100 turns are
+#   0.5% of one core.
+# - A snapshot is published in every turn in which something in it has changed, and nothing caps
+#   that: while the player walks it is once for each new position, about 30 a second at the game's
+#   30 images. 6.5 us from the agent's own parts, with the state and figures of a watch-only agent.
+#   The dear case, every field new and a large build stamp, is agent.control_snapshot, held to the same.
+# - A step ticks at least every 0.1 s, and may in every turn of a loop of its own: 3.2 us when nothing
+#   is due. It is held to what an idle turn is held to.
+# - An intent is handed in on a watcher's thread, under the lock the bot thread takes each turn: 9.1 us
+#   for two of them, the flush, the tokens and the taking.
+# - From a CRITICAL intent to the keys: 0.46 ms to the last of four, as the 95th percentile of 60. Not
+#   the worst: one wake-up that the system delays on a shared runner is not our code. 15 ms is what
+#   ADR-0003 needs: one poll of 10 ms and one key event.
+[[budget]]
+name = "agent.loop_turn"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R6"
+what = "One turn of the bot loop with a game window and nothing to do: look, state, command, intent, no snapshot due"
+
+[[budget]]
+name = "agent.loop_status"
+limit = 100
+unit = "us"
+status = "enforced"
+phase = "R6"
+what = "Building one status snapshot from the running agent's own parts, and publishing it to one listener"
+
+[[budget]]
+name = "agent.step_tick"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R6"
+what = "One tick of a running step with nothing due: the look at the world, the state, the commands that may end it"
+
+[[budget]]
+name = "agent.intent_submit"
+limit = 50
+unit = "us"
+status = "enforced"
+phase = "R6"
+what = "Handing in one GAMEPLAY and one CRITICAL intent, with the token and the flush, and taking the second"
+
 [[budget]]
 name = "agent.preemption"
 limit = 15
 unit = "ms"
-status = "planned"
+status = "enforced"
 phase = "R6"
-what = "From a CRITICAL intent to every held key released"
+what = "From a CRITICAL intent to the last of four held keys let go, 95th percentile of 60"
 
 [[budget]]
 name = "agent.memory"

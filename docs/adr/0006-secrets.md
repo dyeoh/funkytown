@@ -1,6 +1,6 @@
 # ADR-0006: Secrets as references, DPAPI on VMs, Credential Manager on bare metal
 
-- **Status:** accepted, amended 2026-12-14 and 2026-12-24 (see the end)
+- **Status:** accepted, amended 2026-12-14, 2026-12-24 and 2026-12-25 (see the end)
 - **Date:** 2026-11-27
 
 ## Context
@@ -40,3 +40,12 @@ Secrets are no longer pushed by the orchestrator: it is optional, and no command
 The operating system holds the lock (`msvcrt.locking` on Windows, `flock` elsewhere) and gives it back when its holder dies. The empty file stays.
 
 A named mutex, which was tried first, belongs to the first Windows account that makes it, and any account on the machine can take its name before the agent does.
+
+## Amendment, 2026-12-25: the data folder
+**The agent's data folder is `%LOCALAPPDATA%\maple-agent`** unless `--data-dir` or the variable `MAPLE_DATA_DIR` names another (proposed with the agent's skeleton; the owner has still to confirm it).
+- It holds `settings.toml`, `secrets/`, `logs/agent.log` and `debug/`. Of these the local API serves only what is under `debug/`.
+- Windows gives that place to one user, which the lock files beside the secrets rely on. Somebody who names another folder has to see to that.
+- It lies outside the bundle, so a bundle can be replaced without touching it, and outside the legacy bot's folder, where the agent writes nothing.
+- The agent and the token's command line find it in the same way (`maple_agent.folders.data_folder`).
+
+**A legacy bot's `.settings/config.json` holds private values in clear,** beside the pickles named above: Twilio's account SID, its token and the two phone numbers. The agent's reader leaves all four out; the migration has to take them from there. The character's name in that file is read, but no dump or text of the settings shows it.
