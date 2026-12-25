@@ -120,10 +120,11 @@ class Bot(Configurable):
                     print("[Bot] Resuming routine after ardent visit")
                     continue  # Re-check state before running routine
 
-                # Consumables and buffs (mobbing keys released for duration)
+                # Buffs, then consumables (mobbing keys released for duration).
+                # The class's own buffs go first: the owner's order (2026-12-25).
                 release_all_mobbing_keys()
-                self.consumables.check_and_apply()
                 self.command_book.buff.main()
+                self.consumables.check_and_apply()
                 restore_all_mobbing_keys()
                 pet_settings = config.gui.settings.pets
                 auto_feed = pet_settings.auto_feed.get()

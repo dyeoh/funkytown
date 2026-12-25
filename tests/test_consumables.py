@@ -128,3 +128,25 @@ def test_a_buff_that_is_still_showing_is_not_pressed_again(monkeypatch, pressed)
     manager.configure(book())
     manager.check_and_apply()
     assert pressed.keys == ['7']
+
+
+def test_the_bot_loop_buffs_first_and_takes_the_consumables_right_after():
+    # the loop itself cannot be run in a test (it needs the whole bot): its source is read instead
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / 'src' / 'modules' / 'bot.py'
+    calls = [
+        (node.lineno, ast.unparse(node.func))
+        for node in ast.walk(ast.parse(source.read_text(encoding='utf-8')))
+        if isinstance(node, ast.Call)
+    ]
+    wanted = [
+        'release_all_mobbing_keys',
+        'self.command_book.buff.main',
+        'self.consumables.check_and_apply',
+        'restore_all_mobbing_keys',
+    ]
+    lines = [next(line for line, name in sorted(calls) if name == call) for call in wanted]
+    assert lines == sorted(lines), 'the buffs come before the consumables, with the mobbing keys up around both'
+    assert lines[-1] - lines[0] == len(wanted) - 1, 'the four calls follow each other directly'

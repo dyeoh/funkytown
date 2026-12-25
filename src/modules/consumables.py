@@ -16,7 +16,7 @@ that wins. An empty setting turns a consumable off for every class that
 does not name its own key.
 
 Integration point: called from bot.py main loop while mobbing keys
-are already released, before command_book.buff.main().
+are already released, right after command_book.buff.main().
 
 Meso cap awareness: when the daily meso acquisition cap is reached
 (detected by notifier via MAX_MESO template), the manager suppresses
@@ -86,7 +86,7 @@ class ConsumableManager:
         # When command book loads
         config.consumables.configure(command_book.module)
 
-        # Each main-loop iteration (mobbing keys already released)
+        # Each main-loop iteration (mobbing keys already released, after the buffs)
         config.consumables.check_and_apply()
     """
 
