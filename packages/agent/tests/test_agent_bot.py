@@ -176,15 +176,15 @@ def test_the_trackers_get_the_phase_from_what_the_bot_thread_put_there():
 
 def test_an_intent_nobody_answers_is_logged_and_dropped():
     rig = LoopRig()
-    rig.lanes.submit(Intent("rune", Lane.CRITICAL))
+    rig.lanes.submit(Intent("dance", Lane.CRITICAL))
     with capture_logs() as logs:
         rig.loop.turn()
         rig.loop.turn()
         for _ in range(20):  # a watcher sees it on every frame
-            rig.lanes.submit(Intent("rune", Lane.CRITICAL))
+            rig.lanes.submit(Intent("dance", Lane.CRITICAL))
             rig.loop.turn()
     ignored = [line for line in logs if line["event"] == "bot.intent_ignored"]
-    assert [(line["intent"], line["lane"]) for line in ignored] == [("rune", "critical")]
+    assert [(line["intent"], line["lane"]) for line in ignored] == [("dance", "critical")]
 
 
 def test_a_step_that_times_out_holds_no_key():

@@ -8,7 +8,7 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `agent.starting` | info | `packages/agent/src/maple_agent/program.py` | `api_host`, `api_port`, `commit`, `data_folder`, `deployed`, `input_backend`, `legacy_preset_count`, `version`, `watch_only` |
 | `agent.stop_step_failed` | exception | `packages/agent/src/maple_agent/bootstrap.py` | `step` |
 | `agent.stopped` | info | `packages/agent/src/maple_agent/bootstrap.py` | `reason` |
-| `agent.stopped_badly` | warning | `packages/agent/src/maple_agent/bootstrap.py` | `api_ended`, `bot_ended`, `capture_ended`, `control_ended`, `input_let_go`, `reason` |
+| `agent.stopped_badly` | warning | `packages/agent/src/maple_agent/bootstrap.py` | `api_ended`, `bot_ended`, `capture_ended`, `control_ended`, `input_let_go`, `reason`, `watchers_ended` |
 | `api.build_stamp_unreadable` | warning | `packages/agent/src/maple_agent/api/version.py` | `detail` |
 | `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/places.py` | `failed_count` |
 | `api.connection_failed` | exception | `packages/agent/src/maple_agent/api/server.py` | `failed_count` |
@@ -88,3 +88,12 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `solver.rune_solved` | info | `packages/solver/src/maple_solver/rune/solver.py` | `arrow_count`, `mode`, `steps` |
 | `solver.violetta_fit_failed` | exception | `packages/solver/src/maple_solver/violetta/shuffle.py` | `frame_count` |
 | `solver.violetta_turn` | info | `packages/solver/src/maple_solver/violetta/tracker.py` | `mapping`, `margin`, `missed_gap_s`, `slot`, `turn` |
+| `watch.ended` | info | `packages/agent/src/maple_agent/watch/watchers.py` |  |
+| `watch.look_failed` | exception | `packages/agent/src/maple_agent/watch/eye.py` | `failed_count`, `watcher` |
+| `watch.pass_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count` |
+| `watch.seen` | info | `packages/agent/src/maple_agent/watch/answers.py` | `answered_ms`, `bottom_px`, `frame_seq`, `left_px`, `number`, `right_px`, `score`, `seen_at`, `text`, `text_score`, `tilt_deg`, `top_px`, `watcher`, `what` |
+| `watch.sighting_ended` | info | `packages/agent/src/maple_agent/watch/watchers.py` | `frame_seq`, `lasted_s`, `look_count`, `number`, `watcher`, `what` |
+| `watch.started` | info | `packages/agent/src/maple_agent/watch/watchers.py` | `off`, `watchers` |
+| `watch.thread_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` |  |
+| `watch.watcher_failed_to_load` | exception | `packages/agent/src/maple_agent/watch/eye.py` | `watcher` |
+| `watch.watcher_off` | error | `packages/agent/src/maple_agent/watch/eye.py` | `reason`, `watcher` |

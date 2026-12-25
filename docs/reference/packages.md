@@ -5,7 +5,7 @@ The allowed import directions are enforced by `.importlinter`.
 
 | Package | Purpose | Uses (workspace) | Third-party |
 |---|---|---|---|
-| `maple-agent` | Bot runtime: movement, routine engine, game/login controllers, watchdogs, control API | `maple-contracts`, `maple-core`, `maple-input`, `maple-vision` | `pydantic` |
+| `maple-agent` | Bot runtime: movement, routine engine, game/login controllers, watchdogs, control API | `maple-contracts`, `maple-core`, `maple-input`, `maple-solver`, `maple-vision` | `pydantic` |
 | `maple-assettools` | Game-data asset pipeline: WZ sprite source finding, catalog and manifest building, verification | `maple-contracts`, `maple-core` | `numpy`, `opencv-python-headless` |
 | `maple-contracts` | Versioned wire contracts (pydantic v2) shared by the maple agent, solver and orchestrator | — | `pydantic` |
 | `maple-core` | Runtime foundations for maple: timing, event bus, FSM, settings, secrets, logging | `maple-contracts` | `keyring`, `pydantic`, `structlog`, `tomli-w` |

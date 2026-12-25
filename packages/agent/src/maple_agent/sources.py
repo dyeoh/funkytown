@@ -16,6 +16,7 @@ from .api import Metric
 from .runtime import AgentInput, BotLoop, WorldModel
 from .runtime.status import capture_info
 from .runtime.world import is_calibrated
+from .watch import Watchers
 
 
 class SessionFrame:
@@ -70,7 +71,7 @@ class NewestPictures:
 
 
 def agent_metrics(
-    world: WorldModel, capture: CaptureService, bot: BotLoop, agent_input: AgentInput
+    world: WorldModel, capture: CaptureService, bot: BotLoop, agent_input: AgentInput, watchers: Watchers
 ) -> Callable[[], Iterable[Metric]]:
     """The agent's measurements, for ``/v1/metrics``."""
 
@@ -89,6 +90,28 @@ def agent_metrics(
             Metric("maple_bot_turn_p95_ms", "Time of a turn without its wait, p95", turns.p95_ms),
             Metric("maple_bot_turn_longest_ms", "The longest turn of the last window", turns.longest_ms),
             Metric("maple_input_refused_total", "Input refused", agent_input.refusals.count, kind="counter"),
+            *watcher_metrics(watchers),
         )
 
     return read
+
+
+def watcher_metrics(watchers: Watchers) -> Iterable[Metric]:
+    """What the watchers cost and when each last looked. A figure nobody has yet is left out."""
+    passes, now_idle = watchers.pass_figures, watchers.idle_s()
+    yield Metric("maple_watch_pass_p50_ms", "Time of a pass in which a watcher looked, median", passes.p50_ms)
+    yield Metric("maple_watch_pass_p95_ms", "Time of a pass in which a watcher looked, p95", passes.p95_ms)
+    yield Metric("maple_watch_pass_longest_ms", "The longest pass of the last window", passes.longest_ms)
+    if now_idle is not None:
+        yield Metric("maple_watch_idle_s", "Seconds since any watcher last looked", now_idle)
+    for facts in watchers.facts:
+        label = (("watcher", facts.name),)
+        yield Metric("maple_watcher_on", "1 when the watcher looks, 0 when it cannot", float(facts.on), label)
+        if facts.looked_at is not None:
+            idle_s = watchers.since(facts.looked_at)
+            yield Metric("maple_watcher_idle_s", "Seconds since the watcher last looked", idle_s, label)
+        figures = facts.figures
+        yield Metric("maple_watcher_looks_per_s", "Looks in the last window", figures.turns_per_s, label)
+        yield Metric("maple_watcher_look_p50_ms", "Time of a look, median", figures.p50_ms, label)
+        yield Metric("maple_watcher_look_p95_ms", "Time of a look, p95", figures.p95_ms, label)
+        yield Metric("maple_watcher_look_longest_ms", "The longest look of the last window", figures.longest_ms, label)

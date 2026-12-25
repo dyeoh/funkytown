@@ -424,6 +424,109 @@ status = "enforced"
 phase = "R6"
 what = "From a CRITICAL intent to the last of four held keys let go, 95th percentile of 60"
 
+# The watchers (maple_agent.watch), one thread that gives each its turn (ADR-0003). Measured on the
+# development PC (2026-12-25) next to three game VMs, one OpenCV thread, low priority, on a recorded
+# frame full of skill effects on which nothing is found, so that every check is made; the game VMs are
+# about 1.7 times slower, a CI runner 2 to 3 times:
+# - A look must be well within its watcher's pace, or it holds the others up. Death 5.5 ms and max
+#   meso 3.3 (every 100 ms), entry notice 15 (every 250), text panel 32 (every 300), minigames 43
+#   (every 750), Room of Truth 1.1 (every 500), rune 0.4 (every 250), lost game 62 (every 2 s, and
+#   only while no player is on a minimap; else next to nothing).
+# - A pass in which all of them are due: 137 ms. ADR-0003 gives 1.5 s to detect a Lie Detector. The
+#   panel needs two looks 0.3 s apart, and each may have to wait for a pass: 400 ms leaves that room.
+# - What it costs the others, with 30 images a second (measure_watchers.py): one core 31% busier; every
+#   image published with and without the watchers, 2.2 ms old then and 2.0 now (p95 3.4 and 3.0).
+# - A turn of the bot loop on its real thread: 0.42 ms without and 0.44 with the watchers, as the 95th
+#   percentile. (agent.loop_turn is a turn called in a tight loop.) 5 ms is half its wait between turns.
+# - Answering a sighting (one event to one listener, one log line, one tick) is once an appearance: 61 us.
+[[budget]]
+name = "agent.watch_death"
+limit = 30
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the revive dialog, the frame turned gray included"
+
+[[budget]]
+name = "agent.watch_max_meso"
+limit = 30
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the max meso message"
+
+[[budget]]
+name = "agent.watch_entry_notice"
+limit = 60
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the entry notice, upright and at one tilt, the mean over a round of tilts"
+
+[[budget]]
+name = "agent.watch_text_panel"
+limit = 100
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the Lie Detector's text panel"
+
+[[budget]]
+name = "agent.watch_minigames"
+limit = 150
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the two minigame windows' titles"
+
+[[budget]]
+name = "agent.watch_room_of_truth"
+limit = 10
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the Room of Truth"
+
+[[budget]]
+name = "agent.watch_rune"
+limit = 5
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for a rune on the minimap"
+
+[[budget]]
+name = "agent.watch_lost_game"
+limit = 250
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One look for the disconnect dialog and the login screen, without the desktop's windows"
+
+[[budget]]
+name = "agent.watch_pass"
+limit = 400
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "One pass of the watcher thread in which every watcher is due"
+
+[[budget]]
+name = "agent.watch_loop_turn"
+limit = 5
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "A turn of the bot loop on its thread while the watchers look at 30 images a second, 95th percentile"
+
+[[budget]]
+name = "agent.watch_answer"
+limit = 200
+unit = "us"
+status = "enforced"
+phase = "R6"
+what = "The bot thread's answer to one sighting: the event, the log line and a tick"
+
 [[budget]]
 name = "agent.memory"
 limit = 1200
