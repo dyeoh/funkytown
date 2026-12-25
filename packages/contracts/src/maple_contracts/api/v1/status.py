@@ -118,6 +118,7 @@ class AgentStatus(Report):
     daily_limit_reached: bool = False
     server_online: bool | None = None
     watchers_idle_s: NonNegFloat | None = None  # since the watchdogs last looked; None before the first look
+    watchers_off: tuple[str, ...] = ()  # those that should look and cannot: a picture or a model is missing or wrong
     version: VersionInfo
 
 
