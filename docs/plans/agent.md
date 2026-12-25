@@ -1,6 +1,6 @@
 # Plan: the agent (R6), in parts, with a thin slice in the game first
 
-Status: **in progress** (approved by the owner, 2026-12-25). Part 1, the skeleton, is the first in the repository.
+Status: **in progress** (approved by the owner, 2026-12-25). Part 1, the skeleton, and part 2, the watchers, are in the repository.
 
 ## Context
 R1 to R5 are done: capture, input, matching, the asset registry, every solver and the control surface with its local API are in `packages/`, and all but the last run on the three game VMs through thin adapters. What still farms is the legacy shell: the bot loop, routines, command books, watchdogs, game and login controllers and the tkinter GUI, about 25,000 lines under `src/` plus 3,400 lines of command books.
@@ -30,8 +30,11 @@ Each part is one pull request, or two when the review says so. It is new code in
 
 **Towards M1**
 1. **Agent skeleton:** `bootstrap` and the frozen `AppContext`; typed `AgentSettings`, and a reader for today's `.settings/config.json` that never changes it; the bot thread with the three priority lanes and the state machine; a watch-only switch that makes sending input impossible; the `maple-agent` program. It wires what exists: capture and minimap, the control surface, the local API with its real sources and its token.
-2. **Watchers:** what legacy's notifier sees, as watchers that return intents and never act: rune, the Lie Detector's entry notice, text panel and minigame windows (through `maple_solver`), death, max meso, disconnect. Compared on recorded frames with legacy's decisions.
-3. **Bundle and launcher** (ADR-0011): a self-contained folder with its own environment and build stamp, started on the VM beside the legacy bot; a runbook, and a live check that compares the agent's events with the legacy log over an hour of farming. **M1 is this check passing on Maple3.**
+2. **Watchers** (done): what legacy's notifier sees, as watchers that return intents and never act: rune, the Lie Detector's entry notice, text panel and minigame windows and the Room of Truth (through `maple_solver`), death, max meso, a lost game. Compared on recorded frames with legacy's decisions. They run on a thread of their own (ADR-0003); the bot thread answers with an event and a log line.
+3. **Bundle and launcher** (ADR-0011): a self-contained folder with its own environment and build stamp, started on the VM beside the legacy bot; a runbook, and a live check that compares the agent's events with the legacy log over an hour of farming. **M1 is this check passing on Maple3.** What part 2 leaves it:
+   - **The bundle** takes `assets/` with both manifests; the watchers read ten pictures and one model of it. `watch.started` in the log, and `watchers_off` in the status, say whether all of them could be loaded.
+   - **The comparison** lines up the agent's `watch.seen` lines (`what`, `seen_at`, `frame_seq`, `score`), or the events, with the legacy log: the table is in `packages/agent/README.md`. Legacy logs no line when it sees a rune, only when it walks to it, so a rune of the agent is matched with the next `[Rune] Target position`, minutes later at times.
+   - **The cost on a VM** is not measured: the watchers' figures are in `/v1/metrics` (`maple_watch_*`, `maple_watcher_*`), the legacy bot's capture rate in its own status.
 
 **Towards M2**
 4. **Timed input:** timed presses, key holds and the cursor (smooth paths, click verification) on `maple_input`, every wait preemptible; the timing profiles and action types. Parity of the produced input with `src/common/vkeys.py`, `smooth_cursor.py`, `click_verify.py` and `command_timing.py`.

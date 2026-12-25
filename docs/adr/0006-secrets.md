@@ -42,7 +42,7 @@ The operating system holds the lock (`msvcrt.locking` on Windows, `flock` elsewh
 A named mutex, which was tried first, belongs to the first Windows account that makes it, and any account on the machine can take its name before the agent does.
 
 ## Amendment, 2026-12-25: the data folder
-**The agent's data folder is `%LOCALAPPDATA%\maple-agent`** unless `--data-dir` or the variable `MAPLE_DATA_DIR` names another (proposed with the agent's skeleton; the owner has still to confirm it).
+**The agent's data folder is `%LOCALAPPDATA%\maple-agent`** unless `--data-dir` or the variable `MAPLE_DATA_DIR` names another (confirmed by the owner, 2026-12-25).
 - It holds `settings.toml`, `secrets/`, `logs/agent.log` and `debug/`. Of these the local API serves only what is under `debug/`.
 - Windows gives that place to one user, which the lock files beside the secrets rely on. Somebody who names another folder has to see to that.
 - It lies outside the bundle, so a bundle can be replaced without touching it, and outside the legacy bot's folder, where the agent writes nothing.
