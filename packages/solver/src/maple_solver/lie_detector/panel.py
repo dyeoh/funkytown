@@ -140,6 +140,11 @@ class PanelDetector:
         self.last_score: float = 0.0
         self.last_at: PanelAt | None = None
 
+    @property
+    def showing(self) -> bool:
+        """True from the confirmation of a panel until a check finds none."""
+        return self._fired
+
     def present(self, frame: Picture, at: PanelAt | None = None) -> bool:
         """One check: True when a panel is on ``frame`` (at ``at`` if given)."""
         if at is not None:
