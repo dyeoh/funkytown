@@ -29,10 +29,28 @@ legacy = "assets/detection/buffs/rune_buff.jpg"
 note = "best WZ candidate too weak (UI/UIWindow.img/PartySearch/icon0/1 0.694)"
 
 [[asset]]
+id = "detection.lie_detector.room_of_truth_label"
+status = "legacy_screenshot"
+legacy = "assets/detection/lie_detector/room_of_truth_label.png"
+note = "the jail's 'Time Remaining' label, cut from a recorded frame (Maple, 2026-11-30); legacy reads the file itself (pinned 2026-12-25, R6)"
+
+[[asset]]
 id = "detection.lie_detector.starburst_text_edges"
 status = "legacy_screenshot"
 legacy = "assets/detection/lie_detector/starburst_text_edges.png"
 note = "the entry notice's four text lines as edges, cut from a recorded frame by tools/make_starburst_template.py; the game draws the text, the client data has neither it nor a sprite for it (pinned 2026-12-22, R4)"
+
+[[asset]]
+id = "detection.lie_detector.title_figure"
+status = "legacy_screenshot"
+legacy = "assets/detection/lie_detector/title_figure.png"
+note = "the 'LIE DETECTOR' title cut from the figure minigame's window sprite (UI/UIWindow8.img/figureTrackingLieDetector), which the export does not hold; legacy reads the file itself (pinned 2026-12-25, R6)"
+
+[[asset]]
+id = "detection.lie_detector.title_violetta"
+status = "legacy_screenshot"
+legacy = "assets/detection/lie_detector/title_violetta.png"
+note = "the 'LIE DETECTOR' title cut from the Violetta minigame's window sprite (UI/UIWindow7.img/lieDetector), which the export does not hold; legacy reads the file itself (pinned 2026-12-25, R6)"
 
 [[asset]]
 id = "detection.minimap.br_corner_a"
@@ -134,6 +152,7 @@ roi = [
     420,
     320,
 ]
+pin_legacy = true
 
 [[asset]]
 id = "detection.minimap.tl_corner_back"
@@ -488,6 +507,18 @@ status = "wz"
 legacy = "assets/game/ui.macro.btok_mouseover.png"
 wz_path = "UI/UIWindow2.img/Macro/btOK/mouseOver/0"
 note = "the same OK button under the cursor; legacy loads this WZ sprite itself, so there is no screenshot crop; byte for byte the WZ node. No score: none of the 92 recorded pass-notice frames (31 passed rounds, both VMs, to 2026-12-19) shows this state. The notice is gone by the frame after the cursor arrives, and a notice that opens under a resting cursor keeps the normal state. On the normal-state button this sprite reads 0.9147 with the matcher and 0.9939 with the bot's pass check, against 0.984 and 0.9984 for the normal sprite (2026-12-20)"
+
+[[asset]]
+id = "ui.login.disconnected_dialog"
+status = "legacy_screenshot"
+legacy = "assets/ui/login/disconnected_dialog.png"
+note = "byte for byte src/login/assets/disconnected_dialog.png, which legacy reads; the login port (R6) removes that one"
+
+[[asset]]
+id = "ui.login.login_button"
+status = "legacy_screenshot"
+legacy = "assets/ui/login/login_button.png"
+note = "byte for byte src/login/assets/login_button.png, which legacy reads; the login port (R6) removes that one"
 
 [[asset]]
 id = "ui.menu.adventure_header"
