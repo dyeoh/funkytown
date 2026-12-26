@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import cv2
 import pytest
 import structlog
 from agent_rig import ask, command, on_any_port, own_threads, recording, until
@@ -286,6 +287,22 @@ def test_a_recording_is_played_in_place_of_the_game(tmp_path: Path, run: Run):
     assert run.main(["--data-dir", str(data), "--replay", str(played)], watch_and_stop, made) == 0
     assert run.agent is not None
     assert run.agent.context.capture.sessions >= 1
+
+
+def test_the_images_threads_are_limited_and_logged(tmp_path: Path, run: Run):
+    data, threads = data_dir(tmp_path, "image_threads = 1"), cv2.getNumThreads()
+
+    def interrupt() -> None:
+        run.address()
+        signal.raise_signal(signal.SIGINT)
+
+    try:
+        assert run.main(["--data-dir", str(data)], interrupt) == 0
+        assert cv2.getNumThreads() == 1
+    finally:
+        cv2.setNumThreads(threads)
+    [started] = [line for line in logged(data) if line["event"] == "agent.starting"]
+    assert started["image_threads"] == 1
 
 
 def test_a_recording_is_played_only_when_nothing_can_be_pressed(tmp_path: Path, capsys: pytest.CaptureFixture[str]):

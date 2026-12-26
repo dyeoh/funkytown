@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import cv2
 from maple_contracts.api.v1 import BotState
 from maple_contracts.common import VersionInfo
 from maple_core.bus import EventBus
@@ -80,6 +81,13 @@ def prepare_process() -> None:
     """Have Windows give this process real pixels. Once, before anything looks at a window."""
     if sys.platform == "win32":
         make_dpi_aware()
+
+
+def limit_image_threads(count: int | None) -> int:
+    """Give OpenCV at most ``count`` threads, in the whole process; None changes nothing. Returns how many it has."""
+    if count is not None:
+        cv2.setNumThreads(count)
+    return cv2.getNumThreads()
 
 
 @dataclass(frozen=True, slots=True)

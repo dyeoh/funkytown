@@ -21,7 +21,7 @@ from maple_vision.assets.registry import AssetError
 from maple_vision.capture.backend import CaptureBackend
 from maple_vision.capture.replay import ReplayBackend, read_index
 
-from .bootstrap import Agent, Given, Outside, build_context
+from .bootstrap import Agent, Given, Outside, build_context, limit_image_threads
 from .folders import data_folder
 from .legacy_settings import read_legacy_settings
 from .settings import load_agent_settings
@@ -85,8 +85,9 @@ def main(argv: Sequence[str] | None = None, outside: Outside | None = None) -> i
     try:
         with StopSignals() as signals:
             outside.prepare()
+            image_threads = limit_image_threads(given.settings.image_threads)
             agent = Agent(build_context(given, outside))
-            _log_start(agent)
+            _log_start(agent, image_threads)
             agent.start()
             return _run(agent, signals)
     except START_FAULTS as exc:
@@ -163,7 +164,7 @@ def _run(agent: Agent, signals: StopSignals) -> int:
     return STOPPED if clean and not stop.failed else ENDED_BADLY
 
 
-def _log_start(agent: Agent) -> None:
+def _log_start(agent: Agent, image_threads: int) -> None:
     context = agent.context
     settings, version, legacy = context.settings, context.version, context.legacy
     log.info(
@@ -173,6 +174,7 @@ def _log_start(agent: Agent) -> None:
         input_backend=context.input.info().backend.value,
         api_host=str(settings.api.bind_host),
         api_port=settings.api.port,
+        image_threads=image_threads,
         version=version.version,
         commit=version.git_sha,
         deployed=version.build is not None,

@@ -5,7 +5,7 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | Event | Level | Where | Fields |
 |---|---|---|---|
 | `agent.start_failed` | critical | `packages/agent/src/maple_agent/program.py` | `detail` |
-| `agent.starting` | info | `packages/agent/src/maple_agent/program.py` | `api_host`, `api_port`, `commit`, `data_folder`, `deployed`, `input_backend`, `legacy_preset_count`, `version`, `watch_only` |
+| `agent.starting` | info | `packages/agent/src/maple_agent/program.py` | `api_host`, `api_port`, `commit`, `data_folder`, `deployed`, `image_threads`, `input_backend`, `legacy_preset_count`, `version`, `watch_only` |
 | `agent.stop_step_failed` | exception | `packages/agent/src/maple_agent/bootstrap.py` | `step` |
 | `agent.stopped` | info | `packages/agent/src/maple_agent/bootstrap.py` | `reason` |
 | `agent.stopped_badly` | warning | `packages/agent/src/maple_agent/bootstrap.py` | `api_ended`, `bot_ended`, `capture_ended`, `control_ended`, `input_let_go`, `reason`, `watchers_ended` |

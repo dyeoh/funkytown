@@ -51,8 +51,8 @@ BEFORE = timedelta(minutes=15)  # module-state: immutable; of the legacy log, fo
 STOPS_WITHIN_S = 20.0  # the agent takes 15 s at most
 STREAM_ENDS_WITHIN_S = 5.0
 CONSOLE_LINES = 20
-THREADS = "1"  # one look runs at a time, and its figures are of one thread; more would only take cores from the game
-THREAD_VARIABLES = ("OPENCV_FOR_THREADS_NUM", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+THREADS = "1"  # one look runs at a time: more threads would only take cores from the game and the legacy bot
+THREAD_VARIABLES = (f"{ENV_PREFIX}IMAGE_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 
 
 class CheckAbortedError(MapleError):
