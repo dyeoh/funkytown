@@ -40,9 +40,14 @@ class PlayerMoved(EventBase):
 
 
 class SeenEvent(EventBase):
-    """Something was seen on the screen. ``ts`` is when, and the event comes once for each appearance."""
+    """Something was seen on the screen. ``ts`` is when, and the event comes once for each appearance.
 
-    frame_seq: NonNegInt | None = None  # the number of the captured frame it was seen on
+    The event may come later than ``ts``, and after the thing is gone: what the bot thread could not
+    tell at once it tells when it can. ``frame_seq`` and ``score`` were added while v1 was not frozen
+    (R6, 2026-12-25). An older reader ignores them, as it ignores every unknown field of a ``Report``.
+    """
+
+    frame_seq: NonNegInt | None = None  # the number of the newest captured frame then; None when there was none
     score: NonNegFloat | None = None  # how well it matched, as its detector gives it
 
 

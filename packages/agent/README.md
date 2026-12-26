@@ -114,7 +114,7 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `start`, `reload`, `restart` | Refused with the reason: there is nothing to start or reload, and it cannot start itself again |
 | every other kind | `unsupported_kind` or `unknown_action` |
 
-**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. `watchers_idle_s` is how long ago any watcher last looked, and `watchers_off` names those that should look and cannot. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, and in `input` the devices and the self-test.
+**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. `watchers_idle_s` is how long ago any watcher last looked. It is about their thread: `lost_game` looks without a frame too, so it stays small while the capture gives none, which `capture.ready` says. `watchers_off` names the watchers that should look and cannot. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, and in `input` the devices and the self-test.
 
 ## Watchers
 A watcher looks at the newest frame and says what it sees. **It never acts,** and in this version neither does the bot thread: it publishes an event and logs `watch.seen`. The state does not change either: `lie_detector` and the like mean that the agent is doing something about it.
@@ -130,14 +130,17 @@ A watcher looks at the newest frame and says what it sees. **It never acts,** an
 | `rune` | a rune on the minimap (`rune`) | 0.25 s | one look | RECOVERY | `RuneDetected` |
 | `lost_game` | the client's own error box (`client_error`); while no player is on a minimap also the disconnect dialog and the login screen (`disconnected`, `login_screen`) | 2 s | one look; two for the last two | CRITICAL | `Alert`, warning |
 
-A closed game window is no sighting: it is the state `client_closed`. What the legacy notifier does beyond this, and which part takes it, is listed in `docs/port-backlog.md`.
+A closed game window is no sighting: it is the state `client_closed`. Both minigames share one count of looks in a row, and the first running `MapleStory.exe` is taken for the client: both as legacy. What the legacy notifier does beyond this, and which part takes it, is listed in `docs/port-backlog.md`.
 
 **Rules**
-- **One thread for all of them** (ADR-0003). It takes the newest frame, gives each watcher that is due its turn, and queues nothing: frames that come during a slow pass are not looked at.
+- **One thread for all of them** (ADR-0003). It takes the newest frame, gives the watchers that are due their turn, and queues nothing: frames that come during a slow pass are not looked at. A pass has at most one dear look (`Plan.dear`); the others follow at once in passes of their own.
 - **What is seen is decided in the libraries,** `maple_solver` for the Lie Detector's family and `maple_vision` for the rest, where parity tests hold it to the legacy code. `watch.looks` only asks.
-- **One appearance is one sighting,** with a number: one event and one `watch.seen` line, and `watch.sighting_ended` when it has been missing for a while (5 s for death, 15 to 30 s for a Lie Detector, a minute for a rune, two for max meso). Until the bot thread has answered it, the intent is handed in again on every look, so a flushed one is not lost.
+- **One appearance is one sighting,** with a number: one event and one `watch.seen` line, and `watch.sighting_ended` when it has been missing for a while (5 s for death, 15 to 30 s for a Lie Detector, a minute for a rune, two for max meso). It also ends when there was nothing to look at for so long. A new game, or 5 s without a frame, makes the detectors begin afresh.
+- **Nothing seen goes untold.** A watcher keeps its sightings until the bot thread has answered them, ended ones too, and hands them all in with each pass. A late answer shows in `answered_ms`; `seen_at` and the event's `ts` stay the time of the look. More than 16 waiting: the oldest go, with `watch.sightings_dropped`.
 - **Pictures and models are loaded on the watcher thread** before its first pass, through the asset registry and the model manifest. A watcher whose file is missing or is not the pinned one is off: one `watch.watcher_off` line says why, `watchers_off` in the status names it, and the others look.
-- **A look that fails** is logged once a minute and costs that look.
+- **A look that fails** is logged once a minute and counts neither as seen nor as missed. After three in a row the watcher is off (`watch.watcher_off`, `watchers_off`) and tries every 5 s, until a look succeeds (`watch.watcher_back`).
+- **When the watcher thread dies** every watcher is off, and the bot thread publishes one critical `Alert`, `watchers_failed`. The agent goes on.
+- **Only `SightingAnswers` can answer a watcher's intent:** `build_context` refuses another act of that name.
 - **What they cost** is in `/v1/metrics`: `maple_watch_pass_*` for a pass, and for each watcher `maple_watcher_on`, `_idle_s`, `_looks_per_s` and `_look_p50_ms`, `_p95_ms`, `_longest_ms`. `benchmarks/measure_watchers.py`, run by hand, measures what they cost the capture and the bot loop.
 
 **Beside a legacy bot,** these lines belong together. The times agree to a second or so but for the last two rows; `score` is the same number, on another frame.
@@ -326,10 +329,10 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.watch.kit` | `Kit`, `open_desktop` |
 | `maple_agent.watch.looks` | `DeathLook`, `EntryNoticeLook`, `Look`, `LostGameLook`, `MaxMesoLook`, `MinigamesLook`, `RoomOfTruthLook`, `RuneLook`, `TextPanelLook` |
 | `maple_agent.watch.plans` | `Plan`, `watcher_plans` |
-| `maple_agent.watch.sights` | `Ended`, `Presence`, `Sight`, `Sighting`, `What`, `client_box` |
+| `maple_agent.watch.sights` | `Ended`, `Moment`, `Presence`, `Sight`, `Sighting`, `Sightings`, `What`, `client_box` |
 | `maple_agent.watch.views` | `View`, `Views` |
-| `maple_agent.watch.watchers` | `Watchers` |
-| `maple_agent.watch` | `Kit`, `Plan`, `Sight`, `Sighting`, `SightingAnswers`, `View`, `Views`, `Watchers`, `What`, `watcher_plans` |
+| `maple_agent.watch.watchers` | `Watchers`, `WatchersError` |
+| `maple_agent.watch` | `Kit`, `Plan`, `Sight`, `Sighting`, `SightingAnswers`, `Sightings`, `View`, `Views`, `Watchers`, `What`, `watcher_plans` |
 <!-- public-api:end -->
 
 ## Dependencies

@@ -88,12 +88,20 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `solver.rune_solved` | info | `packages/solver/src/maple_solver/rune/solver.py` | `arrow_count`, `mode`, `steps` |
 | `solver.violetta_fit_failed` | exception | `packages/solver/src/maple_solver/violetta/shuffle.py` | `frame_count` |
 | `solver.violetta_turn` | info | `packages/solver/src/maple_solver/violetta/tracker.py` | `mapping`, `margin`, `missed_gap_s`, `slot`, `turn` |
+| `watch.all_switched_off` | info | `packages/agent/src/maple_agent/watch/watchers.py` |  |
 | `watch.ended` | info | `packages/agent/src/maple_agent/watch/watchers.py` |  |
+| `watch.event_failed` | exception | `packages/agent/src/maple_agent/watch/answers.py` | `number`, `watcher` |
+| `watch.hand_in_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count`, `watcher` |
 | `watch.look_failed` | exception | `packages/agent/src/maple_agent/watch/eye.py` | `failed_count`, `watcher` |
+| `watch.nobody_looks` | critical | `packages/agent/src/maple_agent/watch/answers.py` |  |
 | `watch.pass_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count` |
+| `watch.score_invalid` | warning | `packages/agent/src/maple_agent/watch/answers.py` | `number`, `score`, `watcher` |
 | `watch.seen` | info | `packages/agent/src/maple_agent/watch/answers.py` | `answered_ms`, `bottom_px`, `frame_seq`, `left_px`, `number`, `right_px`, `score`, `seen_at`, `text`, `text_score`, `tilt_deg`, `top_px`, `watcher`, `what` |
 | `watch.sighting_ended` | info | `packages/agent/src/maple_agent/watch/watchers.py` | `frame_seq`, `lasted_s`, `look_count`, `number`, `watcher`, `what` |
+| `watch.sightings_dropped` | warning | `packages/agent/src/maple_agent/watch/eye.py` | `dropped_count`, `last_number`, `watcher` |
 | `watch.started` | info | `packages/agent/src/maple_agent/watch/watchers.py` | `off`, `watchers` |
 | `watch.thread_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` |  |
+| `watch.turn_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count`, `watcher` |
+| `watch.watcher_back` | info | `packages/agent/src/maple_agent/watch/eye.py` | `failed_count`, `watcher` |
 | `watch.watcher_failed_to_load` | exception | `packages/agent/src/maple_agent/watch/eye.py` | `watcher` |
 | `watch.watcher_off` | error | `packages/agent/src/maple_agent/watch/eye.py` | `reason`, `watcher` |

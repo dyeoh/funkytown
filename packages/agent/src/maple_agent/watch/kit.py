@@ -10,7 +10,7 @@ from pathlib import Path
 from maple_core.timing import SYSTEM_CLOCK, Clock
 from maple_solver.entry_notice.text import TEXT_MODEL_ID, Weights, load_text_weights
 from maple_solver.manifest import read_manifest
-from maple_vision.assets.registry import AssetRegistry, Decode
+from maple_vision.assets.registry import MANIFEST_NAME, AssetError, AssetFault, AssetProblem, AssetRegistry, Decode
 from maple_vision.capture.client_dialog import Desktop, WindowsDesktop
 from maple_vision.frames import Image
 
@@ -38,7 +38,10 @@ class Kit:
 
     @cached_property
     def _registry(self) -> AssetRegistry:
-        return AssetRegistry.from_dir(self._assets)
+        try:
+            return AssetRegistry.from_dir(self._assets)
+        except ValueError as exc:  # it is there, and is no manifest
+            raise AssetError([AssetProblem(MANIFEST_NAME, AssetFault.UNREADABLE, str(exc))]) from exc
 
     def picture(self, asset_id: str, decode: Decode = Decode.AS_STORED) -> Image:
         """One picture of the asset registry."""

@@ -1,8 +1,8 @@
 """What the watchers cost the capture and the bot loop, against the same without them.
 
 Run by hand, never by CI or pytest: ``python packages/agent/benchmarks/measure_watchers.py``. It
-takes about 40 s and opens no window, no port and no input: a made capture gives recorded game
-frames 30 times a second to a whole agent whose API is not started.
+takes about 40 s and opens no window, no port and no input, and only reads the desktop: a made capture
+gives recorded game frames 30 times a second to a whole agent whose API is not started.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -20,12 +21,14 @@ from maple_agent.folders import DataFolder, installation
 from maple_agent.settings import AgentSettings, WatchersSection
 from maple_core.logging import RingBufferHandler
 from maple_core.secrets import SecretResolver
-from maple_core.timing import SYSTEM_CLOCK
+from maple_core.timing import SYSTEM_CLOCK, Deadline, wait_until
 from maple_vision.capture.backend import ClientGeometry, FakeBackend
 from maple_vision.capture.stats import P50, P95, percentile
 from maple_vision.frames import Frame
 
 FRAMES_PER_S = 30
+MINIMAP_ROWS, MINIMAP_COLUMNS = 170, 270
+WAIT_S = 10.0  # for the capture to begin
 MEASURE_S = 12.0  # longer than one window of the turns' figures
 PICTURES = ("starburst_neg_effects1.jpg", "starburst_neg_effects2.jpg", "starburst_neg_effects3.jpg")
 
@@ -45,15 +48,34 @@ class Published:
 
 def pictures() -> list[np.ndarray]:
     folder = installation() / "tests" / "fixtures" / "lie_detector"
-    return [cv2.cvtColor(cv2.imread(str(folder / name)), cv2.COLOR_BGR2BGRA) for name in PICTURES]
+    images = [cv2.imread(str(folder / name)) for name in PICTURES]
+    if any(image is None for image in images):
+        raise FileNotFoundError(f"not all of {PICTURES} are in {folder}")
+    for image in images:
+        image[:MINIMAP_ROWS, :MINIMAP_COLUMNS] = 0  # no player: the dear case, in which the lost game looks at screens
+    return [cv2.cvtColor(image, cv2.COLOR_BGR2BGRA) for image in images]
+
+
+class Looks:
+    """Writes down when one watcher begins to look."""
+
+    def __init__(self, context: AppContext, name: str) -> None:
+        [eye] = [eye for eye in context.watchers._eyes if eye.plan.name == name]
+        self._look, self.began = eye.look, []
+        eye.look = self.look
+
+    def look(self, *args: object) -> object:
+        self.began.append(SYSTEM_CLOCK.now())
+        return self._look(*args)
+
+    def gaps_ms(self) -> list[float]:
+        return [(after - before) * 1000 for before, after in pairwise(self.began)]
 
 
 def agent(folder: Path, source: FakeBackend, *, watching: bool) -> AppContext:
     names = WatchersSection.model_fields
     settings = AgentSettings(watchers=WatchersSection(**dict.fromkeys(names, watching)))
-    outside = Outside(
-        open_capture=lambda _title: source, open_desktop=lambda: None, secrets=lambda _root: SecretResolver([])
-    )
+    outside = Outside(open_capture=lambda _title: source, secrets=lambda _root: SecretResolver([]))
     return build_context(Given(settings, DataFolder(folder), RingBufferHandler()), outside)
 
 
@@ -73,10 +95,10 @@ def run(*, watching: bool) -> None:
         context = agent(Path(folder), source, watching=watching)
         context.capture._trackers = (*context.capture._trackers, published)
         sent: list[int] = []
+        death = Looks(context, "death") if watching else None
         feeder = threading.Thread(target=lambda: sent.append(feed(source, stop)))
         context.capture.start()
-        while context.capture.backend_name == "none":
-            time.sleep(0.01)
+        wait_until(lambda: context.capture.backend_name != "none", Deadline.after(WAIT_S))
         context.bot.start()
         context.watchers.start()
         feeder.start()
@@ -98,6 +120,10 @@ def run(*, watching: bool) -> None:
     say(f"  bot turns {turns.turns_per_s}/s, p50 {turns.p50_ms} p95 {turns.p95_ms} longest {turns.longest_ms} ms")
     if watching:
         say(f"  passes {passes.turns_per_s}/s, p50 {passes.p50_ms} p95 {passes.p95_ms} longest {passes.longest_ms} ms")
+    if death is not None:
+        gaps = death.gaps_ms()
+        middle, late = percentile(gaps, P50), percentile(gaps, P95)
+        say(f"  between two looks of death p50 {middle:.0f} p95 {late:.0f} longest {max(gaps):.0f} ms")
     for facts in context.watchers.facts:
         own = facts.figures
         say(f"    {facts.name}: {own.turns_per_s}/s, p50 {own.p50_ms} p95 {own.p95_ms} longest {own.longest_ms} ms")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import math
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -10,16 +12,19 @@ from typing import Any
 import pytest
 from agent_rig import NOW, LoopRig, bgra, screen
 from maple_agent.folders import installation
-from maple_agent.runtime import IntentLanes, Lane
+from maple_agent.runtime import Intent, IntentLanes, Lane
 from maple_agent.settings import AgentSettings, WatchersSection
 from maple_agent.sources import watcher_metrics
-from maple_agent.watch import Kit, SightingAnswers, View, Watchers, What, watcher_plans
+from maple_agent.watch import Kit, Sighting, SightingAnswers, Sightings, View, Watchers, What, watcher_plans
+from maple_agent.watch import answers as answers_module
 from maple_agent.watch import looks as looks_module
-from maple_agent.watch.eye import Eye
+from maple_agent.watch.answers import event_of
+from maple_agent.watch.eye import KEPT_SIGHTINGS, Eye
 from maple_agent.watch.sights import Ended, Presence, Sight, client_box
 from maple_contracts.api.v1 import Alert, AlertSeverity, BotState, LieDetectorDetected, RuneDetected, StateChanged
 from maple_contracts.common import ClientBox
 from maple_core.bus import EventBus
+from maple_core.errors import AbortedError
 from maple_core.timing import FakeClock
 from structlog.testing import capture_logs
 from watch_scenes import (
@@ -38,6 +43,7 @@ from watch_scenes import (
 )
 
 ASSETS = installation() / "assets"
+EMPTY = screen()[:0, :0]
 PLANS = {plan.name: plan for plan in watcher_plans()}
 
 
@@ -93,10 +99,11 @@ def with_two_rows(name: str) -> Any:
     return fixture(f"lie_detector/{name}")
 
 
+NOTICE_LOOKS = 1  # this recorded notice is so sure that one look is enough
 SCENES: dict[str, tuple[Callable[[], Any], What, int]] = {
     "rune": (with_rune, What.RUNE, 1),
     "text_panel": (with_panel, What.CAPTCHA, 2),
-    "entry_notice": (lambda: with_two_rows("starburst_green.jpg"), What.CLICKER, 2),
+    "entry_notice": (lambda: with_two_rows("starburst_green.jpg"), What.CLICKER, NOTICE_LOOKS),
     "death": (lambda: with_dialog("ui.dialog.revive"), What.DEATH, 1),
     "max_meso": (with_message, What.MAX_MESO, 3),
     "room_of_truth": (jail, What.ROOM_OF_TRUTH, 3),
@@ -111,11 +118,14 @@ def test_what_is_there_is_seen_once_until_it_is_gone_and_then_anew(name: str):
     assert watching.see(shown, looks) == 1
     assert (watching.sight.what, watching.sight.box is None) == (what, False)
     assert watching.eye.current is not None
-    assert watching.eye.current.frame_seq == 3 + looks or name == "entry_notice"  # which may be sure at once
+    assert watching.eye.current.frame_seq == 3 + looks
     assert watching.see(shown, 5) == 1  # the same on every later frame
-    assert watching.see(plain) == 1  # one miss is no end
-    gone = int(PLANS[name].gone_s / PLANS[name].every_s) + 2
-    assert watching.see(plain, gone if name != "room_of_truth" else 125) is None
+    gone = int(PLANS[name].gone_s / PLANS[name].every_s)
+    short = gone - 10 if name == "max_meso" else gone - looks - 1  # until it is sure again
+    assert watching.see(plain, short) == 1  # missing for less than ``gone_s``: still there
+    assert watching.see(shown, looks) == 1
+    assert watching.ended == []
+    assert watching.see(plain, gone + 10) is None
     assert [(ended.sighting.number, ended.sighting.sight.what) for ended in watching.ended] == [(1, what)]
     assert watching.see(shown, looks) == 2
 
@@ -147,6 +157,14 @@ def test_the_places_are_in_client_pixels():
     assert client_box(-10, -10, 5, 5) is None
 
 
+def test_a_box_is_as_large_wherever_it_lies():
+    for left in (0.4, 0.5, 1.5, 2.49, 7.5):
+        box = client_box(left, left, 11, 7)
+        assert box is not None
+        assert (box.width, box.height) == (11, 7)
+    assert client_box(-3, 5, 11, 7) == ClientBox(x1=0, y1=5, x2=8, y2=12)  # cut off, not moved
+
+
 def test_the_game_menu_is_not_the_entry_notice():
     watching = Watching("entry_notice")
     menu = with_two_rows("starburst_neg_game_menu.jpg")
@@ -163,7 +181,7 @@ def test_the_entry_notice_says_what_its_text_check_makes_of_it():
 
 def test_no_rune_is_looked_for_without_a_minimap():
     watching = Watching("rune")
-    blind = View(1, with_rune(), None, None, has_player=False, now=200.0, at=NOW)
+    blind = View(1, 1, with_rune(), None, None, has_player=False, now=200.0, at=NOW)
     watching.eye.look(blind, watching.ended.append)
     assert watching.eye.current is None
 
@@ -178,7 +196,7 @@ def test_a_lost_game_is_the_clients_error_box_or_a_screen_without_a_player():
     assert watching.see(with_dialog("ui.login.login_button", (540, 460)), 2, has_player=False) == 2
     assert watching.sight.what is What.LOGIN_SCREEN
     watching.desktop.text_shown = "The connection to the server has ended."
-    nothing = View(0, screen()[:0, :0], None, None, has_player=False, now=1000.0, at=NOW)
+    nothing = View(0, 0, screen()[:0, :0], None, None, has_player=False, now=1000.0, at=NOW)
     assert watching.eye.is_due(nothing)  # it needs no frame
     watching.eye.look(nothing, watching.ended.append)
     assert (watching.sight.what, watching.sight.text) == (What.CLIENT_ERROR, "The connection to the server has ended.")
@@ -206,19 +224,23 @@ def test_a_look_that_fails_ends_nothing_and_is_logged_once_a_minute(monkeypatch:
 
     monkeypatch.setattr(watching.eye._look, "look", fail)
     with capture_logs() as logs:
-        watching.see(screen(), 10)
+        watching.see(screen(), 2)
     assert [line["event"] for line in logs] == ["watch.look_failed"]
     assert watching.eye.facts.on
     assert watching.eye.facts.looked_at is not None
+
+
+def moment(seq: int, now: float) -> View:
+    return View(seq, 1, EMPTY, None, None, has_player=False, now=now, at=NOW)
 
 
 def test_a_presence_that_flickers_is_one_and_another_thing_is_another():
     presence = Presence("lost_game", 5.0)
     login, box = Sight(What.LOGIN_SCREEN, 0.9), Sight(What.CLIENT_ERROR)
     for now in (0.0, 4.9, 9.8):
-        assert presence.seen(login, 1, now, NOW) is None
+        assert presence.seen(login, moment(1, now)) is None
         assert presence.missed(now + 4.8) is None
-    ended = presence.seen(box, 9, 12.0, NOW)
+    ended = presence.seen(box, moment(9, 14.7))
     assert ended is not None
     assert (ended.sighting.number, ended.lasted_s, ended.look_count) == (1, 9.8, 3)
     assert presence.current is not None
@@ -266,8 +288,9 @@ def test_a_missing_picture_and_a_changed_model_turn_off_their_own_watchers_only(
     (assets / "detection/lie_detector/starburst_text_weights.npy").write_bytes(b"something else")
     with capture_logs() as logs:
         watchers = watchers_of(assets, FakeClock(1.0))
-        for seq in range(1, 4):
-            watchers.run_pass(view(with_rune(), seq, float(seq), NOW))
+        shown = view(with_rune(), 1, 1.0, NOW)
+        while watchers.run_pass(shown):
+            pass
     assert watchers.off == ("entry_notice", "rune")
     lines = {line["watcher"]: line["reason"] for line in logs if line["event"] == "watch.watcher_off"}
     assert set(lines) == {"entry_notice", "rune"}
@@ -309,16 +332,25 @@ class WatchedLoop:
         self.rig.watchers.load()
 
     def frame(self, image: Any, seconds: float = 0.5) -> None:
-        """One frame, and a pass over it."""
+        """One frame, and passes over it until every watcher that was due has looked."""
         self.rig.clock.advance(seconds)
         assert self.rig.source is not None
         self.rig.source.emit(bgra(image), self.rig.clock.now())
         self.rig.vision.capture.step()
-        self.rig.watchers.run_pass(self.rig.watchers._views.newest())
+        self.passes()
+
+    def passes(self) -> None:
+        for _ in range(len(PLANS)):
+            if not self.rig.watchers.run_pass(self.rig.vision.views.newest()):
+                return
+        raise AssertionError("the passes do not end")
 
     def turns(self, count: int = 4) -> None:
         for _ in range(count):
             self.rig.loop.turn()
+
+    def told(self, kind: Any) -> list[Any]:
+        return self.rig.told(kind)
 
 
 def test_a_rune_and_a_panel_become_one_event_and_one_line_each_and_no_key():
@@ -368,14 +400,20 @@ def test_seeing_changes_no_state():
 
 def test_a_sighting_nobody_has_answered_is_handed_in_again_and_an_answered_one_is_not():
     loop = WatchedLoop()
+    waiting = loop.rig.lanes._queues[Lane.RECOVERY]
     loop.frame(with_rune())
+    assert list(waiting) == ["rune"]
     loop.rig.lanes.flush()  # as a pause does
-    assert loop.rig.lanes.take(Lane.GAMEPLAY) is None
+    assert list(waiting) == []
     loop.frame(with_rune())
+    assert list(waiting) == ["rune"]
     loop.turns()
-    assert len([event for event in loop.rig.events.drain() if isinstance(event, RuneDetected)]) == 1
-    loop.frame(with_rune())
-    assert loop.rig.lanes.take(Lane.GAMEPLAY) is None
+    assert len(loop.told(RuneDetected)) == 1
+    for _ in range(3):
+        loop.frame(with_rune())
+        assert list(waiting) == []
+    loop.turns()
+    assert loop.told(RuneDetected) == []
 
 
 def test_while_paused_a_rune_waits_and_a_dead_character_is_told():
@@ -403,13 +441,253 @@ def test_what_is_urgent_is_critical_and_the_rest_is_served_while_the_agent_does_
 
 
 def test_every_kind_of_sight_has_an_event():
-    from maple_agent.watch.answers import event_of
-    from maple_agent.watch.sights import Sighting
+    for box in (ClientBox(x1=1, y1=2, x2=3, y2=4), None):
+        for what in What:
+            event = event_of(Sighting("any", 1, Sight(what, 0.91234, box), 7, NOW))
+            assert (event.frame_seq, event.score, event.ts) == (7, 0.912, NOW)
+            assert isinstance(event, RuneDetected) == (what is What.RUNE and box is not None)
 
-    box = ClientBox(x1=1, y1=2, x2=3, y2=4)
-    for what in What:
-        event = event_of(Sighting("any", 1, Sight(what, 0.91234, box), 7, NOW))
-        assert (event.frame_seq, event.score, event.ts) == (7, 0.912, NOW)
+
+@pytest.mark.parametrize("score", [math.nan, math.inf, -0.1])
+def test_a_score_that_is_none_is_left_out_and_the_sighting_is_told_all_the_same(score: float):
+    rig = LoopRig()
+    sighting = Sighting("death", 1, Sight(What.DEATH, score), 7, NOW)
+    with capture_logs() as logs:
+        rig.lanes.submit(Intent("death", Lane.CRITICAL, Sightings("death", (sighting,))))
+        rig.loop.turn()
+    [alert] = rig.told(Alert)
+    assert (alert.code, alert.score, rig.answers.answered("death")) == ("death", None, 1)
+    assert [line["event"] for line in logs if line["event"].startswith("watch.")] == [
+        "watch.score_invalid",
+        "watch.seen",
+    ]
+
+
+def test_a_log_line_that_fails_sends_no_event_twice(monkeypatch: pytest.MonkeyPatch):
+    rig = LoopRig()
+    intent = Intent("death", Lane.CRITICAL, Sightings("death", (Sighting("death", 1, Sight(What.DEATH), 7, NOW),)))
+
+    def fail(*_args: object, **_fields: object) -> None:
+        raise OSError("no log")
+
+    monkeypatch.setattr(answers_module.log, "info", fail, raising=False)
+    for _ in range(2):
+        rig.lanes.submit(intent)
+        rig.loop.guarded_turn()
+    assert len(rig.told(Alert)) == 1
+
+
+# --- nothing is lost between the watcher and the bot thread ------------------------------------
+
+
+def test_what_ends_or_is_followed_by_another_before_it_is_answered_is_told_in_order():
+    loop = WatchedLoop()
+    loop.frame(with_title("figure"), 1.0)
+    loop.frame(with_title("violetta"), 1.0)  # the same watcher sees another thing
+    for _ in range(20):
+        loop.frame(screen(), 1.0)  # and that is gone as well: the bot thread was in a long step
+    loop.rig.clock.advance(5.0)
+    with capture_logs() as logs:
+        loop.turns()
+    told = loop.told(LieDetectorDetected)
+    assert [event.variant for event in told] == ["figure", "violetta"]
+    seen = [line for line in logs if line["event"] == "watch.seen"]
+    assert [line["number"] for line in seen] == [1, 2]
+    assert seen[0]["answered_ms"] == 26_000
+    loop.frame(screen(), 1.0)
+    loop.turns()
+    assert loop.told(LieDetectorDetected) == []
+
+
+def test_the_sightings_that_wait_are_bounded_and_the_loss_is_said():
+    watching = Watching("minigames")
+    with capture_logs() as logs:
+        for number in range(KEPT_SIGHTINGS + 3):
+            watching.see(with_title("violetta" if number % 2 else "figure"))
+    waiting = watching.eye.unanswered(0)
+    assert waiting is not None
+    assert [sighting.number for sighting in waiting.items] == list(range(4, KEPT_SIGHTINGS + 4))
+    assert [line["last_number"] for line in logs if line["event"] == "watch.sightings_dropped"] == [1]
+    assert watching.eye.unanswered(KEPT_SIGHTINGS + 3) is None
+
+
+# --- no frames, another game -------------------------------------------------------------------
+
+
+def test_a_sighting_ends_when_there_is_nothing_to_look_at_and_what_comes_later_is_new():
+    loop = WatchedLoop()
+    loop.frame(with_dialog("ui.dialog.revive"))
+    loop.turns()
+    assert len(loop.told(Alert)) == 1
+    with capture_logs() as logs:
+        for _ in range(12):  # the capture stands still: the same frame for 6 s
+            loop.rig.clock.advance(0.5)
+            loop.passes()
+    assert [line["what"] for line in logs if line["event"] == "watch.sighting_ended"] == ["death"]
+    loop.frame(with_dialog("ui.dialog.revive"))
+    loop.turns()
+    assert [alert.code for alert in loop.told(Alert)] == ["death"]
+
+
+def test_the_same_thing_after_a_long_time_without_a_look_is_another():
+    presence, death = Presence("death", 5.0), Sight(What.DEATH, 0.9)
+    presence.seen(death, moment(1, 0.0))
+    ended = presence.seen(death, moment(2, 60.0))  # nobody asked in between
+    assert ended is not None
+    assert (ended.sighting.number, ended.lasted_s) == (1, 0.0)
+    assert presence.current is not None
+    assert (presence.current.number, presence.current.frame_seq) == (2, 2)
+
+
+@pytest.mark.parametrize(("session", "seconds"), [(2, 0.3), (1, 6.0)])
+def test_what_a_detector_remembers_of_another_game_or_a_long_time_ago_does_not_count(session: int, seconds: float):
+    watching = Watching("text_panel")
+    assert watching.see(with_panel()) is None  # one look of two
+    watching.clock.advance(seconds)
+    assert watching.see(with_panel(), session=session) is None  # the first look again
+    assert watching.see(with_panel(), session=session) == 1
+
+
+def test_one_frame_that_stands_still_is_no_proof_of_a_lost_game():
+    watching = Watching("lost_game")
+    finder = watching.eye._look._screens[0][1]  # type: ignore[union-attr]
+    searched: list[int] = []
+    find = finder.find
+    finder.find = lambda *args: (searched.append(1), find(*args))[1]  # type: ignore[method-assign]
+    dialog = with_dialog("ui.login.disconnected_dialog", (490, 330))
+    for _ in range(4):
+        watching.clock.advance(2.0)
+        watching.eye.look(view(dialog, 7, watching.clock.now(), NOW, has_player=False), watching.ended.append)
+        assert watching.eye.current is None
+    assert len(searched) == 1
+    watching.seq = 7
+    assert watching.see(dialog, has_player=False) == 1
+
+
+def test_the_views_are_empty_without_a_client_area_and_know_the_session():
+    loop = WatchedLoop()
+    loop.frame(screen())
+    views = loop.rig.vision.views
+    first = views.newest()
+    assert (first.frame_seq, first.session, first.has_player, first.minimap is None) == (1, 1, True, False)
+    assert not first.image.flags.writeable
+    assert first.minimap is not None
+    assert not first.minimap.flags.writeable
+    loop.rig.close_window()
+    loop.rig.vision.capture.step()
+    gone = views.newest()
+    assert (gone.frame_seq, gone.image.size, gone.minimap, gone.has_player) == (0, 0, None, False)
+    loop.rig.open_window()
+    loop.rig.show()
+    again = views.newest()
+    assert (again.frame_seq, again.session) == (2, 2)
+
+
+def test_a_return_to_the_jail_is_seen_also_when_the_looks_are_slow(monkeypatch: pytest.MonkeyPatch):
+    watching = Watching("room_of_truth")
+    slow = dataclasses.replace(watching.eye.plan, every_s=3.0)
+    monkeypatch.setattr(watching.eye, "plan", slow)
+    assert watching.see(jail(), 3) == 1
+    assert watching.see(screen(), 21) is None  # a minute, and far fewer than legacy's 120 looks
+    assert watching.see(jail(), 3) == 2
+
+
+# --- looks that fail ---------------------------------------------------------------------------
+
+
+def test_a_watcher_that_keeps_failing_is_off_until_a_look_succeeds_and_its_sighting_stays():
+    watching = Watching("rune")
+    assert watching.see(with_rune()) == 1
+    look = watching.eye._look
+    assert look is not None
+    works = look.look
+    with capture_logs() as logs:
+        look.look = failing  # type: ignore[method-assign]
+        watching.see(screen(), 2)
+        assert watching.eye.facts.on
+        watching.see(screen())
+        assert (watching.eye.facts.on, watching.eye.facts.failed) == (False, True)
+        for _ in range(30):  # two minutes and more
+            watching.clock.advance(5.0)
+            watching.see(screen())
+        assert not watching.eye.is_due(view(screen(), 999, watching.clock.now() + 1.0, NOW))  # it tries less often
+        assert watching.eye.current is not None
+        assert watching.ended == []  # nobody knows whether the rune is gone
+        look.look = works  # type: ignore[method-assign]
+        watching.clock.advance(5.0)
+        assert watching.see(with_rune()) == 1
+    assert (watching.eye.facts.on, watching.eye.facts.failed) == (True, False)
+    told = [line["event"] for line in logs]
+    assert told.count("watch.watcher_off") == told.count("watch.watcher_back") == 1
+    assert told.count("watch.look_failed") == 3  # once a minute
+
+
+def test_a_failed_look_breaks_no_streak():
+    watching = Watching("text_panel")
+    look = watching.eye._look
+    assert look is not None
+    assert watching.see(with_panel()) is None
+    works, look.look = look.look, failing  # type: ignore[method-assign]
+    watching.see(with_panel())
+    look.look = works  # type: ignore[method-assign]
+    assert watching.see(with_panel()) == 1
+
+
+def failing(_view: View) -> None:
+    raise RuntimeError("no")
+
+
+def test_one_watchers_fault_in_a_pass_costs_no_other(monkeypatch: pytest.MonkeyPatch):
+    loop = WatchedLoop()
+    eyes = {eye.plan.name: eye for eye in loop.rig.watchers._eyes}
+    monkeypatch.setattr(eyes["death"], "look", lambda *_args: 1 / 0)
+    monkeypatch.setattr(eyes["max_meso"], "unanswered", lambda _number: 1 / 0)
+    with capture_logs() as logs:
+        for _ in range(2):
+            loop.frame(with_rune())
+            loop.turns()
+    assert len(loop.told(RuneDetected)) == 1
+    assert {line["event"] for line in logs if line["log_level"] == "error"} == {
+        "watch.turn_failed",
+        "watch.hand_in_failed",
+    }
+
+
+@pytest.mark.parametrize("part", ["look", "load"])
+def test_an_abort_goes_through_a_watcher(monkeypatch: pytest.MonkeyPatch, part: str):
+    def abort(*_args: object) -> None:
+        raise AbortedError("stop")
+
+    watching = Watching("rune")
+    if part == "look":
+        monkeypatch.setattr(watching.eye._look, "look", abort)
+        with pytest.raises(AbortedError):
+            watching.see(screen())
+    else:
+        eye = Eye(dataclasses.replace(PLANS["rune"], load=abort), watching.clock)  # type: ignore[arg-type]
+        with pytest.raises(AbortedError):
+            eye.open(Kit(ASSETS))
+
+
+# --- the order of a pass -----------------------------------------------------------------------
+
+
+def test_a_pass_has_one_dear_look_and_every_dear_watcher_has_its_turn():
+    loop = WatchedLoop()
+    looks: list[str] = []
+    for eye in loop.rig.watchers._eyes:
+        look = eye.look
+        eye.look = lambda view, tell, eye=eye, look=look: (looks.append(eye.plan.name), look(view, tell))[1]  # type: ignore[method-assign]
+    loop.rig.clock.advance(0.5)
+    loop.rig.show()
+    seen = loop.rig.vision.views.newest()
+    dear = {name for name, plan in PLANS.items() if plan.dear}
+    assert loop.rig.watchers.run_pass(seen)
+    assert looks[:4] == ["death", "max_meso", "room_of_truth", "rune"]
+    assert (len(looks), looks[4] in dear) == (5, True)
+    while loop.rig.watchers.run_pass(seen):
+        pass
+    assert sorted(looks[4:]) == sorted(dear)  # on the same frame, each once
 
 
 def test_the_status_says_when_the_watchers_last_looked_and_which_cannot():

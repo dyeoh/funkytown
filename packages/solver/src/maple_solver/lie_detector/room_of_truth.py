@@ -18,6 +18,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 Picture = NDArray[Any]
+Point = tuple[int, int]
 
 LABEL_AT = (612, 140)  # the label's top-left in the 1366x768 client
 SEARCH_PAD = 40  # px searched around it
@@ -31,6 +32,11 @@ GONE_CHECKS = 120  # misses in a row before a new stay can be said (about 60 s a
 
 def label_score(frame: Picture, label: Picture) -> float:
     """The best match of the "Time Remaining" ``label`` around its fixed place; 0 where it does not fit."""
+    return find_label(frame, label)[0]
+
+
+def find_label(frame: Picture, label: Picture) -> tuple[float, Point | None]:
+    """The label's best match around its fixed place and its top-left there; ``(0.0, None)`` where it does not fit."""
     x, y = LABEL_AT
     height, width = label.shape[:2]
     region = frame[
@@ -38,8 +44,11 @@ def label_score(frame: Picture, label: Picture) -> float:
         max(0, x - SEARCH_PAD) : x + width + SEARCH_PAD,
     ]
     if region.shape[0] < height or region.shape[1] < width:
-        return 0.0
-    return float(np.asarray(cv2.matchTemplate(region, label, cv2.TM_CCOEFF_NORMED)).max())
+        return 0.0, None
+    result = np.asarray(cv2.matchTemplate(region, label, cv2.TM_CCOEFF_NORMED))
+    result[~np.isfinite(result)] = 0
+    _, score, _, (left, top) = cv2.minMaxLoc(result)
+    return float(score), (max(0, x - SEARCH_PAD) + left, max(0, y - SEARCH_PAD) + top)
 
 
 def dark_share(frame: Picture) -> float:
@@ -51,7 +60,7 @@ def dark_share(frame: Picture) -> float:
 class RoomOfTruthDetector:
     """Says once per stay that this is the jail: after ``confirm`` hits in a row, again only after ``gone`` misses.
 
-    ``last_score`` is the label's score at the latest check. ``showing`` is True while a stay
+    ``last_score`` and ``last_at`` are the label's score and place at the latest check. ``showing`` is True while a stay
     that was said goes on: the latest check was a hit too.
     """
 
@@ -63,6 +72,7 @@ class RoomOfTruthDetector:
         self._misses = 0
         self._fired = False
         self.last_score = 0.0
+        self.last_at: Point | None = None
 
     @property
     def showing(self) -> bool:
@@ -71,7 +81,7 @@ class RoomOfTruthDetector:
 
     def update(self, frame: Picture) -> bool:
         """Look at one frame (BGR); True exactly once when the stay is confirmed."""
-        self.last_score = label_score(frame, self._label)
+        self.last_score, self.last_at = find_label(frame, self._label)
         if self.last_score < LABEL_THRESHOLD or dark_share(frame) < DARK_SHARE:
             self._hits = 0
             self._misses += 1

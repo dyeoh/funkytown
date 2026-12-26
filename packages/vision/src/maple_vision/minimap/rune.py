@@ -23,10 +23,10 @@ THRESHOLD = 0.90
 COLOUR_DIMS = 3
 
 
-def only_the_symbols_colour(image: Image) -> Image:
-    """A copy of ``image`` (BGR) that is black wherever a pixel has not the symbol's colour."""
+def only_the_symbols_colour(image: Image, low: Image, high: Image) -> Image:
+    """A copy of ``image`` (BGR) that is black wherever a pixel has not a colour from ``low`` to ``high`` (HSV)."""
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    shown = np.asarray(cv2.inRange(hsv, np.array(HSV_LOW), np.array(HSV_HIGH))) > 0
+    shown = np.asarray(cv2.inRange(hsv, low, high)) > 0
     result = np.zeros_like(image, np.uint8)
     result[shown] = image[shown]
     return result
@@ -36,8 +36,14 @@ class RuneFinder:
     """Finds the symbol. ``symbol``: its picture in colour (BGR), cut at the reference client."""
 
     def __init__(self, symbol: Image) -> None:
-        self._template = to_gray(only_the_symbols_colour(symbol))
+        self._range = np.array(HSV_LOW, np.uint8), np.array(HSV_HIGH, np.uint8)
+        self._template = to_gray(only_the_symbols_colour(symbol, *self._range))
         self._scaler = TemplateScaler()
+
+    def size(self, scale: Scale = REFERENCE_SCALE) -> tuple[int, int]:
+        """``(width, height)`` of the symbol as it is matched at ``scale``."""
+        height, width = self._scaler.scaled(self._template, scale).shape[:2]
+        return width, height
 
     def find(self, picture: Image, scale: Scale = REFERENCE_SCALE) -> Hit | None:
         """The best match on the minimap ``picture`` (BGR), its centre in the picture's pixels; None for none."""
@@ -46,5 +52,5 @@ class RuneFinder:
         template = self._scaler.scaled(self._template, scale)
         if not fits(template, picture):
             return None
-        hits = find_all(to_gray(only_the_symbols_colour(picture)), template, THRESHOLD)
+        hits = find_all(to_gray(only_the_symbols_colour(picture, *self._range)), template, THRESHOLD)
         return hits[0] if hits else None

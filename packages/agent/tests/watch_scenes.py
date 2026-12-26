@@ -66,8 +66,8 @@ def with_title(family: str, at: tuple[int, int] = (500, 100)) -> Image:
     return put(screen(), asset(f"detection.lie_detector.title_{family}"), at)
 
 
-def view(image: Image, seq: int, now: float, at: object, *, has_player: bool = True) -> View:
+def view(image: Image, seq: int, now: float, at: object, *, has_player: bool = True, session: int = 1) -> View:
     """A view of ``image`` as the watcher thread makes one."""
     image.setflags(write=False)
     picture = MINIMAP_BOX.crop(image)
-    return View(seq, image, picture, MINIMAP_BOX, has_player, now, at)  # type: ignore[arg-type]
+    return View(seq, session, image, picture, MINIMAP_BOX, has_player, now, at)  # type: ignore[arg-type]

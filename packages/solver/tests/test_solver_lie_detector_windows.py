@@ -15,7 +15,13 @@ from maple_solver.lie_detector.minigames import (
     window_box,
 )
 from maple_solver.lie_detector.panel import PanelDetector, PanelMatch
-from maple_solver.lie_detector.room_of_truth import LABEL_THRESHOLD, RoomOfTruthDetector, dark_share, label_score
+from maple_solver.lie_detector.room_of_truth import (
+    LABEL_AT,
+    LABEL_THRESHOLD,
+    RoomOfTruthDetector,
+    dark_share,
+    label_score,
+)
 from maple_vision.assets.registry import AssetRegistry, Decode
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -141,6 +147,7 @@ def test_the_jail_is_said_once_a_stay_and_again_only_after_leaving():
     assert [said for said, _ in looks] == [False, False, True, False, False, False]
     assert [showing for _, showing in looks] == [False, False, True, True, False, True]
     assert detector.last_score >= LABEL_THRESHOLD
+    assert detector.last_at == LABEL_AT
     again = [detector.update(frame) for frame in (out, out, jail(), jail(), jail())]
     assert again == [False, False, False, False, True]
 

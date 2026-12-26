@@ -11,11 +11,12 @@ from types import MappingProxyType
 from typing import Protocol
 
 from maple_solver.entry_notice.detector import NoticeDetector
-from maple_solver.entry_notice.matching import NoticeMatcher, Sighting
+from maple_solver.entry_notice.matching import NoticeMatcher
+from maple_solver.entry_notice.matching import Sighting as NoticeSighting
 from maple_solver.entry_notice.text import Weights, text_score
 from maple_solver.lie_detector.minigames import Minigame, MinigameDetector, TitleFinder, window_box
 from maple_solver.lie_detector.panel import PANEL_H, PANEL_W, PanelDetector, PanelFinder
-from maple_solver.lie_detector.room_of_truth import LABEL_AT, RoomOfTruthDetector
+from maple_solver.lie_detector.room_of_truth import RoomOfTruthDetector
 from maple_vision.assets.registry import Decode
 from maple_vision.capture.client_dialog import Desktop, find_client_dialog
 from maple_vision.minimap.rune import SYMBOL, RuneFinder
@@ -35,8 +36,7 @@ TITLES = MappingProxyType(
     }
 )
 JAIL_LABEL = "detection.lie_detector.room_of_truth_label"
-RUNE_PX = 11  # the symbol's side in the game's own sprite
-SCREEN_CHECKS = 2  # looks in a row that must see the login screen or its dialog
+SCREEN_CHECKS = 2  # frames in a row that must show the login screen or its dialog
 
 
 class Look(Protocol):
@@ -44,6 +44,10 @@ class Look(Protocol):
 
     def look(self, view: View) -> Sight | None:
         """What it sees now, on every look for as long as it sees it; None for nothing."""
+        ...
+
+    def reset(self) -> None:
+        """Forget what earlier looks have led to: the next frame has nothing to do with them."""
         ...
 
 
@@ -57,7 +61,7 @@ def _sight_of(what: What, found: Found) -> Sight:
 
 
 class RuneLook:
-    """A rune's symbol on the minimap."""
+    """A rune's symbol on the minimap. Without a place it is no sight."""
 
     def __init__(self, kit: Kit) -> None:
         self._finder = RuneFinder(kit.picture(SYMBOL, Decode.COLOUR))
@@ -69,10 +73,13 @@ class RuneLook:
         hit = self._finder.find(view.minimap, view.scale)
         if hit is None:
             return None
-        width, height = RUNE_PX * view.scale[0], RUNE_PX * view.scale[1]
-        left = view.minimap_box.left + hit.x - width / 2
-        top = view.minimap_box.top + hit.y - height / 2
-        return Sight(What.RUNE, hit.score, client_box(left, top, width, height))
+        width, height = self._finder.size(view.scale)
+        left, top = view.minimap_box.left + hit.x - width // 2, view.minimap_box.top + hit.y - height // 2
+        box = client_box(left, top, width, height)
+        return None if box is None else Sight(What.RUNE, hit.score, box)
+
+    def reset(self) -> None:
+        """See ``Look``. It remembers nothing."""
 
 
 class EntryNoticeLook:
@@ -83,9 +90,14 @@ class EntryNoticeLook:
     """
 
     def __init__(self, kit: Kit) -> None:
-        self._detector = NoticeDetector(NoticeMatcher(kit.picture(NOTICE_TEXT, Decode.GRAY)), kit.clock)
+        self._matcher, self._clock = NoticeMatcher(kit.picture(NOTICE_TEXT, Decode.GRAY)), kit.clock
         self._menu = _dialog_finder(kit, GAME_MENU)
         self._weights: Weights = kit.text_weights()
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
+        self._detector = NoticeDetector(self._matcher, self._clock)
         self._showing = False
         self._text_score: float | None = None
 
@@ -101,7 +113,7 @@ class EntryNoticeLook:
         box = client_box(x, y, width, height)
         return Sight(What.CLICKER, found.score, box, tilt_deg=found.angle, text_score=self._text_score)
 
-    def _begins(self, view: View, found: Sighting) -> bool:
+    def _begins(self, view: View, found: NoticeSighting) -> bool:
         """The two checks that are made once: False when it is the MENU, and then all is forgotten."""
         if self._menu.find(view.gray, view.scale) is not None:
             self._detector.reset()
@@ -114,8 +126,13 @@ class EntryNoticeLook:
 class TextPanelLook:
     """The Lie Detector's text captcha."""
 
-    def __init__(self, _kit: Kit) -> None:
-        self._detector = PanelDetector(PanelFinder())
+    def __init__(self) -> None:
+        self._finder = PanelFinder()
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
+        self._detector = PanelDetector(self._finder)
 
     def look(self, view: View) -> Sight | None:
         """See ``Look``."""
@@ -130,7 +147,12 @@ class MinigamesLook:
     """The figure and the Violetta minigame, by their windows' titles."""
 
     def __init__(self, kit: Kit) -> None:
-        self._detector = MinigameDetector(TitleFinder({family: kit.picture(name) for family, name in TITLES.items()}))
+        self._finder = TitleFinder({family: kit.picture(name) for family, name in TITLES.items()})
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
+        self._detector = MinigameDetector(self._finder)
 
     def look(self, view: View) -> Sight | None:
         """See ``Look``."""
@@ -142,17 +164,29 @@ class MinigamesLook:
 
 
 class RoomOfTruthLook:
-    """The jail a failed or missed Lie Detector leads to."""
+    """The jail a failed or missed Lie Detector leads to.
+
+    When a stay is over is the ``Presence``'s to say, as for everything else. So the detector is
+    told to forget it at the first miss, and not after legacy's 120: two rules, one by time and one
+    by looks, would drift apart on a slow machine, and a return to the jail would go unseen.
+    """
 
     def __init__(self, kit: Kit) -> None:
-        label = kit.picture(JAIL_LABEL, Decode.COLOUR)
-        self._detector = RoomOfTruthDetector(label)
-        self._box = client_box(*LABEL_AT, label.shape[1], label.shape[0])
+        self._label = kit.picture(JAIL_LABEL, Decode.COLOUR)
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
+        self._detector = RoomOfTruthDetector(self._label, gone=1)
 
     def look(self, view: View) -> Sight | None:
         """See ``Look``."""
         self._detector.update(view.image)
-        return Sight(What.ROOM_OF_TRUTH, self._detector.last_score, self._box) if self._detector.showing else None
+        at = self._detector.last_at
+        if not self._detector.showing or at is None:
+            return None
+        box = client_box(*at, self._label.shape[1], self._label.shape[0])
+        return Sight(What.ROOM_OF_TRUTH, self._detector.last_score, box)
 
 
 class DeathLook:
@@ -166,12 +200,19 @@ class DeathLook:
         found = self._finder.find(view.gray, view.scale)
         return None if found is None else _sight_of(What.DEATH, found)
 
+    def reset(self) -> None:
+        """See ``Look``. It remembers nothing."""
+
 
 class MaxMesoLook:
     """The message that no more mesos can be earned today. Seen each time its lines confirm it again."""
 
     def __init__(self, kit: Kit) -> None:
         self._finder = BannerFinder(kit.picture(MESSAGE, Decode.COLOUR))
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
         self._detector = MesoCapDetector()
 
     def look(self, view: View) -> Sight | None:
@@ -179,15 +220,15 @@ class MaxMesoLook:
         match = self._finder.find(view.image, view.scale)
         if not self._detector.update(match, view.now) or match.at is None:
             return None
-        width, height = (side * share for side, share in zip(self._finder.size, view.scale, strict=True))
-        return Sight(What.MAX_MESO, match.score, client_box(*match.at, width, height))
+        return Sight(What.MAX_MESO, match.score, client_box(*match.at, *self._finder.size(view.scale)))
 
 
 class LostGameLook:
     """A game that is lost while its window may still be there.
 
     First the client's own error box, which no frame shows. Then, only while no player is on a
-    minimap, the dialog of a lost connection and the login screen, each on two looks in a row.
+    minimap, the dialog of a lost connection and the login screen, each on two frames in a row. A
+    frame that is still on screen at the next look is not searched again and proves nothing new.
     The window itself being gone is the state ``client_closed`` and no business of a watcher.
     """
 
@@ -197,16 +238,26 @@ class LostGameLook:
             (what, _dialog_finder(kit, dialog))
             for what, dialog in ((What.DISCONNECTED, DISCONNECTED), (What.LOGIN_SCREEN, LOGIN))
         )
-        self._streak = 0
+        self.reset()
+
+    def reset(self) -> None:
+        """See ``Look``."""
+        self._frame_seq = NO_FRAME  # of the frame last searched
+        self._sight: Sight | None = None  # what it showed
+        self._streak = 0  # frames in a row that showed something
 
     def look(self, view: View) -> Sight | None:
         """See ``Look``."""
         dialog = None if self._desktop is None else find_client_dialog(self._desktop)
         if dialog is not None:
             return Sight(What.CLIENT_ERROR, text=dialog.text)
-        sight = None if view.frame_seq == NO_FRAME or view.has_player else self._screen(view)
-        self._streak = 0 if sight is None else self._streak + 1
-        return sight if self._streak >= SCREEN_CHECKS else None
+        if view.frame_seq == NO_FRAME:
+            self.reset()
+        elif view.frame_seq != self._frame_seq:
+            self._frame_seq = view.frame_seq
+            self._sight = None if view.has_player else self._screen(view)
+            self._streak = 0 if self._sight is None else self._streak + 1
+        return self._sight if self._streak >= SCREEN_CHECKS else None
 
     def _screen(self, view: View) -> Sight | None:
         for what, finder in self._screens:

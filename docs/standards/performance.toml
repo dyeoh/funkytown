@@ -430,11 +430,15 @@ what = "From a CRITICAL intent to the last of four held keys let go, 95th percen
 # about 1.7 times slower, a CI runner 2 to 3 times:
 # - A look must be well within its watcher's pace, or it holds the others up. Death 5.5 ms and max
 #   meso 3.3 (every 100 ms), entry notice 15 (every 250), text panel 32 (every 300), minigames 43
-#   (every 750), Room of Truth 1.1 (every 500), rune 0.4 (every 250), lost game 62 (every 2 s, and
-#   only while no player is on a minimap; else next to nothing).
-# - A pass in which all of them are due: 137 ms. ADR-0003 gives 1.5 s to detect a Lie Detector. The
-#   panel needs two looks 0.3 s apart, and each may have to wait for a pass: 400 ms leaves that room.
-# - What it costs the others, with 30 images a second (measure_watchers.py): one core 31% busier; every
+#   (every 750), Room of Truth 1.1 (every 500), rune 0.4 (every 250), lost game 62 (every 2 s: some 20
+#   for the list of processes, always; the rest only while no player is on a minimap).
+# - A pass has every quick look that is due and one dear one: 35 ms at the longest, 110 for all. With all looks
+#   in one pass it took 137 ms, which is less than their sum of 162: they share the gray picture, and
+#   that measurement left the desktop out. 200 ms leaves a slow runner room.
+# - Between two looks for death (a pace of 100 ms), 30 images a second, no player: p50 100 ms, p95 118, longest 128.
+#   Before a pass was held to one dear look: p50 131, p95 145, and 266 ms for the
+#   longest pass. Legacy presses the dialog away within 1.5 s. 250 ms.
+# - What it costs the others, with 30 images a second (measure_watchers.py): one core 31% busier (57% with no player on a minimap); every
 #   image published with and without the watchers, 2.2 ms old then and 2.0 now (p95 3.4 and 3.0).
 # - A turn of the bot loop on its real thread: 0.42 ms without and 0.44 with the watchers, as the 95th
 #   percentile. (agent.loop_turn is a turn called in a tight loop.) 5 ms is half its wait between turns.
@@ -501,15 +505,23 @@ limit = 250
 unit = "ms"
 status = "enforced"
 phase = "R6"
-what = "One look for the disconnect dialog and the login screen, without the desktop's windows"
+what = "One look for a lost game without a player: the client's process and windows, the disconnect dialog, the login screen"
 
 [[budget]]
 name = "agent.watch_pass"
-limit = 400
+limit = 200
 unit = "ms"
 status = "enforced"
 phase = "R6"
-what = "One pass of the watcher thread in which every watcher is due"
+what = "The longest pass of the watcher thread when every watcher is due: the quick looks and one dear one"
+
+[[budget]]
+name = "agent.watch_death_gap"
+limit = 250
+unit = "ms"
+status = "enforced"
+phase = "R6"
+what = "Between two looks for a dead character with every watcher at work, 95th percentile"
 
 [[budget]]
 name = "agent.watch_loop_turn"

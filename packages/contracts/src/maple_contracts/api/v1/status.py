@@ -117,8 +117,12 @@ class AgentStatus(Report):
     input: InputInfo
     daily_limit_reached: bool = False
     server_online: bool | None = None
-    watchers_idle_s: NonNegFloat | None = None  # since the watchdogs last looked; None before the first look
-    watchers_off: tuple[str, ...] = ()  # those that should look and cannot: a picture or a model is missing or wrong
+    watchers_idle_s: NonNegFloat | None = None
+    """Since any watcher last looked; None before the first look. It is about the watcher thread: the watcher of a
+    lost game looks without a frame too, so the figure stays small while the capture gives none (``capture.ready``)."""
+    watchers_off: tuple[str, ...] = ()
+    """The watchers that should look and cannot: a picture or model is missing or wrong, their looks keep failing,
+    or the watcher thread has died (then all of them). Added in R6; an older reader ignores it."""
     version: VersionInfo
 
 

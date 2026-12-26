@@ -35,7 +35,7 @@ from maple_agent.runtime import (
 from maple_agent.runtime.commands import BotCommands
 from maple_agent.runtime.status import StatusReport
 from maple_agent.settings import AgentSettings
-from maple_agent.watch import Kit, SightingAnswers, Views, Watchers, watcher_plans
+from maple_agent.watch import Kit, SightingAnswers, Watchers, watcher_plans
 from maple_contracts.api.v1 import BotCommand, BotRequest, BotState, CommandEnvelope
 from maple_contracts.common import VersionInfo
 from maple_core.bus import EventBus
@@ -115,7 +115,7 @@ class LoopRig:
         self.lanes, self.stop, feed = IntentLanes(), StopRequest(), TrackerFeed(self.state)
         self.feed = feed
         self.fsm = new_state_machine(self.clock, self.state)
-        outside = Outside(open_capture=lambda _title: self.source, clock=self.clock)
+        outside = Outside(open_capture=lambda _title: self.source, clock=self.clock, utc_now=lambda: NOW)
         self.vision = build_vision(AgentSettings(), feed, self.bus, installation(), outside)
         self.input = open_agent_input(watch_only=False, open_backend=lambda: self.sent)
         clock = SYSTEM_CLOCK if self.threaded else self.clock
@@ -125,11 +125,11 @@ class LoopRig:
         self.surface = ControlSurface(CommandRegistry([commands.handler()]), self.bus, ControlOptions(clock=clock))
         version = VersionInfo(package="maple-agent", version="2.0.0")
         plans = watcher_plans()
-        self.answers = SightingAnswers([plan.name for plan in plans], self.bus, lambda: NOW)
+        self.answers = SightingAnswers([plan.name for plan in plans], self.bus, lambda: NOW, clock)
         self.watchers = Watchers(
             plans,
             Kit(installation() / "assets", clock, lambda: None),
-            Views(self.vision.capture, self.vision.tracker, lambda: NOW, clock),
+            self.vision.views,
             self.lanes,
             self.answers.answered,
             clock,

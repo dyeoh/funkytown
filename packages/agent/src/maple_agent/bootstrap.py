@@ -142,6 +142,7 @@ class Vision:
     newest: SessionFrame
     capture: CaptureService
     tracker: MinimapTracker
+    views: Views  # for the watchers: the newest frame with what the tracker made of it
 
 
 def build_vision(settings: AgentSettings, feed: TrackerFeed, bus: EventBus, root: Path, outside: Outside) -> Vision:
@@ -152,10 +153,15 @@ def build_vision(settings: AgentSettings, feed: TrackerFeed, bus: EventBus, root
         MinimapCalibrator(clock=outside.clock), PlayerMatcher(sprite), lambda: feed.context, clock=outside.clock
     )
     frames, newest, title = FrameBuffer(), SessionFrame(), settings.capture.window_title
+    views = Views(tracker, outside.utc_now, outside.clock)
     capture = CaptureService(
-        lambda: outside.open_capture(title), frames, bus=bus, clock=outside.clock, trackers=[newest, tracker]
+        lambda: outside.open_capture(title),
+        frames,
+        bus=bus,
+        clock=outside.clock,
+        trackers=[newest, tracker, views],  # in this order: the last asks the one before it
     )
-    return Vision(frames, newest, capture, tracker)
+    return Vision(frames, newest, capture, tracker, views)
 
 
 def build_watchers(
@@ -164,17 +170,19 @@ def build_watchers(
     """The watchers that are switched on. Their pictures and models are not read here but on their own thread."""
     plans = [plan for plan in watcher_plans() if settings.watchers.looks(plan.name)]
     kit = Kit(root / ASSETS, outside.clock, outside.open_desktop)
-    views = Views(vision.capture, vision.tracker, outside.utc_now, outside.clock)
-    return Watchers(plans, kit, views, lanes, answers.answered, outside.clock)
+    return Watchers(plans, kit, vision.views, lanes, answers.answered, outside.clock)
 
 
 def build_context(given: Given, outside: Outside | None = None, acts: Mapping[str, Act] | None = None) -> AppContext:
     """Every part of the agent, wired and not started. ``acts`` says who else answers which intent.
 
+    It cannot name a watcher's: only ``SightingAnswers`` notes what it has answered, and without that note
+    a watcher would hand the same sighting in for ever.
+
     Raises when the installation is incomplete, or when the agent is not watch-only and the input
     driver cannot be used. Nothing needs undoing then.
     """
-    outside = outside or Outside()
+    outside, acts = outside or Outside(), acts or {}
     settings, clock = given.settings, outside.clock
     root = outside.installation()
     version = read_version(root, outside.utc_now())
@@ -185,14 +193,15 @@ def build_context(given: Given, outside: Outside | None = None, acts: Mapping[st
     world, state = WorldModel(vision.capture, vision.tracker, clock), StateKeeper(fsm, lanes, feed)
     registry = CommandRegistry([BotCommands(state, world, stop).handler()])
     control = ControlSurface(registry, bus, ControlOptions(clock=clock, utc_now=outside.utc_now))
-    answers = SightingAnswers([plan.name for plan in watcher_plans()], bus, outside.utc_now)
+    answers = SightingAnswers([plan.name for plan in watcher_plans()], bus, outside.utc_now, clock)
+    taken = answers.acts().keys() & acts.keys()
+    if taken:
+        raise ValueError(f"the watchers' intents have their answers: {sorted(taken)}")
     watchers = build_watchers(settings, vision, lanes, answers, root, outside)
     status = StatusReport(fsm, world, agent_input.info(), version, outside.utc_now, watchers)
     telling = Telling(status, world, control, bus, clock, outside.utc_now)
     fsm.on_change(telling.state_changed)
-    bot = BotLoop(
-        BotParts(state, world, telling, lanes, control, agent_input, stop, clock, {**answers.acts(), **(acts or {})})
-    )
+    bot = BotLoop(BotParts(state, world, telling, lanes, control, agent_input, stop, clock, {**answers.acts(), **acts}))
     sources = ApiSources(
         control=control,
         version=version,

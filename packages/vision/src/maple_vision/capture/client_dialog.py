@@ -5,7 +5,8 @@ The client says "The connection to the server has ended." and the like in a nati
 the client's process counts; the wording varies, so it is reported and not compared.
 
 Ported from the legacy ``src/login/launcher_screen.py`` (``find_client_error_dialog``) and held to
-it by ``tests/parity/test_client_dialog_parity.py``. It only looks: nothing is sent to a window.
+it by ``tests/parity/test_client_dialog_parity.py``: as there, the first running process of that
+name is taken for the client. It only looks: nothing is sent to a window.
 """
 
 from __future__ import annotations
@@ -20,9 +21,10 @@ from .window import DIALOG_CLASS, NOT_WINDOWS
 
 CLIENT_PROCESS = "MapleStory.exe"
 TEXT_CLASS = "Static"
-CLASS_NAME_CHARS = 64
+CLASS_NAME_CHARS = 257  # Windows allows 256, and the end
 TEXT_CHARS = 512
 PATH_CHARS = 260
+NO_SNAPSHOT = ctypes.c_void_p(-1).value  # INVALID_HANDLE_VALUE
 SNAP_PROCESSES = 0x00000002
 
 
@@ -76,19 +78,19 @@ def _holds_text(desktop: Desktop, hwnd: int) -> bool:
 
 
 class _ProcessEntry(ctypes.Structure):
-    """``PROCESSENTRY32``."""
+    """``PROCESSENTRY32W``."""
 
     _fields_ = (
         ("dwSize", wintypes.DWORD),
         ("cntUsage", wintypes.DWORD),
         ("th32ProcessID", wintypes.DWORD),
-        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+        ("th32DefaultHeapID", ctypes.c_size_t),  # a ULONG_PTR
         ("th32ModuleID", wintypes.DWORD),
         ("cntThreads", wintypes.DWORD),
         ("th32ParentProcessID", wintypes.DWORD),
         ("pcPriClassBase", wintypes.LONG),
         ("dwFlags", wintypes.DWORD),
-        ("szExeFile", ctypes.c_char * PATH_CHARS),
+        ("szExeFile", ctypes.c_wchar * PATH_CHARS),
     )
 
 
@@ -122,25 +124,30 @@ class WindowsDesktop:
         user.IsWindowVisible.argtypes = [wintypes.HWND]
         for read in (user.GetClassNameW, user.GetWindowTextW):
             read.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            read.restype = ctypes.c_int
         kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
         kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        for step in (kernel.Process32First, kernel.Process32Next):
+        for step in (kernel.Process32FirstW, kernel.Process32NextW):
             step.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+            step.restype = wintypes.BOOL
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        for answer in (user.EnumWindows, user.EnumChildWindows, user.IsWindowVisible, kernel.CloseHandle):
+            answer.restype = wintypes.BOOL
+        user.GetWindowThreadProcessId.restype = wintypes.DWORD
 
     def process_id(self, name: str) -> int | None:
         """See ``Desktop``."""
         snapshot = self._kernel.CreateToolhelp32Snapshot(SNAP_PROCESSES, 0)
-        if snapshot is None or snapshot == ctypes.c_void_p(-1).value:
+        if snapshot is None or snapshot == NO_SNAPSHOT:
             return None
         try:
             entry = _ProcessEntry()
             entry.dwSize = ctypes.sizeof(_ProcessEntry)
-            more = self._kernel.Process32First(snapshot, ctypes.byref(entry))
+            more = self._kernel.Process32FirstW(snapshot, ctypes.byref(entry))
             while more:
-                if entry.szExeFile.decode(errors="ignore").lower() == name.lower():
+                if entry.szExeFile.lower() == name.lower():
                     return int(entry.th32ProcessID)
-                more = self._kernel.Process32Next(snapshot, ctypes.byref(entry))
+                more = self._kernel.Process32NextW(snapshot, ctypes.byref(entry))
             return None
         finally:
             self._kernel.CloseHandle(snapshot)
@@ -151,7 +158,8 @@ class WindowsDesktop:
 
         def note(hwnd: int, _parameter: int) -> bool:
             owner = wintypes.DWORD()
-            self._user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if not self._user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner)):
+                return True  # the window has gone meanwhile
             if owner.value == process_id and self._user.IsWindowVisible(hwnd):
                 found.append(hwnd)
             return True

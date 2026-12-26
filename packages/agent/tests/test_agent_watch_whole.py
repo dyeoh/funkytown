@@ -11,9 +11,15 @@ from typing import Any
 
 import numpy as np
 import pytest
-from agent_rig import MadeAgent, own_threads, screen, until
+from agent_rig import MadeAgent, command, own_threads, screen, until
 from conftest import TOKEN
-from maple_agent.watch import View
+from maple_agent.folders import installation
+from maple_agent.runtime import IntentLanes
+from maple_agent.watch import Kit, View, Watchers, watcher_plans
+from maple_agent.watch.watchers import WatchersError
+from maple_contracts.api.v1 import Alert, AlertSeverity, BotCommand
+from maple_core.errors import AbortedError
+from maple_core.timing import AbortToken
 from maple_devtools.bench import budget_limit
 from maple_vision.capture.replay import INDEX, FrameFolderWriter
 from maple_vision.capture.stats import P95, percentile
@@ -65,27 +71,33 @@ class Notes:
 
 
 class Stream:
-    """The agent's event stream over a socket, read on a thread of its own."""
+    """The agent's event stream over a socket, read on a thread of its own until the agent ends it."""
 
     def __init__(self, address: tuple[str, int]) -> None:
         self._socket = socket.create_connection(address, timeout=20.0)
         head = f"GET /v1/events HTTP/1.1\r\nHost: {address[0]}:{address[1]}\r\nAuthorization: Bearer {TOKEN}\r\n\r\n"
         self._socket.sendall(head.encode())
-        self._data = b""
+        self._blocks: list[bytes] = []  # only added to: a reader joins what is there
         self._thread = threading.Thread(target=self._read, daemon=True)
         self._thread.start()
 
     def _read(self) -> None:
         with self._socket:
             while block := self._socket.recv(65536):
-                self._data += block
+                self._blocks.append(block)
 
     @property
     def open(self) -> bool:
-        return self._data.startswith(b"HTTP/1.1 200")
+        return b"".join(self._blocks).startswith(b"HTTP/1.1 200")
+
+    def join(self) -> None:
+        """After the agent's stop: everything has been read."""
+        self._thread.join(20.0)
+        assert not self._thread.is_alive()
 
     def told(self, kind: str) -> list[dict[str, Any]]:
-        lines = [line for line in self._data.decode().split("\n") if line.startswith("data: ") and line.endswith("}")]
+        whole = b"".join(self._blocks).rpartition(b"\n")[0].decode()  # what comes after the last line end is cut short
+        lines = [line for line in whole.split("\n") if line.startswith("data: ")]
         events = [json.loads(line.removeprefix("data: "))["event"] for line in lines]
         return [event for event in events if event["type"] == kind]
 
@@ -100,14 +112,17 @@ def test_a_rune_and_a_panel_come_out_as_events_with_their_frames_and_nothing_is_
             assert made.context.api.address is not None
             stream = Stream(made.context.api.address)
             until(lambda: stream.open)
-            until(lambda: all(facts.on for facts in made.context.watchers.facts))
+            until(lambda: any(line["event"] == "watch.started" for line in logs))  # before the recording begins
+            assert all(facts.on for facts in made.context.watchers.facts)
             made.play(round_with_a_rune_and_a_panel(tmp_path / "round"))
             until(lambda: bool(stream.told("lie_detector_detected")) and bool(stream.told("rune_detected")))
             status = made.status()
-            turns_ms = list(made.context.bot.times._times)
             _, metrics = made.ask("/v1/metrics")
         finally:
             assert made.agent.stop()
+    stream.join()
+    turns_ms = made.context.bot.times._times  # the thread that wrote them has ended
+    assert len(turns_ms) > 50
     [rune], [panel] = stream.told("rune_detected"), stream.told("lie_detector_detected")
     assert (notes.kept[rune["frame_seq"]], notes.kept[panel["frame_seq"]]) == ("rune", "both")
     assert panel["variant"] == "captcha"
@@ -137,8 +152,10 @@ def test_a_watcher_that_is_switched_off_does_not_look(tmp_path: Path):
 
 def test_the_watchers_look_without_a_game_window_too_and_a_box_of_the_client_is_an_alert(tmp_path: Path):
     class Desktop:
+        shows = False
+
         def process_id(self, name: str) -> int | None:
-            return 4242
+            return 4242 if self.shows else None
 
         def top_windows(self, process_id: int) -> list[int]:
             return [200]
@@ -157,9 +174,16 @@ def test_the_watchers_look_without_a_game_window_too_and_a_box_of_the_client_is_
     with capture_logs() as logs:
         made.start()
         try:
-            until(lambda: any(line["event"] == "watch.seen" for line in logs))
+            assert made.context.api.address is not None
+            stream = Stream(made.context.api.address)
+            until(lambda: stream.open)
+            made.desktop.shows = True
+            until(lambda: bool(stream.told("alert")))
         finally:
             assert made.agent.stop()
+    stream.join()
+    [alert] = stream.told("alert")
+    assert (alert["code"], alert["severity"], alert["frame_seq"]) == ("client_error", "warning", None)
     [line] = [line for line in logs if line["event"] == "watch.seen"]
     assert (line["what"], line["frame_seq"], line["text"]) == (
         "client_error",
@@ -172,16 +196,25 @@ def test_a_look_that_hangs_holds_up_neither_the_bot_thread_nor_the_rest_of_the_s
     made = MadeAgent(tmp_path)
     hanging, let_it_end = threading.Event(), threading.Event()
 
-    def hang(_view: View) -> None:
-        hanging.set()
-        let_it_end.wait(20.0)
+    class Desktop:
+        """The look of ``lost_game`` hangs in its first question."""
 
-    made.context.watchers._eyes[-1].open = lambda _kit: None  # type: ignore[method-assign]
-    made.context.watchers.run_pass = hang  # type: ignore[method-assign]
+        def process_id(self, name: str) -> int | None:
+            hanging.set()
+            let_it_end.wait(20.0)
+            return None
+
+    made.desktop = Desktop()  # type: ignore[assignment]
     made.start()
     try:
         assert hanging.wait(20.0)
-        until(lambda: made.status().get("state") == "client_closed")
+        ran: list[int] = []
+        made.context.bot.times.add = lambda _seconds: ran.append(1)  # type: ignore[method-assign]
+        until(lambda: len(ran) > 20)  # the bot thread turns on
+        code, _ = made.ask("/v1/commands", command(BotCommand.PAUSE).model_dump(mode="json"))
+        assert code == 200
+        until(lambda: made.status().get("state") == "paused")  # and does what it is asked
+        assert not let_it_end.is_set()
         with capture_logs() as logs:
             assert made.agent.stop() is False
         [ended] = [line for line in logs if line["event"] == "agent.stopped_badly"]
@@ -206,3 +239,87 @@ def test_a_pass_that_fails_does_not_end_the_watchers(tmp_path: Path):
         finally:
             assert made.agent.stop()
     assert sum(line["event"] == "watch.pass_failed" for line in logs) == 1
+
+
+# --- the thread itself -------------------------------------------------------------------------
+
+
+def test_a_watcher_thread_that_dies_is_told_at_once_and_the_agent_goes_on(tmp_path: Path):
+    made = MadeAgent(tmp_path)
+
+    def die() -> None:
+        raise RuntimeError("outside of every pass")
+
+    made.context.watchers.load = die  # type: ignore[method-assign]
+    alerts = made.context.bus.subscribe_queue(Alert)
+    with capture_logs() as logs:
+        made.start()
+        try:
+            alert = alerts.get(20.0)
+            until(lambda: len(made.status().get("watchers_off", ())) == len(watcher_plans()))
+            _, metrics = made.ask("/v1/metrics")
+            assert not made.context.stop.asked
+        finally:
+            assert made.agent.stop()
+    assert (alert.code, alert.severity) == ("watchers_failed", AlertSeverity.CRITICAL)
+    assert alerts.drain() == []  # once
+    assert b'maple_watcher_on{watcher="death"} 0.0' in metrics
+    assert "watch.nobody_looks" in [line["event"] for line in logs]
+
+
+def bare_watchers(*, watching: bool = True) -> Watchers:
+    """Watchers that see nothing, for their thread's sake."""
+
+    class NoViews:
+        def next(self, abort: AbortToken) -> View:
+            abort.wait(20.0)
+            raise AbortedError(abort.reason)
+
+    plans = watcher_plans() if watching else ()
+    return Watchers(plans, Kit(installation() / "assets"), NoViews(), IntentLanes(), lambda _name: 0)  # type: ignore[arg-type]
+
+
+def test_the_watchers_start_once_and_not_after_a_stop():
+    watchers = bare_watchers()
+    watchers.start()
+    with pytest.raises(WatchersError, match="started"):
+        watchers.start()
+    assert watchers.stop(20.0)
+    assert watchers.stop(-1.0)
+    with pytest.raises(WatchersError):
+        watchers.start()
+    stopped = bare_watchers()
+    assert stopped.stop(0.0)
+    with pytest.raises(WatchersError, match="stopped"):
+        stopped.start()
+    assert own_threads() == []
+
+
+def test_a_stop_while_they_start_leaves_no_thread(monkeypatch: pytest.MonkeyPatch):
+    watchers = bare_watchers()
+    begin, ended = watchers._thread.start, []
+    stopping = threading.Thread(target=lambda: ended.append(watchers.stop(20.0)))
+
+    def start() -> None:
+        stopping.start()
+        until(lambda: watchers._abort.fired)  # the stop has come, and waits for its turn
+        begin()
+
+    monkeypatch.setattr(watchers._thread, "start", start)
+    watchers.start()
+    stopping.join(20.0)
+    assert ended == [True]
+    assert own_threads() == []
+
+
+def test_with_every_watcher_switched_off_there_is_no_thread():
+    watchers = bare_watchers(watching=False)
+    watchers.start()
+    assert own_threads() == []
+    assert (watchers.off, watchers.idle_s()) == ((), None)
+    assert watchers.stop(0.0)
+
+
+def test_nobody_can_take_the_watchers_answers_over_without_their_book(tmp_path: Path):
+    with pytest.raises(ValueError, match="rune"):
+        MadeAgent(tmp_path, {"rune": lambda _intent, _step: None})

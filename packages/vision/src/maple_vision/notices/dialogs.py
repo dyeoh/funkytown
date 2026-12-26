@@ -79,5 +79,5 @@ class DialogFinder:
 def _found(hit: Hit, template: Image, left: int, top: int) -> Found:
     height, width = template.shape[:2]
     x, y = hit.x + left, hit.y + top
-    corner = (max(0, round(x) - width // 2), max(0, round(y) - height // 2))
-    return Found(hit.score, x, y, Box(corner[0], corner[1], corner[0] + width, corner[1] + height))
+    x1, y1 = round(x) - width // 2, round(y) - height // 2
+    return Found(hit.score, x, y, Box(max(0, x1), max(0, y1), x1 + width, y1 + height))

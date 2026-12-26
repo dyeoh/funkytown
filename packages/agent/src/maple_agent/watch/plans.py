@@ -29,11 +29,12 @@ class Plan:
     gone_s: float  # not seen for this long: what comes then is a new sighting
     lane: Lane
     load: Callable[[Kit], Look]  # on the watcher thread, before its first look
+    dear: bool = False  # its look takes 10 ms and more: one of these in a pass, no more
     needs_frame: bool = True  # it looks at each frame once at most, and not without one
 
 
 def watcher_plans() -> tuple[Plan, ...]:
-    """Every watcher, the ones whose sight is over soonest first: that is the order within a pass.
+    """Every watcher, the ones whose sight is over soonest first: that is the order of the quick ones within a pass.
 
     The paces are about the legacy notifier's, whose passes are 50 ms of sleep and some 20 to 60 ms
     of work apart: the revive dialog and the max meso message on every pass, the notice and the
@@ -48,10 +49,10 @@ def watcher_plans() -> tuple[Plan, ...]:
     return (
         Plan("death", 0.1, 5.0, critical, DeathLook),  # legacy presses the dialog away within 1.5 s
         Plan("max_meso", 0.1, 120.0, recovery, MaxMesoLook),
-        Plan("entry_notice", 0.25, 30.0, critical, EntryNoticeLook),
-        Plan("text_panel", 0.3, 15.0, critical, TextPanelLook),
-        Plan("minigames", 0.75, 15.0, critical, MinigamesLook),
+        Plan("entry_notice", 0.25, 30.0, critical, EntryNoticeLook, dear=True),
+        Plan("text_panel", 0.3, 15.0, critical, lambda _kit: TextPanelLook(), dear=True),
+        Plan("minigames", 0.75, 15.0, critical, MinigamesLook, dear=True),
         Plan("room_of_truth", 0.5, 60.0, critical, RoomOfTruthLook),
         Plan("rune", 0.25, 60.0, recovery, RuneLook),  # the player's marker hides a rune while it is solved
-        Plan("lost_game", 2.0, 30.0, critical, LostGameLook, needs_frame=False),
+        Plan("lost_game", 2.0, 30.0, critical, LostGameLook, dear=True, needs_frame=False),
     )

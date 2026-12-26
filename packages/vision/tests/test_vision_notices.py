@@ -1,6 +1,9 @@
 """What the game puts on the screen: the revive dialog, the max meso message, a rune, the client's error box."""
 
+import ctypes
+import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
@@ -24,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests" / "fixtures"
 REGISTRY = AssetRegistry.from_dir(ROOT / "assets")
 CLIENT = (768, 1366)
+SAID = "The connection to the server has ended. \u8b66\u544a"
 
 
 def scene() -> np.ndarray:
@@ -92,7 +96,7 @@ def test_the_message_is_found_on_live_frames_and_only_in_its_line():
         score, at = look.find(client(name))
         assert score >= HIT_SCORE
         assert at is not None
-        assert abs(at[0] + look.size[0] - BANNER_RIGHT_X) <= 4
+        assert abs(at[0] + look.size()[0] - BANNER_RIGHT_X) <= 4
     for name in ("h3.jpg", "h31.jpg", "h35.jpg"):
         assert look.find(client(name)).score < HIT_SCORE
     moved = np.zeros((*CLIENT, 3), np.uint8)
@@ -168,16 +172,53 @@ def test_the_clients_error_box_is_found_with_its_text():
     assert find_client_dialog(MadeDesktop([200], process=None)) is None
 
 
+@pytest.fixture
+def real_dialog() -> Iterator[tuple[int, int]]:
+    """An error box as the client's, far outside the screen, that takes no focus: its handle and its text's."""
+    user = ctypes.WinDLL("user32")
+    user.CreateWindowExW.restype = ctypes.c_void_p
+    user.CreateWindowExW.argtypes = [
+        ctypes.c_ulong,
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_ulong,
+        *[ctypes.c_int] * 4,
+        *[ctypes.c_void_p] * 4,
+    ]
+    user.DestroyWindow.argtypes = [ctypes.c_void_p]
+    popup, child, visible, no_activate = 0x80000000, 0x40000000, 0x10000000, 0x08000080
+    place = (-30000, -30000, 200, 100)
+    hwnd = user.CreateWindowExW(no_activate, "#32770", "MapleStory", popup | visible, *place, None, None, None, None)
+    assert hwnd
+    try:
+        text = user.CreateWindowExW(0, "Static", SAID, child | visible, 0, 0, 90, 20, hwnd, None, None, None)
+        user.CreateWindowExW(0, "Button", "OK", child | visible, 0, 30, 90, 20, hwnd, None, None, None)
+        yield hwnd, text
+    finally:
+        assert user.DestroyWindow(hwnd)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the Windows desktop")
-def test_the_real_desktop_can_be_asked():
-    desktop = WindowsDesktop()
+def test_a_real_dialog_is_found_with_its_text(real_dialog: tuple[int, int]):
+    class Own(WindowsDesktop):
+        def process_id(self, name: str) -> int | None:
+            return os.getpid()  # there may be several programs of this one's name
+
+    hwnd, text = real_dialog
+    desktop = Own()
+    assert hwnd in desktop.top_windows(os.getpid())
+    assert hwnd not in desktop.top_windows(4)  # the system's process has no windows
+    assert desktop.children(hwnd)[0] == text
+    assert (desktop.class_name(hwnd), desktop.class_name(text)) == ("#32770", "Static")
+    assert find_client_dialog(desktop) == ClientDialog(hwnd, SAID)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows desktop")
+def test_a_real_process_is_found_by_its_name_in_any_case():
+    desktop, own = WindowsDesktop(), Path(sys.executable).name
     assert desktop.process_id("no-such-program.exe") is None
-    own = desktop.process_id(Path(sys.executable).name)
-    assert own is not None
-    for hwnd in desktop.top_windows(own):
-        assert isinstance(desktop.class_name(hwnd), str)
-        assert isinstance(desktop.text(hwnd), str)
-        assert isinstance(desktop.children(hwnd), list)
+    assert desktop.process_id(own) is not None
+    assert desktop.process_id(own.upper()) == desktop.process_id(own.lower())
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="any other system")

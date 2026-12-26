@@ -49,8 +49,9 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `agent.watch_minigames` | 150 ms | enforced | R6 | One look for the two minigame windows' titles |
 | `agent.watch_room_of_truth` | 10 ms | enforced | R6 | One look for the Room of Truth |
 | `agent.watch_rune` | 5 ms | enforced | R6 | One look for a rune on the minimap |
-| `agent.watch_lost_game` | 250 ms | enforced | R6 | One look for the disconnect dialog and the login screen, without the desktop's windows |
-| `agent.watch_pass` | 400 ms | enforced | R6 | One pass of the watcher thread in which every watcher is due |
+| `agent.watch_lost_game` | 250 ms | enforced | R6 | One look for a lost game without a player: the client's process and windows, the disconnect dialog, the login screen |
+| `agent.watch_pass` | 200 ms | enforced | R6 | The longest pass of the watcher thread when every watcher is due: the quick looks and one dear one |
+| `agent.watch_death_gap` | 250 ms | enforced | R6 | Between two looks for a dead character with every watcher at work, 95th percentile |
 | `agent.watch_loop_turn` | 5 ms | enforced | R6 | A turn of the bot loop on its thread while the watchers look at 30 images a second, 95th percentile |
 | `agent.watch_answer` | 200 us | enforced | R6 | The bot thread's answer to one sighting: the event, the log line and a tick |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |

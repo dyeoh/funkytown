@@ -80,10 +80,10 @@ class BannerFinder:
         self._red = as_image(red_text(message))
         self._scaler = TemplateScaler()
 
-    @property
-    def size(self) -> tuple[int, int]:
-        """``(width, height)`` of the message at the reference client."""
-        return self._red.shape[1], self._red.shape[0]
+    def size(self, scale: Scale = REFERENCE_SCALE) -> tuple[int, int]:
+        """``(width, height)`` of the message as it is matched at ``scale``."""
+        height, width = self._scaler.scaled(self._red, scale).shape[:2]
+        return width, height
 
     def find(self, frame: Image, scale: Scale = REFERENCE_SCALE) -> BannerMatch:
         """The best match of the message in its band of ``frame`` (BGR)."""
@@ -97,7 +97,8 @@ class BannerFinder:
         text_h, text_w = template.shape[:2]
         if region.shape[0] < text_h or region.shape[1] < text_w:
             return BannerMatch(0.0, None)
-        result = cv2.matchTemplate(red_text(region), template, cv2.TM_CCOEFF_NORMED)
+        result = np.asarray(cv2.matchTemplate(red_text(region), template, cv2.TM_CCOEFF_NORMED))
+        result[~np.isfinite(result)] = 0
         _, score, _, (x, y) = cv2.minMaxLoc(result)
         off_by = abs(left + x + text_w - BANNER_RIGHT_X * scale_x)
         if off_by > ALIGN_TOLERANCE_PX * max(scale_x, 1.0):
