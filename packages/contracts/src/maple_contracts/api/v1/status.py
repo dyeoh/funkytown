@@ -123,6 +123,9 @@ class AgentStatus(Report):
     watchers_off: tuple[str, ...] = ()
     """The watchers that should look and cannot: a picture or model is missing or wrong, their looks keep failing,
     or the watcher thread has died (then all of them). Added in R6; an older reader ignores it."""
+    models_missing: tuple[str, ...] = ()
+    """Models that are missing or are not the pinned ones, and without which the agent goes on: the watcher that
+    would use one looks without it, and is not in ``watchers_off``. Added in R6; an older reader ignores it."""
     version: VersionInfo
 
 

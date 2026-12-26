@@ -10,6 +10,7 @@ maple-agent                                  # or: python -m maple_agent
 maple-agent --data-dir D:\agent-test         # another data folder
 maple-agent --settings other.toml            # another settings file
 maple-agent --legacy-settings C:\funkytown   # reads that legacy bot's settings, and writes nothing there
+maple-agent --replay D:\round               # plays a recording, over and over, in place of the game
 ```
 It runs until Ctrl+C, Ctrl+Break, SIGTERM or the `stop` command, and then ends everything within 15 s; another signal meanwhile changes nothing. **Closing its console window is no clean stop:** Windows ends the process at once, or after 5 s at most. Stop it in one of the other ways.
 
@@ -21,6 +22,8 @@ It runs until Ctrl+C, Ctrl+Break, SIGTERM or the `stop` command, and then ends e
 | 3 | It ended badly: the bot thread died, or the stop left something behind (`agent.stopped_badly` in the log says what) |
 
 A missing game window, a taken port or an unreadable token is no failure: it goes on, says so in its status or its log, and tries again.
+
+`--replay` is refused unless the agent is watch-only, and the desktop is not looked at then.
 
 It can run beside a legacy bot on the same machine: it has its own port, its own data folder and its own capture of the window, and touches no file of the legacy bot.
 
@@ -38,6 +41,7 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | Setting | Default | Meaning |
 |---|---|---|
 | `watch_only` | `true` | No input can be sent. Only the settings file turns it off, at the next start |
+| `image_threads` | none | How many threads OpenCV may use; without it OpenCV takes every core. Its own variable `OPENCV_FOR_THREADS_NUM` has no effect in its Windows builds |
 | `capture.window_title` | `MapleStory` | The title of the game's window |
 | `logging.level` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `watchers.<name>` | `true` | Whether that watcher looks: `death`, `max_meso`, `entry_notice`, `text_panel`, `minigames`, `room_of_truth`, `rune`, `lost_game` |
@@ -49,6 +53,8 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `program` | `main`: the command line, the log, the wait for a stop, the exit code |
 | `bootstrap` | `build_context` makes the `AppContext` and starts nothing; `Agent` starts and stops it; `Outside` is where it meets the machine, for tests to replace |
 | `folders`, `settings`, `legacy_settings` | The data folder, the agent's settings, and a legacy bot's, read only |
+| `bundle` | The self-contained folder an agent is delivered in: its manifest, its stamp, the assets it needs ([Bundle](#bundle-and-watch-only-check)) |
+| `watch_check` | The agent beside a farming legacy bot, guarded and compared with it |
 | `sources` | What the API reads of the running agent: pictures and metrics |
 | `runtime.bot` | `BotLoop`: the bot thread, one `turn` at a time |
 | `runtime.lanes`, `runtime.steps` | `Intent` and `IntentLanes`: what other threads want of the bot thread, in three lanes; `StepContext`: what the step that answers one works with |
@@ -114,7 +120,7 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `start`, `reload`, `restart` | Refused with the reason: there is nothing to start or reload, and it cannot start itself again |
 | every other kind | `unsupported_kind` or `unknown_action` |
 
-**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. `watchers_idle_s` is how long ago any watcher last looked. It is about their thread: `lost_game` looks without a frame too, so it stays small while the capture gives none, which `capture.ready` says. `watchers_off` names the watchers that should look and cannot. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, and in `input` the devices and the self-test.
+**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. `watchers_idle_s` is how long ago any watcher last looked. It is about their thread: `lost_game` looks without a frame too, so it stays small while the capture gives none, which `capture.ready` says. `watchers_off` names the watchers that should look and cannot, `models_missing` the models they do without. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, and in `input` the devices and the self-test.
 
 ## Watchers
 A watcher looks at the newest frame and says what it sees. **It never acts,** and in this version neither does the bot thread: it publishes an event and logs `watch.seen`. The state does not change either: `lie_detector` and the like mean that the agent is doing something about it.
@@ -137,11 +143,11 @@ A closed game window is no sighting: it is the state `client_closed`. Both minig
 - **What is seen is decided in the libraries,** `maple_solver` for the Lie Detector's family and `maple_vision` for the rest, where parity tests hold it to the legacy code. `watch.looks` only asks.
 - **One appearance is one sighting,** with a number: one event and one `watch.seen` line, and `watch.sighting_ended` when it has been missing for a while (5 s for death, 15 to 30 s for a Lie Detector, a minute for a rune, two for max meso). It also ends when there was nothing to look at for so long. A new game, or 5 s without a frame, makes the detectors begin afresh.
 - **Nothing seen goes untold.** A watcher keeps its sightings until the bot thread has answered them, ended ones too, and hands them all in with each pass. A late answer shows in `answered_ms`; `seen_at` and the event's `ts` stay the time of the look. More than 16 waiting: the oldest go, with `watch.sightings_dropped`.
-- **Pictures and models are loaded on the watcher thread** before its first pass, through the asset registry and the model manifest. A watcher whose file is missing or is not the pinned one is off: one `watch.watcher_off` line says why, `watchers_off` in the status names it, and the others look.
+- **Pictures and models are loaded on the watcher thread** before its first pass, through the asset registry and the model manifest. A watcher whose picture is missing or is not the pinned one is off: one `watch.watcher_off` line says why, `watchers_off` in the status names it, and the others look. The entry notice's text model is only recorded, so its watcher looks without it: `watch.model_missing`, and `models_missing` in the status.
 - **A look that fails** is logged once a minute and counts neither as seen nor as missed. After three in a row the watcher is off (`watch.watcher_off`, `watchers_off`) and tries every 5 s, until a look succeeds (`watch.watcher_back`).
-- **When the watcher thread dies** every watcher is off, and the bot thread publishes one critical `Alert`, `watchers_failed`. The agent goes on.
+- **When the watcher thread dies** every watcher is off, and the bot thread publishes one critical `Alert`, `watchers_failed`. The agent goes on; from part 7, in which it acts, it is to end itself then.
 - **Only `SightingAnswers` can answer a watcher's intent:** `build_context` refuses another act of that name.
-- **What they cost** is in `/v1/metrics`: `maple_watch_pass_*` for a pass, and for each watcher `maple_watcher_on`, `_idle_s`, `_looks_per_s` and `_look_p50_ms`, `_p95_ms`, `_longest_ms`. `benchmarks/measure_watchers.py`, run by hand, measures what they cost the capture and the bot loop.
+- **What they cost** is in `/v1/metrics`: `maple_watch_pass_*` for a pass, and for each watcher `maple_watcher_on`, `_idle_s`, `_looks_per_s` and `_look_p50_ms`, `_p95_ms`, `_longest_ms`, and the same three of `_gap`, the time from one look to the next. `benchmarks/measure_watchers.py`, run by hand, measures what they cost the capture and the bot loop.
 
 **Beside a legacy bot,** these lines belong together. The times agree to a second or so but for the last two rows; `score` is the same number, on another frame.
 
@@ -158,6 +164,31 @@ A closed game window is no sighting: it is the state `client_closed`. Both minig
 | `rune` | none when it is seen. `[Rune] Target position` when the bot is near it, which can be minutes later |
 
 The legacy bot looks only while it farms, visits Ardentmill or is in the Cash Shop, and not while it solves or alerts. So the agent may see more, and that is no fault.
+
+## Bundle and watch-only check
+**The bundle** (ADR-0011) is made by `scripts/vm/Build-AgentBundle.ps1`: a Python of its own, the locked packages, this workspace's packages, the assets a watch-only agent reads, `bundle_manifest.json` and `build_stamp.json`. `needed_assets` finds the assets by loading the watchers, so a new watcher's picture is in the next bundle by itself. The manifest finds a bad or partial copy and a file that was changed or added by accident. It is no protection from somebody who can write to the folder: they can write a new manifest too. An agent from it cannot send input: the driver's package is left out.
+
+**The check** (`python -m maple_agent.watch_check`, or the bundle's `run-watch-check.cmd`) is M1 of `docs/plans/agent.md`, where its criteria are. How to run it on a VM and read it: `docs/runbooks/agent-watch-only.md`.
+
+| In order | What |
+|---|---|
+| 1 | One check at a time (a lock in the data folder), then the bundle against its manifest. A missing, changed or added file, or a link: nothing starts. The interpreter and our own code are looked at again right before the agent starts |
+| 2 | The legacy bot's status page, until two minutes of farming have ended with 20 images a second or more each and with different figures. The lower one is the baseline |
+| 3 | The agent as a child: below normal priority, one thread for OpenCV and the maths libraries, `MAPLE_AGENT_WATCH_ONLY=true`, `127.0.0.1` only, and of this window's variables only those it needs (`watch_check.start.PASSED_ON`). It goes on only when the agent that answers is of this bundle, names the backend that cannot send, has the priority and the threads it was given, and its events are listened to |
+| 4 | For an hour, every 5 s: first the legacy bot and the machine's memory, then the agent |
+| 5 | The agent's end, the same whatever led to it: its `stop` command, then by force after 20 s, or after 5 s when the check was cut short. A second Ctrl+C changes nothing |
+| 6 | The comparison, `watch_summary.json`, `watch_run.log`, `watch_agent.log` |
+
+**The guard** (`watch_check.guard.Floors`) ends the agent at once when legacy's capture was under 80% of the baseline for two finished minutes in a row or under 60% for one, when its status has shown the same figures for 3 minutes, when its page has been silent for 60 s, when less than 1000 MB of memory is free for 15 s or less than 500 MB at all, when the agent's API has been silent for 45 s, or when a watcher has been off for 30 s after the first 90. It needs nothing of the agent for that.
+
+**What the guard cannot do:** be quick. The legacy bot reports its rate as the mean of a finished minute, without a word about which minute, so a slowdown shows one to three minutes late. In between, the agent's lower priority protects the legacy bot's processor time. What a second capture session costs on the graphics side nothing protects: that is what the first runs on a VM measure.
+
+**Rules**
+- **Only GET requests to the legacy bot.** Its `/logs` reads the whole session log, some 20 MB after a day, in the bot's own process: it is asked before the agent starts, every 10 minutes on a thread of its own, and when the agent is gone.
+- **The agent cannot outlive the check.** The check puts itself into a Windows job object first and starts the agent inside it. Windows ends the agent when the check's process is gone, however that went.
+- **What is served is an allow-list** (`watch_check.served`): the legacy page asks nobody for a password. Named fields of named events, the check's own words, and no text of an error, no path and no name. The full logs are in the data folder's `logs`: `watch_check.log`, `agent.log`, `console.log`.
+- **A rune of the legacy log belongs to one the agent saw** when it was written while the agent still saw that rune, or up to 65 s after. A second rune that the agent missed is so told.
+- **`watch_summary.json` is written every minute** with the outcome `RUNNING`. One that stays so and grows old is from a window that was closed.
 
 ## Control surface
 Nothing in `control` opens a socket or starts a thread.
@@ -294,7 +325,10 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.api.tokens` | `TokenError`, `digest_of`, `ensure_token`, `fingerprint`, `new_token`, `read_token`, `short_name`, `usable` |
 | `maple_agent.api.version` | `git_revision`, `read_build_stamp`, `read_version` |
 | `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `MemoryReader`, `Metric`, `OpenFile`, `read_version` |
-| `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `build_watchers`, `open_game_capture`, `prepare_process` |
+| `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `build_watchers`, `limit_image_threads`, `open_game_capture`, `prepare_process` |
+| `maple_agent.bundle.contents` | `NotingKit`, `copy_assets`, `needed_assets` |
+| `maple_agent.bundle.manifest` | `BundleError`, `BundleFile`, `BundleManifest`, `files_in`, `problems`, `read_sealed`, `seal`, `sha256_of` |
+| `maple_agent.bundle` | `BundleError`, `copy_assets`, `needed_assets`, `problems`, `read_sealed`, `seal` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |
@@ -332,6 +366,27 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.watch.sights` | `Ended`, `Moment`, `Presence`, `Sight`, `Sighting`, `Sightings`, `What`, `client_box` |
 | `maple_agent.watch.views` | `View`, `Views` |
 | `maple_agent.watch.watchers` | `Watchers`, `WatchersError` |
+| `maple_agent.watch_check.agent_page` | `AgentPage`, `EventParser`, `EventReader`, `Metrics`, `parse_metrics`, `sighting_of` |
+| `maple_agent.watch_check.child` | `BasicLimits`, `Child`, `ChildError`, `ExtendedLimits`, `Job`, `ProcessIds`, `Use`, `step_back`, `windows_calls` |
+| `maple_agent.watch_check.compare` | `Comparison`, `Pair`, `Rule`, `compare`, `rules`, `time_text`, `wanted` |
+| `maple_agent.watch_check.criteria` | `Criterion`, `Evidence`, `Result`, `judge`, `verdict` |
+| `maple_agent.watch_check.errors` | `CheckAbortedError` |
+| `maple_agent.watch_check.guard` | `Floors`, `Guard`, `Lasting`, `Windows`, `said_state` |
+| `maple_agent.watch_check.http_page` | `Address`, `PageError`, `Request`, `fetch` |
+| `maple_agent.watch_check.interrupts` | `Interrupts` |
+| `maple_agent.watch_check.legacy` | `FromPage`, `LegacyCapture`, `LegacyLine`, `LegacyLogs`, `LegacyPage`, `LegacyRestart`, `LegacyStatus`, `LogBook`, `LogReader`, `capture_rates`, `dated` |
+| `maple_agent.watch_check.options` | `Options`, `Patience`, `Surroundings` |
+| `maple_agent.watch_check.ports` | `free_port`, `somebody_listens` |
+| `maple_agent.watch_check.quiet` | `QuietMinutes` |
+| `maple_agent.watch_check.record` | `Record`, `Series`, `position_agreement`, `programs_json`, `rates_json` |
+| `maple_agent.watch_check.runner` | `Ending`, `WatchCheck` |
+| `maple_agent.watch_check.served` | `clean_line`, `plain`, `plain_word`, `served_log`, `served_record` |
+| `maple_agent.watch_check.sightings` | `AgentLog`, `AgentSighting`, `together`, `whole_ms` |
+| `maple_agent.watch_check.start` | `ChildPlan`, `check_again`, `checked_bundle`, `plan_child`, `start_child` |
+| `maple_agent.watch_check.story` | `Story` |
+| `maple_agent.watch_check.summary` | `Findings`, `summarize` |
+| `maple_agent.watch_check.watch` | `Due`, `LegacySide`, `Watch` |
+| `maple_agent.watch_check` | `Comparison`, `Floors`, `Guard`, `Options`, `WatchCheck`, `compare` |
 | `maple_agent.watch` | `Kit`, `Plan`, `Sight`, `Sighting`, `SightingAnswers`, `Sightings`, `View`, `Views`, `Watchers`, `What`, `watcher_plans` |
 <!-- public-api:end -->
 
@@ -346,6 +401,9 @@ The control surface has unit tests on a fake clock and tests with real threads a
 The local API is tested over real connections on a free port of the loopback address.
 The bot loop is tested a turn at a time on a fake clock, and a whole agent on a made recording (`tests/agent_rig.py`).
 The watchers are tested a look at a time on made and recorded frames (`tests/watch_scenes.py`), and in a whole agent on a recording in which a rune and a Lie Detector appear.
+The watch-only check is tested on made logs, and whole against a stand-in for the legacy status page (`tests/legacy_standin.py`).
 No test opens a real capture or the input driver.
+
+The built bundle is tried by hand, after `scripts/vm/Build-AgentBundle.ps1`: `uv run python -m pytest packages/agent/tests/test_agent_bundle_trial.py -m bundle -s`. It takes four minutes, needs 2 GB of free memory and uses no fixed port.
 
 Budgets: `uv run pytest packages/agent -m bench`.

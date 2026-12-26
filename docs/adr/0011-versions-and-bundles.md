@@ -1,6 +1,6 @@
 # ADR-0011: One version, and deploys as bundles
 
-- **Status:** accepted, amended 2026-12-23 (see the end)
+- **Status:** accepted, amended 2026-12-23 and 2026-12-27 (see the end)
 - **Date:** 2026-12-14
 
 ## Context
@@ -41,3 +41,22 @@
 
 **Alternatives considered.**
 - **A documented rule that clients parse loosely, with strict models:** each client would have to write its own tolerant copy of the models.
+
+## Amendment, 2026-12-27: the shape of a bundle
+Proposed with the agent's third part (`scripts/vm/Build-AgentBundle.ps1`, `maple_agent.bundle`). It fills in "a self-contained folder" and changes nothing above.
+
+**A bundle has an interpreter of its own.** Both ways were measured on the development PC:
+
+| | Own interpreter (chosen) | The VM's interpreter, the bundle's packages first on its path |
+|---|---|---|
+| On disk | 181.5 MB, 3321 files: 41 MB interpreter, 140 MB packages, 0.2 MB assets | 141 MB |
+| Needs on the VM | Windows | the legacy bot's environment, as it is today |
+| Risk | the interpreter's fixes come with a new bundle only | the VM's older `maple-*` wheels and whatever else is installed there stay on the path: a module that is missing in the bundle is quietly taken from there. A repair of that environment changes the agent |
+
+- **The search path is a file,** `python311._pth` beside `python.exe`. With it Python takes nothing from `PYTHONPATH`, `PYTHONHOME`, the registry or the user's folder.
+- **Layout:** `python/` (the interpreter, and all packages in its `Lib/site-packages`), `assets/`, the starters, `bundle_manifest.json` and `build_stamp.json`. The agent finds its assets as in a checkout: at or above its own file.
+- **The manifest** lists every file with its size and SHA-256; the stamp holds the SHA-256 of the manifest. What starts the agent checks both first, and starts nothing when a file is missing, changed, or too many among the code and the assets.
+- **Compiled files are made by the build,** and are not checked against their sources: the program starts faster and writes nothing into its folder.
+- **From the internet comes only what `uv` fetches:** a uv-managed Python of a fixed version, and the wheels of `uv.lock`, checked against its hashes.
+- **The first bundle is watch-only.** It leaves out the Interception package, which comes from git and not from PyPI, so an agent from it could not send input whatever its settings say. It also leaves out every asset such an agent does not read (the rune model of 244 MB among them), `opencv-python` (the headless build of the same version gives the same module), OpenCV's video reader, `tkinter`, `pip` and the tests. Part 4 of `docs/plans/agent.md` has to say how the driver package gets in.
+- **Not built yet:** the folder beside the previous one and the pointer between them. The watch-only check has one folder, `C:\funkytown\agent-bundle`, which the next copy replaces; the switch comes with the cutover (part 13).

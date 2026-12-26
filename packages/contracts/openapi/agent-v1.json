@@ -1751,6 +1751,14 @@
             "default": null,
             "title": "Map Name"
           },
+          "models_missing": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Models Missing",
+            "type": "array"
+          },
           "player": {
             "anyOf": [
               {

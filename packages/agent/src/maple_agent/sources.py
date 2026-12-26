@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
+import cv2
 from maple_vision.capture.service import NO_BACKEND, CaptureService
 from maple_vision.frames import Frame, Image
 from maple_vision.minimap.tracker import MinimapTracker
@@ -89,6 +90,7 @@ def agent_metrics(
             Metric("maple_bot_turn_p50_ms", "Time of a turn without its wait, median", turns.p50_ms),
             Metric("maple_bot_turn_p95_ms", "Time of a turn without its wait, p95", turns.p95_ms),
             Metric("maple_bot_turn_longest_ms", "The longest turn of the last window", turns.longest_ms),
+            Metric("maple_image_threads", "Threads OpenCV may use for one picture", float(cv2.getNumThreads())),
             Metric("maple_input_refused_total", "Input refused", agent_input.refusals.count, kind="counter"),
             *watcher_metrics(watchers),
         )
@@ -115,3 +117,7 @@ def watcher_metrics(watchers: Watchers) -> Iterable[Metric]:
         yield Metric("maple_watcher_look_p50_ms", "Time of a look, median", figures.p50_ms, label)
         yield Metric("maple_watcher_look_p95_ms", "Time of a look, p95", figures.p95_ms, label)
         yield Metric("maple_watcher_look_longest_ms", "The longest look of the last window", figures.longest_ms, label)
+        gaps = facts.gaps
+        yield Metric("maple_watcher_gap_p50_ms", "Time from one look to the next, median", gaps.p50_ms, label)
+        yield Metric("maple_watcher_gap_p95_ms", "Time from one look to the next, p95", gaps.p95_ms, label)
+        yield Metric("maple_watcher_gap_longest_ms", "The longest time between two looks", gaps.longest_ms, label)

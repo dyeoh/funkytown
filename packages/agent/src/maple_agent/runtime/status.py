@@ -41,6 +41,11 @@ class WatchersReport(Protocol):
         """Those that should look and cannot."""
         ...
 
+    @property
+    def models_missing(self) -> tuple[str, ...]:
+        """The models they do without."""
+        ...
+
     def idle_s(self) -> float | None:
         """Seconds since any of them last looked; None before the first look."""
         ...
@@ -74,7 +79,8 @@ class StatusReport:
 
         But for ``watchers_idle_s``: it never rests, and is as old as the snapshot, a second at most.
         """
-        return self._fsm.state, self._state_since, self._world.seen, self._watchers.off
+        watchers = self._watchers
+        return self._fsm.state, self._state_since, self._world.seen, watchers.off, watchers.models_missing
 
     def build(self) -> AgentStatus:
         """The status as of the last look."""
@@ -88,5 +94,6 @@ class StatusReport:
             input=self._input,
             watchers_idle_s=None if idle_s is None else round(idle_s, IDLE_DIGITS),
             watchers_off=self._watchers.off,
+            models_missing=self._watchers.models_missing,
             version=self._version,
         )

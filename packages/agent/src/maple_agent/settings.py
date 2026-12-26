@@ -58,6 +58,9 @@ class AgentSettings(Section):
     watch_only: StrictBool = True
     """While it is on the agent can send no input at all. Only the settings file can turn it off."""
     api: ApiSettings = ApiSettings()
+    image_threads: Annotated[int, Field(ge=1, le=64)] | None = None
+    """How many threads OpenCV may use for one picture; None leaves it to OpenCV, which takes every core. A variable
+    of OpenCV's own does not do it: ``OPENCV_FOR_THREADS_NUM`` is not read by its Windows builds (2026-12-27)."""
     capture: CaptureSection = CaptureSection()
     logging: LoggingSection = LoggingSection()
     watchers: WatchersSection = WatchersSection()

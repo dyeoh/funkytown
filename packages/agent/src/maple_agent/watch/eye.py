@@ -39,6 +39,7 @@ class EyeFacts:
     failed: bool = False  # it should, and cannot: a wrong picture or model, looks that fail, or a dead thread
     looked_at: float | None = None  # when its last look began, on the watchers' clock
     figures: TurnFigures = field(default_factory=TurnFigures)  # of its looks
+    gaps: TurnFigures = field(default_factory=TurnFigures)  # from the beginning of one look to that of the next
 
 
 class Eye:
@@ -54,6 +55,8 @@ class Eye:
         self._waiting: deque[Sighting] = deque()  # those without an answer
         self._kept = 0  # the number of the last one that was put there
         self._times = TurnTimes(clock)
+        self._gaps = TurnTimes(clock)
+        self._began: float | None = None  # when its last look did
         self._throttle = Throttle(clock)
         self._frame_seq = NO_FRAME  # of the frame it looked at last
         self._frame_at = clock.now()  # when that was
@@ -91,6 +94,7 @@ class Eye:
         look, began = self._look, self._clock.now()
         if look is None:
             return
+        self._note_gap(began)
         self._next_turn(view)
         if self._is_new(view):
             self._take_frame(look, view)
@@ -138,6 +142,12 @@ class Eye:
         every_s = self.plan.every_s
         self.due_at = max(self.due_at + every_s, view.now + every_s / 2)
 
+    def _note_gap(self, began: float) -> None:
+        """How long nobody has looked for what this watcher sees: its pace, and what the machine adds to it."""
+        if self._began is not None:
+            self._gaps.add(began - self._began)
+        self._began = began
+
     def _take_frame(self, look: Look, view: View) -> None:
         """A new frame. Of another game, or after a long time without one, what the detector remembers is worthless.
 
@@ -173,10 +183,13 @@ class Eye:
             self.due_at = max(self.due_at, view.now + RETRY_S)
         if self._failures == FAILED_LOOKS:
             log.error("watch.watcher_off", watcher=self.plan.name, reason=f"{FAILED_LOOKS} looks in a row failed")
-        self.facts = EyeFacts(self.plan.name, not off, off, began, self._times.figures)
+        self._report(began, off=off)
 
     def _look_succeeded(self, began: float) -> None:
         if self._failures >= FAILED_LOOKS:
             log.info("watch.watcher_back", watcher=self.plan.name, failed_count=self._failures)
         self._failures = 0
-        self.facts = EyeFacts(self.plan.name, on=True, looked_at=began, figures=self._times.figures)
+        self._report(began, off=False)
+
+    def _report(self, began: float, *, off: bool) -> None:
+        self.facts = EyeFacts(self.plan.name, not off, off, began, self._times.figures, self._gaps.figures)

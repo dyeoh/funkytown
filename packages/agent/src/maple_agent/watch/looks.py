@@ -86,13 +86,14 @@ class EntryNoticeLook:
     """The moving "Click N times" notice, before the Lie Detector itself.
 
     The game MENU has rows of text at the notice's line pitch and passes for it; its header tells
-    the two apart, as in legacy. What the text check makes of the notice is only recorded.
+    the two apart, as in legacy. What the text check makes of the notice is only recorded, and
+    nothing when its model is missing.
     """
 
     def __init__(self, kit: Kit) -> None:
         self._matcher, self._clock = NoticeMatcher(kit.picture(NOTICE_TEXT, Decode.GRAY)), kit.clock
         self._menu = _dialog_finder(kit, GAME_MENU)
-        self._weights: Weights = kit.text_weights()
+        self._weights: Weights | None = kit.text_weights()
         self.reset()
 
     def reset(self) -> None:
@@ -119,7 +120,7 @@ class EntryNoticeLook:
             self._detector.reset()
             return False
         self._showing = True
-        self._text_score = text_score(self._weights, view.image, found)
+        self._text_score = None if self._weights is None else text_score(self._weights, view.image, found)
         return True
 
 

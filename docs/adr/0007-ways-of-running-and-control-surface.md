@@ -144,7 +144,7 @@ Not built. When a machine outside the orchestrator's network must be managed, th
 - **No token on the loopback address:** the three reasons above.
 
 ## Amendment, 2026-12-25: `stop` and `pause` end a running step
-Decided in the review of the agent's first part; the owner has still to confirm it. This settles what the amendment of 2026-12-23 left to the lanes, and changes "commands never preempt" and "oldest first" there.
+Decided in the review of the agent's first part; the owner confirmed it on 2026-12-26. This settles what the amendment of 2026-12-23 left to the lanes, and changes "commands never preempt" and "oldest first" there.
 - **During a step** (ADR-0003) the bot thread serves `stop`, and unless the step is CRITICAL also `pause` and `resume`, ahead of every other waiting command and among themselves oldest first. A `stop` ends any step, a `pause` one that is not CRITICAL. Everything else waits for the end of the step.
 - **Between steps** nothing has changed: one command a turn, oldest first.
 - **Why:** a movement step takes seconds and a solve up to 25 s. A person who presses stop does not wait that long.
