@@ -13,6 +13,7 @@ from .compare import LIE_DETECTORS, Comparison
 from .record import P5, Record
 
 WHOLE_MINUTES = 60.0
+CLOCK_MINUTES = 0.5  # the length is waited for on one clock and told from another, which Windows may set meanwhile
 FARMING_SHARE = 0.8  # of the looks at the legacy bot
 AGENT_RATE_SHARE = 0.9  # of legacy's rate in the same time: both capture the same window
 AGENT_AGE_MS = 100.0  # 95th percentile of an ordinary minute; the budget of a Lie Detector is 1.5 s
@@ -75,7 +76,7 @@ def _length(evidence: Evidence) -> Criterion:
     found = f"{minutes:.1f} minutes, farming in {share:.0%}"
     if not evidence.complete:
         return Criterion("length", wants, Result.FAIL, f"{found}; it was cut short")
-    long_enough = minutes >= WHOLE_MINUTES and share >= FARMING_SHARE
+    long_enough = minutes >= WHOLE_MINUTES - CLOCK_MINUTES and share >= FARMING_SHARE
     return Criterion("length", wants, Result.PASS if long_enough else Result.NOT_EXERCISED, found)
 
 

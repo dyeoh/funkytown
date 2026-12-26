@@ -377,6 +377,7 @@ def test_a_watcher_that_was_off_an_input_that_was_tried_and_another_backend_fail
 
 def test_a_smoke_run_cannot_pass_for_the_hour():
     assert results(judge(evidence(ALL_LINES, ALL_SEEN, minutes=5.0)))["length"] == "not_exercised"
+    assert results(judge(evidence(ALL_LINES, ALL_SEEN, minutes=59.98)))["length"] == "pass"  # the hour, clock set
 
 
 def test_the_summary_is_json_at_every_stage_and_judges_only_at_the_end():
