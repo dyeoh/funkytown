@@ -96,6 +96,7 @@ class Rig:
         self.child: InThisProcess | None = None
         self.as_it_starts: Callable[[InThisProcess], None] = lambda _child: None
         self.free_mb = 2900
+        self.look_at_memory = self.memory
         self.agent_s = 15.0
 
     def memory(self) -> MemoryResponse:
@@ -109,7 +110,7 @@ class Rig:
         return self.child
 
     def around(self) -> Surroundings:
-        memory = MemoryReader(self.memory)
+        memory = MemoryReader(lambda: self.look_at_memory())
         return Surroundings(bundle=lambda: self.root, memory=memory, step_back=lambda: None, start=self.start)
 
     def check(self, seconds: float) -> tuple[int, dict[str, Any]]:
@@ -185,6 +186,33 @@ def test_a_machine_that_runs_out_of_memory_ends_the_agent(rig: Rig):
     _, told = rig.check(seconds=60.0)
     assert told["reason"] == "the machine has only 450 MB of memory free"
     assert (told["agent"]["gone"], told["machine"]["memory_lowest_free_mb"]) == (True, 450)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(KeyboardInterrupt(), "ended by hand"), (ZeroDivisionError("odd"), "the check itself failed: ZeroDivisionError")],
+)
+def test_whatever_ends_the_check_the_agent_goes_and_the_result_is_written(rig: Rig, error: BaseException, reason: str):
+    def interrupt(_child: InThisProcess) -> None:
+        def fail() -> MemoryResponse:
+            raise error
+
+        rig.look_at_memory = fail
+
+    rig.as_it_starts = interrupt
+    code, told = rig.check(seconds=60.0)
+    assert (code, told["outcome"], told["agent"]["gone"]) == (1, "ABORTED", True)
+    assert reason in told["reason"]
+
+
+def test_an_agent_that_ends_by_itself_is_said_with_its_code(rig: Rig):
+    def die(child: InThisProcess) -> None:
+        child.exit_code = 3
+
+    rig.as_it_starts = die
+    _, told = rig.check(seconds=60.0)
+    assert told["reason"] == "the agent ended by itself (exit code 3)"
+    assert (told["agent"]["exit_code"], told["agent"]["gone"]) == (3, True)
 
 
 def test_an_agent_that_does_not_answer_or_end_is_ended_by_force(rig: Rig):
