@@ -93,6 +93,7 @@ Generated from the code by `python -m maple_devtools.checks --write`. Do not edi
 | `watch.event_failed` | exception | `packages/agent/src/maple_agent/watch/answers.py` | `number`, `watcher` |
 | `watch.hand_in_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count`, `watcher` |
 | `watch.look_failed` | exception | `packages/agent/src/maple_agent/watch/eye.py` | `failed_count`, `watcher` |
+| `watch.model_missing` | error | `packages/agent/src/maple_agent/watch/kit.py` | `model`, `reason` |
 | `watch.nobody_looks` | critical | `packages/agent/src/maple_agent/watch/answers.py` |  |
 | `watch.pass_failed` | exception | `packages/agent/src/maple_agent/watch/watchers.py` | `failed_count` |
 | `watch.score_invalid` | warning | `packages/agent/src/maple_agent/watch/answers.py` | `number`, `score`, `watcher` |

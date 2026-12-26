@@ -283,7 +283,7 @@ def watchers_of(assets: Path, clock: FakeClock) -> Watchers:
     return made
 
 
-def test_a_missing_picture_and_a_changed_model_turn_off_their_own_watchers_only(tmp_path: Path):
+def test_a_missing_picture_turns_its_own_watcher_off_and_a_changed_model_none(tmp_path: Path):
     assets = some_assets(tmp_path, "detection/minimap/rune.png")
     (assets / "detection/lie_detector/starburst_text_weights.npy").write_bytes(b"something else")
     with capture_logs() as logs:
@@ -291,18 +291,40 @@ def test_a_missing_picture_and_a_changed_model_turn_off_their_own_watchers_only(
         shown = view(with_rune(), 1, 1.0, NOW)
         while watchers.run_pass(shown):
             pass
-    assert watchers.off == ("entry_notice", "rune")
+    assert watchers.off == ("rune",)
     lines = {line["watcher"]: line["reason"] for line in logs if line["event"] == "watch.watcher_off"}
-    assert set(lines) == {"entry_notice", "rune"}
-    assert sum(line["event"] == "watch.watcher_off" for line in logs) == 2  # once each
+    assert set(lines) == {"rune"}
+    assert sum(line["event"] == "watch.watcher_off" for line in logs) == 1
     assert "missing" in lines["rune"]
-    assert "starburst_text_weights.npy" in lines["entry_notice"]
+    assert watchers.models_missing == ("entry_notice_text",)
+    [missing] = [line for line in logs if line["event"] == "watch.model_missing"]
+    assert (missing["model"], missing["log_level"]) == ("entry_notice_text", "error")
+    assert "starburst_text_weights.npy" in missing["reason"]
     [started] = [line for line in logs if line["event"] == "watch.started"]
-    assert started["off"] == ["entry_notice", "rune"]
+    assert started["off"] == ["rune"]
     assert watchers.idle_s() is not None  # the others look
     on = {metric.labels: metric.value for metric in watcher_metrics(watchers) if metric.name == "maple_watcher_on"}
     assert on[("watcher", "rune"),] == 0
     assert on[("watcher", "death"),] == 1
+
+
+@pytest.mark.parametrize("damage", ["gone", "changed"])
+def test_the_entry_notice_is_seen_without_its_text_model(tmp_path: Path, damage: str):
+    weights = "detection/lie_detector/starburst_text_weights.npy"
+    assets = some_assets(tmp_path, *([weights] if damage == "gone" else []))
+    if damage == "changed":
+        (assets / weights).write_bytes(b"something else")
+    kit = Kit(assets, FakeClock(1.0), lambda: None)
+    look = PLANS["entry_notice"].load(kit)
+    picture = fixture("lie_detector/starburst_round.jpg")
+    sight = next((seen for seq in range(1, 6) if (seen := look.look(view(picture, seq, seq * 0.3, NOW)))), None)
+    assert sight is not None
+    assert (sight.what, sight.text_score) == (What.CLICKER, None)
+    assert kit.models_missing == ("entry_notice_text",)
+    with_it = PLANS["entry_notice"].load(Kit(ASSETS, FakeClock(1.0), lambda: None))
+    sight = next((seen for seq in range(1, 6) if (seen := with_it.look(view(picture, seq, seq * 0.3, NOW)))), None)
+    assert sight is not None
+    assert sight.text_score is not None
 
 
 def test_without_any_manifest_every_watcher_with_pictures_is_off_and_nothing_raises(tmp_path: Path):
@@ -708,6 +730,13 @@ def test_the_status_says_when_the_watchers_last_looked_and_which_cannot():
     snapshot = loop.rig.surface.snapshot()
     assert snapshot is not None
     assert snapshot.watchers_off == (eye.plan.name,)
+    assert snapshot.models_missing == ()
+    assert loop.rig.watchers._kit.models_missing == ()
+    loop.rig.watchers._kit.models_missing = ("entry_notice_text",)
+    loop.rig.loop.turn()
+    snapshot = loop.rig.surface.snapshot()
+    assert snapshot is not None
+    assert snapshot.models_missing == ("entry_notice_text",)
 
 
 # --- the switches ------------------------------------------------------------------------------

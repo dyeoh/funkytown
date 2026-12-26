@@ -116,6 +116,11 @@ class Watchers:
         """The watchers that should look and cannot."""
         return tuple(facts.name for facts in self.facts if facts.failed)
 
+    @property
+    def models_missing(self) -> tuple[str, ...]:
+        """The models that could not be loaded, and without which their watchers look all the same."""
+        return self._kit.models_missing
+
     def idle_s(self) -> float | None:
         """Seconds since any watcher last looked; None before the first look."""
         looked = [facts.looked_at for facts in self.facts if facts.looked_at is not None]
