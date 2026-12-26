@@ -10,6 +10,7 @@ import importlib
 import re
 import time
 
+import cv2
 import numpy as np
 import pytest
 from src.common import config, debug_shots
@@ -20,6 +21,7 @@ nm = importlib.import_module('src.modules.notifier')
 
 CLIENT_H, CLIENT_W = 768, 1366
 BLACK, SHOP, WORLD = 'black', 'shop', 'world'
+BANNER_PICTURE = 'tests/fixtures/cash_shop/black_banner_20261227.png'   # the shop as Maple showed it that night
 SHOP_LOADING, DIALOG = 'shop_loading', 'dialog'      # neither the shop's button nor the menu icon shows
 
 
@@ -34,6 +36,7 @@ class FakeGame:
         self.starts = starts
         self.ui_at = self.loads_at + ui_after      # the shop's UI shows this long after the loading screen
         self.sticky = sticky                       # a shop that Esc and Enter do not leave
+        self.shop_picture = None                   # a real picture of the shop, shown in place of the made one
         self.keys = []
         self.image_time = None if image_age is None else time.perf_counter() - image_age
         monkeypatch.setattr(config, 'capture', self)
@@ -79,6 +82,8 @@ class FakeGame:
 
     @property
     def frame(self):
+        if self.shop_picture is not None and self.screen() in (SHOP, SHOP_LOADING):
+            return self.shop_picture
         level = 0 if self.screen() == BLACK else 120
         frame = np.full((CLIENT_H, CLIENT_W, 3), level, np.uint8)
         if level:
@@ -93,8 +98,37 @@ class FakeGame:
 def test_a_load_of_25_seconds_is_waited_out(monkeypatch, tmp_path, capsys):
     game = FakeGame(monkeypatch, tmp_path, loads_at=25)
     assert game.shop._wait_for_transition_in() is True
-    assert 'Black screen cleared after 2' in capsys.readouterr().out
+    assert 'Loading screen ended after 2' in capsys.readouterr().out
     assert game.keys == []
+
+
+def test_a_shop_whose_banner_is_black_is_entered(monkeypatch, tmp_path, capsys):
+    # 2026-12-27, Maple and Maple2: the shop had loaded, its banner was black (36% of the screen),
+    # and the wait for "hardly a dark pixel" ran out after 60 s; the midnight swap stopped
+    picture = cv2.imread(BANNER_PICTURE)
+    assert picture is not None and picture.shape[:2] == (CLIENT_H, CLIENT_W)
+    gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+    assert np.count_nonzero(gray < nm.DARK_PIXEL_LEVEL) / gray.size > 0.3        # what the old rule tripped over
+    assert nm.is_black_screen(picture, threshold=0.05)                           # the old rule: "still black"
+    game = FakeGame(monkeypatch, tmp_path, loads_at=12)
+    game.shop_picture = picture
+    started = game.now
+
+    assert game.shop._wait_for_transition_in() is True
+
+    assert game.now - started < 12 + 10                                          # not the 60 s limit
+    assert 'Loading screen ended after 1' in capsys.readouterr().out
+    assert game.keys == []
+
+
+def test_no_image_is_no_proof_that_the_loading_screen_has_gone(monkeypatch, tmp_path):
+    game = FakeGame(monkeypatch, tmp_path, loads_at=10_000)
+    monkeypatch.setattr(type(game), 'frame', property(lambda self: None))
+    started = game.now
+
+    assert game.shop._wait_loading_screen_over(5.0) is False
+
+    assert game.now - started >= 5.0
 
 
 def test_the_limit_is_twice_the_slowest_load_seen():
