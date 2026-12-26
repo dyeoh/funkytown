@@ -14,6 +14,7 @@ and enums only, with no I/O or runtime behaviour.
 ## Rules
 - **Coordinates:** all geometry is in game **client-area pixels**.
 - **Versioning:** `v1` is frozen to additive changes from the first agent that serves it; after that anything breaking goes into a new `v2` module (ADR-0011).
+- **Fields added in R6** (2026-12-25), while v1 is not frozen yet: `frame_seq` and `score` of the events for things seen on the screen, `watchers_off` of the status. Each has a default. An older reader built on these models ignores them; a strict reader of another make must do the same.
 - **Requests are strict, responses and events are open** (ADR-0011), so that an addition does not break an older client:
   - what an agent takes is a `Contract` with closed enums: an unknown field or value is refused;
   - what an agent sends is a `Report`: a reader ignores unknown fields;
