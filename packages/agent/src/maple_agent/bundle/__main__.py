@@ -1,7 +1,7 @@
 """The steps of a bundle's build that are Python's, for ``scripts/vm/Build-AgentBundle.ps1``.
 
 python -m maple_agent.bundle assets --source <checkout>/assets --bundle <folder>
-python -m maple_agent.bundle seal --bundle <folder> --version 1.37.0 --commit a5555fb1 ...
+python -m maple_agent.bundle seal --bundle <folder> --project <checkout>/pyproject.toml --commit a5555fb1 ...
 python -m maple_agent.bundle check --bundle <folder>
 """
 
@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 
 from maple_contracts.common import BuildStamp
+from maple_core.errors import SettingsError
+from maple_core.settings import read_toml
 
 from ..control.surface import utc_now
 from ..folders import ASSETS
@@ -26,7 +28,7 @@ def main(argv: Sequence[str] | None = None, now: datetime | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         said = _run(args, now or utc_now())
-    except (BundleError, OSError) as exc:
+    except (BundleError, SettingsError, OSError) as exc:
         sys.stderr.write(f"{exc}\n")
         return 1
     sys.stdout.write(f"{said}\n")
@@ -39,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     assets = steps.add_parser("assets", help="copy the assets a watch-only agent reads")
     assets.add_argument("--source", type=Path, required=True, help="the checkout's assets folder")
     sealing = steps.add_parser("seal", help="write the manifest and the build stamp")
-    sealing.add_argument("--version", required=True)
+    sealing.add_argument("--project", type=Path, required=True, help="the pyproject.toml whose version it has")
     sealing.add_argument("--commit", required=True)
     sealing.add_argument("--branch")
     sealing.add_argument("--dirty", action="store_true", help="the checkout had changes that are in no commit")
@@ -50,13 +52,20 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _version_of(project: Path) -> str:
+    version = read_toml(project).get("project", {}).get("version")
+    if not isinstance(version, str) or not version:
+        raise BundleError(f"{project.name} names no version of the project")
+    return version
+
+
 def _run(args: argparse.Namespace, now: datetime) -> str:
     bundle: Path = args.bundle
     if args.step == "assets":
         return f"{len(copy_assets(args.source, bundle / ASSETS))} asset files"
     if args.step == "seal":
         stamp = BuildStamp(
-            version=args.version,
+            version=_version_of(args.project),
             commit=args.commit,
             branch=args.branch,
             dirty=args.dirty,

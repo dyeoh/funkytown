@@ -7,7 +7,7 @@ the SHA-256 of that list, so the stamp an agent reports names the exact files it
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
+import stat
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
@@ -19,7 +19,7 @@ from ..api.version import BUILD_STAMP
 
 MANIFEST = "bundle_manifest.json"
 UNLISTED = frozenset({MANIFEST, BUILD_STAMP})  # neither can hold its own hash
-CODE_FOLDERS = ("python/", "assets/")  # a file too many in these could be loaded in place of the right one
+REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 SHOWN_PROBLEMS = 20
 CHUNK_BYTES = 1 << 20
 
@@ -56,10 +56,24 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def files_in(root: Path) -> Iterator[str]:
-    """Every file of the bundle that the manifest is to list, in order."""
-    names = (path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
-    return iter(sorted(name for name in names if name not in UNLISTED))
+def _is_link(path: Path) -> bool:
+    """True for a symbolic link, a junction and every other kind of redirection."""
+    found = path.lstat()
+    redirects = getattr(found, "st_file_attributes", 0) & REPARSE_POINT
+    return bool(redirects) or stat.S_ISLNK(found.st_mode)
+
+
+def files_in(root: Path) -> list[str]:
+    """Every file of the bundle that the manifest is to list, in order. No link is followed: it is listed itself."""
+    found: list[str] = []
+    folders = [root]
+    while folders:
+        for path in folders.pop().iterdir():
+            if path.is_dir() and not _is_link(path):
+                folders.append(path)
+            else:
+                found.append(path.relative_to(root).as_posix())
+    return sorted(name for name in found if name.casefold() not in UNLISTED)
 
 
 def seal(root: Path, stamp: BuildStamp) -> BuildStamp:
@@ -84,7 +98,7 @@ def read_sealed(root: Path) -> tuple[BuildStamp, BundleManifest]:
         listed = (root / MANIFEST).read_bytes()
         manifest = BundleManifest.model_validate_json(listed)
     except OSError as exc:
-        raise BundleError(f"{root} is no bundle: {Path(exc.filename or '').name}: {type(exc).__name__}") from None
+        raise BundleError(f"the folder is no bundle ({type(exc).__name__})") from None
     except ValidationError as exc:
         raise BundleError(f"the bundle's {exc.title} cannot be read") from None
     if hashlib.sha256(listed).hexdigest() != stamp.manifest_sha256:
@@ -92,28 +106,43 @@ def read_sealed(root: Path) -> tuple[BuildStamp, BundleManifest]:
     return stamp, manifest
 
 
-def problems(root: Path) -> tuple[str, ...]:
-    """What is wrong with the bundle in ``root``, a line for each file; nothing when it is as it was built."""
+def problems(root: Path, only: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """What is wrong with the bundle in ``root``, a line for each file; nothing when it is as it was built.
+
+    It finds a copy that went wrong or was meddled with by accident. It is no protection from somebody who
+    can write to the folder: they can write a new manifest too. ``only``: just the files whose names begin so.
+    """
     try:
         _, manifest = read_sealed(root)
+        there = files_in(root)
     except BundleError as exc:
         return (str(exc),)
-    found = [problem for file in manifest.files if (problem := _problem_of(root, file))]
-    listed = {file.path for file in manifest.files}
-    extra = (name for name in files_in(root) if name.startswith(CODE_FOLDERS) and name not in listed)
-    found.extend(f"{name}: is not in the manifest" for name in extra)
+    except OSError as exc:
+        return (f"the folder cannot be read ({type(exc).__name__})",)
+    wanted = [file for file in manifest.files if file.path.startswith(only)] if only else manifest.files
+    found = [problem for file in wanted if (problem := _problem_of(root, file))]
+    listed = {file.path.casefold() for file in manifest.files}  # as Windows compares names
+    found.extend(f"{name}: is not in the manifest" for name in there if name.casefold() not in listed)
     if len(found) > SHOWN_PROBLEMS:
         return (*found[:SHOWN_PROBLEMS], f"and {len(found) - SHOWN_PROBLEMS} more")
     return tuple(found)
 
 
+def _leads_out(root: Path, name: str) -> bool:
+    """True for a name that is no plain relative one, and for one that is led elsewhere by a link."""
+    parts = PurePosixPath(name).parts
+    if "\\" in name or ":" in name or "\0" in name or name.startswith("/") or ".." in parts or not parts:
+        return True
+    place, home = root.joinpath(*parts).resolve(), root.resolve()  # through every link on the way
+    return str(place).casefold() != str(home.joinpath(*parts)).casefold()
+
+
 def _problem_of(root: Path, file: BundleFile) -> str:
     """Why ``file`` is not as it was built; empty when it is."""
-    inside = PurePosixPath(file.path)
-    if inside.is_absolute() or ".." in inside.parts:
-        return f"{file.path}: is outside the bundle"
-    path = root / inside
+    path = root / PurePosixPath(file.path)
     try:
+        if _leads_out(root, file.path):
+            return f"{file.path!r}: leads outside the bundle"
         if not path.is_file():
             return f"{file.path}: is missing"
         size = path.stat().st_size

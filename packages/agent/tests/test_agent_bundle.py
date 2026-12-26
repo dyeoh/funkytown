@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,12 +55,19 @@ def test_a_missing_a_changed_and_an_added_file_are_each_named(tmp_path: Path):
     (root / "python/Lib/a.py").write_text("A = 2\n", encoding="utf-8")
     (root / "run.cmd").write_text("@@", encoding="utf-8")
     (root / "python/Lib/json.py").write_text("", encoding="utf-8")
-    (root / "notes.txt").write_text("somebody's own", encoding="utf-8")  # beside the code it does no harm
-    assert problems(root) == (
+    (root / "Python").mkdir(exist_ok=True)  # another case is the same folder on Windows, and another one elsewhere
+    (root / "Python" / "Site.py").write_text("", encoding="utf-8")
+    (root / "notes.txt").write_text("somebody's own", encoding="utf-8")
+    found = problems(root)
+    assert {name.casefold() for name in found[3:]} == {
+        "notes.txt: is not in the manifest",
+        "python/lib/json.py: is not in the manifest",
+        "python/site.py: is not in the manifest",
+    }
+    assert found[:3] == (
         "assets/x.png: is missing",
         "python/Lib/a.py: has been changed",
         "run.cmd: has 2 bytes, not 1",
-        "python/Lib/json.py: is not in the manifest",
     )
 
 
@@ -73,15 +82,52 @@ def test_a_manifest_that_is_not_the_stamps_is_refused(tmp_path: Path):
     assert "is no bundle" in problems(root)[0]
 
 
-def test_a_manifest_cannot_name_a_file_outside_the_bundle(tmp_path: Path):
-    root = bundle(tmp_path / "bundle")
+def rename_in_manifest(root: Path, old: str, new: str) -> None:
+    """Have the manifest name another file, and the stamp that manifest."""
     manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    manifest["files"][0]["path"] = "../secret"
+    [entry] = [file for file in manifest["files"] if file["path"] == old]
+    entry["path"] = new
     (root / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
     stamp = json.loads((root / "build_stamp.json").read_text(encoding="utf-8"))
     stamp["manifest_sha256"] = sha256_of(root / MANIFEST)
     (root / "build_stamp.json").write_text(json.dumps(stamp), encoding="utf-8")
-    assert "../secret: is outside the bundle" in problems(root)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../x.png", "assets/../../x.png", "..\\x.png", "assets\\x.png", "C:/x.png", "C:\\x.png", "C:x.png", "/x.png", "."],
+)
+def test_a_manifest_cannot_name_a_file_outside_the_bundle(tmp_path: Path, name: str):
+    root = bundle(tmp_path / "bundle")
+    (tmp_path / "x.png").write_text("x", encoding="utf-8")  # with the size and the hash it asks for
+    rename_in_manifest(root, "assets/x.png", name)
+    assert f"{name!r}: leads outside the bundle" in problems(root)
+
+
+def link(at: Path, to: Path) -> None:
+    """A link to a folder: a junction on Windows, which needs no rights."""
+    if sys.platform == "win32":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(to)], check=True, capture_output=True, timeout=30)
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+def test_a_folder_that_is_a_link_is_not_followed(tmp_path: Path):
+    root = bundle(tmp_path / "bundle")
+    (root / "assets").rename(tmp_path / "elsewhere")
+    link(root / "assets", tmp_path / "elsewhere")
+    assert (root / "assets" / "x.png").is_file()  # the very file, by way of the link
+    found = problems(root)
+    assert "'assets/x.png': leads outside the bundle" in found
+    assert "assets: is not in the manifest" in found
+
+
+def test_a_part_of_the_bundle_can_be_looked_at_again(tmp_path: Path):
+    root = bundle(tmp_path)
+    (root / "assets/x.png").write_text("y", encoding="utf-8")
+    assert problems(root, ("python/",)) == ()
+    (root / "python/Lib/a.py").write_text("A = 3\n", encoding="utf-8")
+    assert problems(root, ("python/",)) == ("python/Lib/a.py: has been changed",)
 
 
 def test_many_problems_are_cut_short_and_nothing_to_seal_is_an_error(tmp_path: Path):
@@ -115,13 +161,19 @@ def test_the_command_line_copies_seals_and_checks(tmp_path: Path, capsys: pytest
     assert main(["check", *where]) == 1
     assert "is no bundle" in capsys.readouterr().err
     assert main(["assets", "--source", str(ASSETS), *where]) == 0
-    words = ["--version", "1.37.0", "--commit", "a5555fb1", "--branch", "b", "--dirty", "--lock-sha256", "0f"]
+    project = tmp_path.parent / "pyproject.toml"
+    project.write_text('[tool.x]\nversion = "9"\n[project]\nname = "n"\nversion = "1.37.0"\n', encoding="utf-8")
+    lock = "0f" * 32
+    words = ["--project", str(project), "--commit", "a5555fb1", "--branch", "b", "--dirty", "--lock-sha256", lock]
     assert main(["seal", *where, *words], NOW) == 0
     assert main(["check", *where]) == 0
     assert "14 asset files" in capsys.readouterr().out
     build = read_version(tmp_path, NOW).build
     assert build is not None
-    assert (build.dirty, build.built_at, build.lock_sha256) == (True, NOW, "0f")
+    assert (build.version, build.dirty, build.built_at, build.lock_sha256) == ("1.37.0", True, NOW, lock)
+    project.write_text("[tool.x]\nversion = '9'\n", encoding="utf-8")
+    assert main(["seal", *where, *words], NOW) == 1
+    assert "names no version" in capsys.readouterr().err
 
 
 # --- the scripts, which only the build itself runs ---------------------------------------------
@@ -139,8 +191,27 @@ def test_the_builder_takes_every_package_the_agent_is_made_of_and_no_offline_too
 @pytest.mark.parametrize(("name", "minutes"), [("run-watch-check.cmd", "60"), ("run-watch-check-smoke.cmd", "5")])
 def test_a_starter_uses_the_bundles_python_and_says_when_the_window_may_be_closed(name: str, minutes: str):
     lines = (SCRIPTS / "agent-bundle" / name).read_text(encoding="ascii").splitlines()
-    command = f'"%~dp0python\\python.exe" -B -m maple_agent.watch_check --minutes {minutes} %*'
+    command = f'"%~dp0python\\python.exe" -I -B -m maple_agent.watch_check --minutes {minutes} %*'
     assert command in lines
     assert ".venv" not in "".join(lines)
     assert any("Leave this window open" in line for line in lines if line.startswith("echo"))
-    assert lines[-2:] == ["echo Done. You can close this window.", "pause"]
+    after = lines[lines.index(command) + 1 :]
+    assert after[0] == "set RESULT=%ERRORLEVEL%"  # before anything else can change it
+    assert after[-3:] == ["echo Done. You can close this window.", "pause", "exit /b %RESULT%"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a command file is Windows'")
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [(0, "nothing failed"), (3, "something FAILED"), (1, "CUT SHORT"), (9009, "did NOT RUN (code 9009)")],
+)
+def test_a_starter_says_how_it_ended_and_returns_the_code(tmp_path: Path, code: int, said: str):
+    lines = (SCRIPTS / "agent-bundle" / "run-watch-check.cmd").read_text(encoding="ascii").splitlines()
+    made = [f"cmd /c exit {code}" if line.startswith('"%~dp0python') else line for line in lines]
+    starter = tmp_path / "run.cmd"
+    starter.write_text("\r\n".join(made) + "\r\n", encoding="ascii", newline="")
+    ended = subprocess.run(["cmd", "/c", str(starter)], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    assert ended.returncode == code
+    results = [line for line in ended.stdout.decode().splitlines() if line.startswith("The check")]
+    assert len(results) == 1
+    assert said in results[0]

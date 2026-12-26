@@ -6,6 +6,6 @@ command line that ``scripts/vm/Build-AgentBundle.ps1`` uses.
 """
 
 from .contents import copy_assets, needed_assets
-from .manifest import BundleError, problems, seal
+from .manifest import BundleError, problems, read_sealed, seal
 
-__all__ = ["BundleError", "copy_assets", "needed_assets", "problems", "seal"]
+__all__ = ["BundleError", "copy_assets", "needed_assets", "problems", "read_sealed", "seal"]
