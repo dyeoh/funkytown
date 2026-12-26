@@ -62,7 +62,8 @@ A pull request into `develop` is done when:
 4. **Simulator**: lie detector simulators with accuracy gates (`-m slow`, nightly).
 5. **Replay**: recorded frame folders through the replay capture backend, asserting the answers and intents.
 6. **Parity**: legacy and new code on the same frames give the same detections.
-7. **Live (in-game)**: `-m live`, opt-in with `MAPLE_LIVE=1`. Each one records a frame folder and always releases keys.
+7. **Bundle**: `-m bundle`, by hand after `scripts/vm/Build-AgentBundle.ps1`: the built bundle's own starter and Python against stand-ins for the game and the legacy bot (`packages/agent/tests/test_agent_bundle_trial.py`). Not in CI: a build takes two minutes and 180 MB, the trial four more.
+8. **Live (in-game)**: `-m live`, opt-in with `MAPLE_LIVE=1`. Each one records a frame folder and always releases keys.
 
 ## Versions
 - **One version (ADR-0011):**

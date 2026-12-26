@@ -70,6 +70,7 @@ The order is enforced by import-linter (`.importlinter`). Third-party imports ar
 ## Deployment (ADR-0011)
 - A **bundle** is a self-contained folder: the code, its own Python environment with every dependency, and a build stamp (version and commit) that the agent reports. The UI and its Qt libraries are an optional part: a headless VM's bundle leaves them out.
 - Bundles are copied to a machine with the offline VM tool today and rolled out by the orchestrator later. A game machine needs neither git nor internet.
+- The first bundle is watch-only: `scripts/vm/Build-AgentBundle.ps1` makes it, and `docs/runbooks/agent-watch-only.md` says how it runs beside the legacy bot.
 - One version for the whole workspace. `2.0.0` is the cutover.
 - The agent keeps its settings, secrets, logs and debug files in a data folder outside the bundle: `%LOCALAPPDATA%\maple-agent` (ADR-0006).
 
