@@ -8,6 +8,7 @@ dependencies = [
     "maple-contracts",
     "maple-core",
     "maple-input",
+    "maple-solver",
     "maple-vision",
     "pydantic>=2.7,<3",
 ]
@@ -26,4 +27,5 @@ packages = ["src/maple_agent"]
 maple-contracts = { workspace = true }
 maple-core = { workspace = true }
 maple-input = { workspace = true }
+maple-solver = { workspace = true }
 maple-vision = { workspace = true }

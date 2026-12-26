@@ -135,7 +135,7 @@ def test_an_agent_that_runs_is_not_started_again_and_not_stopped_by_the_attempt(
         assert made.agent.stop()
 
 
-@pytest.mark.parametrize("part", ["capture", "bot", "api"])
+@pytest.mark.parametrize("part", ["capture", "bot", "watchers", "api"])
 def test_a_start_that_fails_half_way_leaves_nothing_running(tmp_path: Path, part: str, monkeypatch: pytest.MonkeyPatch):
     made = MadeAgent(tmp_path)
 
@@ -149,7 +149,7 @@ def test_a_start_that_fails_half_way_leaves_nothing_running(tmp_path: Path, part
     assert [line["reason"] for line in logs if line["event"] == "agent.stopped"] == ["start_failed"]
 
 
-@pytest.mark.parametrize("part", ["capture", "bot", "api"])
+@pytest.mark.parametrize("part", ["capture", "bot", "watchers", "api"])
 def test_a_stop_during_the_start_ends_what_had_begun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: str):
     made = MadeAgent(tmp_path)
     beginning = getattr(made.context, part)
@@ -174,6 +174,7 @@ STEPS = {
     "bot": ("bot", "stop"),
     "input": ("input.guard", "release_all"),
     "control": ("control", "close"),
+    "watchers": ("watchers", "stop"),
     "api": ("api", "close"),
     "capture": ("capture", "stop"),
 }

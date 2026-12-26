@@ -35,6 +35,23 @@ class LoggingSection(Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
+class WatchersSection(Section):
+    """Which watchers look. Each has the name of its ``Plan`` (``maple_agent.watch.plans``)."""
+
+    death: StrictBool = True
+    max_meso: StrictBool = True
+    entry_notice: StrictBool = True
+    text_panel: StrictBool = True
+    minigames: StrictBool = True
+    room_of_truth: StrictBool = True
+    rune: StrictBool = True
+    lost_game: StrictBool = True
+
+    def looks(self, watcher: str) -> bool:
+        """True when ``watcher`` is switched on. A name that is no setting is an error in the agent's own code."""
+        return bool(self.model_dump()[watcher])
+
+
 class AgentSettings(Section):
     """Everything that can be set about the agent. Secrets are references (ADR-0006)."""
 
@@ -43,6 +60,7 @@ class AgentSettings(Section):
     api: ApiSettings = ApiSettings()
     capture: CaptureSection = CaptureSection()
     logging: LoggingSection = LoggingSection()
+    watchers: WatchersSection = WatchersSection()
 
 
 def load_agent_settings(file: Path, environ: Mapping[str, str] | None = None) -> AgentSettings:

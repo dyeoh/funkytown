@@ -48,6 +48,20 @@
       "source": "legacy_screenshot"
     },
     {
+      "id": "detection.lie_detector.room_of_truth_label",
+      "wz_path": "",
+      "file": "detection/lie_detector/room_of_truth_label.png",
+      "sha256": "82c0990f37b8aaacf4441422f713b3ba4d0c6e36779afd21e736839a7591b27e",
+      "width": 136,
+      "height": 22,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
       "id": "detection.lie_detector.starburst_text_edges",
       "wz_path": "",
       "file": "detection/lie_detector/starburst_text_edges.png",
@@ -59,6 +73,34 @@
         0
       ],
       "has_alpha": false,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "detection.lie_detector.title_figure",
+      "wz_path": "",
+      "file": "detection/lie_detector/title_figure.png",
+      "sha256": "140695dda57457ea756e433ea76736fb56f7d2af656cb181c7d7b8cf2a20dc67",
+      "width": 93,
+      "height": 15,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "detection.lie_detector.title_violetta",
+      "wz_path": "",
+      "file": "detection/lie_detector/title_violetta.png",
+      "sha256": "16125b9143fa4d64e80e002e1c05048c015aa86079117bba9036c6eb7fd8da43",
+      "width": 75,
+      "height": 11,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
       "source": "legacy_screenshot"
     },
     {
@@ -158,6 +200,20 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "detection.minimap.rune.legacy_crop",
+      "wz_path": "",
+      "file": "detection/minimap/rune.png",
+      "sha256": "588e30ee9a1aacc28d00ff6755b06312da0204ad5fec9a10766118850c26f701",
+      "width": 7,
+      "height": 7,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
     },
     {
       "id": "detection.minimap.tl_corner_back",
@@ -886,6 +942,34 @@
       ],
       "has_alpha": true,
       "source": "wz"
+    },
+    {
+      "id": "ui.login.disconnected_dialog",
+      "wz_path": "",
+      "file": "ui/login/disconnected_dialog.png",
+      "sha256": "a3727091a59b2e1b179c083ddbcc5d4b998898980e2ad50e0fbd8cd685646ca5",
+      "width": 384,
+      "height": 88,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": true,
+      "source": "legacy_screenshot"
+    },
+    {
+      "id": "ui.login.login_button",
+      "wz_path": "",
+      "file": "ui/login/login_button.png",
+      "sha256": "ceffa4172ccc15173e26c5e6eed47082b29cdeaea45970b7e0bf8686ca9bc3cc",
+      "width": 277,
+      "height": 46,
+      "origin": [
+        0,
+        0
+      ],
+      "has_alpha": false,
+      "source": "legacy_screenshot"
     },
     {
       "id": "ui.menu.adventure_header",

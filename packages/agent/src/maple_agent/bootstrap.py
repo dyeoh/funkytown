@@ -24,6 +24,7 @@ from maple_core.timing import SYSTEM_CLOCK, Clock, Deadline
 from maple_input.backend import InputBackend
 from maple_vision.assets.registry import AssetRegistry
 from maple_vision.capture.backend import CaptureBackend
+from maple_vision.capture.client_dialog import Desktop
 from maple_vision.capture.service import CaptureService
 from maple_vision.capture.window import make_dpi_aware
 from maple_vision.frames import FrameBuffer
@@ -55,12 +56,15 @@ from .runtime.inputs import open_interception
 from .runtime.status import StatusReport
 from .settings import AgentSettings
 from .sources import NewestPictures, SessionFrame, agent_metrics
+from .watch import Kit, SightingAnswers, Views, Watchers, watcher_plans
+from .watch.kit import open_desktop
 
 log = get_logger(__name__)
 
 PLAYER_MARKER = "detection.minimap.player"  # the game's own sprite, in the asset manifest
 STOP_WITHIN_S = 15.0  # for everything: each step gets what is left of it, the API 5 s at most
 BOT_WITHIN_S = 4.0
+WATCHERS_WITHIN_S = 2.0  # a look takes some 0.1 s
 
 
 def open_game_capture(title: str) -> CaptureBackend | None:
@@ -85,6 +89,7 @@ class Outside:
     prepare: Callable[[], None] = prepare_process
     open_capture: Callable[[str], CaptureBackend | None] = open_game_capture
     open_input: Callable[[], InputBackend] = open_interception  # called only when the agent is not watch-only
+    open_desktop: Callable[[], Desktop | None] = open_desktop
     secrets: Callable[[Path], SecretResolver] = default_resolver
     installation: Callable[[], Path] = installation
     clock: Clock = SYSTEM_CLOCK
@@ -112,6 +117,7 @@ class AppContext:
     lanes: IntentLanes
     control: ControlSurface
     bot: BotLoop
+    watchers: Watchers
     api: LocalApi
     secrets: SecretResolver
     logs: RingBufferHandler
@@ -136,6 +142,7 @@ class Vision:
     newest: SessionFrame
     capture: CaptureService
     tracker: MinimapTracker
+    views: Views  # for the watchers: the newest frame with what the tracker made of it
 
 
 def build_vision(settings: AgentSettings, feed: TrackerFeed, bus: EventBus, root: Path, outside: Outside) -> Vision:
@@ -146,19 +153,36 @@ def build_vision(settings: AgentSettings, feed: TrackerFeed, bus: EventBus, root
         MinimapCalibrator(clock=outside.clock), PlayerMatcher(sprite), lambda: feed.context, clock=outside.clock
     )
     frames, newest, title = FrameBuffer(), SessionFrame(), settings.capture.window_title
+    views = Views(tracker, outside.utc_now, outside.clock)
     capture = CaptureService(
-        lambda: outside.open_capture(title), frames, bus=bus, clock=outside.clock, trackers=[newest, tracker]
+        lambda: outside.open_capture(title),
+        frames,
+        bus=bus,
+        clock=outside.clock,
+        trackers=[newest, tracker, views],  # in this order: the last asks the one before it
     )
-    return Vision(frames, newest, capture, tracker)
+    return Vision(frames, newest, capture, tracker, views)
+
+
+def build_watchers(
+    settings: AgentSettings, vision: Vision, lanes: IntentLanes, answers: SightingAnswers, root: Path, outside: Outside
+) -> Watchers:
+    """The watchers that are switched on. Their pictures and models are not read here but on their own thread."""
+    plans = [plan for plan in watcher_plans() if settings.watchers.looks(plan.name)]
+    kit = Kit(root / ASSETS, outside.clock, outside.open_desktop)
+    return Watchers(plans, kit, vision.views, lanes, answers.answered, outside.clock)
 
 
 def build_context(given: Given, outside: Outside | None = None, acts: Mapping[str, Act] | None = None) -> AppContext:
-    """Every part of the agent, wired and not started. ``acts`` says who answers which intent: nobody yet.
+    """Every part of the agent, wired and not started. ``acts`` says who else answers which intent.
+
+    It cannot name a watcher's: only ``SightingAnswers`` notes what it has answered, and without that note
+    a watcher would hand the same sighting in for ever.
 
     Raises when the installation is incomplete, or when the agent is not watch-only and the input
     driver cannot be used. Nothing needs undoing then.
     """
-    outside = outside or Outside()
+    outside, acts = outside or Outside(), acts or {}
     settings, clock = given.settings, outside.clock
     root = outside.installation()
     version = read_version(root, outside.utc_now())
@@ -169,17 +193,22 @@ def build_context(given: Given, outside: Outside | None = None, acts: Mapping[st
     world, state = WorldModel(vision.capture, vision.tracker, clock), StateKeeper(fsm, lanes, feed)
     registry = CommandRegistry([BotCommands(state, world, stop).handler()])
     control = ControlSurface(registry, bus, ControlOptions(clock=clock, utc_now=outside.utc_now))
-    status = StatusReport(fsm, world, agent_input.info(), version, outside.utc_now)
+    answers = SightingAnswers([plan.name for plan in watcher_plans()], bus, outside.utc_now, clock)
+    taken = answers.acts().keys() & acts.keys()
+    if taken:
+        raise ValueError(f"the watchers' intents have their answers: {sorted(taken)}")
+    watchers = build_watchers(settings, vision, lanes, answers, root, outside)
+    status = StatusReport(fsm, world, agent_input.info(), version, outside.utc_now, watchers)
     telling = Telling(status, world, control, bus, clock, outside.utc_now)
     fsm.on_change(telling.state_changed)
-    bot = BotLoop(BotParts(state, world, telling, lanes, control, agent_input, stop, clock, acts or {}))
+    bot = BotLoop(BotParts(state, world, telling, lanes, control, agent_input, stop, clock, {**answers.acts(), **acts}))
     sources = ApiSources(
         control=control,
         version=version,
         logs=given.logs,
         frames=NewestPictures(vision.newest, vision.tracker, vision.capture),
         files=DebugFiles({"debug": given.folder.debug}),
-        metrics=agent_metrics(world, vision.capture, bot, agent_input),
+        metrics=agent_metrics(world, vision.capture, bot, agent_input, watchers),
     )
     secrets = outside.secrets(given.folder.root)
     return AppContext(
@@ -200,6 +229,7 @@ def build_context(given: Given, outside: Outside | None = None, acts: Mapping[st
         lanes=lanes,
         control=control,
         bot=bot,
+        watchers=watchers,
         api=LocalApi(settings.api, secrets, sources, clock=clock),
         secrets=secrets,
         logs=given.logs,
@@ -218,10 +248,10 @@ class AgentStartedError(MapleError):
 class Agent:
     """The owner of a context: it starts the threads, and ends them in the opposite order of need.
 
-    Started once: capture, bot thread, API. Stopped once, however far the start had come: the bot
+    Started once: capture, bot thread, watchers, API. Stopped once, however far the start had come: the bot
     thread first, then the input, so that no key stays down whatever that thread does, then the
-    control surface, so that the event streams still carry its last events, then the API, then the
-    capture. A step of the stop that fails does not keep the next ones from running.
+    control surface, so that the event streams still carry its last events, then the watchers, the API and
+    the capture. A step of the stop that fails does not keep the next ones from running.
     """
 
     def __init__(self, context: AppContext) -> None:
@@ -251,7 +281,7 @@ class Agent:
         with self._turn:
             if self._started:
                 raise AgentStartedError("the agent was started already")
-            for begin in (parts.capture.start, parts.bot.start, parts.api.start):
+            for begin in (parts.capture.start, parts.bot.start, parts.watchers.start, parts.api.start):
                 if self._stopping.is_set():
                     raise AgentStoppedError("the agent was stopped before it had started")
                 begin()
@@ -274,9 +304,10 @@ class Agent:
         bot = _step("bot", lambda: parts.bot.stop(BOT_WITHIN_S))
         let_go = _step("input", parts.input.disarm_and_let_go)
         control = _step("control", parts.control.close)
+        watchers = _step("watchers", lambda: parts.watchers.stop(min(WATCHERS_WITHIN_S, deadline.remaining())))
         api = _step("api", lambda: parts.api.close(deadline.remaining()))
         capture = _step("capture", lambda: parts.capture.stop(deadline.remaining()))
-        clean = bot and let_go and control and api and capture
+        clean = all((bot, let_go, control, watchers, api, capture))
         reason = parts.stop.reason or "asked"
         if clean:
             log.info("agent.stopped", reason=reason)
@@ -287,6 +318,7 @@ class Agent:
                 bot_ended=bot,
                 input_let_go=let_go,
                 control_ended=control,
+                watchers_ended=watchers,
                 api_ended=api,
                 capture_ended=capture,
             )

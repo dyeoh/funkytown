@@ -42,4 +42,16 @@ Generated from `docs/standards/performance.toml` by `python -m maple_devtools.ch
 | `agent.step_tick` | 50 us | enforced | R6 | One tick of a running step with nothing due: the look at the world, the state, the commands that may end it |
 | `agent.intent_submit` | 50 us | enforced | R6 | Handing in one GAMEPLAY and one CRITICAL intent, with the token and the flush, and taking the second |
 | `agent.preemption` | 15 ms | enforced | R6 | From a CRITICAL intent to the last of four held keys let go, 95th percentile of 60 |
+| `agent.watch_death` | 30 ms | enforced | R6 | One look for the revive dialog, the frame turned gray included |
+| `agent.watch_max_meso` | 30 ms | enforced | R6 | One look for the max meso message |
+| `agent.watch_entry_notice` | 60 ms | enforced | R6 | One look for the entry notice, upright and at one tilt, the mean over a round of tilts |
+| `agent.watch_text_panel` | 100 ms | enforced | R6 | One look for the Lie Detector's text panel |
+| `agent.watch_minigames` | 150 ms | enforced | R6 | One look for the two minigame windows' titles |
+| `agent.watch_room_of_truth` | 10 ms | enforced | R6 | One look for the Room of Truth |
+| `agent.watch_rune` | 5 ms | enforced | R6 | One look for a rune on the minimap |
+| `agent.watch_lost_game` | 250 ms | enforced | R6 | One look for a lost game without a player: the client's process and windows, the disconnect dialog, the login screen |
+| `agent.watch_pass` | 200 ms | enforced | R6 | The longest pass of the watcher thread when every watcher is due: the quick looks and one dear one |
+| `agent.watch_death_gap` | 250 ms | enforced | R6 | Between two looks for a dead character with every watcher at work, 95th percentile |
+| `agent.watch_loop_turn` | 5 ms | enforced | R6 | A turn of the bot loop on its thread while the watchers look at 30 images a second, 95th percentile |
+| `agent.watch_answer` | 200 us | enforced | R6 | The bot thread's answer to one sighting: the event, the log line and a tick |
 | `agent.memory` | 1200 mb | planned | R6 | Private memory of the agent process with every model loaded |

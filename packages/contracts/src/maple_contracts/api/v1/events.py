@@ -39,15 +39,27 @@ class PlayerMoved(EventBase):
     map_name: str | None = None
 
 
-class RuneDetected(EventBase):
+class SeenEvent(EventBase):
+    """Something was seen on the screen. ``ts`` is when, and the event comes once for each appearance.
+
+    The event may come later than ``ts``, and after the thing is gone: what the bot thread could not
+    tell at once it tells when it can. ``frame_seq`` and ``score`` were added while v1 was not frozen
+    (R6, 2026-12-25). An older reader ignores them, as it ignores every unknown field of a ``Report``.
+    """
+
+    frame_seq: NonNegInt | None = None  # the number of the newest captured frame then; None when there was none
+    score: NonNegFloat | None = None  # how well it matched, as its detector gives it
+
+
+class RuneDetected(SeenEvent):
     """A rune appeared on the minimap."""
 
     type: Literal["rune_detected"] = "rune_detected"
     position: ClientPoint
 
 
-class LieDetectorDetected(EventBase):
-    """A lie detector window appeared; the agent preempts everything else."""
+class LieDetectorDetected(SeenEvent):
+    """A lie detector window appeared; the agent preempts everything else, unless it only watches."""
 
     type: Literal["lie_detector_detected"] = "lie_detector_detected"
     variant: str  # see solver.v1.LieDetectorVariant
@@ -63,8 +75,8 @@ class AlertSeverity(OpenEnum):
     UNKNOWN = "unknown"
 
 
-class Alert(EventBase):
-    """Something a human should know about (CRITICAL = siren + SMS)."""
+class Alert(SeenEvent):
+    """Something a human should know about (CRITICAL = siren + SMS). The frame and the score only if it was seen."""
 
     type: Literal["alert"] = "alert"
     severity: AlertSeverity

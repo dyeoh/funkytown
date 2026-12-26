@@ -46,15 +46,41 @@
         "type": "object"
       },
       "Alert": {
-        "description": "Something a human should know about (CRITICAL = siren + SMS).",
+        "description": "Something a human should know about (CRITICAL = siren + SMS). The frame and the score only if it was seen.",
         "properties": {
           "code": {
             "title": "Code",
             "type": "string"
           },
+          "frame_seq": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frame Seq"
+          },
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
           },
           "severity": {
             "$ref": "#/components/schemas/AlertSeverity"
@@ -1167,8 +1193,34 @@
         "type": "object"
       },
       "LieDetectorDetected": {
-        "description": "A lie detector window appeared; the agent preempts everything else.",
+        "description": "A lie detector window appeared; the agent preempts everything else, unless it only watches.",
         "properties": {
+          "frame_seq": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frame Seq"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          },
           "ts": {
             "format": "date-time",
             "title": "Ts",
@@ -1556,8 +1608,34 @@
       "RuneDetected": {
         "description": "A rune appeared on the minimap.",
         "properties": {
+          "frame_seq": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frame Seq"
+          },
           "position": {
             "$ref": "#/components/schemas/ClientPoint"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
           },
           "ts": {
             "format": "date-time",
@@ -1781,6 +1859,14 @@
             ],
             "default": null,
             "title": "Watchers Idle S"
+          },
+          "watchers_off": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Watchers Off",
+            "type": "array"
           },
           "window": {
             "anyOf": [

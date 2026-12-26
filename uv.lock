@@ -996,6 +996,7 @@ dependencies = [
     { name = "maple-contracts" },
     { name = "maple-core" },
     { name = "maple-input" },
+    { name = "maple-solver" },
     { name = "maple-vision" },
     { name = "pydantic" },
 ]
@@ -1005,6 +1006,7 @@ requires-dist = [
     { name = "maple-contracts", editable = "packages/contracts" },
     { name = "maple-core", editable = "packages/core" },
     { name = "maple-input", editable = "packages/input" },
+    { name = "maple-solver", editable = "packages/solver" },
     { name = "maple-vision", editable = "packages/vision" },
     { name = "pydantic", specifier = ">=2.7,<3" },
 ]

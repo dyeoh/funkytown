@@ -63,9 +63,16 @@ LATER_READS = {
     "src/modules/capture.py:__init__": "assets/game/map.minimap.user.png, as stored (R6)",
 }
 FLAGS = (True, False)  # grayscale, colour
-# A screenshot crop whose catalog entry pins the WZ sprite and not the crop: notifier.py reads it
-# with cv2.imread, never through load_template, so it is not pinned (2026-12-20).
-UNPINNED_CROP = "detection/minimap/rune.png"
+# A screenshot crop that notifier.py reads with cv2.imread, never through load_template.
+RUNE_CROP = "detection/minimap/rune.png"
+# Pinned for the agent's watchers (2026-12-25), which load them through the registry. Legacy reads the
+# same files with cv2.imread, and its start-up check does not cover them: legacy stays as it is.
+PINNED_FOR_THE_AGENT = {
+    "detection/lie_detector/room_of_truth_label.png",
+    "detection/lie_detector/title_figure.png",
+    "detection/lie_detector/title_violetta.png",
+    RUNE_CROP,
+}
 # Names and flags a caller could pass that are not plain pinned names.
 ODD_NAMES = (
     None,
@@ -92,7 +99,7 @@ ODD_NAMES = (
     "pin/game/KEY_A.png",
     "ui.buttons.ok.legacy_crop",  # a second entry's id, not a file
     "game/ui.buttons.ok.png",  # the sprite whose crop has a second entry, by its file name
-    UNPINNED_CROP,
+    RUNE_CROP,
     "ui/dialog/lie_detector_passed_ok.png",  # the stale entry, gone from the manifest
     str(ASSETS / "ui" / "dialog" / "revive.png"),  # absolute
     b"ui/dialog/revive.png",
@@ -274,7 +281,8 @@ def test_the_pinned_lists_name_exactly_the_pinned_files_legacy_reads(recorded: d
         if read["reader"] not in (LOADER_READER, GAME_READER) and read["file"].startswith("assets/")
     }
     pinned_direct = {name for name in direct if registry.entry_for_file(name)}
-    assert pinned_direct - set(templates.PINNED_TEMPLATES) == set(templates.PINNED_TEMPLATES_READ_DIRECTLY)
+    checked_by_legacy = set(templates.PINNED_TEMPLATES_READ_DIRECTLY)
+    assert pinned_direct - set(templates.PINNED_TEMPLATES) == checked_by_legacy | PINNED_FOR_THE_AGENT
 
 
 def test_legacy_loads_templates_in_both_flags_and_from_the_login_folder(recorded: dict):
@@ -335,12 +343,12 @@ def test_odd_flags_load_as_legacy_loads_them(capsys, repo_assets: Path, grayscal
 @pytest.mark.parametrize("base_dir", ["", None, str(ASSETS), str(ASSETS) + "/", "assets"], ids=repr)
 def test_every_base_dir_loads_as_legacy(capsys, monkeypatch, repo_assets: Path, base_dir):
     monkeypatch.chdir(ROOT)  # "assets" is relative: without this both sides would find nothing and agree
-    for filename in templates.PINNED_TEMPLATES[:3] + ("ui/buttons/ok.png", UNPINNED_CROP, "nothing.png"):
+    for filename in templates.PINNED_TEMPLATES[:3] + ("ui/buttons/ok.png", RUNE_CROP, "nothing.png"):
         assert_same_load(capsys, repo_assets, filename, base_dir=base_dir)
 
 
 def test_reload_template_reloads_as_legacy(capsys, repo_assets: Path):
-    for filename in (templates.PINNED_TEMPLATES[0], "ui/buttons/ok.png", UNPINNED_CROP, "nothing.png"):
+    for filename in (templates.PINNED_TEMPLATES[0], "ui/buttons/ok.png", RUNE_CROP, "nothing.png"):
         for grayscale in FLAGS:
             printed(capsys)
             old = legacy.reload_template(str(repo_assets), filename, grayscale=grayscale)
@@ -402,7 +410,7 @@ def test_no_two_entries_name_one_file_in_any_case():
     manifest = json.loads((ASSETS / "manifest.json").read_text(encoding="utf-8"))
     files = [entry["file"] for entry in manifest["entries"]]
     ids = [entry["id"] for entry in manifest["entries"]]
-    assert len({name.casefold() for name in files}) == len(files) == 169  # noqa: PLR2004 (110 + 58, 2026-12-20; + 1, R4)
+    assert len({name.casefold() for name in files}) == len(files) == 175  # noqa: PLR2004 (110 + 58, 2026-12-20; + 1, R4; + 6, R6)
     assert len({name.casefold() for name in ids}) == len(ids)
     for name in files:
         assert spelled_on_disk(name) == name  # so a case-sensitive file system (CI) finds it too
@@ -484,7 +492,7 @@ def entry_id(filename: str) -> str:
 
 
 def assert_all_load_as_legacy(capsys, assets_dir: Path) -> None:
-    for filename in (*CHECKED, UNPINNED_CROP):
+    for filename in (*CHECKED, RUNE_CROP):
         for grayscale in FLAGS:
             for quiet in (False, True):
                 assert_same_load(capsys, assets_dir, filename, grayscale=grayscale, quiet=quiet)

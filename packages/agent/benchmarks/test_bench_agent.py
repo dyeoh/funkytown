@@ -1,11 +1,11 @@
-"""What the control surface costs the bot thread, and a sender (docs/standards/performance.md)."""
+"""What the control surface, the bot loop and the watchers cost (docs/standards/performance.md)."""
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from itertools import count
+from itertools import count, pairwise
 from pathlib import Path
 from typing import Annotated
 
@@ -14,9 +14,10 @@ import numpy as np
 import pytest
 from maple_agent.bootstrap import AppContext, Given, Outside, build_context
 from maple_agent.control import Action, CommandContext, CommandRegistry, ControlOptions, ControlSurface, LedgerLimits
-from maple_agent.folders import DataFolder
+from maple_agent.folders import DataFolder, installation
 from maple_agent.runtime import Act, Intent, IntentLanes, Lane, StepContext
 from maple_agent.settings import AgentSettings
+from maple_agent.watch import Kit, Plan, Sight, Sighting, SightingAnswers, Sightings, View, What, watcher_plans
 from maple_contracts.api.v1 import (
     ActionRequest,
     AgentStatus,
@@ -31,23 +32,29 @@ from maple_contracts.api.v1 import (
     InputBackendName,
     InputInfo,
 )
-from maple_contracts.common import BuildStamp, ClientPoint, Contract, VersionInfo
+from maple_contracts.common import BuildStamp, ClientBox, ClientPoint, Contract, VersionInfo
 from maple_core.bus import EventBus
 from maple_core.logging import RingBufferHandler
 from maple_core.secrets import SecretResolver
-from maple_core.timing import NEVER, SYSTEM_CLOCK
+from maple_core.timing import NEVER, SYSTEM_CLOCK, Deadline, sleep, wait_until
 from maple_devtools.bench import budget_limit, micros_per_call
 from maple_input.backend import KEY_UP, FakeBackend
 from maple_input.keys import resolve
 from maple_vision.capture.backend import ClientGeometry
 from maple_vision.capture.backend import FakeBackend as FakeCapture
-from maple_vision.capture.stats import P95, percentile
+from maple_vision.capture.stats import P50, P95, percentile
+from maple_vision.frames import as_image
+from maple_vision.minimap.box import Box
 from pydantic import Field
 
 pytestmark = pytest.mark.bench
 
 NOW = datetime(2026, 12, 24, tzinfo=UTC)
 PREEMPTIONS, WAIT_S = 60, 20.0
+EFFECTS = installation() / "tests" / "fixtures" / "lie_detector" / "starburst_neg_effects2.jpg"
+LOOK_CALLS, LOOK_ROUNDS, ANSWER_CALLS, MICROS_PER_MS = 12, 4, 50, 1000.0  # 12: a round of the notice's tilts
+FED_IMAGES, PASS_ROUNDS = 150, 24
+ALL_DUE_S = 3.0  # longer than the slowest watcher's pace
 SUBMITS, ROUNDS = 32, 5  # the last round has up to 160 commands waiting, five times the real limit
 
 
@@ -161,6 +168,7 @@ def running(folder: Path, acts: Mapping[str, Act] | None = None, *, sent: FakeBa
     outside = Outside(
         open_capture=lambda _title: source,
         open_input=lambda: sent or FakeBackend(),
+        open_desktop=lambda: None,
         secrets=lambda _root: SecretResolver([]),
     )
     settings = AgentSettings(watch_only=sent is None)
@@ -233,7 +241,7 @@ def test_from_a_critical_intent_to_the_keys_let_go(tmp_path: Path):
         holding.set()
         step.sleep(WAIT_S)
 
-    acts: dict[str, Act] = {"combo": combo, "death": lambda _intent, _step: answered.set()}
+    acts: dict[str, Act] = {"combo": combo, "alarm": lambda _intent, _step: answered.set()}
     context = running(tmp_path, acts, sent=sent)
     took_ms: list[float] = []
     context.bot.start()
@@ -244,10 +252,126 @@ def test_from_a_critical_intent_to_the_keys_let_go(tmp_path: Path):
             context.lanes.submit(Intent("combo", Lane.RECOVERY))
             assert holding.wait(WAIT_S)
             handed_in = SYSTEM_CLOCK.now()
-            context.lanes.submit(Intent("death", Lane.CRITICAL))
+            context.lanes.submit(Intent("alarm", Lane.CRITICAL))
             assert answered.wait(WAIT_S)
             assert [event.kind for event in sent.events[-len(keys) :]] == [KEY_UP] * len(keys)
             took_ms.append((sent.events[-1].at - handed_in) * 1000)
     finally:
         assert context.bot.stop(WAIT_S)
     assert percentile(took_ms, P95) <= budget_limit("agent.preemption")
+
+
+# --- the watchers -----------------------------------------------------------------------------
+
+
+def busy_view(seq: int, now: float) -> View:
+    """A recorded game frame full of skill effects, with a minimap: nothing is there, so every check is made."""
+    image = as_image(cv2.imread(str(EFFECTS), cv2.IMREAD_COLOR))
+    box = Box(9, 70, 249, 145)
+    return View(seq, 1, image, box.crop(image), box, has_player=False, now=now, at=NOW)
+
+
+def look_ms(plan: Plan) -> float:
+    """One look of a watcher on a new frame each time; a look every ``every_s``, as it has them."""
+    look = plan.load(Kit(installation() / "assets"))
+    looks = count(1)
+
+    def once() -> None:  # a view of its own: its gray picture is part of the cost
+        number = next(looks)
+        look.look(busy_view_of(shown, number, number * plan.every_s))
+
+    shown = busy_view(1, 0.0)
+    return micros_per_call(once, calls=LOOK_CALLS, rounds=LOOK_ROUNDS) / MICROS_PER_MS
+
+
+def busy_view_of(shown: View, seq: int, now: float) -> View:
+    """The same picture as another frame."""
+    return View(seq, 1, shown.image, shown.minimap, shown.minimap_box, has_player=False, now=now, at=NOW)
+
+
+def look_limits() -> dict[str, float]:
+    return {
+        "death": budget_limit("agent.watch_death"),
+        "max_meso": budget_limit("agent.watch_max_meso"),
+        "entry_notice": budget_limit("agent.watch_entry_notice"),
+        "text_panel": budget_limit("agent.watch_text_panel"),
+        "minigames": budget_limit("agent.watch_minigames"),
+        "room_of_truth": budget_limit("agent.watch_room_of_truth"),
+        "rune": budget_limit("agent.watch_rune"),
+        "lost_game": budget_limit("agent.watch_lost_game"),
+    }
+
+
+@pytest.mark.parametrize("plan", watcher_plans(), ids=lambda plan: plan.name)
+def test_one_look_of_each_watcher(plan: Plan):
+    measured = look_ms(plan)
+    print(f"{plan.name}: {measured:.2f} ms")  # noqa: T201 (the figure, for the record)
+    assert measured <= look_limits()[plan.name]
+
+
+def test_the_longest_pass_when_every_watcher_is_due(tmp_path: Path):
+    """The quick ones and the dearest look. The passes that follow at once for the other dear ones are shorter."""
+    context = running(tmp_path)
+    context.watchers.load()
+    shown, longest, rounds = busy_view(1, SYSTEM_CLOCK.now()), [], []
+    for number in range(1, PASS_ROUNDS + 1):
+        view, took = busy_view_of(shown, number, shown.now + number * ALL_DUE_S), []
+        more = True
+        while more:
+            began = SYSTEM_CLOCK.now()
+            more = context.watchers.run_pass(view)
+            took.append((SYSTEM_CLOCK.now() - began) * MICROS_PER_MS)
+        longest.append(max(took))
+        rounds.append(sum(took))
+    print(f"pass: {percentile(longest, P50):.1f} ms, all of them {percentile(rounds, P50):.1f}")  # noqa: T201 (for the record)
+    assert percentile(longest, P50) <= budget_limit("agent.watch_pass")
+
+
+def test_answering_a_sighting(tmp_path: Path):
+    context = looked(tmp_path)
+    answers = SightingAnswers(["rune"], context.bus)
+    sight = Sight(What.RUNE, 0.97, ClientBox(x1=100, y1=100, x2=111, y2=111))
+    step = StepContext(Lane.RECOVERY, NEVER, lambda _step: None)
+    numbers = count(1)
+
+    def answer() -> None:
+        sightings = Sightings("rune", (Sighting("rune", next(numbers), sight, 7, NOW),))
+        answers.answer(Intent("rune", Lane.RECOVERY, sightings), step)
+
+    with context.control.listen():
+        measured = micros_per_call(answer, calls=ANSWER_CALLS)
+    print(f"answer: {measured:.0f} us")  # noqa: T201 (the figure, for the record)
+    assert measured <= budget_limit("agent.watch_answer")
+
+
+def test_the_bot_loop_and_the_deaths_looks_while_every_watcher_looks(tmp_path: Path):
+    """Real threads and 30 images a second, without a player: the dear case, in which every watcher has work."""
+    context = running(tmp_path)
+    image = cv2.cvtColor(cv2.imread(str(EFFECTS), cv2.IMREAD_COLOR), cv2.COLOR_BGR2BGRA)
+    image[:170, :270, :3] = 0  # no minimap and no player; the alpha stays, or the image counts as unwritten
+    source = context.capture._backend
+    assert isinstance(source, FakeCapture)
+    [death] = [eye for eye in context.watchers._eyes if eye.plan.name == "death"]
+    look, looked_at = death.look, []
+    death.look = lambda view, tell: (looked_at.append(SYSTEM_CLOCK.now()), look(view, tell))[1]  # type: ignore[method-assign]
+    context.watchers.start()
+    context.bot.start()
+    try:
+        wait_until(lambda: all(facts.on for facts in context.watchers.facts), Deadline.after(WAIT_S))
+        looked_at.clear()
+        for _ in range(FED_IMAGES):
+            source.emit(image.copy(), SYSTEM_CLOCK.now())
+            context.capture.step()
+            sleep(1 / 30)
+        facts = context.watchers.facts
+    finally:
+        assert context.bot.stop(WAIT_S)
+        assert context.watchers.stop(WAIT_S)
+    assert all(one.on and one.looked_at is not None for one in facts)
+    gaps_ms = [(after - before) * MICROS_PER_MS for before, after in pairwise(looked_at)]
+    turns_ms = context.bot.times._times  # the thread that wrote them has ended
+    assert len(gaps_ms) > FED_IMAGES / 10
+    print(f"turn: {percentile(turns_ms, P95):.2f} ms")  # noqa: T201 (the figure, for the record)
+    print(f"death: p50 {percentile(gaps_ms, P50):.0f} p95 {percentile(gaps_ms, P95):.0f} ms")  # noqa: T201 (likewise)
+    assert percentile(turns_ms, P95) <= budget_limit("agent.watch_loop_turn")
+    assert percentile(gaps_ms, P95) <= budget_limit("agent.watch_death_gap")

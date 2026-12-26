@@ -2,7 +2,7 @@
 
 The bot process, which will replace the legacy bot (ADR-0009, `docs/plans/agent.md`).
 
-**What it does today:** it starts, captures the game window, follows the minimap and the player, publishes status snapshots and events, and serves the local API. **It only watches: it can send no input.** It does not detect runes, Lie Detectors or anything else, does not move, solve, log in or farm.
+**What it does today:** it starts, captures the game window, follows the minimap and the player, sees runes, Lie Detectors, a dead character and a few other things ([Watchers](#watchers)), publishes status snapshots and events, and serves the local API. **It only watches: it can send no input.** It does nothing about what it sees, and does not move, solve, log in or farm.
 
 ## Run it
 ```bash
@@ -24,7 +24,7 @@ A missing game window, a taken port or an unreadable token is no failure: it goe
 
 It can run beside a legacy bot on the same machine: it has its own port, its own data folder and its own capture of the window, and touches no file of the legacy bot.
 
-**Data folder:** `%LOCALAPPDATA%\maple-agent` (proposed: the owner has still to confirm it), or what `MAPLE_DATA_DIR` or `--data-dir` names (the last wins). It should be private to the Windows user (ADR-0006).
+**Data folder:** `%LOCALAPPDATA%\maple-agent`, or what `MAPLE_DATA_DIR` or `--data-dir` names (the last wins). It should be private to the Windows user (ADR-0006).
 
 | In it | What |
 |---|---|
@@ -40,6 +40,7 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `watch_only` | `true` | No input can be sent. Only the settings file turns it off, at the next start |
 | `capture.window_title` | `MapleStory` | The title of the game's window |
 | `logging.level` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `watchers.<name>` | `true` | Whether that watcher looks: `death`, `max_meso`, `entry_notice`, `text_panel`, `minigames`, `room_of_truth`, `rune`, `lost_game` |
 | `api.*` | | See [Local API](#local-api) |
 
 ## Modules
@@ -54,6 +55,10 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `runtime.states`, `runtime.commands`, `runtime.stop` | The table of states and `StateKeeper`, which moves it; the `bot` commands; the request to stop |
 | `runtime.world`, `runtime.status`, `runtime.telling`, `runtime.turns` | What the bot thread sees, one frozen `Seen` a look; the status made of it; its events and snapshots; the loop's times |
 | `runtime.inputs` | `WatchOnlyBackend`, and `BotThreadBackend`, which only the bot thread can press through |
+| `watch.watchers`, `watch.eye` | `Watchers`: the watcher thread, one `run_pass` at a time; `Eye`: one watcher, when it is due and what its looks cost |
+| `watch.plans`, `watch.looks` | Which watchers there are, with their pace and lane; one look of each |
+| `watch.views`, `watch.kit`, `watch.sights` | What they look at; the pictures and models they are made of; what they say, and when two looks saw the same thing |
+| `watch.answers` | `SightingAnswers`: the bot thread's answer to a sighting, an event and a log line |
 | `movement.walker` | `HorizontalWalker.walk(x, bounds=, deadline=, abort=)`: closed-loop walk to a minimap x. Moves are HOLD (far) or PULSE (near), each followed by a SETTLE; frames are gated by `seq` and age, keys are always released |
 | `movement.types` | The ports: `PositionSample(x, y, seq, captured_at)`, `PositionSource.latest()`, `KeyActuator.press/release` |
 | `movement.sim` | `SimPlayer`: 1-D physics fake (latency, accel/coast, frame rate, drops, whole-pixel minimap, edges, walls) on a `FakeClock` |
@@ -109,7 +114,50 @@ It can run beside a legacy bot on the same machine: it has its own port, its own
 | `start`, `reload`, `restart` | Refused with the reason: there is nothing to start or reload, and it cannot start itself again |
 | every other kind | `unsupported_kind` or `unknown_action` |
 
-**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, `watchers_idle_s`, and in `input` the devices and the self-test.
+**The status:** `player` is the centre of the marker on the minimap, in client-area pixels like every point of the contract. `window` is the client area in the same pixels, so it starts at 0, 0; it is empty while the window is minimised. `player` is empty once the marker, or any frame at all, has been missing for 2 s. `capture.ready` means that frames arrive and the minimap is calibrated. The figures are those of the capture's last full minute. `watchers_idle_s` is how long ago any watcher last looked. It is about their thread: `lost_game` looks without a frame too, so it stays small while the capture gives none, which `capture.ready` says. `watchers_off` names the watchers that should look and cannot. Not filled yet: `preset`, `routine`, `routine_step`, `routine_length`, `map_name`, `daily_limit_reached`, `server_online`, and in `input` the devices and the self-test.
+
+## Watchers
+A watcher looks at the newest frame and says what it sees. **It never acts,** and in this version neither does the bot thread: it publishes an event and logs `watch.seen`. The state does not change either: `lie_detector` and the like mean that the agent is doing something about it.
+
+| Watcher | Sees (`what`) | Looks every | Sure after | Lane | Event |
+|---|---|---|---|---|---|
+| `death` | the revive dialog (`death`) | 0.1 s | one look | CRITICAL | `Alert`, warning |
+| `max_meso` | the red "cannot earn more Meso" message (`max_meso`) | 0.1 s | 3 strong hits in 10 s | RECOVERY | `Alert`, info |
+| `entry_notice` | the moving "Click N times" notice (`clicker`); not the game MENU, which looks like it | 0.25 s | one sure look, two, or a second of drifting | CRITICAL | `LieDetectorDetected` |
+| `text_panel` | the text captcha (`captcha`) | 0.3 s | two looks | CRITICAL | `LieDetectorDetected` |
+| `minigames` | the figure and Violetta windows, by their titles (`figure`, `violetta`) | 0.75 s | one sure look, or two | CRITICAL | `LieDetectorDetected` |
+| `room_of_truth` | the jail (`room_of_truth`) | 0.5 s | three looks | CRITICAL | `Alert`, critical |
+| `rune` | a rune on the minimap (`rune`) | 0.25 s | one look | RECOVERY | `RuneDetected` |
+| `lost_game` | the client's own error box (`client_error`); while no player is on a minimap also the disconnect dialog and the login screen (`disconnected`, `login_screen`) | 2 s | one look; two for the last two | CRITICAL | `Alert`, warning |
+
+A closed game window is no sighting: it is the state `client_closed`. Both minigames share one count of looks in a row, and the first running `MapleStory.exe` is taken for the client: both as legacy. What the legacy notifier does beyond this, and which part takes it, is listed in `docs/port-backlog.md`.
+
+**Rules**
+- **One thread for all of them** (ADR-0003). It takes the newest frame, gives the watchers that are due their turn, and queues nothing: frames that come during a slow pass are not looked at. A pass has at most one dear look (`Plan.dear`); the others follow at once in passes of their own.
+- **What is seen is decided in the libraries,** `maple_solver` for the Lie Detector's family and `maple_vision` for the rest, where parity tests hold it to the legacy code. `watch.looks` only asks.
+- **One appearance is one sighting,** with a number: one event and one `watch.seen` line, and `watch.sighting_ended` when it has been missing for a while (5 s for death, 15 to 30 s for a Lie Detector, a minute for a rune, two for max meso). It also ends when there was nothing to look at for so long. A new game, or 5 s without a frame, makes the detectors begin afresh.
+- **Nothing seen goes untold.** A watcher keeps its sightings until the bot thread has answered them, ended ones too, and hands them all in with each pass. A late answer shows in `answered_ms`; `seen_at` and the event's `ts` stay the time of the look. More than 16 waiting: the oldest go, with `watch.sightings_dropped`.
+- **Pictures and models are loaded on the watcher thread** before its first pass, through the asset registry and the model manifest. A watcher whose file is missing or is not the pinned one is off: one `watch.watcher_off` line says why, `watchers_off` in the status names it, and the others look.
+- **A look that fails** is logged once a minute and counts neither as seen nor as missed. After three in a row the watcher is off (`watch.watcher_off`, `watchers_off`) and tries every 5 s, until a look succeeds (`watch.watcher_back`).
+- **When the watcher thread dies** every watcher is off, and the bot thread publishes one critical `Alert`, `watchers_failed`. The agent goes on.
+- **Only `SightingAnswers` can answer a watcher's intent:** `build_context` refuses another act of that name.
+- **What they cost** is in `/v1/metrics`: `maple_watch_pass_*` for a pass, and for each watcher `maple_watcher_on`, `_idle_s`, `_looks_per_s` and `_look_p50_ms`, `_p95_ms`, `_longest_ms`. `benchmarks/measure_watchers.py`, run by hand, measures what they cost the capture and the bot loop.
+
+**Beside a legacy bot,** these lines belong together. The times agree to a second or so but for the last two rows; `score` is the same number, on another frame.
+
+| `watch.seen`, `what` | The legacy log |
+|---|---|
+| `captcha` | `[LieDetector] Captcha detected (score=...)`; after an entry notice instead `[Starburst] the captcha opened` |
+| `clicker` | `[Starburst] Lie Detector notice (score=..., tilt=..., text=...)` |
+| `figure`, `violetta` | `[LieDetector] <family> minigame window (score=...)` |
+| `room_of_truth` | `[RoomOfTruth] Jailed` |
+| `death` | `[Revive] Death detected` |
+| `max_meso` | `[MaxMeso] Confirmed message (3 strong hits, last=...)` |
+| `client_error` | `[ServerMonitor] Client error dialog: "..."`, up to a minute later: it looks once a minute |
+| `disconnected`, `login_screen` | `[Notifier] Login screen detected` |
+| `rune` | none when it is seen. `[Rune] Target position` when the bot is near it, which can be minutes later |
+
+The legacy bot looks only while it farms, visits Ardentmill or is in the Cash Shop, and not while it solves or alerts. So the agent may see more, and that is no fault.
 
 ## Control surface
 Nothing in `control` opens a socket or starts a thread.
@@ -246,7 +294,7 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.api.tokens` | `TokenError`, `digest_of`, `ensure_token`, `fingerprint`, `new_token`, `read_token`, `short_name`, `usable` |
 | `maple_agent.api.version` | `git_revision`, `read_build_stamp`, `read_version` |
 | `maple_agent.api` | `ApiError`, `ApiLimits`, `ApiSettings`, `ApiSources`, `DebugFiles`, `FileSource`, `FrameSource`, `LocalApi`, `LogSource`, `MemoryReader`, `Metric`, `OpenFile`, `read_version` |
-| `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `open_game_capture`, `prepare_process` |
+| `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `build_watchers`, `open_game_capture`, `prepare_process` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |
@@ -267,20 +315,29 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.runtime.inputs` | `AgentInput`, `BotThreadBackend`, `InputRefusedError`, `Refusals`, `WatchOnlyBackend`, `open_agent_input`, `open_interception` |
 | `maple_agent.runtime.lanes` | `Intent`, `IntentLanes`, `Lane` |
 | `maple_agent.runtime.states` | `StateKeeper`, `TrackerFeed`, `Trigger`, `game_phase`, `new_state_machine`, `transitions` |
-| `maple_agent.runtime.status` | `StatusReport`, `capture_info` |
+| `maple_agent.runtime.status` | `StatusReport`, `WatchersReport`, `capture_info` |
 | `maple_agent.runtime.steps` | `StepContext` |
 | `maple_agent.runtime.stop` | `StopRequest` |
 | `maple_agent.runtime.telling` | `Telling` |
 | `maple_agent.runtime.turns` | `TurnFigures`, `TurnTimes` |
 | `maple_agent.runtime.world` | `Seen`, `WorldModel`, `WorldSettings`, `is_calibrated` |
 | `maple_agent.runtime` | `Act`, `AgentInput`, `BotLoop`, `BotParts`, `InputRefusedError`, `Intent`, `IntentLanes`, `Lane`, `LoopSettings`, `Seen`, `StateKeeper`, `StepContext`, `StopRequest`, `TICK_EVERY_S`, `Telling`, `TrackerFeed`, `Trigger`, `WorldModel`, `new_state_machine`, `open_agent_input` |
-| `maple_agent.settings` | `AgentSettings`, `CaptureSection`, `LoggingSection`, `Section`, `load_agent_settings` |
-| `maple_agent.sources` | `NewestPictures`, `SessionFrame`, `agent_metrics` |
+| `maple_agent.settings` | `AgentSettings`, `CaptureSection`, `LoggingSection`, `Section`, `WatchersSection`, `load_agent_settings` |
+| `maple_agent.sources` | `NewestPictures`, `SessionFrame`, `agent_metrics`, `watcher_metrics` |
+| `maple_agent.watch.answers` | `AlertText`, `SightingAnswers`, `event_of` |
+| `maple_agent.watch.eye` | `Eye`, `EyeFacts` |
+| `maple_agent.watch.kit` | `Kit`, `open_desktop` |
+| `maple_agent.watch.looks` | `DeathLook`, `EntryNoticeLook`, `Look`, `LostGameLook`, `MaxMesoLook`, `MinigamesLook`, `RoomOfTruthLook`, `RuneLook`, `TextPanelLook` |
+| `maple_agent.watch.plans` | `Plan`, `watcher_plans` |
+| `maple_agent.watch.sights` | `Ended`, `Moment`, `Presence`, `Sight`, `Sighting`, `Sightings`, `What`, `client_box` |
+| `maple_agent.watch.views` | `View`, `Views` |
+| `maple_agent.watch.watchers` | `Watchers`, `WatchersError` |
+| `maple_agent.watch` | `Kit`, `Plan`, `Sight`, `Sighting`, `SightingAnswers`, `Sightings`, `View`, `Views`, `Watchers`, `What`, `watcher_plans` |
 <!-- public-api:end -->
 
 ## Dependencies
-- **Depends on:** `maple-contracts`, `maple-core`, `maple-vision`, `maple-input`, `pydantic`.
-- **Imports from maple:** `maple_contracts`, `maple_core`, `maple_vision`, `maple_input` (import-linter). No web framework.
+- **Depends on:** `maple-contracts`, `maple-core`, `maple-vision`, `maple-input`, `maple-solver`, `pydantic`.
+- **Imports from maple:** `maple_contracts`, `maple_core`, `maple_vision`, `maple_input`, `maple_solver` (import-linter). No web framework.
 
 ## Tests
 `uv run pytest packages/agent`: walker convergence against the sim on fast,
@@ -288,6 +345,7 @@ slow and laggy-VM profiles, plus edges, walls, stale feeds, aborts and deadlines
 The control surface has unit tests on a fake clock and tests with real threads against a fake bot loop.
 The local API is tested over real connections on a free port of the loopback address.
 The bot loop is tested a turn at a time on a fake clock, and a whole agent on a made recording (`tests/agent_rig.py`).
+The watchers are tested a look at a time on made and recorded frames (`tests/watch_scenes.py`), and in a whole agent on a recording in which a rune and a Lie Detector appear.
 No test opens a real capture or the input driver.
 
 Budgets: `uv run pytest packages/agent -m bench`.

@@ -35,6 +35,7 @@ from maple_agent.runtime import (
 from maple_agent.runtime.commands import BotCommands
 from maple_agent.runtime.status import StatusReport
 from maple_agent.settings import AgentSettings
+from maple_agent.watch import Kit, SightingAnswers, Watchers, watcher_plans
 from maple_contracts.api.v1 import BotCommand, BotRequest, BotState, CommandEnvelope
 from maple_contracts.common import VersionInfo
 from maple_core.bus import EventBus
@@ -45,6 +46,7 @@ from maple_input.backend import FakeBackend as FakeInput
 from maple_vision.assets.registry import AssetRegistry
 from maple_vision.capture.backend import CaptureBackend, ClientGeometry
 from maple_vision.capture.backend import FakeBackend as FakeCapture
+from maple_vision.capture.client_dialog import Desktop
 from maple_vision.capture.replay import INDEX, FrameFolderWriter, ReplayBackend
 from maple_vision.frames import Frame, Image
 
@@ -52,7 +54,7 @@ WAIT_S = 20.0  # bound on every wait: reached only when something hangs
 NOW = datetime(2026, 12, 25, tzinfo=UTC)
 CLIENT = (1366, 768)
 MINIMAP = (9, 70)  # top-left of the picture inside the border drawn below
-OWN_THREADS = ("bot", "api-", "capture-")
+OWN_THREADS = ("bot", "api-", "capture-", "watchers")
 
 
 def until(condition: Callable[[], bool]) -> None:
@@ -113,7 +115,7 @@ class LoopRig:
         self.lanes, self.stop, feed = IntentLanes(), StopRequest(), TrackerFeed(self.state)
         self.feed = feed
         self.fsm = new_state_machine(self.clock, self.state)
-        outside = Outside(open_capture=lambda _title: self.source, clock=self.clock)
+        outside = Outside(open_capture=lambda _title: self.source, clock=self.clock, utc_now=lambda: NOW)
         self.vision = build_vision(AgentSettings(), feed, self.bus, installation(), outside)
         self.input = open_agent_input(watch_only=False, open_backend=lambda: self.sent)
         clock = SYSTEM_CLOCK if self.threaded else self.clock
@@ -122,12 +124,21 @@ class LoopRig:
         commands = BotCommands(self.keeper, self.world, self.stop)
         self.surface = ControlSurface(CommandRegistry([commands.handler()]), self.bus, ControlOptions(clock=clock))
         version = VersionInfo(package="maple-agent", version="2.0.0")
-        self.status = StatusReport(self.fsm, self.world, self.input.info(), version, lambda: NOW)
+        plans = watcher_plans()
+        self.answers = SightingAnswers([plan.name for plan in plans], self.bus, lambda: NOW, clock)
+        self.watchers = Watchers(
+            plans,
+            Kit(installation() / "assets", clock, lambda: None),
+            self.vision.views,
+            self.lanes,
+            self.answers.answered,
+            clock,
+        )
+        self.status = StatusReport(self.fsm, self.world, self.input.info(), version, lambda: NOW, self.watchers)
         telling = Telling(self.status, self.world, self.surface, self.bus, clock, lambda: NOW)
         self.fsm.on_change(telling.state_changed)
-        parts = BotParts(
-            self.keeper, self.world, telling, self.lanes, self.surface, self.input, self.stop, clock, self.acts
-        )
+        acts = {**self.answers.acts(), **self.acts}
+        parts = BotParts(self.keeper, self.world, telling, self.lanes, self.surface, self.input, self.stop, clock, acts)
         self.loop = BotLoop(parts)
         if not self.threaded:
             self.input.backend.claim()
@@ -162,6 +173,7 @@ class MadeAgent:
         self.folder.make()
         self.store = Store(TOKEN)
         self.source: Callable[[], CaptureBackend | None] = lambda: None
+        self.desktop: Desktop | None = None
         self.sent = FakeInput()
         self.real_input_opened = 0
         api = ApiSettings.model_construct(bind_host=IPv4Address("127.0.0.1"), port=0, token="env:API", allowed_hosts=())
@@ -171,6 +183,7 @@ class MadeAgent:
             Outside(
                 open_capture=lambda _title: self.source(),
                 open_input=self.open_input,
+                open_desktop=lambda: self.desktop,
                 secrets=lambda _root: SecretResolver([self.store]),
             ),
             acts,
