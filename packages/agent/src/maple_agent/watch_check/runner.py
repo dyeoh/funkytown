@@ -48,7 +48,8 @@ INTERIM_EVERY_S = 60.0
 SECONDS_PER_MINUTE = 60.0
 BEFORE = timedelta(minutes=15)  # module-state: immutable; of the legacy log, for its usual capture rate
 
-STOPS_WITHIN_S = 20.0  # the agent takes 15 s at most
+STOPS_WITHIN_S = 20.0  # the agent takes 15 s at most, and under one as a rule
+GONE_WITHIN_S = 5.0  # when the legacy bot suffers meanwhile
 STREAM_ENDS_WITHIN_S = 5.0
 CONSOLE_LINES = 20
 THREADS = "1"  # one look runs at a time: more threads would only take cores from the game and the legacy bot
@@ -212,29 +213,32 @@ class WatchCheck:
         plan.folder.make()
         console = plan.folder.log_file.with_name("console.log")
         with self._around.start(plan, console) as child:
-            watch = Watch(self, guard, page, child, reader)
+            watch, within_s = Watch(self, guard, page, child, reader), STOPS_WITHIN_S
             try:
                 watch.until_it_answers()
                 reader.start()
                 self.found.watching_from = self._around.now()
                 self.story.say(f"the agent watches and cannot send input; {self._options.minutes:g} minutes to go")
                 watch.for_the_length()
+            except CheckAbortedError:
+                within_s = GONE_WITHIN_S
+                raise
             finally:
                 self.found.watched_until = self._around.now()
-                self._end(child, page, watch, self._clock.now() - began)
+                watch.note_use(self._clock.now() - began)
+                self._end(child, page, within_s)
                 reader.stop(STREAM_ENDS_WITHIN_S)
                 self._collect(plan.folder, console, reader)
 
-    def _end(self, child: Child, page: AgentPage, watch: Watch, lasted_s: float) -> None:
+    def _end(self, child: Child, page: AgentPage, within_s: float) -> None:
         """The agent's end: asked for, waited for, and forced when it does not come."""
-        watch.note_use(lasted_s)
         if child.exit_code is None:
             try:
                 page.stop()
             except (PageError, ValueError) as exc:
                 self.story.note(f"the agent could not be asked to stop: {exc}")
             else:
-                child.wait(STOPS_WITHIN_S)
+                child.wait(within_s)
         self.found.agent_exit_code = child.exit_code
         if child.exit_code is None:
             self.story.say("the agent did not end by itself: it is ended")

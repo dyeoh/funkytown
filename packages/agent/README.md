@@ -176,7 +176,7 @@ The legacy bot looks only while it farms, visits Ardentmill or is in the Cash Sh
 | 2 | The legacy bot's status page, until it has farmed for one whole minute with 20 images a second or more: that rate is the baseline |
 | 3 | The agent as a child: below normal priority, one thread for OpenCV and the maths libraries, `MAPLE_AGENT_WATCH_ONLY=true`, `127.0.0.1` only. It goes on only when the agent that answers is of this bundle and names the backend that cannot send |
 | 4 | For an hour, every 5 s: first the legacy bot and the machine's memory, then the agent |
-| 5 | The agent's end: its `stop` command, 20 s, then by force |
+| 5 | The agent's end: its `stop` command, then by force after 20 s, or after 5 s when the check was cut short |
 | 6 | The comparison, `watch_summary.json`, `watch_run.log`, `watch_agent.log` |
 
 **The guard** (`watch_check.guard.Floors`) ends the agent at once when legacy's capture was under 80% of the baseline for two finished minutes in a row or under 60% for one, when its page has been silent for 60 s, when less than 1000 MB of memory is free for 15 s or less than 500 MB at all, when the agent's API has been silent for 45 s, or when a watcher has been off for 30 s after the first 90. It needs nothing of the agent for that.
