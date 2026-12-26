@@ -94,6 +94,13 @@ def test_the_real_desktop_has_no_such_process_and_the_same_windows_of_this_one()
         assert set(desktop.top_windows(shell)) == set(legacy.LauncherScreen._find_top_windows(shell))
 
 
+def constant(path: Path, name: str) -> object:
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{path} has no {name}")
+
+
 def test_the_frozen_copy_says_what_legacy_says_today():
     def bodies(path: Path) -> dict[str, str]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -103,5 +110,7 @@ def test_the_frozen_copy_says_what_legacy_says_today():
     today = bodies(ROOT / "src" / "login" / "launcher_screen.py")
     frozen = bodies(Path(legacy.__file__))
     frozen.pop("callback", None)  # one name for several inner functions; their outer ones are compared
-    assert frozen
+    assert len(frozen) >= 8
+    for name in ("CLIENT_PROCESS_NAME", "DIALOG_CLASS", "TH32CS_SNAPPROCESS", "MAX_PATH"):
+        assert constant(Path(legacy.__file__), name) == constant(ROOT / "src" / "login" / "launcher_screen.py", name)
     assert {name: today[name] for name in frozen} == frozen

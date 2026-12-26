@@ -15,7 +15,7 @@ Gate (docs/plans/agent.md, part 2): identical decisions, scores and places, to t
 from __future__ import annotations
 
 import ast
-import itertools
+import hashlib
 import random
 from pathlib import Path
 
@@ -36,6 +36,9 @@ ROOT = cases.ROOT
 MADE = cases.made_frames()
 MINIMAPS = cases.minimap_pictures()
 RUNS, LOOKS = 300, 60
+# At this size the resized symbol scores 0.89 at best, under the bar of 0.90, for legacy as for the port. At the
+# others only a sharp resize reaches it (docs/port-backlog.md).
+NO_RUNE_AT = (0.9, 1.1)
 SOME_RECORDED = 100  # fewer would mean that the folder is there and was not read
 
 
@@ -50,6 +53,53 @@ def test_the_frozen_copies_say_what_legacy_says_today():
         text = (Path(__file__).parent / frozen).read_text(encoding="utf-8")
         copy = text.split("# --- verbatim from here ---\n", 1)[1]
         assert ast.dump(ast.parse(copy)) == ast.dump(ast.parse((ROOT / legacy).read_text(encoding="utf-8"))), legacy
+
+
+def source_of(path: Path, name: str) -> str:
+    """The text of a function or of a module's constant, its white space made even."""
+    text = path.read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(text)):
+        names = [getattr(node, "name", None)]
+        if isinstance(node, ast.Assign):
+            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        if name in names:
+            return " ".join((ast.get_source_segment(text, node) or "").split())
+    raise AssertionError(f"{path} has no {name}")
+
+
+# What was taken out of functions that also act, frozen as the whole function's sha256: any change
+# there wants a look at the lines in ``legacy_notifier_looks_reference`` and in the packages.
+LOOKED_AT = {
+    ("src/modules/notifier.py", "_handle_rune"): "e3396e09c02fa1f7",
+    ("src/modules/notifier.py", "_handle_revive"): "f805af8b4de672ad",
+    ("src/modules/notifier.py", "_handle_max_meso"): "8d42fea78ae4c137",
+    ("src/modules/notifier.py", "_handle_starburst"): "a56b89220ca860bc",
+    ("src/modules/notifier.py", "_menu_not_notice"): "7c2193329da444bf",
+    ("src/modules/notifier.py", "_handle_lie_variant"): "f427df10311e2c21",
+    ("src/modules/notifier.py", "_handle_lie_detector"): "9444faea0eff50f9",
+    ("src/modules/notifier.py", "_handle_room_of_truth"): "24b275094feaf25d",
+    ("src/game/login_popups.py", "close_menu"): "f417086468423313",
+    ("src/login/login_screen.py", "_detect"): "c7f0c1eb8b1734eb",
+    ("src/login/login_screen.py", "detect_disconnected_dialog"): "2a1c5b4686e6b28f",
+    ("src/common/ui_interfaces.py", "detect_template"): "f89c1ba470edbd7f",
+    ("src/modules/burst_recorder.py", "window_rect"): "1690e93255c55ecc",
+}
+
+
+@pytest.mark.parametrize("where", list(LOOKED_AT), ids=lambda where: where[1])
+def test_the_functions_the_looks_come_from_have_not_changed(where: tuple[str, str]):
+    source = source_of(ROOT / where[0], where[1])
+    assert hashlib.sha256(source.encode()).hexdigest()[:16] == LOOKED_AT[where], "compare it, then note the new hash"
+
+
+def test_the_constants_and_helpers_copied_out_are_legacys():
+    frozen = Path(__file__).parent / "legacy_notifier_looks_reference.py"
+    for file, name in (
+        ("src/modules/notifier.py", "RUNE_RANGES"),
+        ("src/common/utils.py", "filter_color"),
+        ("src/modules/burst_recorder.py", "GEOMETRY"),
+    ):
+        assert source_of(frozen, name) == source_of(ROOT / file, name)
 
 
 def test_the_lines_taken_out_of_the_notifier_are_still_there():
@@ -95,12 +145,24 @@ def test_the_same_on_made_frames(name: str):
 @pytest.mark.parametrize("scale", cases.SCALES, ids=str)
 def test_the_same_on_clients_of_other_sizes(scale: tuple[float, float]):
     h2 = cases.fixture_frame(cases.FIXTURES / "meso_cap" / "h2.jpg")
-    for name in ("revive", "menu", "disconnected", "login", "scene"):
-        assert cases.dialog_differences(cases.resized(MADE[name], scale), scale) == [], name
+    dialogs = {"revive": cases.REVIVE, "menu": cases.GAME_MENU, "disconnected": cases.DISCONNECTED, "login": cases.LOGIN}
+    for name in (*dialogs, "scene"):
+        frame = cases.resized(MADE[name], scale)
+        assert cases.dialog_differences(frame, scale) == [], name
+        if name in dialogs:  # and they are found: two that find nothing agree as well
+            assert cases.DIALOGS[dialogs[name]].find(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), scale) is not None, name
     assert cases.banner_differences(cases.resized(h2, scale), scale) == []
-    for name in itertools.islice(sorted(MINIMAPS), 0, None, 9):
-        if MINIMAPS[name].size and MINIMAPS[name].ndim == 3:
-            assert cases.rune_differences(cases.resized(MINIMAPS[name], scale), scale) == [], name
+    found = 0
+    of_a_minimap = sorted(name for name in MINIMAPS if ".png" in name)
+    variants = sorted({name.partition("+")[2] for name in of_a_minimap})
+    for number, variant in enumerate(variants):  # every variant, each on three other minimaps
+        pictures = [name for name in of_a_minimap if name.partition("+")[2] == variant]
+        for name in (pictures[(number + step) % len(pictures)] for step in (0, 3, 5, 8, 11)):
+            for how in (cv2.INTER_LINEAR, cv2.INTER_NEAREST):
+                picture = cases.resized(MINIMAPS[name], scale, how)
+                assert cases.rune_differences(picture, scale) == [], name
+                found += cases.RUNES.find(picture, scale) is not None
+    assert (found > 0) is (scale != NO_RUNE_AT), f"{found} runes found"
 
 
 def test_the_same_runes_on_every_minimap():

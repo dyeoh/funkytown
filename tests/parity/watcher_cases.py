@@ -19,6 +19,7 @@ made, by putting legacy's own template on recorded frames, also dimmed and at ot
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,6 +48,7 @@ MESO_CROP_AT = (1066, 380)  # where the meso fixtures were cut (tests/test_meso_
 JAIL_CROP_AT = (380, 80)
 SCALES = ((1.0, 1.0), (1.005, 1.0), (0.75, 0.75), (0.9, 1.1), (1.25, 1.25))
 SKIPPED_FOLDERS = ("tests/fixtures/rune",)  # crops of the rune's arrows, not of a screen
+SYMBOL_PX = 12  # and a pixel: a smaller picture is no minimap
 PER_FOLDER = 6  # pictures taken of each recorded folder
 BLACK = 8
 
@@ -100,8 +102,8 @@ def put(frame: np.ndarray, picture: np.ndarray, at: tuple[int, int], share: floa
     return frame
 
 
-def resized(picture: np.ndarray, scale: tuple[float, float]) -> np.ndarray:
-    return cv2.resize(picture, None, fx=scale[0], fy=scale[1], interpolation=cv2.INTER_LINEAR)
+def resized(picture: np.ndarray, scale: tuple[float, float], how: int = cv2.INTER_LINEAR) -> np.ndarray:
+    return cv2.resize(picture, None, fx=scale[0], fy=scale[1], interpolation=how)
 
 
 def fixture_files() -> list[Path]:
@@ -152,6 +154,7 @@ def minimap_pictures() -> dict[str, np.ndarray]:
     for number, path in enumerate(files):
         plain = read(path)
         height, width = plain.shape[:2]
+        assert width > SYMBOL_PX < height, path
         places = [((number * 37) % (width - 12), (number * 13) % (height - 12)), (0, 0), (width - 6, height // 2)]
         pictures[path.name] = plain
         for name, picture in (("symbol", symbol), ("crop", crop)):
@@ -206,23 +209,41 @@ def jail_differences(frame: np.ndarray) -> list[str]:
     ]
 
 
-def with_scale(scale: tuple[float, float]) -> None:
-    """The client's scale for the legacy side."""
+@contextlib.contextmanager
+def legacy_at(scale: tuple[float, float]) -> Iterator[None]:
+    """The client's scale for the legacy side, while the block runs."""
+    before = old_matching.config.capture
     old_matching.config.capture = SimpleNamespace(window={"scale_x": scale[0], "scale_y": scale[1]})
+    try:
+        yield
+    finally:
+        old_matching.config.capture = before
 
 
 def banner_differences(frame: np.ndarray, scale: tuple[float, float] = (1.0, 1.0)) -> list[str]:
-    with_scale(scale)
-    old = old_banner.match_banner(frame, old_matching.scale_template(OLD_RED), scale[0])
+    with legacy_at(scale):
+        old = old_banner.match_banner(frame, old_matching.scale_template(OLD_RED), scale[0])
     return differ("banner", tuple(BANNER.find(frame, scale)), old)
 
 
 def dialog_differences(frame: np.ndarray, scale: tuple[float, float] = (1.0, 1.0)) -> list[str]:
-    with_scale(scale)
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
     box = middle(height, width)
     centre = gray[box.top : box.bottom, box.left : box.right]
+    with legacy_at(scale):
+        old = legacy_dialogs(frame, gray, centre)
+    found: list[str] = []
+    for dialog, (places, hits) in old.items():
+        new = DIALOGS[dialog].find(gray, scale)
+        expected = (*places[0], hits[0][2]) if places else None
+        found += differ(dialog.asset_id, None if new is None else (new.x, new.y, new.score), expected)
+    return found
+
+
+def legacy_dialogs(frame: np.ndarray, gray: np.ndarray, centre: np.ndarray) -> dict:
+    """For each dialog the places legacy finds, and the same with their scores."""
+    height, width = gray.shape
     scored = old_matching._multi_match_scored
     old = {
         REVIVE: (
@@ -237,17 +258,13 @@ def dialog_differences(frame: np.ndarray, scale: tuple[float, float] = (1.0, 1.0
     for dialog, template in ((DISCONNECTED, old_looks.DISCONNECTED_DIALOG), (LOGIN, old_looks.LOGIN_BUTTON)):
         hits = old_looks.login_matches(frame, template)
         old[dialog] = ([(x, y) for x, y, _score in hits], hits)
-    found: list[str] = []
-    for dialog, (places, hits) in old.items():
-        new = DIALOGS[dialog].find(gray, scale)
-        expected = (*places[0], hits[0][2]) if places else None
-        found += differ(dialog.asset_id, None if new is None else (new.x, new.y, new.score), expected)
-    return found
+    return old
 
 
 def rune_differences(picture: np.ndarray, scale: tuple[float, float] = (1.0, 1.0)) -> list[str]:
-    with_scale(scale)
-    new, old = RUNES.find(picture, scale), old_looks.rune_matches(picture)
+    with legacy_at(scale):
+        old = old_looks.rune_matches(picture)
+    new = RUNES.find(picture, scale)
     return differ("rune", None if new is None else (new.x, new.y, new.score), old[0] if old else None)
 
 
