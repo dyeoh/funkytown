@@ -1,5 +1,6 @@
 """The program itself, from its command line to its exit code, in a folder of the test's own."""
 
+import dataclasses
 import json
 import logging
 import shutil
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 import structlog
-from agent_rig import ask, command, on_any_port, own_threads, until
+from agent_rig import ask, command, on_any_port, own_threads, recording, until
 from conftest import TOKEN, Store
 from maple_agent import program
 from maple_agent.api import LocalApi
@@ -266,6 +267,34 @@ def test_a_data_folder_inside_the_legacy_bots_is_refused(tmp_path: Path, capsys:
     assert program.main(words, outside()) == 1
     assert "legacy bot's folder" in capsys.readouterr().err
     assert not (tmp_path / "bot").exists()
+
+
+def test_a_recording_is_played_in_place_of_the_game(tmp_path: Path, run: Run):
+    data, played = data_dir(tmp_path), recording(tmp_path / "round")
+
+    def watch_and_stop() -> None:
+        address = run.address()
+        try:
+            until(lambda: json.loads(ask(address, "/v1/status")[1]).get("state") == "idle")
+        finally:
+            signal.raise_signal(signal.SIGINT)
+
+    def no_window(_title: str) -> None:
+        raise AssertionError("the real capture was opened")
+
+    made = dataclasses.replace(outside(), open_capture=no_window)
+    assert run.main(["--data-dir", str(data), "--replay", str(played)], watch_and_stop, made) == 0
+    assert run.agent is not None
+    assert run.agent.context.capture.sessions >= 1
+
+
+def test_a_recording_is_played_only_when_nothing_can_be_pressed(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    data = data_dir(tmp_path, "watch_only = false")
+    assert program.main(["--data-dir", str(data), "--replay", str(recording(tmp_path / "round"))], outside()) == 1
+    assert "watch-only" in capsys.readouterr().err
+    (data / "settings.toml").unlink()
+    assert program.main(["--data-dir", str(data), "--replay", str(tmp_path / "none")], outside()) == 1
+    assert "recording" in capsys.readouterr().err
 
 
 def test_a_driver_that_cannot_be_used_is_a_failure_to_start(tmp_path: Path):
