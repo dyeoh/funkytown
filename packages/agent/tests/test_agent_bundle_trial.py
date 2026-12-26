@@ -16,14 +16,18 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from datetime import datetime, timedelta
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import pytest
 from agent_rig import screen
-from legacy_standin import LegacyStandIn
+from legacy_standin import LegacyStandIn, local_now
 from maple_agent.api import MemoryReader
+from maple_agent.api.settings import TOKEN_REF
+from maple_agent.api.tokens import fingerprint, read_token
 from maple_agent.folders import installation
+from maple_core.secrets import default_resolver
 from maple_core.timing import Deadline, wait_until
 from maple_vision.capture.replay import INDEX, FrameFolderWriter
 from maple_vision.frames import Frame
@@ -68,11 +72,25 @@ def powershell(script: str) -> str:
 
 
 def agent_processes(data: Path) -> list[int]:
+    """The agents that were started with this data folder. Compared here, where nothing needs escaping."""
     found = powershell(
-        "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-        f"Where-Object {{ $_.CommandLine -like '*{AGENT}*{data.name}*' }} | ForEach-Object {{ $_.ProcessId }}"
+        "@(Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+        "Select-Object ProcessId, CommandLine) | ConvertTo-Json -Compress"
     )
-    return [int(number) for number in found.split()]
+    listed = json.loads(found or "[]")
+    processes = listed if isinstance(listed, list) else [listed]
+    lines = [(process["ProcessId"], process["CommandLine"] or "") for process in processes]
+    return [number for number, line in lines if AGENT in line and str(data) in line]
+
+
+def played_from(log: Path) -> datetime | None:
+    """When the recording began to play, by the agent's own log; None before it."""
+    if not log.is_file():
+        return None
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if '"capture.session_started"' in line and line.endswith("}"):
+            return datetime.fromisoformat(json.loads(line)["timestamp"]).astimezone()
+    return None
 
 
 class Trial:
@@ -82,11 +100,11 @@ class Trial:
         self.legacy = legacy
         self.out, self.data = folder / "out", folder / f"data-{folder.name}"
         self.recording = recording
-        self.modules: list[str] = []
+        self.modules: list[PureWindowsPath] = []
         self.priority = ""
         self.pid = 0
 
-    def run(self, minutes: float, once_it_plays: Callable[[], None]) -> tuple[int, dict[str, Any], str]:
+    def run(self, minutes: float, once_it_plays: Callable[[datetime], None]) -> tuple[int, dict[str, Any], str]:
         command = ["cmd", "/c", str(BUNDLE / "run-watch-check.cmd"), "--minutes", str(minutes)]
         command += ["--out", str(self.out), "--data-dir", str(self.data), "--replay", str(self.recording)]
         command += ["--legacy-port", str(self.legacy.port), "--agent-port", "0"]
@@ -111,17 +129,25 @@ class Trial:
         sys.stdout.write(json.dumps(told, indent=1) + "\n")
         return starter.returncode, told, said
 
-    def _watch(self, once_it_plays: Callable[[], None]) -> None:
+    def _watch(self, once_it_plays: Callable[[datetime], None]) -> None:
         log = self.data / "logs" / "agent.log"
-        plays = "capture.session_started"
-        deadline = Deadline.after(180.0)
-        wait_until(lambda: log.is_file() and plays in log.read_text(encoding="utf-8"), deadline, poll_s=0.2)
-        once_it_plays()
+        wait_until(lambda: played_from(log) is not None, Deadline.after(180.0), poll_s=0.2)
+        began = played_from(log)
+        assert began is not None
+        once_it_plays(began)
         [self.pid] = agent_processes(self.data)
-        looked = powershell(
-            f"$p = Get-Process -Id {self.pid}; $p.PriorityClass; $p.Modules | ForEach-Object {{ $_.FileName }}"
-        ).splitlines()
-        self.priority, self.modules = looked[0], looked[1:]
+        said = f"$p = Get-Process -Id {self.pid}; $p.PriorityClass; $p.Modules | ForEach-Object {{ $_.FileName }}"
+        looked = powershell(said).splitlines()
+        self.priority, self.modules = looked[0], [PureWindowsPath(path) for path in looked[1:]]
+
+    def check_what_is_served(self) -> None:
+        """Nothing that is private is where the status page would serve it."""
+        served = "".join(file.read_text(encoding="utf-8") for file in self.out.iterdir()).lower()
+        token = read_token(default_resolver(self.data), TOKEN_REF)
+        assert token is not None
+        for private in (token, fingerprint(token), "bearer", str(self.data), Path.home().name, "traceback"):
+            assert private.lower() not in served
+            assert json.dumps(private.lower())[1:-1] not in served
 
 
 @pytest.fixture
@@ -137,9 +163,12 @@ def trial(tmp_path: Path, recording: Path) -> Iterator[Trial]:
 
 
 def test_a_smoke_run_from_the_bundle_matches_what_both_saw(trial: Trial):
-    def legacy_sees_it_too() -> None:
+    def legacy_sees_it_too(began: datetime) -> None:
         def later(seconds: float, text: str) -> None:
-            timer = threading.Timer(seconds, trial.legacy.write, (text,))
+            """The line has the recording's time, however late it is written."""
+            at = began + timedelta(seconds=seconds)
+            wait_s = (at - local_now()).total_seconds()
+            timer = threading.Timer(max(0.0, wait_s), trial.legacy.write, (text, at))
             timer.daemon = True
             timer.start()
 
@@ -148,30 +177,38 @@ def test_a_smoke_run_from_the_bundle_matches_what_both_saw(trial: Trial):
 
     code, told, said = trial.run(2.5, legacy_sees_it_too)
     assert (code, told["outcome"]) == (0, "COMPLETE")
+    assert "The check ran to its end, and nothing failed." in said
     assert "Done. You can close this window." in said
     judged = {one["name"]: one["result"] for one in told["verdict"]["criteria"]}
     assert "fail" not in judged.values()
     for kind in ("rune", "captcha"):
         assert (told["sightings"][kind]["legacy"], told["sightings"][kind]["matched"]) == (1, 1), kind
-        assert told["sightings"][kind]["pairs"][0]["in_events"] is True
+        [pair] = told["sightings"][kind]["pairs"]
+        assert (pair["in_events"], pair["in_log"]) == (True, True)
     assert told["agent_reported"] == told["build"]["commit"]
     assert set(trial.legacy.methods) == {"GET"}
-    log = (trial.out / "watch_agent.log").read_text(encoding="utf-8")
-    assert "watch.seen" in log
-    assert "fingerprint" not in log
-    assert trial.priority == "BelowNormal"
-    ours = [path for path in trial.modules if path.lower().startswith(str(ROOT).lower())]
-    assert any(path.endswith("cv2.pyd") for path in ours)
-    assert [path for path in ours if not path.lower().startswith(str(BUNDLE).lower())] == []
-    assert not [path for path in trial.modules if path.lower().endswith("python311.dll") and path not in ours]
+    assert "watch.seen" in (trial.out / "watch_agent.log").read_text(encoding="utf-8")
+    trial.check_what_is_served()
+    assert (trial.priority, told["agent"]["priority"], told["agent"]["image_threads"]) == (
+        "BelowNormal",
+        "below_normal",
+        1,
+    )
+    bundle, root = PureWindowsPath(BUNDLE), PureWindowsPath(ROOT)
+    ours = [path for path in trial.modules if path.is_relative_to(root)]
+    assert {"cv2.pyd", "python311.dll"} <= {path.name.lower() for path in ours}
+    assert [path for path in ours if not path.is_relative_to(bundle)] == []
+    assert [path for path in trial.modules if path.name.lower() == "python311.dll" and path not in ours] == []
 
 
 def test_a_legacy_bot_that_slows_down_aborts_it_and_the_agent_is_gone(trial: Trial):
-    def slow_down() -> None:
+    def slow_down(_began: datetime) -> None:
         trial.legacy.rate = 14.0
 
     code, told, said = trial.run(2.5, slow_down)
-    assert (code, told["outcome"]) == (0, "ABORTED")  # the code is the starter's `pause`; the summary tells
+    assert (code, told["outcome"]) == (1, "ABORTED")
+    assert "The check was CUT SHORT" in said
+    trial.check_what_is_served()
     assert "capture fell to 14.0 images a second" in told["reason"]
     assert (told["agent"]["gone"], told["agent"]["exit_code"]) == (True, 0)
     assert told["minutes_watched"] < 1.0
