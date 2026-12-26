@@ -16,6 +16,7 @@ import json
 import os
 import threading
 import time
+import traceback
 from collections import deque
 
 import cv2
@@ -118,6 +119,7 @@ class Notifier(Configurable):
         self._others = 0
         self._rune_start_time = 0
         self._frame_counter = 0
+        self._failures = {}                 # check name -> (failures not yet reported, when last reported)
         self._stray_window_misses = 0
         self._meso_rotation_queue = None  # Ordered list of remaining presets to rotate through, or None when idle
         self._captcha_detector = CaptchaDetector()
@@ -172,6 +174,10 @@ class Notifier(Configurable):
 
     looked_at = None      # perf_counter of the watchers' last round: how long they have been held up
 
+    PASS_SLEEP_S = 0.05
+    FAILED_PASS_PAUSE_S = 0.5      # after a pass that failed, which may fail again at once
+    FAILURE_LOG_EVERY_S = 60.0     # one traceback a minute for each thing that keeps failing
+
     def _main(self):
         self.ready = True
         self._rune_start_time = time.time()
@@ -180,69 +186,104 @@ class Notifier(Configurable):
         self._jail_checked_at = 0.0
 
         while True:
-            self.looked_at = time.perf_counter()
-            if config.state_manager.is_active():
-                frame = config.capture.frame
-                if frame is None:
-                    time.sleep(0.05)
-                    continue
+            self._guarded_pass()
 
-                # Copy frame to avoid race with capture thread
-                try:
-                    frame = frame.copy()
-                    height, width = frame.shape[:2]
-                except Exception:
-                    time.sleep(0.05)
-                    continue
-                captured_at = getattr(config.capture, 'image_time', None)
-                self._recent_frames.append((time.perf_counter(), captured_at, frame))
-                self._roll_evidence(frame)
-                if self._handle_room_of_truth(frame):
-                    continue  # stopped: is_active() is now False
+    def _guarded_pass(self):
+        """One pass of the watchers that cannot end their thread.
 
-                minimap = config.capture.minimap.get('minimap')
-                if minimap is None:
-                    time.sleep(0.05)
-                    continue
+        An exception in a pass used to end the thread, and from then on nobody
+        looked for a Lie Detector, a death or a rune while the bot farmed on.
+        """
+        self.looked_at = time.perf_counter()
+        try:
+            rest = self._look_once()
+        except Exception:
+            self._note_failure('pass')
+            time.sleep(self.FAILED_PASS_PAUSE_S)
+            return
+        if rest:
+            time.sleep(self.PASS_SLEEP_S)
 
-                auto_settings = config.gui.settings.auto
+    def _look_once(self):
+        """One pass. False when the next should follow at once: something was handled."""
+        if not config.state_manager.is_active():
+            return True
+        frame = config.capture.frame
+        if frame is None:
+            return True
 
-                try:
-                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                except cv2.error:
-                    time.sleep(0.05)
-                    continue
+        # Copy frame to avoid race with capture thread
+        try:
+            frame = frame.copy()
+            height, width = frame.shape[:2]
+        except Exception:
+            return True
+        captured_at = getattr(config.capture, 'image_time', None)
+        self._recent_frames.append((time.perf_counter(), captured_at, frame))
+        self._roll_evidence(frame)
+        if self._checked('room_of_truth', self._handle_room_of_truth, frame):
+            return False  # stopped: is_active() is now False
 
-                self._frame_counter += 1
-                minimap_changed = utils.minimap_changed(minimap)
+        minimap = config.capture.minimap.get('minimap')
+        if minimap is None:
+            return True
 
-                # --- Priority checks (every frame) ---
-                if self._handle_lie_detector(frame):
-                    continue
-                if self._handle_revive(frame, gray, height, width):
-                    continue
-                if self._handle_black_screen(frame):
-                    continue
+        auto_settings = config.gui.settings.auto
 
-                try:
-                    # --- Scheduled tasks ---
-                    self._handle_midnight_swap(auto_settings)
-                    self._handle_max_meso(frame, gray, height, width, auto_settings)
+        try:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        except cv2.error:
+            return True
 
-                    # --- UI cleanup (periodic) ---
-                    self._handle_unable_cc(frame, gray, height)
-                    self._handle_end_chat(frame, gray, height)
-                    self._handle_stray_windows(frame)
+        self._frame_counter += 1
+        minimap_changed = utils.minimap_changed(minimap)
 
-                    # --- Player detection & auto CC ---
-                    self._handle_other_players(minimap, minimap_changed, auto_settings)
+        # --- Priority checks (every frame) ---
+        if self._checked('lie_detector', self._handle_lie_detector, frame):
+            return False
+        if self._checked('revive', self._handle_revive, frame, gray, height, width):
+            return False
+        if self._checked('black_screen', self._handle_black_screen, frame):
+            return False
 
-                    # --- Rune detection ---
-                    self._handle_rune(minimap, minimap_changed)
-                except Exception as e:
-                    print(f'[Notifier] Error in handler: {e}')
+        try:
+            # --- Scheduled tasks ---
+            self._handle_midnight_swap(auto_settings)
+            self._handle_max_meso(frame, gray, height, width, auto_settings)
 
-            time.sleep(0.05)
+            # --- UI cleanup (periodic) ---
+            self._handle_unable_cc(frame, gray, height)
+            self._handle_end_chat(frame, gray, height)
+            self._handle_stray_windows(frame)
+
+            # --- Player detection & auto CC ---
+            self._handle_other_players(minimap, minimap_changed, auto_settings)
+
+            # --- Rune detection ---
+            self._handle_rune(minimap, minimap_changed)
+        except Exception as e:
+            print(f'[Notifier] Error in handler: {e}')
+        return True
+
+    def _checked(self, name, handler, *args):
+        """HANDLER's answer; False when it raised, so that the checks after it still run."""
+        try:
+            return handler(*args)
+        except Exception:
+            self._note_failure(name)
+            return False
+
+    def _note_failure(self, name):
+        """Print the exception being handled, once a minute for each NAME, with how often it came."""
+        now = time.perf_counter()
+        count, logged_at = self._failures.get(name, (0, None))
+        count += 1
+        if logged_at is not None and now - logged_at < self.FAILURE_LOG_EVERY_S:
+            self._failures[name] = (count, logged_at)
+            return
+        self._failures[name] = (0, now)
+        print(f'[Notifier] The {name} check failed ({count} time(s) since the last report); the watchers go on:')
+        print(traceback.format_exc())
 
     # ==================================================================
     #  Evidence
