@@ -13,7 +13,7 @@ from .compare import LIE_DETECTORS, Comparison
 from .record import P5, Record
 
 WHOLE_MINUTES = 60.0
-CLOCK_MINUTES = 0.5  # the length is waited for on one clock and told from another, which Windows may set meanwhile
+MIN_WINDOWS = 6  # finished minutes that a rate must rest on: the lowest of fewer is no 5th percentile
 FARMING_SHARE = 0.8  # of the looks at the legacy bot
 AGENT_RATE_SHARE = 0.9  # of legacy's rate in the same time: both capture the same window
 AGENT_AGE_MS = 100.0  # 95th percentile of an ordinary minute; the budget of a Lie Detector is 1.5 s
@@ -53,7 +53,7 @@ class Evidence:
     record: Record
     legacy_before: Sequence[float]  # images a second of the minutes before the agent began
     legacy_during: Sequence[float]
-    told_in_events: bool  # every sighting of the agent's log was an event too
+    told: Sequence[bool]  # for each sighting since the agent's events were listened to: whether it was an event
 
 
 def _result(*, passed: bool) -> Result:
@@ -70,13 +70,24 @@ def _seen_too(name: str, what: str, comparisons: Iterable[Comparison]) -> Criter
     return Criterion(name, f"every {what} of the legacy log is also in the agent's events", result, found)
 
 
+def _too_few(minutes: int) -> str:
+    return f"{minutes} finished minutes, and {MIN_WINDOWS} are needed"
+
+
+def _told(told: Sequence[bool]) -> Criterion:
+    wants = "every sighting in the agent's log was also an event, from when the events were listened to"
+    if not told:
+        return Criterion("events", wants, Result.NOT_EXERCISED, "nothing was seen")
+    return Criterion("events", wants, _result(passed=all(told)), f"{sum(told)} of {len(told)}")
+
+
 def _length(evidence: Evidence) -> Criterion:
     share, minutes = evidence.record.farming_share, evidence.minutes
     wants = f"{WHOLE_MINUTES:.0f} minutes to the end, the legacy bot farming in {FARMING_SHARE:.0%} of them"
     found = f"{minutes:.1f} minutes, farming in {share:.0%}"
     if not evidence.complete:
         return Criterion("length", wants, Result.FAIL, f"{found}; it was cut short")
-    long_enough = minutes >= WHOLE_MINUTES - CLOCK_MINUTES and share >= FARMING_SHARE
+    long_enough = minutes >= WHOLE_MINUTES and share >= FARMING_SHARE
     return Criterion("length", wants, Result.PASS if long_enough else Result.NOT_EXERCISED, found)
 
 
@@ -86,12 +97,13 @@ def _agent_capture(evidence: Evidence) -> Criterion:
         f"at least {AGENT_RATE_SHARE:.0%} of legacy's rate in the same time, "
         f"95% of the frames under {AGENT_AGE_MS:.0f} ms old"
     )
-    if not windows or not evidence.legacy_during:
-        return Criterion("agent_capture", wants, Result.NOT_EXERCISED, "no finished minute")
+    count = min(len(windows), len(evidence.legacy_during))
+    if count < MIN_WINDOWS:
+        return Criterion("agent_capture", wants, Result.NOT_EXERCISED, _too_few(count))
     rate = percentile([window.fps for window in windows], P50)
     age = percentile([window.p95_latency_ms for window in windows], P50)
     legacy = percentile(list(evidence.legacy_during), P50)
-    passed = rate >= AGENT_RATE_SHARE * legacy and rate > 0 and age <= AGENT_AGE_MS
+    passed = rate >= AGENT_RATE_SHARE * legacy and rate > 0 and age < AGENT_AGE_MS
     found = f"{rate:.1f} images a second against {legacy:.1f}, frames {age:.1f} ms old"
     return Criterion("agent_capture", wants, _result(passed=passed), found)
 
@@ -102,11 +114,11 @@ def _legacy_capture(evidence: Evidence) -> Criterion:
         f"the 5th percentile at least {LEGACY_P5_SHARE:.0%} of it"
     )
     before, during = list(evidence.legacy_before), list(evidence.legacy_during)
-    if not before or not during:
-        return Criterion("legacy_capture", wants, Result.NOT_EXERCISED, "no finished minute")
+    if not before or len(during) < MIN_WINDOWS:
+        return Criterion("legacy_capture", wants, Result.NOT_EXERCISED, _too_few(len(during)))
     usual, now, low = percentile(before, P50), percentile(during, P50), percentile(during, P5)
     passed = now >= LEGACY_MEDIAN_SHARE * usual and low >= LEGACY_P5_SHARE * usual
-    found = f"median {now:.1f} after {usual:.1f}, 5th percentile {low:.1f}"
+    found = f"median {now:.1f} after {usual:.1f}, 5th percentile {low:.1f}, over {len(during)} minutes"
     return Criterion("legacy_capture", wants, _result(passed=passed), found)
 
 
@@ -133,18 +145,12 @@ def judge(evidence: Evidence) -> tuple[Criterion, ...]:
     by_kind = {comparison.kind: comparison for comparison in evidence.comparisons}
     detectors = [comparison for kind, comparison in by_kind.items() if kind in LIE_DETECTORS]
     others = [comparison for kind, comparison in by_kind.items() if kind not in LIE_DETECTORS and kind != "rune"]
-    told = Criterion(
-        "events",
-        "every sighting in the agent's log was also an event",
-        _result(passed=evidence.told_in_events),
-        "all" if evidence.told_in_events else "see `in_events` of each sighting",
-    )
     return (
         _length(evidence),
         _seen_too("runes", "rune", [by_kind["rune"]]),
         _seen_too("lie_detectors", "Lie Detector", detectors),
         _seen_too("other_sightings", "death, max meso, jail and lost game", others),
-        told,
+        _told(evidence.told),
         _agent_capture(evidence),
         _no_input(evidence.record),
         _legacy_capture(evidence),

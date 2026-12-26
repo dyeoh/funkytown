@@ -7,6 +7,7 @@ the legacy bot would suffer, and writes what it found where that page serves it.
 
 from .compare import Comparison, compare
 from .guard import Floors, Guard
-from .runner import Options, WatchCheck
+from .options import Options
+from .runner import WatchCheck
 
 __all__ = ["Comparison", "Floors", "Guard", "Options", "WatchCheck", "compare"]

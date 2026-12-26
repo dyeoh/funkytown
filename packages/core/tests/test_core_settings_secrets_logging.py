@@ -132,9 +132,10 @@ def test_ring_buffer_keeps_newest_with_extra_fields():
     assert ring.tail(0) == []
 
 
-def test_a_childs_environment_is_this_ones_with_the_changes_over_it(monkeypatch: pytest.MonkeyPatch):
+def test_a_child_gets_the_variables_that_are_named_and_the_changes_only(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("MAPLE_KEPT", "a")
     monkeypatch.setenv("MAPLE_CHANGED", "b")
-    made = child_environment({"MAPLE_CHANGED": "c", "MAPLE_NEW": "d"})
-    assert (made["MAPLE_KEPT"], made["MAPLE_CHANGED"], made["MAPLE_NEW"]) == ("a", "c", "d")
-    assert child_environment({"X": "1"}, {"Y": "2"}) == {"X": "1", "Y": "2"}
+    monkeypatch.setenv("MAPLE_STRAY", "e")
+    made = child_environment(["MAPLE_KEPT", "MAPLE_CHANGED", "MAPLE_NOT_SET"], {"MAPLE_CHANGED": "c", "MAPLE_NEW": "d"})
+    assert made == {"MAPLE_KEPT": "a", "MAPLE_CHANGED": "c", "MAPLE_NEW": "d"}
+    assert child_environment(["Y"], {"X": "1"}, {"Y": "2", "Z": "3"}) == {"X": "1", "Y": "2"}

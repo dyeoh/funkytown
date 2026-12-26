@@ -64,6 +64,11 @@ class LegacyStandIn:
         with self._lock:
             self.lines.append(log_line(at or local_now(), text))
 
+    def restart(self) -> None:
+        """The bot is started again: its log begins anew."""
+        with self._lock:
+            self.lines = [log_line(local_now(), "[Bot] a new session")]
+
     def status(self) -> dict[str, Any]:
         self._finish_windows()
         capture = {"backend": "WGC", "window_s": 60.0, "images_per_s": self._finished, "samples_per_s": 29.0}

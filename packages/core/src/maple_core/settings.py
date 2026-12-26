@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -68,9 +68,12 @@ def env_text(name: str, environ: Mapping[str, str] | None = None) -> str | None:
     return value if value.strip() else None
 
 
-def child_environment(changes: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The environment for a program this one starts: its own, with ``changes`` over it."""
-    return {**(os.environ if environ is None else environ), **changes}
+def child_environment(
+    passed_on: Iterable[str], changes: Mapping[str, str], environ: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """The environment for a program this one starts: the variables of its own that are named, and ``changes``."""
+    source = os.environ if environ is None else environ
+    return {**{name: source[name] for name in passed_on if name in source}, **changes}
 
 
 def env_overrides(prefix: str, environ: Mapping[str, str] | None = None) -> dict[str, Any]:

@@ -7,8 +7,18 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from maple_core.errors import SettingsError, WaitTimeoutError
+from maple_core.file_lock import file_lock
+from maple_core.timing import Deadline
+
+from ..folders import data_folder
 from .http_page import Address
-from .runner import LEGACY_ADDRESS, MAX_MINUTES, OUT, Options, WatchCheck
+from .options import LEGACY_ADDRESS, OUT, Options
+from .runner import CUT_SHORT, WatchCheck
+
+MAX_MINUTES = 240.0
+LOCK_FILE = "watch_check.lock"
+LOCK_WAIT_S = 1.0
 
 
 def options_of(argv: Sequence[str] | None = None) -> Options:
@@ -36,14 +46,20 @@ def options_of(argv: Sequence[str] | None = None) -> Options:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the check. 0 when it ran to its end, 1 when it was cut short."""
+    """Run the check, one at a time. The codes are ``WatchCheck.run``'s."""
     options = options_of(argv)
     try:
-        check = WatchCheck(options)
+        lock = data_folder(options.data_dir).root / LOCK_FILE
+        with file_lock(lock, Deadline.after(LOCK_WAIT_S)):  # before any file of a running check is touched
+            return WatchCheck(options).run()
+    except WaitTimeoutError:
+        why = "another check is running: look for its window"
+    except SettingsError as exc:
+        why = str(exc)
     except OSError as exc:
-        sys.stderr.write(f"nothing was run: the results cannot be written to {options.out} ({type(exc).__name__})\n")
-        return 1
-    return check.run()
+        why = f"the results cannot be written to {options.out} ({type(exc).__name__})"
+    sys.stderr.write(f"Nothing was run: {why}\n")
+    return CUT_SHORT
 
 
 if __name__ == "__main__":
