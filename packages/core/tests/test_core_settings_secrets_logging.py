@@ -11,6 +11,7 @@ from maple_core.logging import RingBufferHandler
 from maple_core.secrets import DpapiFileStore, EnvStore, SecretResolver, is_secret_ref, parse_ref
 from maple_core.settings import (
     apply_patch,
+    child_environment,
     env_overrides,
     env_text,
     load_settings,
@@ -129,3 +130,11 @@ def test_ring_buffer_keeps_newest_with_extra_fields():
     assert tail[-1]["fields"] == {"step": 4}
     assert tail[-1]["level"] == "info"
     assert ring.tail(0) == []
+
+
+def test_a_childs_environment_is_this_ones_with_the_changes_over_it(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("MAPLE_KEPT", "a")
+    monkeypatch.setenv("MAPLE_CHANGED", "b")
+    made = child_environment({"MAPLE_CHANGED": "c", "MAPLE_NEW": "d"})
+    assert (made["MAPLE_KEPT"], made["MAPLE_CHANGED"], made["MAPLE_NEW"]) == ("a", "c", "d")
+    assert child_environment({"X": "1"}, {"Y": "2"}) == {"X": "1", "Y": "2"}

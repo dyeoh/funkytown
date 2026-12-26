@@ -68,6 +68,11 @@ def env_text(name: str, environ: Mapping[str, str] | None = None) -> str | None:
     return value if value.strip() else None
 
 
+def child_environment(changes: Mapping[str, str], environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment for a program this one starts: its own, with ``changes`` over it."""
+    return {**(os.environ if environ is None else environ), **changes}
+
+
 def env_overrides(prefix: str, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Collect ``{prefix}A__B=value`` variables into ``{"a": {"b": value}}``."""
     source = os.environ if environ is None else environ
