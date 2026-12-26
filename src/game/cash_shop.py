@@ -81,6 +81,7 @@ ENTER_BLACK_APPEAR_S = 8.0  # after the Cash Shop click, the loading screen show
 # and twice 25 s or more on Maple2 (2026-12-09, 2026-12-12), which the old
 # 20 s limit turned into a stopped swap.
 ENTER_BLACK_MAX_S = 60.0
+LOADING_OVER_LOOKS = 3      # looks in a row without the loading screen before it counts as over
 UI_APPEAR_MIN_S = 30.0  # after the loading screen, wait this long for the shop UI
 ABORT_BLACK_WAIT_S = 15.0   # an abort on a loading screen waits this long for it to end
 ABORT_MENU_LOOK_S = 5.0     # then looks this long for the game world's menu icon
@@ -840,7 +841,7 @@ class CashShop(ScreenInterface):
         Confirms cash shop is loaded by detecting the Cash Storage tab.
         """
         # Lazy import to avoid circular dependency (notifier imports cash_shop)
-        from src.modules.notifier import is_black_screen, wait_black_screen
+        from src.modules.notifier import is_black_screen
 
         start = time.time()
 
@@ -859,9 +860,9 @@ class CashShop(ScreenInterface):
             print(f"[{self.name}] No loading screen detected")
             return False
 
-        # Phase 2: Wait for black screen to clear
+        # Phase 2: Wait for the loading screen to end (the shop's own page may be dark in places)
         black_at = time.time()
-        if not wait_black_screen(timeout=ENTER_BLACK_MAX_S):
+        if not self._wait_loading_screen_over(ENTER_BLACK_MAX_S):
             print(f"[{self.name}] Loading screen did not clear")
             self._log_black_evidence(black_at - start, time.time() - black_at)
             return False
@@ -1102,10 +1103,31 @@ class CashShop(ScreenInterface):
 
     def _loading_screen_ends(self) -> bool:
         """Wait up to ABORT_BLACK_WAIT_S for the loading screen to clear, by the rule the entry uses."""
-        # Lazy import to avoid circular dependency (notifier imports cash_shop)
-        from src.modules.notifier import wait_black_screen
+        return self._wait_loading_screen_over(ABORT_BLACK_WAIT_S)
 
-        return wait_black_screen(timeout=ABORT_BLACK_WAIT_S)
+    def _wait_loading_screen_over(self, timeout: float) -> bool:
+        """Wait until the flat black of a loading screen has gone, on LOADING_OVER_LOOKS looks in a row.
+
+        Not notifier.wait_black_screen: that calls a screen clear only when
+        hardly a pixel of it is dark (under 5%), and the shop's own front page
+        can be dark. On 2026-12-27 its banner was black, 36% of the screen, and
+        Maple and Maple2 gave up after 60 s on a shop that had loaded. A
+        loading screen is dark and flat; the shop is never flat.
+        """
+        print(f"[{self.name}] Waiting for the loading screen to end (timeout={timeout}s)")
+        start = time.time()
+        poll_interval = timing.get('frame_stabilize')
+        clear_looks = 0
+        while time.time() - start < timeout:
+            if config.capture.frame is None or self._on_loading_screen():
+                clear_looks = 0      # no image is no proof that the loading screen has gone
+            else:
+                clear_looks += 1
+            if clear_looks >= LOADING_OVER_LOOKS:
+                print(f"[{self.name}] Loading screen ended after {time.time() - start:.2f}s")
+                return True
+            time.sleep(poll_interval)
+        return False
 
     def _leave_with_keys(self):
         """Esc and Enter, up to 3 times, until the cash shop is no longer on screen."""
