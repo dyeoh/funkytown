@@ -101,5 +101,6 @@ markers = [
     "slow: long-running simulator/accuracy gates (nightly)",
     "bench: performance budgets (docs/standards/performance.md); run with -m bench",
     "model: needs a real model file from Git LFS (skipped without it); leave out with -m 'not model'",
+    "bundle: runs the built bundle (scripts/vm/Build-AgentBundle.ps1 first), a few minutes; run with -m bundle",
 ]
-addopts = "-m 'not live and not slow and not bench'"
+addopts = "-m 'not live and not slow and not bench and not bundle'"
