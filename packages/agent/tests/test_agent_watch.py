@@ -327,6 +327,18 @@ def test_the_entry_notice_is_seen_without_its_text_model(tmp_path: Path, damage:
     assert sight.text_score is not None
 
 
+def test_the_time_between_two_looks_is_measured_from_beginning_to_beginning():
+    loop = WatchedLoop()
+    for _ in range(60):
+        loop.rig.clock.advance(0.2)
+        loop.rig.show()
+        loop.rig.watchers.run_pass(loop.rig.vision.views.newest())
+    gaps = {facts.name: facts.gaps for facts in loop.rig.watchers.facts}
+    assert (gaps["death"].p50_ms, gaps["death"].longest_ms) == (200.0, 200.0)
+    told = {(metric.name, metric.labels[0][1]) for metric in watcher_metrics(loop.rig.watchers) if metric.labels}
+    assert {("maple_watcher_gap_p95_ms", "death"), ("maple_watcher_gap_p50_ms", "rune")} <= told
+
+
 def test_without_any_manifest_every_watcher_with_pictures_is_off_and_nothing_raises(tmp_path: Path):
     watchers = watchers_of(tmp_path, FakeClock(1.0))
     assert set(watchers.off) == set(PLANS) - {"text_panel"}  # which finds its panel by its layout

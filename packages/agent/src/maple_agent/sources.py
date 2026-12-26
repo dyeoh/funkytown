@@ -115,3 +115,7 @@ def watcher_metrics(watchers: Watchers) -> Iterable[Metric]:
         yield Metric("maple_watcher_look_p50_ms", "Time of a look, median", figures.p50_ms, label)
         yield Metric("maple_watcher_look_p95_ms", "Time of a look, p95", figures.p95_ms, label)
         yield Metric("maple_watcher_look_longest_ms", "The longest look of the last window", figures.longest_ms, label)
+        gaps = facts.gaps
+        yield Metric("maple_watcher_gap_p50_ms", "Time from one look to the next, median", gaps.p50_ms, label)
+        yield Metric("maple_watcher_gap_p95_ms", "Time from one look to the next, p95", gaps.p95_ms, label)
+        yield Metric("maple_watcher_gap_longest_ms", "The longest time between two looks", gaps.longest_ms, label)
