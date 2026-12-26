@@ -166,25 +166,28 @@ A closed game window is no sighting: it is the state `client_closed`. Both minig
 The legacy bot looks only while it farms, visits Ardentmill or is in the Cash Shop, and not while it solves or alerts. So the agent may see more, and that is no fault.
 
 ## Bundle and watch-only check
-**The bundle** (ADR-0011) is made by `scripts/vm/Build-AgentBundle.ps1`: a Python of its own, the locked packages, this workspace's packages, the assets a watch-only agent reads, `bundle_manifest.json` and `build_stamp.json`. `needed_assets` finds the assets by loading the watchers, so a new watcher's picture is in the next bundle by itself. An agent from it cannot send input: the driver's package is left out.
+**The bundle** (ADR-0011) is made by `scripts/vm/Build-AgentBundle.ps1`: a Python of its own, the locked packages, this workspace's packages, the assets a watch-only agent reads, `bundle_manifest.json` and `build_stamp.json`. `needed_assets` finds the assets by loading the watchers, so a new watcher's picture is in the next bundle by itself. The manifest finds a bad or partial copy and a file that was changed or added by accident. It is no protection from somebody who can write to the folder: they can write a new manifest too. An agent from it cannot send input: the driver's package is left out.
 
 **The check** (`python -m maple_agent.watch_check`, or the bundle's `run-watch-check.cmd`) is M1 of `docs/plans/agent.md`, where its criteria are. How to run it on a VM and read it: `docs/runbooks/agent-watch-only.md`.
 
 | In order | What |
 |---|---|
-| 1 | The bundle against its manifest. A missing, changed or added file: nothing starts |
-| 2 | The legacy bot's status page, until it has farmed for one whole minute with 20 images a second or more: that rate is the baseline |
-| 3 | The agent as a child: below normal priority, one thread for OpenCV and the maths libraries, `MAPLE_AGENT_WATCH_ONLY=true`, `127.0.0.1` only. It goes on only when the agent that answers is of this bundle and names the backend that cannot send |
+| 1 | One check at a time (a lock in the data folder), then the bundle against its manifest. A missing, changed or added file, or a link: nothing starts. The interpreter and our own code are looked at again right before the agent starts |
+| 2 | The legacy bot's status page, until two minutes of farming have ended with 20 images a second or more each and with different figures. The lower one is the baseline |
+| 3 | The agent as a child: below normal priority, one thread for OpenCV and the maths libraries, `MAPLE_AGENT_WATCH_ONLY=true`, `127.0.0.1` only, and of this window's variables only those it needs (`watch_check.start.PASSED_ON`). It goes on only when the agent that answers is of this bundle, names the backend that cannot send, has the priority and the threads it was given, and its events are listened to |
 | 4 | For an hour, every 5 s: first the legacy bot and the machine's memory, then the agent |
-| 5 | The agent's end: its `stop` command, then by force after 20 s, or after 5 s when the check was cut short |
+| 5 | The agent's end, the same whatever led to it: its `stop` command, then by force after 20 s, or after 5 s when the check was cut short. A second Ctrl+C changes nothing |
 | 6 | The comparison, `watch_summary.json`, `watch_run.log`, `watch_agent.log` |
 
-**The guard** (`watch_check.guard.Floors`) ends the agent at once when legacy's capture was under 80% of the baseline for two finished minutes in a row or under 60% for one, when its page has been silent for 60 s, when less than 1000 MB of memory is free for 15 s or less than 500 MB at all, when the agent's API has been silent for 45 s, or when a watcher has been off for 30 s after the first 90. It needs nothing of the agent for that.
+**The guard** (`watch_check.guard.Floors`) ends the agent at once when legacy's capture was under 80% of the baseline for two finished minutes in a row or under 60% for one, when its status has shown the same figures for 3 minutes, when its page has been silent for 60 s, when less than 1000 MB of memory is free for 15 s or less than 500 MB at all, when the agent's API has been silent for 45 s, or when a watcher has been off for 30 s after the first 90. It needs nothing of the agent for that.
+
+**What the guard cannot do:** be quick. The legacy bot reports its rate as the mean of a finished minute, without a word about which minute, so a slowdown shows one to three minutes late. In between, the agent's lower priority protects the legacy bot's processor time. What a second capture session costs on the graphics side nothing protects: that is what the first runs on a VM measure.
 
 **Rules**
-- **Only GET requests to the legacy bot.** Its `/logs` reads the whole session log, some 20 MB after a day, in the bot's own process: it is asked before the agent starts, every 10 minutes and at the end.
-- **The agent cannot outlive the check.** It is in a Windows job object that ends it when the check's process is gone, however that went.
-- **What is served has no token's fingerprint and no user's folder:** the legacy page asks nobody for a password.
+- **Only GET requests to the legacy bot.** Its `/logs` reads the whole session log, some 20 MB after a day, in the bot's own process: it is asked before the agent starts, every 10 minutes on a thread of its own, and when the agent is gone.
+- **The agent cannot outlive the check.** The check puts itself into a Windows job object first and starts the agent inside it. Windows ends the agent when the check's process is gone, however that went.
+- **What is served is an allow-list** (`watch_check.served`): the legacy page asks nobody for a password. Named fields of named events, the check's own words, and no text of an error, no path and no name. The full logs are in the data folder's `logs`: `watch_check.log`, `agent.log`, `console.log`.
+- **A rune of the legacy log belongs to one the agent saw** when it was written while the agent still saw that rune, or up to 65 s after. A second rune that the agent missed is so told.
 - **`watch_summary.json` is written every minute** with the outcome `RUNNING`. One that stays so and grows old is from a window that was closed.
 
 ## Control surface
@@ -325,7 +328,7 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.bootstrap` | `Agent`, `AgentStartedError`, `AgentStoppedError`, `AppContext`, `Given`, `Outside`, `Vision`, `build_context`, `build_vision`, `build_watchers`, `limit_image_threads`, `open_game_capture`, `prepare_process` |
 | `maple_agent.bundle.contents` | `NotingKit`, `copy_assets`, `needed_assets` |
 | `maple_agent.bundle.manifest` | `BundleError`, `BundleFile`, `BundleManifest`, `files_in`, `problems`, `read_sealed`, `seal`, `sha256_of` |
-| `maple_agent.bundle` | `BundleError`, `copy_assets`, `needed_assets`, `problems`, `seal` |
+| `maple_agent.bundle` | `BundleError`, `copy_assets`, `needed_assets`, `problems`, `read_sealed`, `seal` |
 | `maple_agent.control.events` | `EventHub`, `EventListener`, `TooManyListenersError` |
 | `maple_agent.control.ledger` | `CommandLedger`, `Entry`, `LedgerLimits`, `Outcome`, `Stage`, `rejected`, `shorten` |
 | `maple_agent.control.plain` | `is_plain`, `model_problem`, `strict_json` |
@@ -363,20 +366,26 @@ Generated by `python -m maple_devtools.checks --write`. Do not edit between the 
 | `maple_agent.watch.sights` | `Ended`, `Moment`, `Presence`, `Sight`, `Sighting`, `Sightings`, `What`, `client_box` |
 | `maple_agent.watch.views` | `View`, `Views` |
 | `maple_agent.watch.watchers` | `Watchers`, `WatchersError` |
-| `maple_agent.watch_check.agent_page` | `AgentPage`, `EventReader`, `Metrics`, `parse_metrics`, `sighting_of` |
-| `maple_agent.watch_check.child` | `BasicLimits`, `Child`, `ChildError`, `ExtendedLimits`, `Job`, `Use`, `step_back` |
-| `maple_agent.watch_check.compare` | `Comparison`, `Pair`, `Rule`, `compare`, `time_text` |
+| `maple_agent.watch_check.agent_page` | `AgentPage`, `EventParser`, `EventReader`, `Metrics`, `parse_metrics`, `sighting_of` |
+| `maple_agent.watch_check.child` | `BasicLimits`, `Child`, `ChildError`, `ExtendedLimits`, `Job`, `ProcessIds`, `Use`, `step_back`, `windows_calls` |
+| `maple_agent.watch_check.compare` | `Comparison`, `Pair`, `Rule`, `compare`, `rules`, `time_text`, `wanted` |
 | `maple_agent.watch_check.criteria` | `Criterion`, `Evidence`, `Result`, `judge`, `verdict` |
-| `maple_agent.watch_check.guard` | `Floors`, `Guard`, `Lasting`, `Windows` |
+| `maple_agent.watch_check.errors` | `CheckAbortedError` |
+| `maple_agent.watch_check.guard` | `Floors`, `Guard`, `Lasting`, `Windows`, `said_state` |
 | `maple_agent.watch_check.http_page` | `Address`, `PageError`, `Request`, `fetch` |
-| `maple_agent.watch_check.legacy` | `FromPage`, `LegacyCapture`, `LegacyLine`, `LegacyLogs`, `LegacyPage`, `LegacyStatus`, `capture_rates`, `dated` |
+| `maple_agent.watch_check.interrupts` | `Interrupts` |
+| `maple_agent.watch_check.legacy` | `FromPage`, `LegacyCapture`, `LegacyLine`, `LegacyLogs`, `LegacyPage`, `LegacyRestart`, `LegacyStatus`, `LogBook`, `LogReader`, `capture_rates`, `dated` |
+| `maple_agent.watch_check.options` | `Options`, `Patience`, `Surroundings` |
 | `maple_agent.watch_check.ports` | `free_port`, `somebody_listens` |
-| `maple_agent.watch_check.quiet` | `QuietMinute` |
-| `maple_agent.watch_check.record` | `Record`, `Series`, `position_agreement`, `rates_json` |
-| `maple_agent.watch_check.runner` | `CheckAbortedError`, `ChildPlan`, `Due`, `Options`, `Patience`, `Surroundings`, `Watch`, `WatchCheck`, `checked_bundle`, `plan_child` |
-| `maple_agent.watch_check.sightings` | `AgentSighting`, `log_records`, `seen_in_log`, `servable_log`, `together`, `whole_ms` |
+| `maple_agent.watch_check.quiet` | `QuietMinutes` |
+| `maple_agent.watch_check.record` | `Record`, `Series`, `position_agreement`, `programs_json`, `rates_json` |
+| `maple_agent.watch_check.runner` | `Ending`, `WatchCheck` |
+| `maple_agent.watch_check.served` | `clean_line`, `plain`, `plain_word`, `served_log`, `served_record` |
+| `maple_agent.watch_check.sightings` | `AgentLog`, `AgentSighting`, `together`, `whole_ms` |
+| `maple_agent.watch_check.start` | `ChildPlan`, `check_again`, `checked_bundle`, `plan_child`, `start_child` |
 | `maple_agent.watch_check.story` | `Story` |
 | `maple_agent.watch_check.summary` | `Findings`, `summarize` |
+| `maple_agent.watch_check.watch` | `Due`, `LegacySide`, `Watch` |
 | `maple_agent.watch_check` | `Comparison`, `Floors`, `Guard`, `Options`, `WatchCheck`, `compare` |
 | `maple_agent.watch` | `Kit`, `Plan`, `Sight`, `Sighting`, `SightingAnswers`, `Sightings`, `View`, `Views`, `Watchers`, `What`, `watcher_plans` |
 <!-- public-api:end -->

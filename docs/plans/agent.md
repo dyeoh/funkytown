@@ -65,11 +65,11 @@ The words are the plan's; **the numbers are proposed (2026-12-27) and await the 
 | Criterion | Passes when |
 |---|---|
 | `length` | 60 minutes to the end, the legacy bot farming in 80% of them. A shorter run that ends well is `not_exercised`; one that was cut short fails |
-| `runes` | every `[Rune] Target position` of the legacy log has a rune the agent saw up to 420 s before it (legacy gives a rune up after 360 s) or 5 s after |
+| `runes` | every `[Rune] Target position` of the legacy log was written while the agent saw a rune, up to 65 s after it last did (its watcher takes 60 s to believe that a rune is gone) or 5 s before |
 | `lie_detectors` | every entry notice, text captcha, figure and Violetta window of the legacy log was seen by the agent within 5 s |
 | `other_sightings` | the same for a death (5 s), the jail (10 s), max meso (15 s), the client's error box (up to 75 s earlier) and the login screen (up to 120 s earlier) |
-| `events` | every sighting in the agent's log also came as an event |
-| `agent_capture` | the agent's median rate is at least 90% of legacy's in the same time, and in an ordinary minute 95% of its frames are under 100 ms old |
+| `events` | every sighting in the agent's log also came as an event, from when the events were listened to |
+| `agent_capture` | the agent's median rate is at least 90% of legacy's in the same time, and in an ordinary minute 95% of its frames are under 100 ms old. `not_exercised` under 6 finished minutes, as the next but one |
 | `no_input` | every status names the backend that cannot send, and nothing even tried (0 refused) |
 | `legacy_capture` | legacy's median rate is at least 95% of the median of the 15 minutes before, and its 5th percentile at least 80% of it |
 | `watchers` | all eight looked all the time, with their model |
