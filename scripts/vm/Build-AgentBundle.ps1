@@ -120,6 +120,8 @@ try {
     Install-OurPackages $python $site
     Remove-Unused $site
     Invoke-Checked 'copying the assets' { & $python -B -m maple_agent.bundle assets --source (Join-Path $repo 'assets') --bundle $OutDir }
+    # the parts that are loaded late, and that a trial without a game window does not reach
+    Invoke-Checked 'loading the capture and the secret store' { & $python -B -c 'import windows_capture, keyring, maple_vision.capture.wgc, maple_agent.watch_check.__main__' }
     Copy-Item -Path (Join-Path $here 'agent-bundle\*') -Destination $OutDir
     Copy-Item -Path 'LICENSE' -Destination $OutDir
     # compiled here, once: the VM starts faster and writes nothing into the bundle. Without this PC's paths in them.

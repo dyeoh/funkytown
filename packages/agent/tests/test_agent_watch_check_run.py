@@ -174,6 +174,7 @@ def test_a_legacy_bot_that_slows_down_ends_the_agent_at_once(rig: Rig):
     assert "capture fell to 11.0 images a second" in told["reason"]
     assert (told["agent"]["gone"], told["agent"]["exit_code"]) == (True, 0)
     assert told["verdict"]["result"] == "fail"
+    assert (told["agent"]["input_refused"], len(told["agent"]["watchers"])) == (0.0, 8)
 
 
 def test_a_machine_that_runs_out_of_memory_ends_the_agent(rig: Rig):

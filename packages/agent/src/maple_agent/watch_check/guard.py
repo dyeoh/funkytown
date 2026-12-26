@@ -1,7 +1,7 @@
 """When the agent has to go so that the legacy bot does not suffer. The legacy bot earns; the agent is the guest.
 
 The legacy bot reports its capture rate as the mean of a finished minute, so a slowdown shows a
-minute later at best. Over 20 long legacy sessions of December 2026, without any agent, one minute in
+minute later at best. Over 14 long legacy sessions of December 2026, without any agent, one minute in
 a hundred lay under 80% of the usual rate (a swap, a restart, a change of map): one such minute in
 an hour of 19 in a hundred, two in a row, or one under 60%, in an hour of 11 in a hundred.
 """

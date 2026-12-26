@@ -289,6 +289,7 @@ def test_the_two_positions_are_compared_whatever_the_minimaps_size_is():
     assert found is not None
     assert found["median_px"] < 0.5
     assert position_agreement(pairs[: MIN_PAIRS - 1]) is None
+    assert position_agreement([(0.5, 0.5, 9.0, 70.0)] * MIN_PAIRS) is None
 
 
 # --- the verdict -------------------------------------------------------------------------------

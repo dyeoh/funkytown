@@ -188,6 +188,8 @@ def position_agreement(positions: Sequence[tuple[float, float, float, float]]) -
     if len(positions) < MIN_PAIRS:
         return None
     table = np.asarray(positions, dtype=np.float64)
+    if not np.ptp(table[:, 0]):  # a player that never moved fits everything
+        return None
     kept = np.ones(len(table), dtype=bool)
     distances = np.zeros(len(table))
     for _ in range(2):

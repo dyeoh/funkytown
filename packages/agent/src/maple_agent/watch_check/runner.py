@@ -325,6 +325,7 @@ class Watch:
     def for_the_length(self) -> None:
         """Look until the time is over. ``CheckAbortedError`` when the guard says so."""
         end = Deadline.after(self._check.options.minutes * SECONDS_PER_MINUTE, self._clock)
+        self._read_metrics()  # at once: a check that is soon cut short has them too
         metrics, logs, interim = (
             Due(every_s, self._clock) for every_s in (METRICS_EVERY_S, LOGS_EVERY_S, INTERIM_EVERY_S)
         )
